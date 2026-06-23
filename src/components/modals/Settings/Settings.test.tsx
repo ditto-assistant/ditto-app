@@ -140,6 +140,7 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   settingsSurfaceTab: () => mocks.settingsTab,
+  settingsFocusRequest: () => null,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
 }))
 

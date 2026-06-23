@@ -38,6 +38,24 @@ describe("ui action parsing", () => {
     ])
   })
 
+  it("parses a targeted settings action", () => {
+    const result = parseUiActionResult({
+      kind: "ui_action",
+      action: {
+        type: "open_setting",
+        target: "apps.github",
+      },
+    })
+
+    expect(result?.actions[0]).toEqual({
+      type: "open_setting",
+      target: "apps.github",
+    })
+    expect(result?.actions[0] && getUiActionLabel(result.actions[0])).toBe(
+      "Open GitHub"
+    )
+  })
+
   it("rejects unknown or empty actions", () => {
     expect(
       parseUiActionResult({

@@ -8,10 +8,12 @@ import {
   requestMemories,
   requestNewChat,
   requestSettings,
+  requestSettingsFocus,
   requestSubjectView,
   returnFromFiles,
   returnFromSettings,
   setMainSurface,
+  settingsFocusRequest,
 } from "@/hooks/useHomeScreen"
 
 const resetHomeScreen = () => {
@@ -70,6 +72,18 @@ describe("useHomeScreen settings navigation", () => {
 
   it("resolves the developer tab", () => {
     expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  })
+
+  it("records repeatable focus requests for settings sections", () => {
+    requestSettingsFocus("apps.github")
+    const first = settingsFocusRequest()
+
+    requestSettingsFocus("apps.github")
+    const second = settingsFocusRequest()
+
+    expect(first?.target).toBe("apps.github")
+    expect(second?.target).toBe("apps.github")
+    expect(second?.nonce).toBe((first?.nonce ?? 0) + 1)
   })
 })
 

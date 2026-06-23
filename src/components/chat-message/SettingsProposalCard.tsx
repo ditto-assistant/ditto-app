@@ -8,7 +8,12 @@ import {
 } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
+import { useUiActionExecutor } from "@/hooks/useUiActionExecutor"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
+import {
+  getSettingsFocusTargetForPreferencesPatch,
+  getSettingsFocusTargetLabel,
+} from "@/lib/settingsTargets"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -70,7 +75,13 @@ function patchSatisfiedBy(
   )
     return false
   if (patch.tools) {
-    const keys = ["imageGeneration", "googleSearch", "readLinks"] as const
+    const keys = [
+      "imageGeneration",
+      "googleSearch",
+      "readLinks",
+      "githubTools",
+      "githubReadOnly",
+    ] as const
     for (const k of keys) {
       if (patch.tools[k] !== undefined && patch.tools[k] !== prefs.tools[k])
         return false
@@ -100,12 +111,14 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const userQuery = useUser()
   const mutation = useUserPreferences()
   const appearance = useAppearance()
+  const uiActions = useUiActionExecutor()
   const patch = () => props.proposal.patch
 
   // Local override for transient states the live cache can't express.
   const [local, setLocal] = createSignal<
     "idle" | "applying" | "cancelled" | "error"
   >("idle")
+  const [openingSettings, setOpeningSettings] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const liveSatisfied = createMemo(() => {
@@ -144,6 +157,26 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   }
 
   const onCancel = () => setLocal("cancelled")
+
+  const settingsTarget = createMemo(() =>
+    getSettingsFocusTargetForPreferencesPatch(patch())
+  )
+
+  const settingsTargetLabel = createMemo(() => {
+    const target = settingsTarget()
+    return target ? getSettingsFocusTargetLabel(target) : "Settings"
+  })
+
+  const openInSettings = async () => {
+    const target = settingsTarget()
+    if (!target) return
+    setOpeningSettings(true)
+    try {
+      await uiActions.executeUiAction({ type: "open_setting", target })
+    } finally {
+      setOpeningSettings(false)
+    }
+  }
 
   return (
     <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
@@ -193,6 +226,27 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
           </Button>
           <Button size="sm" variant="outline" onClick={onCancel}>
             Cancel
+          </Button>
+        </Show>
+        <Show
+          when={
+            settingsTarget() &&
+            (status() === "pending" || status() === "applied")
+          }
+        >
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={openInSettings}
+            disabled={openingSettings()}
+            title={`Open ${settingsTargetLabel()} in Settings`}
+          >
+            <Show
+              when={!openingSettings()}
+              fallback={<Loader2 size={14} class="animate-spin" />}
+            >
+              Open in Settings
+            </Show>
           </Button>
         </Show>
         <Show when={status() === "applying"}>

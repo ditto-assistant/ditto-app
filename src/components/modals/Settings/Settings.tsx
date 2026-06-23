@@ -34,12 +34,14 @@ import ModelPreferencesModal from "@/components/model-preferences/ModelPreferenc
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
 import {
   setSettingsSurfaceTab,
+  settingsFocusRequest,
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
+import type { SettingsFocusTarget } from "@/lib/settingsTargets"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { settingsNavItems } from "./settingsNav"
@@ -228,6 +230,17 @@ export function SettingsSurfaceContent(props: {
     )
   )
 
+  createEffect(
+    on(
+      settingsFocusRequest,
+      (request) => {
+        if (!request) return
+        scheduleSettingsFocus(settingsScrollRef, request.target)
+      },
+      { defer: true }
+    )
+  )
+
   const selectTab = (
     tabId: ReturnType<typeof settingsNavItems>[number]["id"]
   ) => {
@@ -340,6 +353,65 @@ export function SettingsSurfaceContent(props: {
 }
 
 export default SettingsSurfaceContent
+
+const SETTINGS_FOCUS_ATTEMPTS = 8
+const SETTINGS_FOCUS_SELECTOR = (target: SettingsFocusTarget) =>
+  `[data-settings-focus="${target}"]`
+
+function scheduleSettingsFocus(
+  root: HTMLElement | undefined,
+  target: SettingsFocusTarget
+) {
+  if (typeof window === "undefined") return
+
+  let attempts = 0
+  const focus = () => {
+    attempts += 1
+    const element = root?.querySelector<HTMLElement>(
+      SETTINGS_FOCUS_SELECTOR(target)
+    )
+
+    if (element) {
+      element.scrollIntoView({
+        block: "center",
+        inline: "nearest",
+        behavior: "smooth",
+      })
+      element.focus({ preventScroll: true })
+      element.animate?.(
+        [
+          {
+            outlineColor: "color-mix(in oklch, var(--primary) 0%, transparent)",
+            boxShadow:
+              "0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent)",
+          },
+          {
+            outlineColor:
+              "color-mix(in oklch, var(--primary) 65%, transparent)",
+            boxShadow:
+              "0 0 0 4px color-mix(in oklch, var(--primary) 18%, transparent)",
+          },
+          {
+            outlineColor: "color-mix(in oklch, var(--primary) 0%, transparent)",
+            boxShadow:
+              "0 0 0 0 color-mix(in oklch, var(--primary) 0%, transparent)",
+          },
+        ],
+        {
+          duration: 900,
+          easing: "cubic-bezier(0.16, 1, 0.3, 1)",
+        }
+      )
+      return
+    }
+
+    if (attempts < SETTINGS_FOCUS_ATTEMPTS) {
+      window.setTimeout(focus, attempts < 2 ? 0 : 80)
+    }
+  }
+
+  window.requestAnimationFrame(() => window.requestAnimationFrame(focus))
+}
 
 const SETTINGS_SCROLL_GUARD_SELECTOR = "[data-scroll-reset-guard]"
 

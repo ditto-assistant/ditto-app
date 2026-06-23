@@ -211,8 +211,8 @@ describe("MessagePartsRenderer activity grouping", () => {
             title: "Open settings",
             description: "Ditto can take you there.",
             action: {
-              type: "open_settings_tab",
-              tab: "voice",
+              type: "open_setting",
+              target: "apps.github",
             },
           }),
         },
@@ -224,13 +224,13 @@ describe("MessagePartsRenderer activity grouping", () => {
     const activityToggle = screen.getByRole("button", { name: /Worked/i })
     expect(activityToggle).toHaveAttribute("aria-expanded", "true")
     expect(screen.getByText("Open settings")).toBeInTheDocument()
-    expect(screen.getByText("Open Voice settings")).toBeInTheDocument()
+    expect(screen.getByText("Open GitHub")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Open/i }))
 
     expect(mockExecuteUiAction).toHaveBeenCalledWith({
-      type: "open_settings_tab",
-      tab: "voice",
+      type: "open_setting",
+      target: "apps.github",
     })
   })
 })

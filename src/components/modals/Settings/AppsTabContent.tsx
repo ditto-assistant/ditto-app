@@ -559,7 +559,7 @@ const GitHubSection: Component = () => {
   })
 
   return (
-    <Card>
+    <Card data-settings-focus="apps.github" tabIndex={-1}>
       <CardHeader>
         <CardTitle class="flex items-center gap-2 text-base">
           <Github class="h-5 w-5" />

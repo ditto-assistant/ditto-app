@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import type { SettingsFocusTarget } from "@/lib/settingsTargets"
 
 export type MainSurface =
   | "new-chat"
@@ -152,6 +153,14 @@ const readSettingsTab = (): SettingsSurfaceTab => {
 
 const [settingsSurfaceTab, setSettingsSurfaceTabSignal] =
   createSignal<SettingsSurfaceTab>(readSettingsTab())
+export interface SettingsFocusRequest {
+  target: SettingsFocusTarget
+  nonce: number
+}
+
+let settingsFocusNonce = 0
+const [settingsFocusRequest, setSettingsFocusRequest] =
+  createSignal<SettingsFocusRequest | null>(null)
 
 const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   setSettingsSurfaceTabSignal(tab)
@@ -161,6 +170,14 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   } catch {
     // localStorage not available
   }
+}
+
+const requestSettingsFocus = (
+  target: SettingsFocusTarget | null | undefined
+) => {
+  if (!target) return
+  settingsFocusNonce += 1
+  setSettingsFocusRequest({ target, nonce: settingsFocusNonce })
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
@@ -250,4 +267,6 @@ export {
   subjectsFilter,
   setSubjectsFilter,
   showIngestingSubjects,
+  settingsFocusRequest,
+  requestSettingsFocus,
 }

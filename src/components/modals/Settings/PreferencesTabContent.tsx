@@ -25,6 +25,7 @@ import {
   TextSpacing,
   Theme,
 } from "@/lib/appearance"
+import type { SettingsFocusTarget } from "@/lib/settingsTargets"
 import { cn } from "@/lib/utils"
 
 interface Choice<T extends string> {
@@ -54,11 +55,16 @@ function SettingsSection(props: {
   title: string
   description: string
   icon: Component<{ class?: string }>
+  focusTarget?: SettingsFocusTarget
   children: JSX.Element
 }) {
   const Icon = props.icon
   return (
-    <div class="border-b px-4 py-4 last:border-b-0">
+    <div
+      class="border-b px-4 py-4 last:border-b-0"
+      data-settings-focus={props.focusTarget}
+      tabIndex={props.focusTarget ? -1 : undefined}
+    >
       <div class="flex items-start gap-3">
         <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <Icon class="h-4 w-4" />
@@ -498,6 +504,7 @@ const PreferencesTabContent: Component = () => {
               title="Theme"
               description="Pick a complete color scheme. System follows your device's light/dark setting."
               icon={Palette}
+              focusTarget="preferences.theme"
             >
               <div class="flex flex-col gap-3">
                 <ThemeGrid
@@ -525,6 +532,7 @@ const PreferencesTabContent: Component = () => {
               title="Accent color"
               description="Recolors primary buttons, links, and focus highlights."
               icon={Contrast}
+              focusTarget="preferences.accent"
             >
               <AccentPicker
                 hue={current().accent?.hue ?? null}
@@ -542,6 +550,7 @@ const PreferencesTabContent: Component = () => {
               title="Interface font"
               description="The typeface used across the app, menus, and settings."
               icon={Type}
+              focusTarget="preferences.interface-font"
             >
               <SegmentedChoices
                 value={current().fontFamily}
@@ -557,6 +566,7 @@ const PreferencesTabContent: Component = () => {
               title="Chat fonts"
               description="Give your messages and Ditto's replies distinct typefaces."
               icon={Type}
+              focusTarget="preferences.chat-fonts"
             >
               <div class="flex flex-col gap-4">
                 <ChatFontControls
@@ -580,6 +590,7 @@ const PreferencesTabContent: Component = () => {
               title="Global font size"
               description="Scales the entire interface — conversations included."
               icon={Type}
+              focusTarget="preferences.font-size"
             >
               <SegmentedChoices
                 value={current().fontSize}
@@ -593,6 +604,7 @@ const PreferencesTabContent: Component = () => {
               title="Text spacing"
               description="Line height and letter spacing for comfortable reading."
               icon={Type}
+              focusTarget="preferences.text-spacing"
             >
               <SegmentedChoices
                 value={current().textSpacing}
@@ -610,6 +622,7 @@ const PreferencesTabContent: Component = () => {
               title="Density"
               description="Compact tightens spacing across the whole app to fit more on screen."
               icon={Square}
+              focusTarget="preferences.density"
             >
               <SegmentedChoices
                 value={current().density}
@@ -623,6 +636,7 @@ const PreferencesTabContent: Component = () => {
               title="Corner radius"
               description="Set how rounded buttons, cards, and inputs appear."
               icon={Square}
+              focusTarget="preferences.radius"
             >
               <SegmentedChoices
                 value={current().radius}
@@ -638,6 +652,7 @@ const PreferencesTabContent: Component = () => {
               title="Enter key behavior"
               description="Pick the composer behavior that matches your keyboard habits."
               icon={Keyboard}
+              focusTarget="preferences.enter-key"
             >
               <SegmentedChoices
                 value={enterKey.enterKeyBehavior()}

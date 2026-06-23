@@ -1,5 +1,9 @@
 import { z } from "zod"
 import { UserPreferencesUpdateSchema } from "@/api/userPreferences"
+import {
+  getSettingsFocusTargetLabel,
+  SettingsFocusTargetSchema,
+} from "@/lib/settingsTargets"
 
 export const UiSurfaceSchema = z.enum([
   "new-chat",
@@ -46,12 +50,18 @@ export const UiActionSchema = z.discriminatedUnion("type", [
     type: z.literal("open_surface"),
     surface: UiSurfaceSchema,
     settingsTab: UiSettingsTabSchema.optional(),
+    settingsTarget: SettingsFocusTargetSchema.optional(),
     memoriesTab: UiMemoriesTabSchema.optional(),
     workspaceId: z.string().nullable().optional(),
   }),
   UiActionBaseSchema.extend({
     type: z.literal("open_settings_tab"),
     tab: UiSettingsTabSchema,
+    target: SettingsFocusTargetSchema.optional(),
+  }),
+  UiActionBaseSchema.extend({
+    type: z.literal("open_setting"),
+    target: SettingsFocusTargetSchema,
   }),
   UiActionBaseSchema.extend({
     type: z.literal("open_memories_tab"),
@@ -145,6 +155,9 @@ export function getUiActionLabel(action: UiAction): string {
 
   switch (action.type) {
     case "open_surface":
+      if (action.surface === "settings" && action.settingsTarget) {
+        return `Open ${getSettingsFocusTargetLabel(action.settingsTarget)}`
+      }
       if (action.surface === "settings" && action.settingsTab) {
         return `Open ${settingsTabLabels[action.settingsTab]} settings`
       }
@@ -153,7 +166,12 @@ export function getUiActionLabel(action: UiAction): string {
       }
       return `Open ${surfaceLabels[action.surface]}`
     case "open_settings_tab":
+      if (action.target) {
+        return `Open ${getSettingsFocusTargetLabel(action.target)}`
+      }
       return `Open ${settingsTabLabels[action.tab]} settings`
+    case "open_setting":
+      return `Open ${getSettingsFocusTargetLabel(action.target)}`
     case "open_memories_tab":
       return `Open ${memoriesTabLabels[action.tab]}`
     case "open_files":
@@ -169,6 +187,9 @@ export function getUiActionDescription(action: UiAction): string {
   switch (action.type) {
     case "open_surface":
     case "open_settings_tab":
+      return "Move the workspace to this view."
+    case "open_setting":
+      return "Open Settings to this control."
     case "open_memories_tab":
     case "open_files":
       return "Move the workspace to this view."

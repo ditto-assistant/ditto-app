@@ -7,11 +7,17 @@ import {
   requestMemories,
   requestNewChat,
   requestSettings,
+  requestSettingsFocus,
   setMemoriesTab,
   setSettingsSurfaceTab,
+  type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useUserPreferences } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import {
+  getSettingsTabForFocusTarget,
+  type SettingsFocusTarget,
+} from "@/lib/settingsTargets"
 import type { UiAction } from "@/lib/uiActions"
 
 export function useUiActionExecutor() {
@@ -44,8 +50,11 @@ export function useUiActionExecutor() {
         requestFiles({ workspaceId: action.workspaceId })
         return
       case "settings":
-        if (action.settingsTab) setSettingsSurfaceTab(action.settingsTab)
-        requestSettings()
+        if (action.settingsTarget) {
+          openSettingsTarget(action.settingsTarget, action.settingsTab)
+          return
+        }
+        openSettingsTab(action.settingsTab)
         return
       case "agent-tasks":
         requestAgentTasks()
@@ -60,6 +69,20 @@ export function useUiActionExecutor() {
     }
   }
 
+  const openSettingsTab = (tab: SettingsSurfaceTab | undefined) => {
+    if (tab) setSettingsSurfaceTab(tab)
+    requestSettings()
+  }
+
+  const openSettingsTarget = (
+    target: SettingsFocusTarget,
+    tab?: SettingsSurfaceTab
+  ) => {
+    setSettingsSurfaceTab(tab ?? getSettingsTabForFocusTarget(target))
+    requestSettings()
+    requestSettingsFocus(target)
+  }
+
   const executeUiAction = async (action: UiAction) => {
     track("ui_action_executed", {
       action_type: action.type,
@@ -72,8 +95,14 @@ export function useUiActionExecutor() {
         openSurface(action)
         return
       case "open_settings_tab":
-        setSettingsSurfaceTab(action.tab)
-        requestSettings()
+        if (action.target) {
+          openSettingsTarget(action.target, action.tab)
+          return
+        }
+        openSettingsTab(action.tab)
+        return
+      case "open_setting":
+        openSettingsTarget(action.target)
         return
       case "open_memories_tab":
         setMemoriesTab(action.tab)
