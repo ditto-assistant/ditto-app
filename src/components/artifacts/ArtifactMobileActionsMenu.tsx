@@ -7,6 +7,7 @@ import {
   Link2,
   Lock,
   MoreHorizontal,
+  Trash2,
   UserPlus,
   Users,
 } from "lucide-solid"
@@ -50,6 +51,10 @@ export interface ArtifactMobileActionsMenuProps {
   downloadDisabled: boolean
   onDownloadMarkdown: () => void
   onDownloadPdf: () => void
+  /** Delete the artifact file. */
+  canDelete: boolean
+  deleteDisabled?: boolean
+  onDelete: () => void
 }
 
 const isPublicMode = (props: ArtifactMobileActionsMenuProps) =>
@@ -81,7 +86,10 @@ export function ArtifactMobileActionsMenu(
 
   // The whole menu only makes sense when there's at least one action available.
   const hasAnyAction = () =>
-    props.canPublish || props.canCopyMarkdown || props.canDownload
+    props.canPublish ||
+    props.canCopyMarkdown ||
+    props.canDownload ||
+    props.canDelete
 
   return (
     <Show when={hasAnyAction()}>
@@ -167,6 +175,23 @@ export function ArtifactMobileActionsMenu(
                 Download PDF
               </DropdownMenuItem>
             </Show>
+          </Show>
+          <Show when={props.canDelete}>
+            <Show
+              when={
+                props.canPublish || props.canCopyMarkdown || props.canDownload
+              }
+            >
+              <DropdownMenuSeparator />
+            </Show>
+            <DropdownMenuItem
+              variant="destructive"
+              disabled={props.deleteDisabled}
+              onSelect={() => props.onDelete()}
+            >
+              <Trash2 class="h-4 w-4" />
+              Delete
+            </DropdownMenuItem>
           </Show>
         </DropdownMenuContent>
       </DropdownMenu>

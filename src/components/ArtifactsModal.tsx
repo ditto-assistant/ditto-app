@@ -6669,6 +6669,11 @@ ${instruction}`
                                   onDownloadPdf={() =>
                                     void handleDownloadPdf(artifact)
                                   }
+                                  canDelete={canDeleteArtifactFile(artifact)}
+                                  deleteDisabled={deleteArtifact.isPending}
+                                  onDelete={() =>
+                                    setDeleteDialogArtifact(artifact)
+                                  }
                                 />
                               </>
                             }
@@ -6866,59 +6871,6 @@ ${instruction}`
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            as={Button}
-                            size="sm"
-                            variant="ghost"
-                            class="h-8 min-w-0 shrink-0 px-1.5 text-xs md:hidden"
-                            aria-label="More file actions"
-                          >
-                            <MoreHorizontal class="h-4 w-4 text-primary" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent class="w-44" align="end">
-                            <Show
-                              when={canCopyArtifactValue(
-                                artifact,
-                                draftContent()
-                              )}
-                            >
-                              <DropdownMenuItem
-                                disabled={
-                                  readQuery.isLoading && !draftContent()
-                                }
-                                onSelect={() =>
-                                  handleCopy(draftContent(), "Markdown")
-                                }
-                              >
-                                <Copy class="h-4 w-4" />
-                                Copy markdown
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={selectedShare()?.published}>
-                              <DropdownMenuItem
-                                onSelect={() =>
-                                  void unpublishArtifact(artifact)
-                                }
-                              >
-                                <Globe class="h-4 w-4 text-emerald-500" />
-                                Unpublish
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={canDeleteArtifactFile(artifact)}>
-                              <DropdownMenuItem
-                                variant="destructive"
-                                disabled={deleteArtifact.isPending}
-                                onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
-                                }
-                              >
-                                <Trash2 class="h-4 w-4" />
-                                Delete
-                              </DropdownMenuItem>
-                            </Show>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
                       </Show>
                       <Show when={props.onOpenWorkspace && isReaderMode()}>
                         <ArtifactHeaderAction
