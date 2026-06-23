@@ -40,6 +40,7 @@ vi.mock("lucide-solid", () => {
     Network: Icon,
     Palette: Icon,
     Settings: Icon,
+    ShieldCheck: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
     Terminal: Icon,
@@ -130,10 +131,18 @@ vi.mock("@/components/ui/buttons/ModalButton", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
+  // `user` is a signal accessor in the real hook — useDittoQuery (pulled in via
+  // query hooks like useUser) calls authUser(), so the mock must be callable.
   useAuth: () => ({
     signOut: mocks.signOut,
-    user: { uid: "test-user" },
+    user: () => ({ uid: "test-user" }),
   }),
+}))
+
+// The staff-tab gate reads useUser(); mock it so the settings surface renders
+// without a QueryClient (non-staff by default → omniauraOnly tabs stay hidden).
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isLoading: false }),
 }))
 
 vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
