@@ -30,6 +30,9 @@ import { DEFAULT_PREFERENCES } from "@/constants"
 // ============================================================================
 
 const mockMessage = createSignal("")
+const mockImages = createSignal<Array<string | File>>([])
+const mockDocuments = createSignal<File[]>([])
+const mockAudios = createSignal<File[]>([])
 const mockIsWaitingForResponse = createSignal(false)
 const mockIsOpen = createSignal(false)
 
@@ -197,6 +200,12 @@ vi.mock("@/contexts/ComposeContext", () => ({
     message: mockMessage[0],
     setMessage: mockSetMessage,
     appendToMessage: mockAppendToMessage,
+    images: mockImages[0],
+    setImages: mockImages[1],
+    documents: mockDocuments[0],
+    setDocuments: mockDocuments[1],
+    audios: mockAudios[0],
+    setAudios: mockAudios[1],
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     registerSubmitCallback: mockRegisterSubmitCallback,
@@ -715,6 +724,9 @@ beforeEach(() => {
 
   // Reset signals to defaults
   mockMessage[1]("")
+  mockImages[1]([])
+  mockDocuments[1]([])
+  mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })

@@ -5,6 +5,7 @@ import {
   createEffect,
   createSignal,
   JSX,
+  Setter,
   useContext,
 } from "solid-js"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
@@ -13,6 +14,16 @@ interface ComposeContextType {
   message: Accessor<string>
   setMessage: (message: string) => void
   appendToMessage: (textToAppend: string) => void
+  // Pending attachments live here (not in SendMessage) so they survive a
+  // composer remount — e.g. when LayoutSelector swaps Mobile/Desktop layouts on a
+  // viewport change. Local signals would reset and "throw out the image"; the
+  // message text already persisted here, the attachments now do too.
+  images: Accessor<Array<string | File>>
+  setImages: Setter<Array<string | File>>
+  documents: Accessor<File[]>
+  setDocuments: Setter<File[]>
+  audios: Accessor<File[]>
+  setAudios: Setter<File[]>
   handleSubmit: () => void
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
@@ -41,6 +52,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [isInitialized, setIsInitialized] = createSignal(false)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
+  // Pending attachments — hoisted from SendMessage so they survive a composer
+  // remount (see ComposeContextType.images).
+  const [images, setImages] = createSignal<Array<string | File>>([])
+  const [documents, setDocuments] = createSignal<File[]>([])
+  const [audios, setAudios] = createSignal<File[]>([])
 
   // Initialize with saved prompt data only once when promptData first loads
   // Use createEffect to reactively wait for promptData to be available
@@ -120,6 +136,12 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         message: localMessage,
         setMessage,
         appendToMessage,
+        images,
+        setImages,
+        documents,
+        setDocuments,
+        audios,
+        setAudios,
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
