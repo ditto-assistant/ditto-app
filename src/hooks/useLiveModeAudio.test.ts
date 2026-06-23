@@ -16,7 +16,9 @@ vi.mock("@ricky0123/vad-web", () => ({
 
 class MockAnalyserNode {
   fftSize = 0
+  smoothingTimeConstant = 0
   frequencyBinCount = 2
+  connect = vi.fn()
   getByteTimeDomainData = vi.fn((array: Uint8Array) => {
     array.fill(128)
   })
@@ -33,11 +35,26 @@ class MockMediaStreamAudioSourceNode {
   connect = vi.fn()
 }
 
+class MockAudioBuffer {
+  duration = 0.1
+  copyToChannel = vi.fn()
+}
+
+class MockAudioBufferSourceNode {
+  buffer: AudioBuffer | null = null
+  connect = vi.fn()
+  start = vi.fn()
+  onended: (() => void) | null = null
+}
+
 class MockAudioContext {
   static instances: MockAudioContext[] = []
 
   destination = {}
+  currentTime = 0
   state: AudioContextState = "running"
+  createdAnalysers: MockAnalyserNode[] = []
+  createdSources: MockAudioBufferSourceNode[] = []
   close = vi.fn(async () => {
     this.state = "closed"
   })
@@ -50,12 +67,20 @@ class MockAudioContext {
     () =>
       new MockMediaStreamAudioSourceNode() as unknown as MediaStreamAudioSourceNode
   )
-  createAnalyser = vi.fn(
-    () => new MockAnalyserNode() as unknown as AnalyserNode
-  )
+  createAnalyser = vi.fn(() => {
+    const analyser = new MockAnalyserNode()
+    this.createdAnalysers.push(analyser)
+    return analyser as unknown as AnalyserNode
+  })
   createScriptProcessor = vi.fn(
     () => new MockScriptProcessorNode() as unknown as ScriptProcessorNode
   )
+  createBuffer = vi.fn(() => new MockAudioBuffer() as unknown as AudioBuffer)
+  createBufferSource = vi.fn(() => {
+    const source = new MockAudioBufferSourceNode()
+    this.createdSources.push(source)
+    return source as unknown as AudioBufferSourceNode
+  })
 }
 
 type MockVadOptions = {
@@ -111,6 +136,16 @@ function renderLiveModeAudio(): () => ReturnType<typeof useLiveModeAudio> {
 
 function frame(value: number): Float32Array {
   return new Float32Array([value, value])
+}
+
+function base64PCM(...samples: number[]): string {
+  const int16 = new Int16Array(samples)
+  const bytes = new Uint8Array(int16.buffer, int16.byteOffset, int16.byteLength)
+  let binary = ""
+  for (let i = 0; i < bytes.byteLength; i++) {
+    binary += String.fromCharCode(bytes[i])
+  }
+  return btoa(binary)
 }
 
 function mockSuccessfulVad(): () => MockVadOptions {
@@ -294,5 +329,32 @@ describe("useLiveModeAudio", () => {
     expect(cancelAnimationFrame).toHaveBeenCalledWith(frameId)
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1)
     expect(MockAudioContext.instances[0].close).toHaveBeenCalledOnce()
+  })
+
+  it("drives amplitude from audible playback frames", () => {
+    const audio = renderLiveModeAudio()
+
+    audio().playPCM(base64PCM(0, 12000, -12000, 0))
+
+    const context = MockAudioContext.instances[0]
+    const playbackAnalyser = context.createdAnalysers[0]
+    playbackAnalyser.getByteTimeDomainData.mockImplementation(
+      (array: Uint8Array) => {
+        array[0] = 128
+        array[1] = 204
+      }
+    )
+
+    const frameCallback = Array.from(rafCallbacks.values())[0]
+    frameCallback(0)
+
+    expect(context.createdSources[0].connect).toHaveBeenCalledWith(
+      playbackAnalyser
+    )
+    expect(audio().amplitude()).toBeGreaterThan(0)
+
+    context.createdSources[0].onended?.()
+
+    expect(audio().amplitude()).toBe(0)
   })
 })

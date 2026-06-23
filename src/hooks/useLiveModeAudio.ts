@@ -88,6 +88,9 @@ export function useLiveModeAudio(): LiveModeAudio {
   let captureHandlers: LiveModeAudioCaptureHandlers | null = null
 
   let playbackContext: AudioContext | null = null
+  let playbackAnalyser: AnalyserNode | null = null
+  let playbackAnalyserDataArray: Uint8Array<ArrayBuffer> | null = null
+  let playbackAmplitudeFrameId: number | null = null
   let nextPlayTime = 0
   let activeSources: AudioBufferSourceNode[] = []
 
@@ -100,6 +103,7 @@ export function useLiveModeAudio(): LiveModeAudio {
       setAmplitude(0)
       return
     }
+    if (activeSources.length > 0) return
 
     setAmplitude(calculateFrameAmplitude(frame))
   }
@@ -113,21 +117,30 @@ export function useLiveModeAudio(): LiveModeAudio {
     return Math.min(1, rms * 3)
   }
 
+  function calculateByteTimeDomainAmplitude(
+    data: Uint8Array<ArrayBuffer>,
+    gain = 3
+  ) {
+    let sum = 0
+    for (let i = 0; i < data.length; i++) {
+      const val = (data[i] - 128) / 128
+      sum += val * val
+    }
+    const rms = Math.sqrt(sum / Math.max(data.length, 1))
+    return Math.min(1, rms * gain)
+  }
+
   function updateAmplitudeFromAnalyser() {
     if (!isContinuousCaptureActive) {
       amplitudeFrameId = null
       return
     }
 
-    if (analyser && analyserDataArray) {
+    if (activeSources.length === 0 && analyser && analyserDataArray) {
       analyser.getByteTimeDomainData(analyserDataArray)
-      let sum = 0
-      for (let i = 0; i < analyserDataArray.length; i++) {
-        const val = (analyserDataArray[i] - 128) / 128
-        sum += val * val
-      }
-      const rms = Math.sqrt(sum / analyserDataArray.length)
-      setAmplitude(isMuted() ? 0 : Math.min(1, rms * 3))
+      setAmplitude(
+        isMuted() ? 0 : calculateByteTimeDomainAmplitude(analyserDataArray)
+      )
     }
     if (isContinuousCaptureActive) {
       amplitudeFrameId = requestAnimationFrame(updateAmplitudeFromAnalyser)
@@ -318,9 +331,61 @@ export function useLiveModeAudio(): LiveModeAudio {
       playbackContext = new AudioContext({
         sampleRate: LIVE_MODE_OUTPUT_SAMPLE_RATE,
       })
+      playbackAnalyser = null
+      playbackAnalyserDataArray = null
       nextPlayTime = 0
     }
     return playbackContext
+  }
+
+  function getPlaybackAnalyser(ctx: AudioContext): AnalyserNode {
+    if (!playbackAnalyser) {
+      playbackAnalyser = ctx.createAnalyser()
+      playbackAnalyser.fftSize = 512
+      playbackAnalyser.smoothingTimeConstant = 0.38
+      playbackAnalyserDataArray = new Uint8Array(
+        playbackAnalyser.frequencyBinCount
+      )
+      playbackAnalyser.connect(ctx.destination)
+    }
+    return playbackAnalyser
+  }
+
+  function stopPlaybackAmplitudeMeter() {
+    if (playbackAmplitudeFrameId !== null) {
+      cancelAnimationFrame(playbackAmplitudeFrameId)
+      playbackAmplitudeFrameId = null
+    }
+  }
+
+  function updateAmplitudeFromPlayback() {
+    playbackAmplitudeFrameId = null
+    if (!playbackAnalyser || !playbackAnalyserDataArray) {
+      setAmplitude(0)
+      return
+    }
+
+    if (activeSources.length === 0) {
+      setAmplitude(0)
+      return
+    }
+
+    playbackAnalyser.getByteTimeDomainData(playbackAnalyserDataArray)
+    const nextAmplitude = calculateByteTimeDomainAmplitude(
+      playbackAnalyserDataArray,
+      4.8
+    )
+    setAmplitude((previous) => Math.max(nextAmplitude, previous * 0.72))
+    playbackAmplitudeFrameId = requestAnimationFrame(
+      updateAmplitudeFromPlayback
+    )
+  }
+
+  function startPlaybackAmplitudeMeter() {
+    if (playbackAmplitudeFrameId !== null) return
+    playbackAmplitudeFrameId = requestAnimationFrame(
+      updateAmplitudeFromPlayback
+    )
   }
 
   function playPCM(base64: string) {
@@ -330,7 +395,6 @@ export function useLiveModeAudio(): LiveModeAudio {
     for (let i = 0; i < int16.length; i++) {
       float32[i] = int16[i] / 32768
     }
-    setAmplitude(calculateFrameAmplitude(float32))
 
     const buffer = ctx.createBuffer(
       1,
@@ -341,7 +405,7 @@ export function useLiveModeAudio(): LiveModeAudio {
 
     const source = ctx.createBufferSource()
     source.buffer = buffer
-    source.connect(ctx.destination)
+    source.connect(getPlaybackAnalyser(ctx))
 
     const now = ctx.currentTime
     if (nextPlayTime < now) {
@@ -351,10 +415,12 @@ export function useLiveModeAudio(): LiveModeAudio {
     nextPlayTime += buffer.duration
 
     activeSources.push(source)
+    startPlaybackAmplitudeMeter()
     source.onended = () => {
       const idx = activeSources.indexOf(source)
       if (idx !== -1) activeSources.splice(idx, 1)
       if (activeSources.length === 0) {
+        stopPlaybackAmplitudeMeter()
         setAmplitude(0)
       }
     }
@@ -370,6 +436,7 @@ export function useLiveModeAudio(): LiveModeAudio {
     }
     activeSources = []
     nextPlayTime = 0
+    stopPlaybackAmplitudeMeter()
     setAmplitude(0)
   }
 
@@ -392,10 +459,13 @@ export function useLiveModeAudio(): LiveModeAudio {
   onCleanup(() => {
     stopCapture()
     flushPlayback()
+    stopPlaybackAmplitudeMeter()
     if (playbackContext) {
       void playbackContext.close()
       playbackContext = null
     }
+    playbackAnalyser = null
+    playbackAnalyserDataArray = null
   })
 
   return {

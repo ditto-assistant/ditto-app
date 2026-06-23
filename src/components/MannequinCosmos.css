@@ -532,8 +532,9 @@
   --state-listening-alpha: 0.2;
   --state-thinking-alpha: 0;
   --state-speaking-alpha: 0;
-  --live-mouth-base: 0;
-  --live-mouth-peak: 0;
+  --live-mouth-alpha: 0;
+  --live-mouth-brightness: 1;
+  --live-mouth-saturation: 1.24;
 }
 
 .live-mode-transcript-rail {
@@ -646,7 +647,12 @@
 }
 
 .new-chat-cosmos-live .new-chat-mannequin-mouth-light {
-  opacity: var(--live-mouth-base);
+  opacity: var(--live-mouth-alpha);
+  filter: blur(0.14rem) saturate(var(--live-mouth-saturation))
+    brightness(var(--live-mouth-brightness));
+  transition:
+    opacity 90ms linear,
+    filter 110ms linear;
 }
 
 .new-chat-cosmos-live.is-listening {
@@ -661,12 +667,13 @@
   --state-thinking-alpha: 0;
   --state-speaking-alpha: calc(0.66 + var(--live-amplitude, 0) * 0.18);
   --mannequin-live-glow-color: oklch(78% 0.2 148);
-  --live-mouth-base: calc(0.32 + var(--live-amplitude, 0) * 0.28);
-  --live-mouth-peak: calc(0.68 + var(--live-amplitude, 0) * 0.26);
+  --live-mouth-alpha: calc(0.1 + var(--live-amplitude, 0) * 0.78);
+  --live-mouth-brightness: calc(1.06 + var(--live-amplitude, 0) * 0.82);
+  --live-mouth-saturation: calc(1.22 + var(--live-amplitude, 0) * 0.58);
 }
 
 .new-chat-cosmos-live.is-speaking .new-chat-mannequin-mouth-light {
-  animation: new-chat-mannequin-mouth-speak 760ms ease-in-out infinite;
+  animation: new-chat-mannequin-mouth-flow 4.8s ease-in-out infinite alternate;
 }
 
 .new-chat-cosmos-live.is-connecting,
@@ -810,10 +817,8 @@
   }
 }
 
-@keyframes new-chat-mannequin-mouth-speak {
+@keyframes new-chat-mannequin-mouth-flow {
   0% {
-    opacity: var(--live-mouth-base);
-    filter: blur(0.16rem) saturate(1.24) brightness(1);
     background-position:
       60% 31%,
       64% 34%,
@@ -821,8 +826,6 @@
   }
 
   18% {
-    opacity: var(--live-mouth-peak);
-    filter: blur(0.12rem) saturate(1.62) brightness(1.32);
     background-position:
       63% 30%,
       61% 36%,
@@ -830,13 +833,13 @@
   }
 
   32% {
-    opacity: calc(var(--live-mouth-base) * 0.72);
-    filter: blur(0.2rem) saturate(1.18) brightness(0.94);
+    background-position:
+      64% 29%,
+      63% 36%,
+      57% 31%;
   }
 
   48% {
-    opacity: calc(var(--live-mouth-peak) * 0.88);
-    filter: blur(0.13rem) saturate(1.5) brightness(1.22);
     background-position:
       65% 32%,
       62% 35%,
@@ -844,13 +847,13 @@
   }
 
   64% {
-    opacity: calc(var(--live-mouth-base) * 0.86);
-    filter: blur(0.18rem) saturate(1.26) brightness(1.02);
+    background-position:
+      62% 34%,
+      66% 33%,
+      58% 28%;
   }
 
   82% {
-    opacity: var(--live-mouth-peak);
-    filter: blur(0.11rem) saturate(1.7) brightness(1.38);
     background-position:
       61% 33%,
       65% 32%,
@@ -858,8 +861,6 @@
   }
 
   100% {
-    opacity: var(--live-mouth-base);
-    filter: blur(0.16rem) saturate(1.28) brightness(1.04);
     background-position:
       60% 31%,
       64% 34%,
