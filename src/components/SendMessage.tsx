@@ -81,12 +81,7 @@ import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
-import {
-  normalizeSettingsSurfaceTab,
-  requestSettings,
-  setSettingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
-import { parseCapabilityDeepLink } from "@/capabilities"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -447,30 +442,6 @@ export default function SendMessage(props: SendMessageProps) {
   const openUsageTab = () => {
     setSettingsSurfaceTab("usage")
     requestSettings()
-  }
-  // Feature discovery (ui.navigate) suggests an in-app destination. Surface it
-  // as a non-intrusive, dismissable toast with an action — never auto-navigate
-  // out from under the user mid-conversation.
-  const handleUINavigateSuggestion = (nav: {
-    path: string
-    title?: string
-    reason?: string
-  }) => {
-    const target = parseCapabilityDeepLink(nav.path)
-    if (target?.type !== "settings-tab") return
-    const tab = normalizeSettingsSurfaceTab(target.tab)
-    if (!tab) return
-    toast.info(nav.reason || `Open ${nav.title ?? "this"} in Ditto?`, {
-      action: {
-        label: nav.title ? `Open ${nav.title}` : "Open",
-        onClick: () => {
-          track("ui_navigate", { context: tab })
-          setSettingsSurfaceTab(tab)
-          requestSettings()
-        },
-      },
-      duration: 10_000,
-    })
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
   const user = useUser()
@@ -1139,7 +1110,6 @@ export default function SendMessage(props: SendMessageProps) {
             addToolResult(toolResult)
           },
           onArtifactPresented: handleArtifactPresented,
-          onUINavigate: handleUINavigateSuggestion,
           onReasoningContent: (content) => {
             addReasoningContent(content)
           },

@@ -75,19 +75,26 @@ const CapabilityDiscovery: Component = () => {
 
   return (
     <Show when={highlights.length > 0}>
-      <div class="new-chat-capabilities flex flex-col items-center gap-3">
+      <div class="new-chat-capabilities flex flex-col items-center gap-2">
         <p class="text-xs font-medium text-muted-foreground">
           What can Ditto do?
         </p>
+        {/* Single non-wrapping, horizontally scrollable row — keeps a constant
+            one-row height so the chips always clear the floating composer
+            instead of wrapping down behind it. Scrollbar hidden; snap for feel. */}
         <ul
-          class="m-0 flex list-none flex-wrap justify-center gap-2 p-0"
+          class={cn(
+            "m-0 flex w-full list-none snap-x gap-2 overflow-x-auto p-0",
+            "flex-nowrap justify-start px-1 sm:justify-center",
+            "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          )}
           aria-label="Things you can do with Ditto"
         >
           <For each={highlights}>
             {(item) => {
               const Icon = item.icon
               return (
-                <li>
+                <li class="shrink-0 snap-start">
                   <button
                     type="button"
                     onClick={() => activate(item.capability)}
@@ -100,7 +107,7 @@ const CapabilityDiscovery: Component = () => {
                     )}
                   >
                     <Icon class="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-                    <span class="max-w-[200px] truncate">
+                    <span class="whitespace-nowrap">
                       {item.capability.title}
                     </span>
                   </button>

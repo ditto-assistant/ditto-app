@@ -48,6 +48,20 @@ describe("searchCapabilities", () => {
     expect(ids).toContain("agent.image-generation")
   })
 
+  it("handles filler-heavy natural language (stopwords stripped, OR match)", () => {
+    // The exact query that previously returned nothing (every token had to
+    // match): "walk/me/through" are stopwords, "connection" matches nothing,
+    // but "mcp" should still surface the MCP feature.
+    const ids = searchCapabilities("walk me through MCP connection").map(
+      (c) => c.id
+    )
+    expect(ids).toContain("settings.mcp")
+  })
+
+  it("returns nothing for an all-stopword query", () => {
+    expect(searchCapabilities("what can you do")).toEqual([])
+  })
+
   it("ranks a strong title/keyword hit above a weak summary hit", () => {
     const results = searchCapabilities("voice")
     expect(results.length).toBeGreaterThan(0)
@@ -56,7 +70,8 @@ describe("searchCapabilities", () => {
   })
 
   it("respects the limit", () => {
-    expect(searchCapabilities("a", 3).length).toBeLessThanOrEqual(3)
+    // "memory" matches several capabilities; cap to 3.
+    expect(searchCapabilities("memory", 3).length).toBeLessThanOrEqual(3)
   })
 })
 

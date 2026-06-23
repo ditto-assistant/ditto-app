@@ -240,13 +240,6 @@ export async function prompt(opts: {
   onToolCallCompleted?: (id: string, name: string) => void
   onToolResult?: (toolResult: { id: string; output: string }) => void
   onArtifactPresented?: (data: ArtifactPresentedEventData) => void
-  // Suggested in-app navigation (e.g. a Settings deep link) the UI can offer to
-  // open — emitted by feature discovery. See backend sse.UINavigate.
-  onUINavigate?: (nav: {
-    path: string
-    title?: string
-    reason?: string
-  }) => void
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onOpen?: () => void
@@ -473,23 +466,6 @@ export async function prompt(opts: {
                 opts.onArtifactPresented(
                   artifactPresentData as ArtifactPresentedEventData
                 )
-              }
-              break
-            }
-
-            case "ui.navigate": {
-              // Backend sends: EventContent{Data: {path, title, reason}} — a
-              // suggested in-app destination from feature discovery.
-              const navData = eventData?.data
-              if (navData?.path && opts.onUINavigate) {
-                devLog("✅ [LLM] UI navigate suggestion", {
-                  path: navData.path,
-                })
-                opts.onUINavigate({
-                  path: String(navData.path),
-                  title: navData.title ? String(navData.title) : undefined,
-                  reason: navData.reason ? String(navData.reason) : undefined,
-                })
               }
               break
             }

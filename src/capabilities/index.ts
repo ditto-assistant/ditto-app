@@ -65,15 +65,77 @@ export function capabilitiesByCategory(): {
 }
 
 /**
- * Lightweight ranked search over the manifest. Multi-token AND match across
- * title / keywords / example queries / summary, scored so the strongest field
- * hits float to the top. Good enough for ⌘K and the discovery panel; the
- * backend does the semantic version for natural-language chat queries.
+ * Filler/question words stripped before matching so natural-language phrasings
+ * ("how do I export my memories", "walk me through MCP connection") reduce to
+ * their meaningful tokens. Kept in sync with the backend `stopwords`.
+ */
+const STOPWORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "to",
+  "of",
+  "for",
+  "in",
+  "on",
+  "and",
+  "or",
+  "is",
+  "are",
+  "do",
+  "does",
+  "did",
+  "how",
+  "what",
+  "where",
+  "when",
+  "can",
+  "could",
+  "would",
+  "will",
+  "should",
+  "i",
+  "me",
+  "my",
+  "you",
+  "your",
+  "please",
+  "walk",
+  "through",
+  "show",
+  "tell",
+  "help",
+  "with",
+  "want",
+  "need",
+  "about",
+  "this",
+  "that",
+  "it",
+  "go",
+  "ditto",
+  "am",
+  "be",
+  "us",
+])
+
+function meaningfulTokens(query: string): string[] {
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .map((t) => t.replace(/^[.,!?;:'"]+|[.,!?;:'"]+$/g, ""))
+    .filter((t) => t.length > 0 && !STOPWORDS.has(t))
+}
+
+/**
+ * Lightweight ranked search over the manifest. Additive scoring across
+ * title / keywords / example queries / summary; a capability matches on ANY
+ * token (OR semantics, NOT every token) so filler-heavy queries still surface
+ * the right feature. Mirrors the backend `Manifest.Search` used for chat.
  */
 export function searchCapabilities(rawTerm: string, limit = 8): Capability[] {
-  const term = rawTerm.trim().toLowerCase()
-  if (!term) return []
-  const tokens = term.split(/\s+/).filter(Boolean)
+  const tokens = meaningfulTokens(rawTerm)
+  if (tokens.length === 0) return []
 
   const scored: { cap: Capability; score: number }[] = []
   for (const cap of manifest.capabilities) {
@@ -83,7 +145,6 @@ export function searchCapabilities(rawTerm: string, limit = 8): Capability[] {
     const examples = cap.exampleQueries.map((q) => q.toLowerCase())
 
     let score = 0
-    let allTokensMatch = true
     for (const token of tokens) {
       let tokenScore = 0
       if (title === token) tokenScore = 100
@@ -96,15 +157,10 @@ export function searchCapabilities(rawTerm: string, limit = 8): Capability[] {
       if (examples.some((q) => q.includes(token)))
         tokenScore = Math.max(tokenScore, 20)
       if (summary.includes(token)) tokenScore = Math.max(tokenScore, 10)
-
-      if (tokenScore === 0) {
-        allTokensMatch = false
-        break
-      }
       score += tokenScore
     }
 
-    if (allTokensMatch && score > 0) scored.push({ cap, score })
+    if (score > 0) scored.push({ cap, score })
   }
 
   scored.sort(

@@ -191,8 +191,10 @@
         "can you write and run code"
       ],
       "howTo": [
-        "Start a Ditto Code task from the agent tasks surface or by asking in chat",
-        "Pick a repo, describe the task, and approve the run"
+        "Ask in chat (e.g. 'refactor this folder') or open the Agent Tasks panel",
+        "Describe the task; optionally pick a GitHub repo to work in",
+        "Ditto returns an approval card with the plan and an estimated cost",
+        "Click Approve to start it, then watch live progress in Agent Tasks"
       ],
       "keywords": [
         "coding",
@@ -338,13 +340,15 @@
         "schedule a meeting"
       ],
       "howTo": [
-        "Connect Calendar in Settings → Apps",
-        "Ask Ditto about your schedule"
+        "Open Settings → Apps and toggle Google Calendar on",
+        "Approve access in the Google sign-in popup",
+        "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'"
       ],
       "keywords": [
         "events",
         "schedule",
-        "google"
+        "google",
+        "connect"
       ],
       "requires": [
         "calendar-connected"
@@ -396,12 +400,16 @@
         "let Ditto work on my repo"
       ],
       "howTo": [
-        "Connect GitHub, then start a Ditto Code task on a repo"
+        "Open Settings → Agents and connect GitHub",
+        "Authorize Ditto for the repos you want it to work on",
+        "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
+        "Review and approve the task card to let it run"
       ],
       "keywords": [
         "repo",
         "repository",
-        "git"
+        "git",
+        "connect"
       ],
       "requires": [
         "github-connected"
@@ -425,12 +433,14 @@
         "can you email someone for me"
       ],
       "howTo": [
-        "Connect Gmail in Settings → Apps",
-        "Ask Ditto to send an email"
+        "Open Settings → Apps and toggle Gmail on",
+        "Approve access in the Google sign-in popup",
+        "In chat, ask Ditto to draft or send an email — it'll show you before sending"
       ],
       "keywords": [
         "email",
-        "google"
+        "google",
+        "connect"
       ],
       "requires": [
         "gmail-connected"
@@ -653,7 +663,9 @@
       ],
       "howTo": [
         "Open Settings → Apps",
-        "Toggle the Google apps you want to enable"
+        "Find the Google app you want (Gmail, Calendar, Docs, or Sheets)",
+        "Toggle it on and approve access in the Google sign-in popup",
+        "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'"
       ],
       "keywords": [
         "apps",
@@ -665,7 +677,8 @@
         "gmail",
         "calendar",
         "docs",
-        "sheets"
+        "sheets",
+        "connect"
       ],
       "requires": [],
       "platforms": [
@@ -927,7 +940,9 @@
       ],
       "howTo": [
         "Open Settings → Import",
-        "Drop a folder/zip or pick a source, then preview and commit"
+        "Pick a source (Claude, ChatGPT, Gemini, Notion, Readwise) or drop a folder/zip",
+        "Let Ditto parse it and preview what will be added",
+        "Resolve any conflicts, then commit the import"
       ],
       "keywords": [
         "import",
@@ -950,18 +965,23 @@
     {
       "id": "settings.mcp",
       "title": "MCP",
-      "summary": "Add custom MCP servers and manage per-key tool permissions for MCP clients like Codex, Cursor, and Claude.",
+      "summary": "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions.",
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/settings/mcp",
       "exampleQueries": [
         "add an MCP server",
         "manage MCP tools",
-        "connect Cursor"
+        "connect Cursor",
+        "walk me through MCP connection",
+        "how do I set up MCP"
       ],
       "howTo": [
         "Open Settings → MCP",
-        "Add servers and choose tools per key"
+        "Create an MCP API key (or pick an existing one)",
+        "Choose which tools that key is allowed to use",
+        "To add your own server, enter its name and URL/command under MCP Servers",
+        "Copy the API key into your MCP client (Cursor, Codex, or Claude) to finish connecting"
       ],
       "keywords": [
         "mcp",
@@ -969,7 +989,11 @@
         "tools",
         "model context protocol",
         "cursor",
-        "codex"
+        "codex",
+        "connection",
+        "connect",
+        "server",
+        "client"
       ],
       "requires": [],
       "platforms": [
@@ -1059,7 +1083,9 @@
       ],
       "howTo": [
         "Open Settings → Passport",
-        "Click Export to download a signed ZIP"
+        "Click Export — Ditto packages your memories, subjects, and links",
+        "Download the signed ZIP when it's ready",
+        "Keep it as a backup, verify it, or import it into another account"
       ],
       "keywords": [
         "passport",
@@ -1091,7 +1117,9 @@
       ],
       "howTo": [
         "Open Settings → Personalize",
-        "Adjust theme, fonts, and density"
+        "Pick a theme (Light, Dark, or System)",
+        "Adjust fonts, text size, chat density, and accent color to taste",
+        "Tip: you can also just ask Ditto 'switch to dark mode' in chat"
       ],
       "keywords": [
         "personalize",
