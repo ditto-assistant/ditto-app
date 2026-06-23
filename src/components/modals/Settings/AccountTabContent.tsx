@@ -39,11 +39,15 @@ import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { userQueryKey, useUser } from "@/hooks/useUser"
 import { useUserAvatar } from "@/hooks/useUserAvatar"
+import { isNativeIOSPlatform } from "@/lib/platform"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
 const MAX_PROFILE_LINKS = 8
 const MAX_PROFILE_AVATAR_BYTES = 5 * 1024 * 1024
+const TERMS_OF_SERVICE_URL = "https://heyditto.ai/terms/"
+const APPLE_STANDARD_EULA_URL =
+  "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
 
 const emptyProfileLink = (): ProfileLink => ({ title: "", url: "" })
 
@@ -608,6 +612,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   const userAvatarSource = createMemo(() => user()?.avatarURL || authAvatar())
   const userAvatar = usePersistentAvatarSrc(userAvatarSource)
   const username = () => user()?.handle || user()?.username || ""
+  const showNativeIOSLegalLinks = isNativeIOSPlatform()
   const displayName = () => {
     const profile = user()
     if (profile?.firstName && profile.lastName) {
@@ -760,20 +765,46 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                 </Badge>
               </Show>
             </div>
-            <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-              <span>Version {AI_DATA_CONSENT_VERSION}</span>
-              <Show when={aiConsentAcceptedAt()}>
-                {(acceptedAt) => <span>Accepted {acceptedAt()}</span>}
-              </Show>
-              <a
-                href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
-                target="_blank"
-                rel="noopener noreferrer"
-                class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
-              >
-                Privacy Policy
-                <ExternalLink class="h-3 w-3" />
-              </a>
+            <div class="space-y-2 text-xs text-muted-foreground">
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <span>Version {AI_DATA_CONSENT_VERSION}</span>
+                <Show when={aiConsentAcceptedAt()}>
+                  {(acceptedAt) => <span>Accepted {acceptedAt()}</span>}
+                </Show>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Show when={showNativeIOSLegalLinks}>
+                  <>
+                    <a
+                      href={TERMS_OF_SERVICE_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                    >
+                      Terms of Service
+                      <ExternalLink class="h-3 w-3" />
+                    </a>
+                    <a
+                      href={APPLE_STANDARD_EULA_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                    >
+                      EULA
+                      <ExternalLink class="h-3 w-3" />
+                    </a>
+                  </>
+                </Show>
+                <a
+                  href={AI_DATA_CONSENT_PRIVACY_POLICY_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="inline-flex items-center gap-1 font-medium text-link hover:text-link/90"
+                >
+                  Privacy Policy
+                  <ExternalLink class="h-3 w-3" />
+                </a>
+              </div>
             </div>
           </div>
         </CardContent>
