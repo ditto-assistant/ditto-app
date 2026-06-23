@@ -2951,11 +2951,13 @@ export const ArtifactsWorkspace: Component<{
       case "bookmark":
         return { artifactType: "bookmark" }
       case "projects":
-        return {}
+        return { project: true }
     }
   }
   const artifactPageSize = () =>
-    filter() === "image_generation" || filter() === "audio"
+    filter() === "image_generation" ||
+    filter() === "audio" ||
+    filter() === "projects"
       ? 100
       : usesTreeView()
         ? 100

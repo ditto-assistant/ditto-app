@@ -117,6 +117,10 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
+  // When true, the server returns only artifacts that belong to a project
+  // (metadata.projectDir is set). Keeps the Projects view from downloading the
+  // entire artifact corpus and filtering client-side.
+  project?: boolean
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -141,6 +145,7 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.project) params.set("project", "true")
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
