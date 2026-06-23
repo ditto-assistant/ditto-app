@@ -121,6 +121,10 @@ export interface ListAgentArtifactsOptions {
   // (metadata.projectDir is set). Keeps the Projects view from downloading the
   // entire artifact corpus and filtering client-side.
   project?: boolean
+  // When set, returns only the files of a single project (exact match on
+  // metadata.projectDir). Used to lazily load one project's files on demand
+  // (preview / zip download) instead of up front.
+  projectDir?: string
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -146,10 +150,43 @@ export function listAgentArtifactsPage(
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
   if (options.project) params.set("project", "true")
+  if (options.projectDir) params.set("projectDir", options.projectDir)
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
     AgentArtifactListResultSchema
+  )
+}
+
+const projectsPath = (agentId: string) =>
+  `/api/v5/agents/${encodeURIComponent(normalizeAgentId(agentId))}/projects`
+
+export const AgentProjectSchema = z.object({
+  projectDir: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  projectType: z.string().optional().default("app"),
+  entrypoint: z.string().optional().default("index.html"),
+  repos: z.array(z.string()).optional().default([]),
+  serviceURL: z.string().optional().default(""),
+  fileCount: z.number().optional().default(0),
+  hasBackend: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+
+export type AgentProject = z.infer<typeof AgentProjectSchema>
+
+export const AgentProjectsResponseSchema = z.object({
+  projects: z.array(AgentProjectSchema).optional().default([]),
+})
+
+// listAgentProjectsPage returns one aggregated row per DittoCode project for the
+// agent, so the Projects view never has to page through every file artifact.
+export function listAgentProjectsPage(agentId: string) {
+  return fetchDittoAPIOrThrow(
+    () => projectsPath(agentId),
+    AgentProjectsResponseSchema
   )
 }
 

@@ -9,11 +9,13 @@ import {
 import type { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  type AgentProject,
   createAgentArtifact,
   type CreateAgentArtifactInput,
   deleteAgentArtifact,
   type ListAgentArtifactsOptions,
   listAgentArtifactsPage,
+  listAgentProjectsPage,
   readAgentArtifact,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
@@ -390,6 +392,56 @@ export function useAgentArtifactsInfinite(
         (!isAllAgents || currentAllAgentIds.length > 0),
       staleTime: 30 * 1000,
       refetchOnWindowFocus: false,
+    }
+  })
+}
+
+export type AgentProjectWithAgent = AgentProject & { agentId: string }
+
+/**
+ * Lists aggregated DittoCode projects (one row per project) for an agent, or
+ * across all agents. Unlike the artifacts infinite query, this issues at most
+ * one request per agent (projects are returned un-paginated and few in number),
+ * so the Projects view no longer pages through hundreds of file artifacts.
+ */
+export function useAgentProjects(
+  agentId: Accessor<string>,
+  options: {
+    enabled?: Accessor<boolean>
+    allAgentIds?: Accessor<readonly string[]>
+  } = {}
+) {
+  const { user: authUser } = useAuth()
+
+  return useQuery<AgentProjectWithAgent[], Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const userId = authUser()?.uid
+    const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
+    const allAgentIds = normalizeAllAgentIds(options.allAgentIds?.() ?? [])
+
+    return {
+      queryKey: [
+        "agent-projects",
+        normalized,
+        userId ?? "",
+        isAllAgents ? allAgentIds.join("|") : "",
+      ],
+      queryFn: async () => {
+        const withAgent = (agent: string) =>
+          listAgentProjectsPage(agent).then((result) =>
+            result.projects.map((project) => ({ ...project, agentId: agent }))
+          )
+        if (isAllAgents) {
+          const pages = await Promise.all(allAgentIds.map(withAgent))
+          return pages.flat()
+        }
+        return withAgent(normalized)
+      },
+      enabled:
+        !!userId &&
+        (options.enabled?.() ?? true) &&
+        (!isAllAgents || allAgentIds.length > 0),
+      staleTime: 30 * 1000,
     }
   })
 }

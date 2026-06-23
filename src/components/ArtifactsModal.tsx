@@ -67,6 +67,7 @@ import {
   type AgentArtifactListResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
+  listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
 import {
@@ -122,6 +123,7 @@ import {
   useAgentArtifactRead,
   useAgentArtifactShare,
   useAgentArtifactsInfinite,
+  useAgentProjects,
   useCreateAgentArtifact,
   useDeleteAgentArtifact,
   usePublishAgentArtifactShare,
@@ -2966,10 +2968,79 @@ export const ArtifactsWorkspace: Component<{
     artifactListAgentId,
     artifactListFilters,
     artifactPageSize,
-    { allAgentIds: allArtifactAgentIds }
+    {
+      allAgentIds: allArtifactAgentIds,
+      // The Projects view renders from the aggregated projectsQuery below, so we
+      // don't run the file-artifact infinite query for it. That's what used to
+      // page through every project file (per agent) and spam /artifacts.
+      enabled: () => filter() !== "projects",
+    }
   )
   const isAllConversationsList = () =>
     artifactListAgentId() === ALL_AGENT_ARTIFACTS_ID
+  // Aggregated projects (one row per project) for the Projects view — at most
+  // one request per agent instead of paging through hundreds of file artifacts.
+  const projectsQuery = useAgentProjects(artifactListAgentId, {
+    allAgentIds: allArtifactAgentIds,
+    enabled: () => filter() === "projects",
+  })
+  const projectGroups = createMemo<ProjectGroup[]>(() => {
+    if (projectsQuery.isPending) return []
+    const namespaceByAgent = isAllConversationsList()
+    return (projectsQuery.data ?? []).map((project) => {
+      const groupAgentId = namespaceByAgent
+        ? normalizeArtifactAgentId(project.agentId)
+        : undefined
+      return {
+        key: groupAgentId
+          ? scopedArtifactGroupKey(groupAgentId, project.projectDir)
+          : project.projectDir,
+        name: project.name || project.projectDir,
+        description: project.description,
+        entrypoint: project.entrypoint || "index.html",
+        projectType: project.projectType || "app",
+        repos: project.repos,
+        projectDir: project.projectDir,
+        agentId: groupAgentId,
+        folderKey: artifactFolderId(project.projectDir, groupAgentId),
+        fileCount: project.fileCount,
+        created: project.createdAt,
+        serviceUrl: project.serviceURL,
+        hasBackend: project.hasBackend,
+        // Loaded lazily on open; the grid never needs the file artifact itself.
+        entrypointArtifact: undefined,
+      }
+    })
+  })
+  // Loads a single project's file artifacts on demand (for preview / zip),
+  // paging through the projectDir filter so big code projects still work.
+  const loadProjectFiles = async (
+    project: ProjectGroup
+  ): Promise<AgentArtifact[]> => {
+    const targetAgentId =
+      normalizeArtifactAgentId(project.agentId) ||
+      normalizeArtifactAgentId(artifactListAgentId())
+    const files: AgentArtifact[] = []
+    let page = 1
+    // Hard cap so a pathological response can never loop here.
+    for (let safety = 0; safety < 100; safety++) {
+      const result = await listAgentArtifactsPage(targetAgentId, {
+        projectDir: project.projectDir,
+        page,
+        pageSize: 100,
+      })
+      files.push(...result.items)
+      const loaded = files.length
+      const hasMore =
+        result.items.length > 0 &&
+        (result.nextPage
+          ? result.nextPage > result.page
+          : loaded < result.total)
+      if (!hasMore) break
+      page = result.nextPage ?? page + 1
+    }
+    return files
+  }
   const loadedArtifacts = createMemo(() =>
     artifactsQuery.isPending
       ? []
@@ -5444,6 +5515,45 @@ ${instruction}`
               </div>
             </Show>
             <Switch>
+              <Match when={filter() === "projects"}>
+                <Switch>
+                  <Match when={projectsQuery.isLoading}>
+                    <ArtifactListSkeleton />
+                  </Match>
+                  <Match when={projectGroups().length === 0}>
+                    <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                      <Dynamic
+                        component={emptyListState().icon}
+                        class="h-10 w-10 text-muted-foreground/50"
+                      />
+                      <p class="mt-3 text-sm font-medium">
+                        {emptyListState().title}
+                      </p>
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {emptyListState().description}
+                      </p>
+                    </div>
+                  </Match>
+                  <Match when={true}>
+                    <ProjectCardList
+                      projects={projectGroups()}
+                      loadProjectFiles={loadProjectFiles}
+                      onSelectArtifact={(artifact) => {
+                        selectSavedItem({
+                          id: artifact.id,
+                          artifact,
+                          timestamp: timestampValue(
+                            artifact.updatedAt || artifact.createdAt
+                          ),
+                        })
+                      }}
+                      onDeleteProject={handleDeleteFolder}
+                      onRedeployProject={handleRedeployProject}
+                      onUnpublishProject={handleUnpublishProject}
+                    />
+                  </Match>
+                </Switch>
+              </Match>
               <Match when={listIsLoading()}>
                 <ArtifactListSkeleton />
               </Match>
@@ -5462,27 +5572,7 @@ ${instruction}`
                 </div>
               </Match>
               <Match when={true}>
-                <Show
-                  when={filter() !== "projects"}
-                  fallback={
-                    <ProjectCardList
-                      artifacts={loadedArtifacts()}
-                      namespaceByAgent={isAllConversationsList()}
-                      onSelectArtifact={(artifact) => {
-                        selectSavedItem({
-                          id: artifact.id,
-                          artifact,
-                          timestamp: timestampValue(
-                            artifact.updatedAt || artifact.createdAt
-                          ),
-                        })
-                      }}
-                      onDeleteProject={handleDeleteFolder}
-                      onRedeployProject={handleRedeployProject}
-                      onUnpublishProject={handleUnpublishProject}
-                    />
-                  }
-                >
+                <Show when={filter() !== "projects"}>
                   <Show
                     when={usesTreeView()}
                     fallback={
@@ -8416,42 +8506,73 @@ const ArtifactBody: Component<{
 // --- Project Cards ---
 
 function ProjectCardList(props: {
-  artifacts: AgentArtifact[]
+  projects: ProjectGroup[]
+  loadProjectFiles: (project: ProjectGroup) => Promise<AgentArtifact[]>
   namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
   onDeleteProject?: (target: ArtifactFolderTarget) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
-  const projects = createMemo(() =>
-    groupArtifactsByProject(props.artifacts, {
-      namespaceByAgent: props.namespaceByAgent,
-    })
-  )
+  const projects = createMemo(() => props.projects)
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
   const [redeploying, setRedeploying] = createSignal<string | null>(null)
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
   const [downloading, setDownloading] = createSignal<string | null>(null)
+  const [opening, setOpening] = createSignal<string | null>(null)
 
-  const handleDownloadZip = async (project: ProjectGroup) => {
-    const targetAgentId = project.agentId
-      ? normalizeArtifactAgentId(project.agentId)
-      : ""
-    const files = props.artifacts.filter((artifact) => {
-      if (!artifact.path.startsWith(project.projectDir + "/")) return false
-      return (
-        !targetAgentId ||
-        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+  // Opening a project preview needs its entrypoint file artifact, which the
+  // aggregated grid no longer has loaded — fetch the project's files on demand
+  // and hand the matching entrypoint to the viewer. Code projects (and anything
+  // without an entrypoint) fall back to the Docs folder view.
+  const openProject = async (project: ProjectGroup) => {
+    const openInDocs = () =>
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-artifact-filter", {
+          detail: { filter: "markdown", expandFolder: project.folderKey },
+        })
       )
-    })
-    if (files.length === 0) {
-      toast.error("No files found for this project")
+    if (project.projectType === "code") {
+      openInDocs()
       return
     }
+    setOpening(project.key)
+    try {
+      const files = await props.loadProjectFiles(project)
+      const entrypointPath = `${project.projectDir}/${project.entrypoint}`
+      const entrypoint =
+        files.find(
+          (file) =>
+            file.path === entrypointPath || file.path === `${entrypointPath}.md`
+        ) ??
+        files.find((file) => {
+          const name = file.path.split("/").pop()?.toLowerCase() || ""
+          return name === "readme.md" || name === "index.html.md"
+        })
+      if (entrypoint) {
+        props.onSelectArtifact(entrypoint)
+      } else {
+        openInDocs()
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to open project"
+      )
+    } finally {
+      setOpening(null)
+    }
+  }
+
+  const handleDownloadZip = async (project: ProjectGroup) => {
     setDownloading(project.key)
     try {
+      const files = await props.loadProjectFiles(project)
+      if (files.length === 0) {
+        toast.error("No files found for this project")
+        return
+      }
       const result = await downloadProjectAsZip({
         projectName: project.name,
         projectDir: project.projectDir,
@@ -8490,27 +8611,12 @@ function ProjectCardList(props: {
         <For each={projects()}>
           {(project) => (
             <div
-              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30"
+              class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 aria-busy:opacity-60"
               role="button"
               tabIndex={0}
+              aria-busy={opening() === project.key}
               onClick={() => {
-                if (
-                  project.projectType !== "code" &&
-                  project.entrypointArtifact
-                ) {
-                  props.onSelectArtifact(project.entrypointArtifact)
-                } else {
-                  // Code projects or projects without an entrypoint:
-                  // switch to Docs tab and expand the project folder
-                  window.dispatchEvent(
-                    new CustomEvent("ditto:set-artifact-filter", {
-                      detail: {
-                        filter: "markdown",
-                        expandFolder: project.folderKey,
-                      },
-                    })
-                  )
-                }
+                void openProject(project)
               }}
             >
               <div class="flex flex-1 flex-col gap-2 text-left">
