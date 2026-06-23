@@ -1,12 +1,12 @@
 import {
   Check,
+  ChevronDown,
   Copy,
   File,
   FileText,
   Globe,
   Link2,
   Lock,
-  MoreHorizontal,
   Trash2,
   UserPlus,
   Users,
@@ -21,6 +21,7 @@ import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -97,57 +98,60 @@ export function ArtifactMobileActionsMenu(
         <DropdownMenuTrigger
           as={Button}
           size="sm"
-          variant="ghost"
-          class={cn("h-8 w-8 shrink-0 px-0", props.class)}
+          variant="default"
+          class={cn("h-8 shrink-0 gap-1 px-3 text-xs", props.class)}
           disabled={props.busy}
-          aria-label="More actions"
+          aria-label="Actions"
         >
-          <MoreHorizontal class="h-4 w-4 text-primary" />
+          Actions
+          <ChevronDown class="h-4 w-4" />
         </DropdownMenuTrigger>
         <DropdownMenuContent class="w-56">
           <Show when={props.canPublish}>
-            <DropdownMenuLabel>Share</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={() => void publishAs("public")}>
-              <Globe class="h-4 w-4" />
-              Public
-              <Show when={isPublicMode(props)}>
-                <Check class="ml-auto h-4 w-4" />
-              </Show>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void publishAs("friends")}>
-              <Users class="h-4 w-4" />
-              All friends
-              <Show when={props.published && props.visibility === "friends"}>
-                <Check class="ml-auto h-4 w-4" />
-              </Show>
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void publishAs("shared")}>
-              <UserPlus class="h-4 w-4" />
-              Specific friends…
-              <Show when={props.published && props.visibility === "shared"}>
-                <Check class="ml-auto h-4 w-4" />
-              </Show>
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              class="text-amber-600 focus:text-amber-600 dark:text-amber-500 dark:focus:text-amber-500"
-              onSelect={() => {
-                if (props.published) void props.onUnpublish()
-              }}
-            >
-              <Lock class="h-4 w-4" />
-              Private
-              <Show when={!props.published}>
-                <Check class="ml-auto h-4 w-4" />
-              </Show>
-            </DropdownMenuItem>
-            <Show when={props.published && props.publicUrl}>
-              <DropdownMenuItem
-                onSelect={() => props.onCopyLink(props.publicUrl)}
-              >
-                <Link2 class="h-4 w-4" />
-                Copy link
+            <DropdownMenuGroup>
+              <DropdownMenuLabel>Share</DropdownMenuLabel>
+              <DropdownMenuItem onSelect={() => void publishAs("public")}>
+                <Globe class="h-4 w-4" />
+                Public
+                <Show when={isPublicMode(props)}>
+                  <Check class="ml-auto h-4 w-4" />
+                </Show>
               </DropdownMenuItem>
-            </Show>
+              <DropdownMenuItem onSelect={() => void publishAs("friends")}>
+                <Users class="h-4 w-4" />
+                All friends
+                <Show when={props.published && props.visibility === "friends"}>
+                  <Check class="ml-auto h-4 w-4" />
+                </Show>
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void publishAs("shared")}>
+                <UserPlus class="h-4 w-4" />
+                Specific friends…
+                <Show when={props.published && props.visibility === "shared"}>
+                  <Check class="ml-auto h-4 w-4" />
+                </Show>
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                class="text-amber-600 focus:text-amber-600 dark:text-amber-500 dark:focus:text-amber-500"
+                onSelect={() => {
+                  if (props.published) void props.onUnpublish()
+                }}
+              >
+                <Lock class="h-4 w-4" />
+                Private
+                <Show when={!props.published}>
+                  <Check class="ml-auto h-4 w-4" />
+                </Show>
+              </DropdownMenuItem>
+              <Show when={props.published && props.publicUrl}>
+                <DropdownMenuItem
+                  onSelect={() => props.onCopyLink(props.publicUrl)}
+                >
+                  <Link2 class="h-4 w-4" />
+                  Copy link
+                </DropdownMenuItem>
+              </Show>
+            </DropdownMenuGroup>
           </Show>
           <Show when={props.canCopyMarkdown || props.canDownload}>
             <Show when={props.canPublish}>
