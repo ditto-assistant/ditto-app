@@ -27,6 +27,7 @@ import { type AppResponse, fileToBase64 } from "@/api/appStore"
 import AppIcon from "@/components/apps/AppIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -1393,6 +1394,7 @@ const MyAppsSection: Component = () => {
                           </Button>
                         </div>
                       </div>
+                      <AppMetadataEditor app={app} />
                       <PublishSection
                         appId={app.appID}
                         appName={app.name || app.appID}
