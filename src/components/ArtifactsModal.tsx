@@ -4220,7 +4220,11 @@ export const ArtifactsWorkspace: Component<{
       filenameWithExtension(artifactDownloadName(artifact), "md")
     )
     if (!result.ok) {
-      toast.error("Failed to download Markdown")
+      toast.error(
+        result.reason === "unavailable"
+          ? "Update the app to download files"
+          : "Failed to download Markdown"
+      )
       return
     }
     track("artifacts", {
@@ -4241,7 +4245,11 @@ export const ArtifactsWorkspace: Component<{
         filenameWithExtension(artifactDownloadName(artifact), "pdf")
       )
       if (!result.ok) {
-        toast.error("Failed to download PDF")
+        toast.error(
+          result.reason === "unavailable"
+            ? "Update the app to download files"
+            : "Failed to download PDF"
+        )
         return
       }
       track("artifacts", {

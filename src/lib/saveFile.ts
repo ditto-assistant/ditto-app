@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core"
 import { isNativePlatform } from "@/lib/platform"
 
 /**
@@ -16,6 +17,13 @@ export type SaveBlobResult = {
   ok: boolean
   /** True when the native share sheet was used (vs. a browser download). */
   shared: boolean
+  /**
+   * "unavailable" when running natively but the Filesystem/Share plugins are
+   * not registered in the current app binary (it predates these plugins and
+   * needs a rebuild). "error" for any other failure. Lets the caller show a
+   * clearer "update the app" message instead of a generic failure.
+   */
+  reason?: "unavailable" | "error"
 }
 
 const downloadBlobInBrowser = (blob: Blob, filename: string) => {
@@ -57,20 +65,34 @@ export async function saveBlob(
     return { ok: true, shared: false }
   }
 
+  // The native save path needs the @capacitor/filesystem and @capacitor/share
+  // plugins, which are only registered once the native app is rebuilt
+  // (`cap sync`). A binary that predates these plugins runs the new web JS but
+  // has no native implementation, so calling the bridge throws "not
+  // implemented". Detect that up front and report it distinctly.
+  if (
+    !Capacitor.isPluginAvailable("Filesystem") ||
+    !Capacitor.isPluginAvailable("Share")
+  ) {
+    console.error(
+      "saveBlob: Filesystem/Share native plugin unavailable — the app needs a rebuild with `cap sync`"
+    )
+    return { ok: false, shared: false, reason: "unavailable" }
+  }
+
   try {
     const base64 = await blobToBase64(blob)
     const { Filesystem, Directory } = await import("@capacitor/filesystem")
-    await Filesystem.writeFile({
+    // writeFile returns the on-disk file:// URI directly — no separate getUri.
+    const { uri } = await Filesystem.writeFile({
       path: filename,
       data: base64,
       directory: Directory.Cache,
     })
-    const { uri } = await Filesystem.getUri({
-      path: filename,
-      directory: Directory.Cache,
-    })
     const { Share } = await import("@capacitor/share")
-    await Share.share({ title: filename, url: uri })
+    // Share a local file via `files` (file:// URIs), not `url` (which is for
+    // web links — passing a file path there fails to attach the file on iOS).
+    await Share.share({ title: filename, files: [uri] })
     return { ok: true, shared: true }
   } catch (error) {
     // A user dismissing the share sheet rejects with a benign "canceled"
@@ -79,6 +101,6 @@ export async function saveBlob(
       return { ok: true, shared: true }
     }
     console.error("Failed to save file on native platform:", error)
-    return { ok: false, shared: false }
+    return { ok: false, shared: false, reason: "error" }
   }
 }
