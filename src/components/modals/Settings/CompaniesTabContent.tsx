@@ -33,8 +33,12 @@ import {
   useRevokeCompanyInvite,
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
+import { useUser } from "@/hooks/useUser"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { getErrorMessage } from "@/types/errors"
 import UpgradeHandleSection from "./UpgradeHandleSection"
+
+const HERO_TIER = 3
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
 function CompanyPanel(props: { company: Company }) {
@@ -419,8 +423,17 @@ export default function CompaniesTabContent() {
   const createCompany = useCreateCompany()
   const [name, setName] = createSignal("")
   const [expandedId, setExpandedId] = createSignal("")
+  const user = useUser()
   const companyList = (): Company[] =>
     companies.isLoading ? [] : (companies.data?.companies ?? [])
+
+  // Create is Hero-gated and limited to one real company for now (the auto
+  // personal dev-org, kind='personal', doesn't count). Backend enforces; the FE
+  // mirrors it so we don't show a form that will just 402/409.
+  const isHero = () =>
+    !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
+  const hasCompany = () => companyList().some((c) => c.kind === "company")
+  const canCreate = () => isHero() && !hasCompany()
 
   const create = async () => {
     const n = name().trim()
@@ -447,21 +460,35 @@ export default function CompaniesTabContent() {
 
       <UpgradeHandleSection />
 
-      <div class="flex items-end gap-2">
-        <div class="flex-1 space-y-1">
-          <Label for="new-company">New company</Label>
-          <Input
-            id="new-company"
-            value={name()}
-            placeholder="Acme Inc"
-            onInput={(e) => setName(e.currentTarget.value)}
-          />
+      <Show
+        when={canCreate()}
+        fallback={
+          <p class="text-sm text-muted-foreground">
+            <Show
+              when={isHero()}
+              fallback={<>Creating a company is available on the Hero plan.</>}
+            >
+              You can have one company for now.
+            </Show>
+          </p>
+        }
+      >
+        <div class="flex items-end gap-2">
+          <div class="flex-1 space-y-1">
+            <Label for="new-company">New company</Label>
+            <Input
+              id="new-company"
+              value={name()}
+              placeholder="Acme Inc"
+              onInput={(e) => setName(e.currentTarget.value)}
+            />
+          </div>
+          <Button disabled={createCompany.isPending} onClick={create}>
+            <Plus size={16} class="mr-1" />
+            Create
+          </Button>
         </div>
-        <Button disabled={createCompany.isPending} onClick={create}>
-          <Plus size={16} class="mr-1" />
-          Create
-        </Button>
-      </div>
+      </Show>
 
       <Show
         when={!companies.isLoading}
