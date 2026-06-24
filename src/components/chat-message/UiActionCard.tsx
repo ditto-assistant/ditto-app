@@ -7,7 +7,7 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
-import { InlineSettingsActionModal } from "@/components/chat-message/InlineSettingsActionModal"
+import { InlineSettingsActionPanel } from "@/components/chat-message/InlineSettingsActionPanel"
 import { useUiActionExecutor } from "@/hooks/useUiActionExecutor"
 import {
   getUiActionDescription,
@@ -144,7 +144,7 @@ export const UiActionCard: Component<{ result: UiActionResult }> = (props) => {
         </For>
       </div>
 
-      <InlineSettingsActionModal
+      <InlineSettingsActionPanel
         action={inlineSettingsAction()}
         onClose={() => setInlineSettingsAction(null)}
       />

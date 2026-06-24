@@ -40,13 +40,13 @@ vi.mock("@/hooks/useUiActionExecutor", () => ({
   }),
 }))
 
-vi.mock("@/components/chat-message/InlineSettingsActionModal", () => ({
-  InlineSettingsActionModal: (props: {
+vi.mock("@/components/chat-message/InlineSettingsActionPanel", () => ({
+  InlineSettingsActionPanel: (props: {
     action: { target?: string } | null
   }) => (
     <>
       {props.action ? (
-        <div role="dialog">
+        <div aria-label="Inline settings controls">
           Inline settings panel: {props.action.target ?? "settings"}
         </div>
       ) : null}
@@ -244,7 +244,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     fireEvent.click(screen.getByRole("button", { name: /Adjust/i }))
 
     expect(mockExecuteUiAction).not.toHaveBeenCalled()
-    expect(screen.getByRole("dialog")).toHaveTextContent(
+    expect(screen.getByLabelText("Inline settings controls")).toHaveTextContent(
       "Inline settings panel: apps.github"
     )
   })

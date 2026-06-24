@@ -1,4 +1,4 @@
-import { ExternalLink, SlidersHorizontal } from "lucide-solid"
+import { ExternalLink, SlidersHorizontal, X } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -9,14 +9,6 @@ import {
   Suspense,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import {
   requestSettings,
   requestSettingsFocus,
@@ -35,7 +27,7 @@ const SettingsSurfaceContent = lazy(() =>
   }))
 )
 
-export const InlineSettingsActionModal: Component<{
+export const InlineSettingsActionPanel: Component<{
   action: UiAction | null
   onClose: () => void
 }> = (props) => {
@@ -51,12 +43,11 @@ export const InlineSettingsActionModal: Component<{
         if (!props.action || !focusTarget) return
 
         setSettingsSurfaceTab(focusTarget.tab)
-        if (!focusTarget.target) return
+        if (!focusTarget.target || typeof window === "undefined") return
 
         window.setTimeout(() => requestSettingsFocus(focusTarget.target), 0)
         window.setTimeout(() => requestSettingsFocus(focusTarget.target), 180)
-      },
-      { defer: true }
+      }
     )
   )
 
@@ -67,42 +58,43 @@ export const InlineSettingsActionModal: Component<{
     setSettingsSurfaceTab(focusTarget.tab)
     props.onClose()
     requestSettings()
-    if (focusTarget.target) {
+    if (focusTarget.target && typeof window !== "undefined") {
       window.setTimeout(() => requestSettingsFocus(focusTarget.target), 0)
     }
   }
 
   return (
-    <Dialog
-      open={Boolean(props.action && target())}
-      onOpenChange={(open) => {
-        if (!open) props.onClose()
-      }}
-    >
-      <DialogContent
-        class="flex h-[min(78vh,46rem)] max-w-[min(58rem,calc(100vw-2rem))] grid-rows-none flex-col gap-0 overflow-hidden rounded-xl border-border/70 bg-background/95 p-0 shadow-2xl backdrop-blur-xl"
-        hideCloseButton={false}
+    <Show when={props.action && target()}>
+      <section
+        class="mt-3 overflow-hidden rounded-lg border border-border/70 bg-background/75 text-left shadow-xs"
+        aria-label="Inline settings controls"
       >
         <Show when={props.action}>
           {(action) => (
             <>
-              <DialogHeader class="border-b border-border/70 px-4 py-3 text-left">
-                <div class="flex items-start gap-3 pr-8">
-                  <div class="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/45 text-muted-foreground">
-                    <SlidersHorizontal size={16} />
-                  </div>
-                  <div class="min-w-0">
-                    <DialogTitle class="text-base font-semibold leading-6 text-foreground">
-                      {getUiActionLabel(action())}
-                    </DialogTitle>
-                    <DialogDescription class="mt-1 text-sm leading-5 text-muted-foreground">
-                      {getUiActionDescription(action())}
-                    </DialogDescription>
-                  </div>
+              <div class="flex items-start gap-3 border-b border-border/70 px-3 py-3">
+                <div class="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md border border-border/70 bg-muted/45 text-muted-foreground">
+                  <SlidersHorizontal size={15} />
                 </div>
-              </DialogHeader>
+                <div class="min-w-0 flex-1">
+                  <div class="text-sm font-semibold leading-5 text-foreground">
+                    {getUiActionLabel(action())}
+                  </div>
+                  <p class="mt-0.5 text-xs leading-5 text-muted-foreground">
+                    {getUiActionDescription(action())}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={props.onClose}
+                  aria-label="Close inline settings controls"
+                >
+                  <X size={15} />
+                </button>
+              </div>
 
-              <div class="min-h-0 flex-1 overflow-hidden">
+              <div class="h-[min(34rem,64vh)] min-h-[20rem] overflow-hidden">
                 <Suspense
                   fallback={
                     <div class="flex h-full items-center justify-center text-sm text-muted-foreground">
@@ -114,7 +106,7 @@ export const InlineSettingsActionModal: Component<{
                 </Suspense>
               </div>
 
-              <DialogFooter class="border-t border-border/70 px-4 py-3">
+              <div class="flex justify-end border-t border-border/70 px-3 py-2">
                 <Button
                   type="button"
                   variant="ghost"
@@ -125,11 +117,11 @@ export const InlineSettingsActionModal: Component<{
                   <ExternalLink size={14} />
                   Full settings
                 </Button>
-              </DialogFooter>
+              </div>
             </>
           )}
         </Show>
-      </DialogContent>
-    </Dialog>
+      </section>
+    </Show>
   )
 }

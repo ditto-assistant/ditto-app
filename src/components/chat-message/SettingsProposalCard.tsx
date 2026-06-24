@@ -7,7 +7,7 @@ import {
   UserPreferencesUpdateSchema,
 } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
-import { InlineSettingsActionModal } from "@/components/chat-message/InlineSettingsActionModal"
+import { InlineSettingsActionPanel } from "@/components/chat-message/InlineSettingsActionPanel"
 import { Button } from "@/components/ui/button"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import {
@@ -269,7 +269,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         </Show>
       </div>
 
-      <InlineSettingsActionModal
+      <InlineSettingsActionPanel
         action={inlineSettingsAction()}
         onClose={() => setInlineSettingsAction(null)}
       />
