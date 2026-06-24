@@ -7,7 +7,7 @@ import {
   Sun,
   Type,
 } from "lucide-solid"
-import { Component, For, JSX, Show } from "solid-js"
+import { Component, createEffect, createSignal, For, JSX, Show } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
@@ -256,14 +256,26 @@ function isPresetAccentHue(hue: number | null): boolean {
   return accentPresets.some((preset) => preset.hue === hue)
 }
 
+type AccentPresetSelection = number | null | undefined
+
+function accentPresetSelectionForHue(
+  hue: number | null
+): AccentPresetSelection {
+  return isPresetAccentHue(hue) ? hue : undefined
+}
+
 function AccentPicker(props: {
   hue: number | null
   onChange: (hue: number | null) => void
 }) {
-  const customAccent = () =>
-    props.hue !== null && !isPresetAccentHue(props.hue)
-      ? { hue: props.hue }
-      : null
+  const [selectedPresetHue, setSelectedPresetHue] =
+    createSignal<AccentPresetSelection>(accentPresetSelectionForHue(props.hue))
+  const [hasUserChangedAccent, setHasUserChangedAccent] = createSignal(false)
+
+  createEffect(() => {
+    if (hasUserChangedAccent()) return
+    setSelectedPresetHue(accentPresetSelectionForHue(props.hue))
+  })
 
   return (
     <div class="flex flex-col gap-3">
@@ -274,7 +286,7 @@ function AccentPicker(props: {
       >
         <For each={accentPresets}>
           {(preset) => {
-            const isSelected = () => props.hue === preset.hue
+            const isSelected = () => selectedPresetHue() === preset.hue
             return (
               <button
                 type="button"
@@ -291,27 +303,15 @@ function AccentPicker(props: {
                 style={{
                   background: accentSwatchBackground(preset.hue),
                 }}
-                onClick={() => props.onChange(preset.hue)}
+                onClick={() => {
+                  setHasUserChangedAccent(true)
+                  setSelectedPresetHue(preset.hue)
+                  props.onChange(preset.hue)
+                }}
               />
             )
           }}
         </For>
-        <Show when={customAccent()}>
-          {(custom) => (
-            <button
-              type="button"
-              role="radio"
-              aria-checked="true"
-              aria-label="Custom"
-              title="Custom"
-              class="h-8 w-8 scale-110 rounded-full border border-foreground ring-2 ring-foreground/40 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              style={{
-                background: accentSwatchBackground(custom().hue),
-              }}
-              onClick={() => props.onChange(custom().hue)}
-            />
-          )}
-        </Show>
       </div>
       <label class="flex items-center gap-3 text-xs text-muted-foreground">
         <span class="shrink-0">Fine-tune</span>
@@ -327,7 +327,11 @@ function AccentPicker(props: {
             background:
               "linear-gradient(to right, oklch(62% 0.15 0), oklch(62% 0.15 60), oklch(62% 0.15 120), oklch(62% 0.15 180), oklch(62% 0.15 240), oklch(62% 0.15 300), oklch(62% 0.15 360))",
           }}
-          onInput={(e) => props.onChange(Number(e.currentTarget.value))}
+          onInput={(e) => {
+            setHasUserChangedAccent(true)
+            setSelectedPresetHue(undefined)
+            props.onChange(Number(e.currentTarget.value))
+          }}
         />
       </label>
     </div>

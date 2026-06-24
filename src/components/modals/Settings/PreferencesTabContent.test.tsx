@@ -59,7 +59,7 @@ describe("PreferencesTabContent", () => {
     cleanup()
   })
 
-  it("keeps the default accent swatch fixed and shows custom slider hues separately", () => {
+  it("keeps preset swatches fixed and clears swatch selection after slider input", () => {
     render(() => <PreferencesTabContent />)
 
     const accentChoices = within(
@@ -71,19 +71,30 @@ describe("PreferencesTabContent", () => {
     expect(defaultSwatch).toHaveAttribute("aria-checked", "true")
     expect(defaultSwatch.getAttribute("style")).toContain("75")
     expect(accentChoices.queryByRole("radio", { name: "Custom" })).toBeNull()
+    const amberSwatch = accentChoices.getByRole("radio", { name: "Amber" })
 
     fireEvent.input(screen.getByLabelText("Accent hue"), {
-      target: { value: "137" },
+      target: { value: "60" },
     })
 
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({
-      accent: { hue: 137 },
+      accent: { hue: 60 },
     })
     expect(defaultSwatch).toHaveAttribute("aria-checked", "false")
     expect(defaultSwatch.getAttribute("style")).toContain("75")
+    expect(amberSwatch).toHaveAttribute("aria-checked", "false")
+    expect(accentChoices.queryByRole("radio", { name: "Custom" })).toBeNull()
 
-    const customSwatch = accentChoices.getByRole("radio", { name: "Custom" })
-    expect(customSwatch).toHaveAttribute("aria-checked", "true")
-    expect(customSwatch.getAttribute("style")).toContain("137")
+    fireEvent.click(amberSwatch)
+    expect(mocks.setAppearance).toHaveBeenLastCalledWith({
+      accent: { hue: 60 },
+    })
+    expect(amberSwatch).toHaveAttribute("aria-checked", "true")
+
+    fireEvent.input(screen.getByLabelText("Accent hue"), {
+      target: { value: "60" },
+    })
+
+    expect(amberSwatch).toHaveAttribute("aria-checked", "false")
   })
 })
