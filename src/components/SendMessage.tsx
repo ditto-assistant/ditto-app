@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { activeGraphKgID } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
   AudioLines,
@@ -1146,6 +1147,7 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
+          kgID: activeGraphKgID(),
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },

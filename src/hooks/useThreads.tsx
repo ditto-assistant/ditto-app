@@ -17,6 +17,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
+import { activeGraphKgID } from "@/hooks/useActiveGraph"
 
 type SessionList = z.infer<typeof SessionListSchema>
 
@@ -56,8 +57,11 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
 
   const sessionsQuery = useDittoQuery({
-    queryKey: "sessions",
-    url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
+    // Active graph is part of the key so switching graphs swaps the thread list.
+    queryKey: ["sessions", activeGraphKgID()],
+    url: (userId) =>
+      `/api/v3/users/${userId}/sessions?status=active&limit=50` +
+      (activeGraphKgID() ? `&kg=${encodeURIComponent(activeGraphKgID())}` : ""),
     schema: SessionListSchema,
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
