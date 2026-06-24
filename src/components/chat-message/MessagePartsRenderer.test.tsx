@@ -40,6 +40,20 @@ vi.mock("@/hooks/useUiActionExecutor", () => ({
   }),
 }))
 
+vi.mock("@/components/chat-message/InlineSettingsActionModal", () => ({
+  InlineSettingsActionModal: (props: {
+    action: { target?: string } | null
+  }) => (
+    <>
+      {props.action ? (
+        <div role="dialog">
+          Inline settings panel: {props.action.target ?? "settings"}
+        </div>
+      ) : null}
+    </>
+  ),
+}))
+
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({
     isLoading: vi.fn(() => false),
@@ -190,7 +204,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("1 action")).toBeInTheDocument()
   })
 
-  it("renders UI action results directly and executes the selected action", () => {
+  it("renders UI action results directly and opens settings controls inline", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -227,12 +241,12 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Open settings")).toBeInTheDocument()
     expect(screen.getByText("Open GitHub")).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: /Open/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Adjust/i }))
 
-    expect(mockExecuteUiAction).toHaveBeenCalledWith({
-      type: "open_setting",
-      target: "apps.github",
-    })
+    expect(mockExecuteUiAction).not.toHaveBeenCalled()
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      "Inline settings panel: apps.github"
+    )
   })
 })
 

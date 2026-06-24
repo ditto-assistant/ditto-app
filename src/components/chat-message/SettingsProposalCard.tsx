@@ -7,13 +7,14 @@ import {
   UserPreferencesUpdateSchema,
 } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
+import { InlineSettingsActionModal } from "@/components/chat-message/InlineSettingsActionModal"
 import { Button } from "@/components/ui/button"
-import { useUiActionExecutor } from "@/hooks/useUiActionExecutor"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import {
   getSettingsFocusTargetForPreferencesPatch,
   getSettingsFocusTargetLabel,
 } from "@/lib/settingsTargets"
+import type { UiAction } from "@/lib/uiActions"
 
 const SettingChangeSchema = z.object({
   key: z.string(),
@@ -111,14 +112,14 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const userQuery = useUser()
   const mutation = useUserPreferences()
   const appearance = useAppearance()
-  const uiActions = useUiActionExecutor()
   const patch = () => props.proposal.patch
 
   // Local override for transient states the live cache can't express.
   const [local, setLocal] = createSignal<
     "idle" | "applying" | "cancelled" | "error"
   >("idle")
-  const [openingSettings, setOpeningSettings] = createSignal(false)
+  const [inlineSettingsAction, setInlineSettingsAction] =
+    createSignal<UiAction | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const liveSatisfied = createMemo(() => {
@@ -167,15 +168,10 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
     return target ? getSettingsFocusTargetLabel(target) : "Settings"
   })
 
-  const openInSettings = async () => {
+  const openInlineSettings = () => {
     const target = settingsTarget()
     if (!target) return
-    setOpeningSettings(true)
-    try {
-      await uiActions.executeUiAction({ type: "open_setting", target })
-    } finally {
-      setOpeningSettings(false)
-    }
+    setInlineSettingsAction({ type: "open_setting", target })
   }
 
   return (
@@ -237,16 +233,10 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
           <Button
             size="sm"
             variant="ghost"
-            onClick={openInSettings}
-            disabled={openingSettings()}
-            title={`Open ${settingsTargetLabel()} in Settings`}
+            onClick={openInlineSettings}
+            title={`Adjust ${settingsTargetLabel()} here`}
           >
-            <Show
-              when={!openingSettings()}
-              fallback={<Loader2 size={14} class="animate-spin" />}
-            >
-              Open in Settings
-            </Show>
+            Adjust here
           </Button>
         </Show>
         <Show when={status() === "applying"}>
@@ -278,6 +268,11 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
           </div>
         </Show>
       </div>
+
+      <InlineSettingsActionModal
+        action={inlineSettingsAction()}
+        onClose={() => setInlineSettingsAction(null)}
+      />
     </div>
   )
 }

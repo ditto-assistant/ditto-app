@@ -2,6 +2,7 @@ import { z } from "zod"
 import { UserPreferencesUpdateSchema } from "@/api/userPreferences"
 import {
   getSettingsFocusTargetLabel,
+  getSettingsTabForFocusTarget,
   SettingsFocusTargetSchema,
 } from "@/lib/settingsTargets"
 
@@ -93,6 +94,11 @@ export type UiActionResult = Omit<
   "action" | "actions"
 > & {
   actions: UiAction[]
+}
+export type UiSettingsTab = z.infer<typeof UiSettingsTabSchema>
+export type InlineSettingsActionTarget = {
+  tab: UiSettingsTab
+  target?: z.infer<typeof SettingsFocusTargetSchema>
 }
 
 const surfaceLabels: Record<z.infer<typeof UiSurfaceSchema>, string> = {
@@ -186,10 +192,13 @@ export function getUiActionDescription(action: UiAction): string {
 
   switch (action.type) {
     case "open_surface":
-    case "open_settings_tab":
+      if (action.surface === "settings") {
+        return "Open the relevant settings controls here."
+      }
       return "Move the workspace to this view."
+    case "open_settings_tab":
     case "open_setting":
-      return "Open Settings to this control."
+      return "Open the relevant settings controls here."
     case "open_memories_tab":
     case "open_files":
       return "Move the workspace to this view."
@@ -200,4 +209,38 @@ export function getUiActionDescription(action: UiAction): string {
 
 export function isPreferenceUiAction(action: UiAction): boolean {
   return action.type === "apply_preferences"
+}
+
+export function getInlineSettingsActionTarget(
+  action: UiAction
+): InlineSettingsActionTarget | null {
+  switch (action.type) {
+    case "open_setting":
+      return {
+        tab: getSettingsTabForFocusTarget(action.target),
+        target: action.target,
+      }
+    case "open_settings_tab":
+      return {
+        tab: action.tab,
+        target: action.target,
+      }
+    case "open_surface":
+      if (action.surface !== "settings") return null
+      if (action.settingsTarget) {
+        return {
+          tab: getSettingsTabForFocusTarget(action.settingsTarget),
+          target: action.settingsTarget,
+        }
+      }
+      return {
+        tab: action.settingsTab ?? "general",
+      }
+    default:
+      return null
+  }
+}
+
+export function isInlineSettingsUiAction(action: UiAction): boolean {
+  return getInlineSettingsActionTarget(action) !== null
 }

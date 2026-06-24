@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { getUiActionLabel, parseUiActionResult } from "./uiActions"
+import {
+  getInlineSettingsActionTarget,
+  getUiActionDescription,
+  getUiActionLabel,
+  parseUiActionResult,
+} from "./uiActions"
 
 describe("ui action parsing", () => {
   it("parses a single UI action", () => {
@@ -54,6 +59,45 @@ describe("ui action parsing", () => {
     expect(result?.actions[0] && getUiActionLabel(result.actions[0])).toBe(
       "Open GitHub"
     )
+    expect(
+      result?.actions[0] && getUiActionDescription(result.actions[0])
+    ).toBe("Open the relevant settings controls here.")
+    expect(
+      result?.actions[0] && getInlineSettingsActionTarget(result.actions[0])
+    ).toEqual({
+      tab: "apps",
+      target: "apps.github",
+    })
+  })
+
+  it("detects settings actions that can open inline controls", () => {
+    expect(
+      getInlineSettingsActionTarget({
+        type: "open_surface",
+        surface: "settings",
+        settingsTarget: "preferences.accent",
+      })
+    ).toEqual({
+      tab: "preferences",
+      target: "preferences.accent",
+    })
+
+    expect(
+      getInlineSettingsActionTarget({
+        type: "open_settings_tab",
+        tab: "voice",
+      })
+    ).toEqual({
+      tab: "voice",
+      target: undefined,
+    })
+
+    expect(
+      getInlineSettingsActionTarget({
+        type: "open_surface",
+        surface: "files",
+      })
+    ).toBeNull()
   })
 
   it("rejects unknown or empty actions", () => {

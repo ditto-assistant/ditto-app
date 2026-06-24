@@ -7,10 +7,12 @@ import {
 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
+import { InlineSettingsActionModal } from "@/components/chat-message/InlineSettingsActionModal"
 import { useUiActionExecutor } from "@/hooks/useUiActionExecutor"
 import {
   getUiActionDescription,
   getUiActionLabel,
+  isInlineSettingsUiAction,
   isPreferenceUiAction,
 } from "@/lib/uiActions"
 import type { UiAction, UiActionResult } from "@/lib/uiActions"
@@ -27,10 +29,17 @@ export const UiActionCard: Component<{ result: UiActionResult }> = (props) => {
   const [errorMessages, setErrorMessages] = createSignal<
     Record<string, string>
   >({})
+  const [inlineSettingsAction, setInlineSettingsAction] =
+    createSignal<UiAction | null>(null)
 
   const getStatus = (key: string) => statuses()[key] ?? "idle"
 
   const runAction = async (action: UiAction, key: string) => {
+    if (isInlineSettingsUiAction(action)) {
+      setInlineSettingsAction(action)
+      return
+    }
+
     setStatuses((current) => ({ ...current, [key]: "running" }))
     setErrorMessages((current) => ({ ...current, [key]: "" }))
 
@@ -73,6 +82,7 @@ export const UiActionCard: Component<{ result: UiActionResult }> = (props) => {
             const key = () => actionKey(action, index())
             const status = () => getStatus(key())
             const preferenceAction = () => isPreferenceUiAction(action)
+            const inlineSettingsAction = () => isInlineSettingsUiAction(action)
 
             return (
               <div class="flex flex-wrap items-center gap-2 rounded-md border border-border/60 bg-muted/25 px-2.5 py-2">
@@ -111,7 +121,11 @@ export const UiActionCard: Component<{ result: UiActionResult }> = (props) => {
                             <Show when={!preferenceAction()}>
                               <ArrowRight size={14} />
                             </Show>
-                            {preferenceAction() ? "Apply" : "Open"}
+                            {preferenceAction()
+                              ? "Apply"
+                              : inlineSettingsAction()
+                                ? "Adjust"
+                                : "Open"}
                           </>
                         }
                       >
@@ -129,6 +143,11 @@ export const UiActionCard: Component<{ result: UiActionResult }> = (props) => {
           }}
         </For>
       </div>
+
+      <InlineSettingsActionModal
+        action={inlineSettingsAction()}
+        onClose={() => setInlineSettingsAction(null)}
+      />
     </div>
   )
 }
