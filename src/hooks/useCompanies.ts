@@ -17,6 +17,7 @@ import {
   revokeCompanyInvite,
   updateCompanyMember,
   updateCompanySlug,
+  upgradeHandleToCompany,
 } from "@/api/companies"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -84,6 +85,25 @@ export function useCreateCompany() {
       return r.ok
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+  }))
+}
+
+export function useUpgradeHandleToCompany() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      newHandle: string
+      kgOption: "adopt" | "empty"
+    }) => {
+      const r = await upgradeHandleToCompany(input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      // The user's handle changed and a new company exists — refresh both.
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["user"] })
+    },
   }))
 }
 

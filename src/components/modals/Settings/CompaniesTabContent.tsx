@@ -33,6 +33,7 @@ import {
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
 import { getErrorMessage } from "@/types/errors"
+import UpgradeHandleSection from "./UpgradeHandleSection"
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
 function CompanyPanel(props: { company: Company }) {
@@ -391,6 +392,8 @@ export default function CompaniesTabContent() {
           your whole team at once.
         </p>
       </div>
+
+      <UpgradeHandleSection />
 
       <div class="flex items-end gap-2">
         <div class="flex-1 space-y-1">
