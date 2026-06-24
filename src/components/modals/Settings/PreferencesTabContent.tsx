@@ -233,6 +233,8 @@ function ThemeGrid(props: {
   )
 }
 
+const DEFAULT_ACCENT_HUE = 75
+
 // Curated accent hues (oklch hue angles). `null` = the theme's default brass.
 const accentPresets: { label: string; hue: number | null }[] = [
   { label: "Default", hue: null },
@@ -246,10 +248,23 @@ const accentPresets: { label: string; hue: number | null }[] = [
   { label: "Green", hue: 150 },
 ]
 
+function accentSwatchBackground(hue: number | null): string {
+  return `oklch(62% 0.15 ${hue ?? DEFAULT_ACCENT_HUE})`
+}
+
+function isPresetAccentHue(hue: number | null): boolean {
+  return accentPresets.some((preset) => preset.hue === hue)
+}
+
 function AccentPicker(props: {
   hue: number | null
   onChange: (hue: number | null) => void
 }) {
+  const customAccent = () =>
+    props.hue !== null && !isPresetAccentHue(props.hue)
+      ? { hue: props.hue }
+      : null
+
   return (
     <div class="flex flex-col gap-3">
       <div
@@ -274,16 +289,29 @@ function AccentPicker(props: {
                     : "border-black/10 hover:scale-105"
                 )}
                 style={{
-                  background:
-                    preset.hue === null
-                      ? "var(--primary)"
-                      : `oklch(62% 0.15 ${preset.hue})`,
+                  background: accentSwatchBackground(preset.hue),
                 }}
                 onClick={() => props.onChange(preset.hue)}
               />
             )
           }}
         </For>
+        <Show when={customAccent()}>
+          {(custom) => (
+            <button
+              type="button"
+              role="radio"
+              aria-checked="true"
+              aria-label="Custom"
+              title="Custom"
+              class="h-8 w-8 scale-110 rounded-full border border-foreground ring-2 ring-foreground/40 transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              style={{
+                background: accentSwatchBackground(custom().hue),
+              }}
+              onClick={() => props.onChange(custom().hue)}
+            />
+          )}
+        </Show>
       </div>
       <label class="flex items-center gap-3 text-xs text-muted-foreground">
         <span class="shrink-0">Fine-tune</span>
@@ -292,7 +320,7 @@ function AccentPicker(props: {
           min="0"
           max="360"
           step="1"
-          value={props.hue ?? 75}
+          value={props.hue ?? DEFAULT_ACCENT_HUE}
           aria-label="Accent hue"
           class="h-2 w-full cursor-pointer appearance-none rounded-full"
           style={{
