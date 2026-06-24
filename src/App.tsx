@@ -14,6 +14,7 @@ import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
 import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
   evaluateIOSKeyboardState,
   getEditableElement,
@@ -93,7 +94,7 @@ function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
   if (theme === "light" || theme === "dark") {
-    localStorage.setItem("ditto-ui-theme", theme)
+    writeStoredAppearance({ ...DEFAULT_APPEARANCE, theme })
   }
 }
 
