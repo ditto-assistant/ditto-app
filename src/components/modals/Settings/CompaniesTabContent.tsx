@@ -1,4 +1,13 @@
-import { ChevronDown, ChevronRight, Copy, Plus, Trash2 } from "lucide-solid"
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type {
@@ -21,6 +30,7 @@ import {
   useDeleteCompanyDomain,
   useRemoveCompanyMember,
   useRevokeCompanyInvite,
+  useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
 import { getErrorMessage } from "@/types/errors"
 
@@ -35,10 +45,33 @@ function CompanyPanel(props: { company: Company }) {
   const revokeInvite = useRevokeCompanyInvite(companyId)
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
+  const updateSlug = useUpdateCompanySlug(companyId)
 
   const [email, setEmail] = createSignal("")
   const [role, setRole] = createSignal("member")
   const [domain, setDomain] = createSignal("")
+  // Inline handle editor.
+  const [editingHandle, setEditingHandle] = createSignal(false)
+  const [handleDraft, setHandleDraft] = createSignal("")
+
+  const beginEditHandle = () => {
+    setHandleDraft(props.company.slug)
+    setEditingHandle(true)
+  }
+  const saveHandle = async () => {
+    const next = handleDraft().trim().replace(/^@/, "")
+    if (!next || next === props.company.slug) {
+      setEditingHandle(false)
+      return
+    }
+    try {
+      await updateSlug.mutateAsync(next)
+      setEditingHandle(false)
+      toast.success(`Handle is now @${next}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
   // The accept link from the most recent invite (shown once, copyable — email
   // delivery isn't wired yet, so the admin sends it manually).
   const [lastInviteURL, setLastInviteURL] = createSignal("")
@@ -87,6 +120,67 @@ function CompanyPanel(props: { company: Company }) {
 
   return (
     <div class="space-y-4 border-t border-border/60 pt-3">
+      {/* Editable handle */}
+      <div>
+        <Label>Handle</Label>
+        <Show
+          when={editingHandle()}
+          fallback={
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-muted-foreground">
+                @{props.company.slug}
+              </span>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2"
+                onClick={beginEditHandle}
+                aria-label="Edit company handle"
+              >
+                <Pencil size={14} />
+              </Button>
+            </div>
+          }
+        >
+          <div class="flex items-center gap-2">
+            <span class="text-sm text-muted-foreground">@</span>
+            <Input
+              class="h-8 max-w-[16rem]"
+              value={handleDraft()}
+              autofocus
+              onInput={(e) => setHandleDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveHandle()
+                if (e.key === "Escape" && !updateSlug.isPending)
+                  setEditingHandle(false)
+              }}
+            />
+            <Button
+              size="sm"
+              class="h-8 px-2"
+              disabled={updateSlug.isPending}
+              onClick={saveHandle}
+              aria-label="Save handle"
+            >
+              <Check size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 px-2"
+              disabled={updateSlug.isPending}
+              onClick={() => setEditingHandle(false)}
+              aria-label="Cancel"
+            >
+              <X size={14} />
+            </Button>
+          </div>
+        </Show>
+        <p class="text-xs text-muted-foreground">
+          Your company's public handle. Lowercase letters, numbers, and hyphens.
+        </p>
+      </div>
+
       {/* Members */}
       <div class="space-y-2">
         <h4 class="text-sm font-medium">Members</h4>

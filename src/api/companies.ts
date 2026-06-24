@@ -62,6 +62,16 @@ export function createCompany(input: { name: string; slug?: string }) {
   })
 }
 
+// updateCompanySlug renames the company handle (the @slug). 409 if taken, 422 if
+// the handle is empty/invalid after normalization.
+export function updateCompanySlug(companyId: string, slug: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/slug`,
+    CompanySchema,
+    { method: "PATCH", body: { slug } }
+  )
+}
+
 // addCompanyMember returns 200 (existing user added → member view) or 202 (email
 // invite → invite view with acceptURL). We validate leniently and surface
 // acceptURL/status when present so the UI can show a copyable invite link.
