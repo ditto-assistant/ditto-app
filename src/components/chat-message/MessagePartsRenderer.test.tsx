@@ -190,7 +190,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("1 action")).toBeInTheDocument()
   })
 
-  it("opens UI action results by default and executes the selected action", () => {
+  it("renders UI action results directly and executes the selected action", () => {
     const parts: ContentV2[] = [
       {
         type: "tool_call",
@@ -221,8 +221,9 @@ describe("MessagePartsRenderer activity grouping", () => {
 
     render(() => <MessagePartsRenderer parts={parts} keyPrefix="ui-action" />)
 
-    const activityToggle = screen.getByRole("button", { name: /Worked/i })
-    expect(activityToggle).toHaveAttribute("aria-expanded", "true")
+    expect(
+      screen.queryByRole("button", { name: /Worked/i })
+    ).not.toBeInTheDocument()
     expect(screen.getByText("Open settings")).toBeInTheDocument()
     expect(screen.getByText("Open GitHub")).toBeInTheDocument()
 

@@ -360,6 +360,13 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
+const ACTION_CARD_RESULT_KINDS = new Set([
+  "job_approval_proposal",
+  "workflow_approval_proposal",
+  "settings_proposal",
+  "ui_action",
+])
+
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
   isNativePlatform() &&
   getPlatformInfo().isAndroid &&
@@ -411,6 +418,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return Array.isArray(memories) ? memories.length : 0
   }
 
+  const isActionCardResult = (part: ContentV2) => {
+    if (part.type !== "tool_result") return false
+    const kind = parseRecord(part.toolCallResponse?.output)?.kind
+    return typeof kind === "string" && ACTION_CARD_RESULT_KINDS.has(kind)
+  }
+
+  const actionCardToolResultIds = createMemo(() => {
+    const ids = new Set<string>()
+    for (const part of nonImageParts()) {
+      if (isActionCardResult(part) && part.toolCallResponse?.id) {
+        ids.add(part.toolCallResponse.id)
+      }
+    }
+    return ids
+  })
+
   const displayItems = createMemo<DisplayItem[]>(() => {
     const items: DisplayItem[] = []
     let activityParts: ActivityPartItem[] = []
@@ -426,6 +449,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     nonImageParts().forEach((part, index) => {
+      if (
+        part.type === "tool_call" &&
+        part.toolCall?.id &&
+        actionCardToolResultIds().has(part.toolCall.id)
+      ) {
+        return
+      }
+
+      if (isActionCardResult(part)) {
+        flushActivity()
+        items.push({ type: "part", part, index })
+        return
+      }
+
       if (isActivityPart(part)) {
         activityParts.push({ part, index })
         return
@@ -1598,23 +1635,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
-    // A proposal that needs the user's Apply/Approve/Open click defaults its
-    // activity group open. Otherwise the card is buried in a collapsed
-    // "Worked" row and acting on it costs an extra expand click.
-    const hasApprovalProposal = createMemo(() =>
-      groupProps.items.some((item) => {
-        if (item.part.type !== "tool_result") return false
-        const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
-        return (
-          kind === "job_approval_proposal" ||
-          kind === "workflow_approval_proposal" ||
-          kind === "settings_proposal" ||
-          kind === "ui_action"
-        )
-      })
-    )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? hasApprovalProposal()
+      collapsedStates()[groupProps.groupKey] ?? false
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
