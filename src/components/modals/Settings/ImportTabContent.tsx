@@ -339,7 +339,7 @@ export default function ImportTabContent() {
         </div>
       </header>
 
-      <Card>
+      <Card data-settings-focus="import.memory" tabIndex={-1}>
         <CardHeader>
           <CardTitle class="text-base">Import your memory</CardTitle>
         </CardHeader>

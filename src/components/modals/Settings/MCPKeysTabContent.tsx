@@ -739,7 +739,7 @@ opencode mcp list`
   )
 
   return (
-    <Card>
+    <Card data-settings-focus="mcp.setup" tabIndex={-1}>
       <CardHeader>
         <CardTitle class="text-sm">Setup Instructions</CardTitle>
       </CardHeader>
@@ -1036,7 +1036,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
         when={auth.isLoading() || keysQuery.isLoading || keysQuery.isPending}
       >
         <div class="p-4 space-y-6">
-          <Card>
+          <Card data-settings-focus="mcp.keys" tabIndex={-1}>
             <CardHeader>
               <Skeleton class="h-6 w-32" />
             </CardHeader>

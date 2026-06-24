@@ -301,7 +301,12 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
     VISIBILITY_OPTIONS.find((o) => o.id === mode())?.description ?? ""
 
   return (
-    <section aria-labelledby="kg-sharing-heading" class="space-y-3">
+    <section
+      aria-labelledby="kg-sharing-heading"
+      class="space-y-3"
+      data-settings-focus="graphs.sharing"
+      tabIndex={-1}
+    >
       <div>
         <h3 id="kg-sharing-heading" class="text-sm font-semibold">
           Graph sharing
@@ -371,7 +376,12 @@ function SharedWithYouPanel() {
 
   return (
     <Show when={shares().length > 0}>
-      <section aria-labelledby="kg-shared-with-me-heading" class="space-y-3">
+      <section
+        aria-labelledby="kg-shared-with-me-heading"
+        class="space-y-3"
+        data-settings-focus="graphs.shared-with-me"
+        tabIndex={-1}
+      >
         <div>
           <h3 id="kg-shared-with-me-heading" class="text-sm font-semibold">
             Shared with you
@@ -443,7 +453,12 @@ function SubscribePanel() {
   }
 
   return (
-    <section aria-labelledby="kg-subscribe-heading" class="space-y-3">
+    <section
+      aria-labelledby="kg-subscribe-heading"
+      class="space-y-3"
+      data-settings-focus="graphs.subscribe"
+      tabIndex={-1}
+    >
       <div>
         <h3 id="kg-subscribe-heading" class="text-sm font-semibold">
           Subscribe to a graph
@@ -488,7 +503,12 @@ function SubscriptionsList() {
   )
 
   return (
-    <section aria-labelledby="kg-subscriptions-heading" class="space-y-3">
+    <section
+      aria-labelledby="kg-subscriptions-heading"
+      class="space-y-3"
+      data-settings-focus="graphs.subscriptions"
+      tabIndex={-1}
+    >
       <h3 id="kg-subscriptions-heading" class="text-sm font-semibold">
         Subscribed graphs
       </h3>
@@ -550,7 +570,12 @@ function SubscribersList(props: { kg: Accessor<string> }) {
   )
 
   return (
-    <section aria-labelledby="kg-subscribers-heading" class="space-y-3">
+    <section
+      aria-labelledby="kg-subscribers-heading"
+      class="space-y-3"
+      data-settings-focus="graphs.subscribers"
+      tabIndex={-1}
+    >
       <h3 id="kg-subscribers-heading" class="text-sm font-semibold">
         Subscribers
       </h3>
@@ -591,7 +616,11 @@ function GraphPicker(props: {
   onSelect: (appId: string) => void
 }) {
   return (
-    <section class="space-y-2">
+    <section
+      class="space-y-2"
+      data-settings-focus="graphs.picker"
+      tabIndex={-1}
+    >
       <label for="kg-graph-picker" class="text-sm font-semibold">
         Graph
       </label>
@@ -635,7 +664,11 @@ function SlugRenameCard(props: { graph: AppResponse }) {
   }
 
   return (
-    <section class="space-y-3">
+    <section
+      class="space-y-3"
+      data-settings-focus="graphs.address"
+      tabIndex={-1}
+    >
       <div>
         <h3 class="text-sm font-semibold">Graph address</h3>
         <p class="mt-1 text-sm text-muted-foreground">
@@ -708,7 +741,12 @@ function AppGraphsPanel() {
 
   return (
     <Show when={appGraphs().length > 0}>
-      <section aria-labelledby="kg-app-graphs-heading" class="space-y-3">
+      <section
+        aria-labelledby="kg-app-graphs-heading"
+        class="space-y-3"
+        data-settings-focus="graphs.app-graphs"
+        tabIndex={-1}
+      >
         <div>
           <h3 id="kg-app-graphs-heading" class="text-sm font-semibold">
             App graphs
@@ -799,7 +837,9 @@ export default function KnowledgeGraphsTabContent() {
       {/* Dedicated graphs (a developer tool) live last — create + manage
           single-purpose graphs for agents/CI, below the everyday sharing UI. */}
       <div class="border-t pt-6">
-        <DedicatedGraphsSection />
+        <div data-settings-focus="graphs.dedicated" tabIndex={-1}>
+          <DedicatedGraphsSection />
+        </div>
       </div>
     </div>
   )

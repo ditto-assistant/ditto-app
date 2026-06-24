@@ -121,8 +121,10 @@ const AgentIntegrationCard: Component<{ link: AgentIntegrationLink }> = (
 
 const AgentIntegrationsTabContent: Component = () => (
   <div class="space-y-4 p-4">
-    <AgentAccountsManager />
-    <Card>
+    <div data-settings-focus="agents.accounts" tabIndex={-1}>
+      <AgentAccountsManager />
+    </div>
+    <Card data-settings-focus="agents.integrations" tabIndex={-1}>
       <CardHeader>
         <CardTitle>Agent integrations</CardTitle>
       </CardHeader>

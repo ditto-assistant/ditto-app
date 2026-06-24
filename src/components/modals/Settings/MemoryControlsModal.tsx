@@ -28,7 +28,11 @@ const MemoryControlsModal: Component = () => {
 
   return (
     <Show when={modelPrefs.preferences}>
-      <div class="memory-controls-content space-y-4">
+      <div
+        class="memory-controls-content space-y-4"
+        data-settings-focus="memory.controls"
+        tabIndex={-1}
+      >
         <div class="relative">
           <MemorySlider
             label="Short Term Memory"

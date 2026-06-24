@@ -4,7 +4,9 @@ import {
   getUiActionDescription,
   getUiActionLabel,
   parseUiActionResult,
+  type UiSettingsTab,
 } from "./uiActions"
+import type { SettingsFocusTab, SettingsFocusTarget } from "./settingsTargets"
 
 describe("ui action parsing", () => {
   it("parses a single UI action", () => {
@@ -98,6 +100,76 @@ describe("ui action parsing", () => {
         surface: "files",
       })
     ).toBeNull()
+  })
+
+  it("opens every settings tab inline", () => {
+    const tabs: UiSettingsTab[] = [
+      "general",
+      "preferences",
+      "friends",
+      "graphs",
+      "usage",
+      "apps",
+      "agents",
+      "archived",
+      "ditto-code",
+      "models",
+      "memory",
+      "voice",
+      "mcp",
+      "developer",
+      "import",
+      "passport",
+      "dev",
+      "about",
+      "danger",
+    ]
+
+    for (const tab of tabs) {
+      expect(
+        getInlineSettingsActionTarget({
+          type: "open_settings_tab",
+          tab,
+        })
+      ).toEqual({
+        tab,
+        target: undefined,
+      })
+    }
+  })
+
+  it("opens specific settings targets inside the chat panel", () => {
+    const cases: Array<[SettingsFocusTarget, SettingsFocusTab]> = [
+      ["general.profile", "general"],
+      ["preferences.theme", "preferences"],
+      ["friends.add", "friends"],
+      ["graphs.address", "graphs"],
+      ["usage.billing", "usage"],
+      ["apps.github", "apps"],
+      ["agents.integrations", "agents"],
+      ["archived.agents", "archived"],
+      ["ditto-code.model", "ditto-code"],
+      ["models.main", "models"],
+      ["memory.controls", "memory"],
+      ["voice.read-aloud", "voice"],
+      ["mcp.keys", "mcp"],
+      ["developer.graph-transfers", "graphs"],
+      ["developer.tryout", "developer"],
+      ["import.memory", "import"],
+      ["passport.structure", "passport"],
+      ["dev.api-base", "dev"],
+      ["about.release-notes", "about"],
+      ["danger.delete-account", "danger"],
+    ]
+
+    for (const [target, tab] of cases) {
+      expect(
+        getInlineSettingsActionTarget({
+          type: "open_setting",
+          target,
+        })
+      ).toEqual({ tab, target })
+    }
   })
 
   it("rejects unknown or empty actions", () => {

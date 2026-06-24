@@ -347,35 +347,35 @@ const AppsTabContent: Component = () => {
   return (
     <div class="settings-apps-content space-y-6 p-4">
       {/* App data sharing (Ditto memory access requests + grants) */}
-      <Card>
+      <Card data-settings-focus="apps.data-sharing" tabIndex={-1}>
         <CardContent class="pt-6">
           <AppDataSharing />
         </CardContent>
       </Card>
 
       {/* Cross-app interop: let one app read another app's graph */}
-      <Card>
+      <Card data-settings-focus="apps.cross-app" tabIndex={-1}>
         <CardContent class="pt-6">
           <CrossAppInterop />
         </CardContent>
       </Card>
 
       {/* Tryout invites addressed to me */}
-      <Card>
+      <Card data-settings-focus="apps.invitations" tabIndex={-1}>
         <CardContent class="pt-6">
           <MyInvites />
         </CardContent>
       </Card>
 
       {/* Discover public apps */}
-      <Card>
+      <Card data-settings-focus="apps.discover" tabIndex={-1}>
         <CardContent class="pt-6">
           <DiscoverApps />
         </CardContent>
       </Card>
 
       {/* Connected Accounts */}
-      <Card>
+      <Card data-settings-focus="apps.google" tabIndex={-1}>
         <CardHeader>
           <div class="flex items-center justify-between">
             <CardTitle class="text-base">Google Accounts</CardTitle>
@@ -446,7 +446,7 @@ const AppsTabContent: Component = () => {
       </Card>
 
       {/* Apps Grid */}
-      <Card>
+      <Card data-settings-focus="apps.services" tabIndex={-1}>
         <CardHeader>
           <div class="flex items-center justify-between">
             <CardTitle class="text-base">Services</CardTitle>

@@ -637,7 +637,7 @@ const MCPServersTabContent: Component = () => {
           </Show>
 
           {/* Servers List */}
-          <Card>
+          <Card data-settings-focus="mcp.servers" tabIndex={-1}>
             <CardHeader>
               <div class="flex items-center justify-between">
                 <CardTitle class="text-base">Connected Servers</CardTitle>

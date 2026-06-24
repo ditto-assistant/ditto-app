@@ -103,7 +103,7 @@ export default function DevTabContent() {
   }
 
   return (
-    <div class="p-4">
+    <div class="p-4" data-settings-focus="dev.api-base" tabIndex={-1}>
       <div class="mx-auto flex max-w-3xl flex-col gap-6">
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="space-y-1">

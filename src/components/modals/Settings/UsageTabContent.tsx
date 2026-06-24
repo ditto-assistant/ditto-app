@@ -24,8 +24,12 @@ const UsageTabContent: Component = () => (
       </div>
     </div>
 
-    <APIKeysTabContent embedded />
-    <BillingTabContent embedded />
+    <div data-settings-focus="usage.api-keys" tabIndex={-1}>
+      <APIKeysTabContent embedded />
+    </div>
+    <div data-settings-focus="usage.billing" tabIndex={-1}>
+      <BillingTabContent embedded />
+    </div>
   </div>
 )
 

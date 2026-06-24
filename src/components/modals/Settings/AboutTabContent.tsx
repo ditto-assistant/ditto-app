@@ -127,7 +127,7 @@ const AboutTabContent: Component = () => {
         <ExternalLink class="size-4 text-muted-foreground" />
       </a>
 
-      <section>
+      <section data-settings-focus="about.release-notes" tabIndex={-1}>
         <div class="mb-3 flex items-baseline justify-between">
           <h3 class="text-sm font-semibold text-foreground">Release notes</h3>
           <span class="text-xs text-muted-foreground">

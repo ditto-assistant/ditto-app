@@ -247,8 +247,10 @@ const DedicatedGraphsSection: Component = () => {
         </p>
       </div>
 
-      {/* Graphs other accounts are transferring TO you — approve/deny here. */}
-      <IncomingGraphTransfers />
+      <div data-settings-focus="developer.graph-transfers" tabIndex={-1}>
+        {/* Graphs other accounts are transferring TO you — approve/deny here. */}
+        <IncomingGraphTransfers />
+      </div>
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input

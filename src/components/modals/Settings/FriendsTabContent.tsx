@@ -307,7 +307,11 @@ export default function FriendsTabContent() {
 
   return (
     <div class="space-y-8 p-4">
-      <section aria-labelledby="friends-add-heading">
+      <section
+        aria-labelledby="friends-add-heading"
+        data-settings-focus="friends.add"
+        tabIndex={-1}
+      >
         <h3 id="friends-add-heading" class="sr-only">
           Add a friend
         </h3>
@@ -315,7 +319,12 @@ export default function FriendsTabContent() {
       </section>
 
       <Show when={requests().length > 0}>
-        <section aria-labelledby="friends-requests-heading" class="space-y-3">
+        <section
+          aria-labelledby="friends-requests-heading"
+          class="space-y-3"
+          data-settings-focus="friends.requests"
+          tabIndex={-1}
+        >
           <h3 id="friends-requests-heading" class="text-sm font-semibold">
             Requests
           </h3>
@@ -336,7 +345,12 @@ export default function FriendsTabContent() {
         </section>
       </Show>
 
-      <section aria-labelledby="friends-list-heading" class="space-y-3">
+      <section
+        aria-labelledby="friends-list-heading"
+        class="space-y-3"
+        data-settings-focus="friends.list"
+        tabIndex={-1}
+      >
         <h3 id="friends-list-heading" class="text-sm font-semibold">
           Friends
         </h3>

@@ -435,7 +435,11 @@ const EnableAdmin: Component = () => {
   }
 
   return (
-    <div class="mx-auto max-w-2xl space-y-6 p-1">
+    <div
+      class="mx-auto max-w-2xl space-y-6 p-1"
+      data-settings-focus="developer.organization"
+      tabIndex={-1}
+    >
       <div>
         <h2 class="flex items-center gap-2 text-lg font-semibold">
           <KeyRound class="h-5 w-5" /> Ditto Admin
@@ -575,7 +579,11 @@ const AdminAccountHeader: Component<{
   }
 
   return (
-    <div class="space-y-3 rounded-lg border border-border/60 p-4">
+    <div
+      class="space-y-3 rounded-lg border border-border/60 p-4"
+      data-settings-focus="developer.organization"
+      tabIndex={-1}
+    >
       <Show
         when={!editing()}
         fallback={
@@ -769,7 +777,11 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
   }
 
   return (
-    <div class="space-y-6">
+    <div
+      class="space-y-6"
+      data-settings-focus="developer.api-keys"
+      tabIndex={-1}
+    >
       <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 class="flex items-center gap-2 text-sm font-medium">
@@ -960,7 +972,11 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
   }
 
   return (
-    <section class="space-y-3 border-t border-border pt-3">
+    <section
+      class="space-y-3 border-t border-border pt-3"
+      data-settings-focus="developer.tryout"
+      tabIndex={-1}
+    >
       <div class="flex items-start justify-between gap-2">
         <div>
           <h4 class="text-sm font-medium">Tryout link</h4>
@@ -1176,7 +1192,11 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
   }
 
   return (
-    <section class="space-y-4">
+    <section
+      class="space-y-4"
+      data-settings-focus="developer.publish"
+      tabIndex={-1}
+    >
       <div class="flex items-center justify-between gap-2">
         <div>
           <h3 class="text-sm font-semibold">Publish your app</h3>
@@ -1291,7 +1311,11 @@ const MyAppsSection: Component = () => {
   }
 
   return (
-    <section class="space-y-4">
+    <section
+      class="space-y-4"
+      data-settings-focus="developer.apps"
+      tabIndex={-1}
+    >
       <div>
         <h3 class="text-sm font-semibold">My apps</h3>
         <p class="text-xs text-muted-foreground">

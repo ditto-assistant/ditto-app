@@ -134,7 +134,11 @@ function useSettingsContent() {
           Warning: Actions in this section can result in irreversible data loss.
         </p>
       </div>
-      <div class="flex flex-col gap-4">
+      <div
+        class="flex flex-col gap-4"
+        data-settings-focus="danger.delete-account"
+        tabIndex={-1}
+      >
         <ModalButton
           variant="destructive"
           onClick={openDeleteDialog}

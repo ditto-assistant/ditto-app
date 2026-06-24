@@ -127,7 +127,11 @@ export const ModelPreferencesModal: Component = () => {
   })
 
   return (
-    <div class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
+    <div
+      class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden"
+      data-settings-focus="models.main"
+      tabIndex={-1}
+    >
       {/* Top Bar (Mobile Only) or Spacer/Search area could go here */}
 
       <div class="flex-1 flex min-h-0 relative">

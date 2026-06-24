@@ -80,7 +80,7 @@ const ArchivedTabContent: Component = () => {
 
   return (
     <div class="space-y-4 p-4">
-      <Card>
+      <Card data-settings-focus="archived.agents" tabIndex={-1}>
         <CardHeader>
           <div class="flex items-center justify-between gap-3">
             <CardTitle>Archived agents</CardTitle>

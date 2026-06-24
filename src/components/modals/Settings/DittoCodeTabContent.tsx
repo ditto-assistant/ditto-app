@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import type { SettingsFocusTarget } from "@/lib/settingsTargets"
 import { cn } from "@/lib/utils"
 
 // The backend default Ditto Code model (agentjobs.AgentModel) used when the
@@ -73,11 +74,16 @@ function SettingsSection(props: {
   title: string
   description: string
   icon: Component<{ class?: string }>
+  focusTarget?: SettingsFocusTarget
   children: JSX.Element
 }) {
   const Icon = props.icon
   return (
-    <div class="border-b px-4 py-4 last:border-b-0">
+    <div
+      class="border-b px-4 py-4 last:border-b-0"
+      data-settings-focus={props.focusTarget}
+      tabIndex={props.focusTarget ? -1 : undefined}
+    >
       <div class="flex items-start gap-3">
         <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
           <Icon class="h-4 w-4" />
@@ -197,6 +203,7 @@ const DittoCodeTabContent: Component = () => {
             title="Model"
             description="The model used for your Ditto Code (agent) executions. Only models that support tool calling are shown, since Ditto Code drives a coding agent."
             icon={Terminal}
+            focusTarget="ditto-code.model"
           >
             <div class="flex flex-col gap-3">
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
@@ -269,6 +276,7 @@ const DittoCodeTabContent: Component = () => {
             title="Custom instructions"
             description="Appended to the Ditto Code agent's system prompt for every execution. Use it to set conventions, preferred tools, or guardrails."
             icon={Terminal}
+            focusTarget="ditto-code.instructions"
           >
             <div class="flex flex-col gap-2">
               <Textarea

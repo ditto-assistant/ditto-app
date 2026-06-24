@@ -2,6 +2,9 @@ import { z } from "zod"
 import type { UserPreferencesUpdate } from "@/api/userPreferences"
 
 export const SettingsFocusTargetSchema = z.enum([
+  "general.account",
+  "general.profile",
+  "general.ai-data",
   "preferences.theme",
   "preferences.accent",
   "preferences.interface-font",
@@ -11,30 +14,79 @@ export const SettingsFocusTargetSchema = z.enum([
   "preferences.density",
   "preferences.radius",
   "preferences.enter-key",
+  "friends.add",
+  "friends.requests",
+  "friends.list",
+  "graphs.picker",
+  "graphs.address",
+  "graphs.sharing",
+  "graphs.subscribers",
+  "graphs.shared-with-me",
+  "graphs.subscribe",
+  "graphs.subscriptions",
+  "graphs.app-graphs",
+  "graphs.dedicated",
+  "usage.api-keys",
+  "usage.billing",
+  "apps.data-sharing",
+  "apps.cross-app",
+  "apps.invitations",
+  "apps.discover",
+  "apps.google",
+  "apps.services",
   "apps.github",
+  "agents.accounts",
+  "agents.integrations",
+  "archived.agents",
   "models.main",
   "voice.read-aloud",
   "ditto-code.model",
+  "ditto-code.instructions",
   "memory.controls",
-  "usage.billing",
+  "mcp.setup",
   "mcp.keys",
+  "mcp.servers",
+  "developer.organization",
+  "developer.api-keys",
   "developer.graph-transfers",
+  "developer.tryout",
+  "developer.publish",
+  "developer.apps",
+  "import.memory",
+  "passport.export",
+  "passport.structure",
+  "dev.api-base",
+  "about.release-notes",
+  "danger.delete-account",
 ])
 
 export type SettingsFocusTarget = z.infer<typeof SettingsFocusTargetSchema>
 
 export type SettingsFocusTab =
+  | "general"
   | "preferences"
+  | "friends"
+  | "graphs"
+  | "usage"
   | "apps"
+  | "agents"
+  | "archived"
   | "models"
   | "voice"
   | "ditto-code"
   | "memory"
-  | "usage"
   | "mcp"
   | "developer"
+  | "import"
+  | "passport"
+  | "dev"
+  | "about"
+  | "danger"
 
 const focusTargetLabels: Record<SettingsFocusTarget, string> = {
+  "general.account": "Account",
+  "general.profile": "Profile",
+  "general.ai-data": "AI data sharing",
   "preferences.theme": "Theme",
   "preferences.accent": "Accent color",
   "preferences.interface-font": "Interface font",
@@ -44,28 +96,75 @@ const focusTargetLabels: Record<SettingsFocusTarget, string> = {
   "preferences.density": "Density",
   "preferences.radius": "Corner radius",
   "preferences.enter-key": "Enter key behavior",
+  "friends.add": "Add friend",
+  "friends.requests": "Friend requests",
+  "friends.list": "Friends list",
+  "graphs.picker": "Graph picker",
+  "graphs.address": "Graph address",
+  "graphs.sharing": "Graph sharing",
+  "graphs.subscribers": "Graph subscribers",
+  "graphs.shared-with-me": "Shared graphs",
+  "graphs.subscribe": "Subscribe to graph",
+  "graphs.subscriptions": "Graph subscriptions",
+  "graphs.app-graphs": "App graphs",
+  "graphs.dedicated": "Dedicated graphs",
+  "usage.api-keys": "API keys",
+  "usage.billing": "Billing",
+  "apps.data-sharing": "App data sharing",
+  "apps.cross-app": "Cross-app access",
+  "apps.invitations": "App invitations",
+  "apps.discover": "Discover apps",
+  "apps.google": "Google accounts",
+  "apps.services": "Google services",
   "apps.github": "GitHub",
+  "agents.accounts": "Agent accounts",
+  "agents.integrations": "Agent integrations",
+  "archived.agents": "Archived agents",
   "models.main": "Model preferences",
   "voice.read-aloud": "Voice",
   "ditto-code.model": "Ditto Code model",
+  "ditto-code.instructions": "Ditto Code instructions",
   "memory.controls": "Memory controls",
-  "usage.billing": "Billing",
+  "mcp.setup": "MCP setup",
   "mcp.keys": "MCP keys",
+  "mcp.servers": "MCP servers",
+  "developer.organization": "Developer organization",
+  "developer.api-keys": "Developer API keys",
   "developer.graph-transfers": "Graph transfers",
+  "developer.tryout": "Tryout link",
+  "developer.publish": "Publish app",
+  "developer.apps": "Developer apps",
+  "import.memory": "Import memory",
+  "passport.export": "Passport export",
+  "passport.structure": "Passport structure",
+  "dev.api-base": "API backend",
+  "about.release-notes": "Release notes",
+  "danger.delete-account": "Delete account",
 }
 
 export function getSettingsTabForFocusTarget(
   target: SettingsFocusTarget
 ): SettingsFocusTab {
+  if (target.startsWith("general.")) return "general"
   if (target.startsWith("preferences.")) return "preferences"
+  if (target.startsWith("friends.")) return "friends"
+  if (target.startsWith("graphs.")) return "graphs"
+  if (target.startsWith("usage.")) return "usage"
   if (target.startsWith("apps.")) return "apps"
+  if (target.startsWith("agents.")) return "agents"
+  if (target.startsWith("archived.")) return "archived"
   if (target.startsWith("models.")) return "models"
   if (target.startsWith("voice.")) return "voice"
   if (target.startsWith("ditto-code.")) return "ditto-code"
   if (target.startsWith("memory.")) return "memory"
-  if (target.startsWith("usage.")) return "usage"
   if (target.startsWith("mcp.")) return "mcp"
-  return "developer"
+  if (target === "developer.graph-transfers") return "graphs"
+  if (target.startsWith("developer.")) return "developer"
+  if (target.startsWith("import.")) return "import"
+  if (target.startsWith("passport.")) return "passport"
+  if (target.startsWith("dev.")) return "dev"
+  if (target.startsWith("about.")) return "about"
+  return "danger"
 }
 
 export function getSettingsFocusTargetLabel(

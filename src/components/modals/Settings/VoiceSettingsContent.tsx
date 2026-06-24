@@ -149,7 +149,11 @@ const VoiceSettingsContent: Component = () => {
   })
 
   return (
-    <div class="p-4 space-y-6">
+    <div
+      class="p-4 space-y-6"
+      data-settings-focus="voice.read-aloud"
+      tabIndex={-1}
+    >
       <div class="space-y-1">
         <h3 class="text-sm font-medium text-foreground">Read Aloud Voice</h3>
         <p class="text-xs text-muted-foreground">

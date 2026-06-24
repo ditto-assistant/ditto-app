@@ -91,7 +91,7 @@ const ProfileReadOnly: Component<ProfileReadOnlyProps> = (props) => {
   const hasProfileLinks = () => safeProfileLinks().length > 0
 
   return (
-    <div class="grid gap-4">
+    <div class="grid gap-4" data-settings-focus="general.profile" tabIndex={-1}>
       <div class="space-y-1">
         <Label>Description</Label>
         <p
@@ -653,7 +653,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
 
   return (
     <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
-      <Card class="gap-4 rounded-lg border bg-card/80 shadow-sm">
+      <Card
+        class="gap-4 rounded-lg border bg-card/80 shadow-sm"
+        data-settings-focus="general.account"
+        tabIndex={-1}
+      >
         <CardHeader class="pb-0">
           <CardTitle class="flex items-center gap-2 text-base">
             <UserCircle class="h-4 w-4 text-muted-foreground" />
@@ -742,7 +746,11 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
             )}
           </Show>
 
-          <div class="border-t pt-4">
+          <div
+            class="border-t pt-4"
+            data-settings-focus="general.ai-data"
+            tabIndex={-1}
+          >
             <div class="mb-3 flex items-start justify-between gap-3">
               <div>
                 <p class="flex items-center gap-2 text-sm font-medium">

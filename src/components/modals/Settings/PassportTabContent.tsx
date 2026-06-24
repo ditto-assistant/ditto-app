@@ -169,7 +169,7 @@ function ExportPassportCard() {
   }
 
   return (
-    <Card>
+    <Card data-settings-focus="passport.export" tabIndex={-1}>
       <CardHeader>
         <CardTitle class="text-base">Download your passport</CardTitle>
       </CardHeader>
@@ -251,7 +251,7 @@ function ExportPassportCard() {
 
 function PassportStructureCard() {
   return (
-    <Card>
+    <Card data-settings-focus="passport.structure" tabIndex={-1}>
       <CardHeader>
         <CardTitle class="text-base">How your passport is built</CardTitle>
       </CardHeader>
