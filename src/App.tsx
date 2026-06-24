@@ -11,7 +11,12 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
+import {
+  applyPlatformClasses,
+  getPlatformInfo,
+  isNativePlatform,
+} from "@/lib/platform"
+import { getToasterLayout } from "@/lib/toasterLayout"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
@@ -52,16 +57,23 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Component to handle dynamic toast offset based on PWA vs web and screen size
+// Component to keep top toasts inside the app chrome on native platforms.
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
-  const isSmallScreen = window.innerHeight < 700
-  // PWA needs more offset to clear iOS safe area (status bar/notch)
-  const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
+  const toasterLayout = getToasterLayout({
+    isNative: isNativePlatform(),
+    isPWA,
+  })
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster position="top-center" closeButton richColors offset={offset} />
+      <Toaster
+        position="top-center"
+        closeButton
+        richColors
+        offset={toasterLayout.offset}
+        style={toasterLayout.style}
+      />
     </Portal>
   )
 }
