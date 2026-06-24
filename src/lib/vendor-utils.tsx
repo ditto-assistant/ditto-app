@@ -1,4 +1,4 @@
-import { Bolt, Microchip } from "lucide-solid"
+import { Bolt, LockKeyhole, Microchip } from "lucide-solid"
 import { JSXElement } from "solid-js"
 import {
   SiAnthropic,
@@ -36,6 +36,7 @@ export const VENDOR_COLORS: Record<string, string> = {
   bytedance: "#325AB4",
   inception: "#FF6B35",
   zhipu: "#3B82F6",
+  gm: "#0F8A7A",
 }
 
 // Icons for specific model families (checked before vendor fallback)
@@ -63,6 +64,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     bytedance: (p) => <SiBytedance {...p} />,
     inception: (p) => <SiInception {...p} />,
     zhipu: (p) => <SiZhipu {...p} />,
+    gm: (p) => <LockKeyhole {...p} />,
   }
 
 // Infer vendor from model name when vendor is not provided
@@ -92,6 +94,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["inception", "inception"],
   ["glm", "zhipu"],
   ["chatglm", "zhipu"],
+  ["gm/", "gm"],
 ]
 
 /**

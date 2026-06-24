@@ -1,7 +1,9 @@
 import { Accessor, createMemo, createSignal } from "solid-js"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
 import { LLMModel } from "@/api/services"
+import { gmModelToLLMModel } from "@/lib/gm-models"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
+import { useGMModelsInfinite } from "./useGMModels"
 import { useOpenRouterModelsInfinite } from "./useOpenRouterModels"
 import { usePromptModelsInfinite } from "./useModelsV4"
 
@@ -91,12 +93,12 @@ const CAPABILITY_ORDER = [
  */
 export interface UseAllServicesOptions {
   /**
-   * When true, skip the prompt catalog and surface only OpenRouter models in
+   * When true, skip the prompt catalog and surface only provider catalog models in
    * `promptModels` / `filteredPromptModels`. Use for surfaces like the
    * Settings → Models browser where the user wants to see the universe of
    * available models sorted by release date — not the curated catalog union.
    *
-   * The OpenRouter response is the source of truth for ordering, so the
+   * The provider catalog responses are the source of truth for ordering, so the
    * newest model is always at the top.
    */
   openRouterOnly?: boolean
@@ -123,6 +125,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     INCLUDE_LEGACY,
     promptFilters
   )
+  const gmModelsQuery = useGMModelsInfinite(50, INCLUDE_LEGACY, promptFilters)
   // In openRouterOnly mode the catalog query is still fetched (other surfaces
   // read it) but its data is invisible here. Without scoping the autoscroll
   // triggers to the visible query, the scroll handler would keep firing
@@ -133,29 +136,43 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const isLoadingPromptModels = createMemo(
     () =>
       (modelsQuery.isLoading && !modelsQuery.data) ||
-      (openRouterModelsQuery.isLoading && !openRouterModelsQuery.data)
+      (openRouterModelsQuery.isLoading && !openRouterModelsQuery.data) ||
+      (gmModelsQuery.isLoading && !gmModelsQuery.data)
   )
 
   const isErrorPromptModels = createMemo(
     () =>
       (modelsQuery.isError && !modelsQuery.data) ||
-      (openRouterModelsQuery.isError && !openRouterModelsQuery.data)
+      (openRouterModelsQuery.isError && !openRouterModelsQuery.data) ||
+      (gmModelsQuery.isError && !gmModelsQuery.data)
   )
 
   const refetchPromptModels = () => {
     modelsQuery.refetch()
     openRouterModelsQuery.refetch()
+    gmModelsQuery.refetch()
   }
 
   const hasNextPromptModels = createMemo(() => {
-    if (onlyOpenRouter) return !!openRouterModelsQuery.hasNextPage
-    return !!modelsQuery.hasNextPage || !!openRouterModelsQuery.hasNextPage
+    if (onlyOpenRouter)
+      return !!openRouterModelsQuery.hasNextPage || !!gmModelsQuery.hasNextPage
+    return (
+      !!modelsQuery.hasNextPage ||
+      !!openRouterModelsQuery.hasNextPage ||
+      !!gmModelsQuery.hasNextPage
+    )
   })
 
   const isFetchingNextPromptModels = createMemo(() => {
-    if (onlyOpenRouter) return openRouterModelsQuery.isFetchingNextPage
+    if (onlyOpenRouter)
+      return (
+        openRouterModelsQuery.isFetchingNextPage ||
+        gmModelsQuery.isFetchingNextPage
+      )
     return (
-      modelsQuery.isFetchingNextPage || openRouterModelsQuery.isFetchingNextPage
+      modelsQuery.isFetchingNextPage ||
+      openRouterModelsQuery.isFetchingNextPage ||
+      gmModelsQuery.isFetchingNextPage
     )
   })
 
@@ -164,11 +181,17 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       if (openRouterModelsQuery.hasNextPage) {
         void openRouterModelsQuery.fetchNextPage()
       }
+      if (gmModelsQuery.hasNextPage) {
+        void gmModelsQuery.fetchNextPage()
+      }
       return
     }
     if (modelsQuery.hasNextPage) void modelsQuery.fetchNextPage()
     if (openRouterModelsQuery.hasNextPage) {
       void openRouterModelsQuery.fetchNextPage()
+    }
+    if (gmModelsQuery.hasNextPage) {
+      void gmModelsQuery.fetchNextPage()
     }
   }
 
@@ -179,17 +202,23 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       : openRouterModelsQuery.data.pages
           .flatMap((page) => page.models)
           .map(openRouterModelToLLMModel)
-    // OpenRouter-only mode: surface the OpenRouter universe verbatim, in the
-    // order the backend returned it (already sorted by `releaseSort`). The
-    // catalog query still runs in the background — it's used by other
-    // consumers like the quick model picker — but we don't merge it here.
-    if (opts?.openRouterOnly) return openRouterModels
+    const gmModels = !gmModelsQuery.data
+      ? []
+      : gmModelsQuery.data.pages
+          .flatMap((page) => page.models)
+          .map(gmModelToLLMModel)
+    const providerCatalogModels = [...openRouterModels, ...gmModels]
+    // Provider-catalog-only mode: surface OpenRouter and GM models verbatim,
+    // in the order each backend returned it (already sorted by `releaseSort`).
+    // The curated catalog query still runs in the background for other
+    // consumers, but we don't merge it here.
+    if (opts?.openRouterOnly) return providerCatalogModels
     const catalogModels = !modelsQuery.data
       ? []
       : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
     return mergePromptModels(
       catalogModels,
-      openRouterModels,
+      providerCatalogModels,
       promptFilters().releaseSort
     )
   })
@@ -216,22 +245,33 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       : mergeOpenRouterFilterOptions(
           openRouterModelsQuery.data.pages.map((page) => page.filterOptions)
         )
+    const gmOptions = !gmModelsQuery.data
+      ? undefined
+      : mergeOpenRouterFilterOptions(
+          gmModelsQuery.data.pages.map((page) => page.filterOptions)
+        )
     return {
       providers: mergeFilterOptions(
         optionsFromModels(models, (model) => ({
           id: model.provider.toLowerCase(),
           label: providerLabel(model.provider),
         })),
-        openRouterOptions?.providers ?? []
+        [
+          ...(openRouterOptions?.providers ?? []),
+          ...(gmOptions?.providers ?? []),
+        ]
       ),
       capabilities: mergeFilterOptions(
         capabilityOptionsFromModels(models),
-        openRouterOptions?.flags ?? [],
+        [...(openRouterOptions?.flags ?? []), ...(gmOptions?.flags ?? [])],
         CAPABILITY_ORDER
       ),
       inputModalities: mergeFilterOptions(
         inputModalityOptionsFromModels(models),
-        openRouterOptions?.inputModalities ?? [],
+        [
+          ...(openRouterOptions?.inputModalities ?? []),
+          ...(gmOptions?.inputModalities ?? []),
+        ],
         INPUT_MODALITY_ORDER
       ),
     }
@@ -485,6 +525,8 @@ function providerLabel(provider: string) {
       return "Qwen"
     case "nvidia":
       return "NVIDIA"
+    case "gm":
+      return "GM"
     case "meta":
       return "Meta"
     default:

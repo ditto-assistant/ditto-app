@@ -464,10 +464,12 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const hasOpenRouterBYOK = () =>
-    user.isLoading ? false : !!user.data?.openRouterKey?.enabled
+  const hasLLMBYOK = () =>
+    user.isLoading
+      ? false
+      : !!user.data?.openRouterKey?.enabled || !!user.data?.gmKey?.enabled
   const showSalesPitch = createMemo(() => {
-    if (hasOpenRouterBYOK()) return false
+    if (hasLLMBYOK()) return false
     return (
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
@@ -1165,7 +1167,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error("Add an OpenRouter key to continue", {
+          toast.error("Add an API key to continue", {
             action: {
               label: "API Keys",
               onClick: openUsageTab,
@@ -1208,7 +1210,7 @@ export default function SendMessage(props: SendMessageProps) {
             ) {
               errorMessage = "Files are too large to upload."
             } else if (status === 402) {
-              errorMessage = "Add an OpenRouter key to continue."
+              errorMessage = "Add an API key to continue."
             } else if (status === 429) {
               errorMessage = "Too many requests. Please try again later."
             } else if (status === 208) {

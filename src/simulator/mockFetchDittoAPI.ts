@@ -436,6 +436,13 @@ const simulatorKeyStorageProviders = [
     docsUrl: "https://openrouter.ai/keys",
   },
   {
+    id: "gm",
+    displayName: "GM",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://saygm.com",
+  },
+  {
     id: "openai",
     displayName: "OpenAI",
     category: "llm",
@@ -631,6 +638,41 @@ const simulatorOpenRouterModels = [
     free: false,
     recommended: false,
     zeroDataRetentionSupported: false,
+  },
+]
+
+const simulatorGMModels = [
+  {
+    id: "gm/gpt-5.4-nano",
+    canonicalSlug: "gpt-5.4-nano",
+    name: "GPT-5.4 Nano",
+    created: 1704067200,
+    description: "GM frontier simulator model.",
+    contextLength: 128000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "", completion: "", request: "" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "gm/moonshotai/Kimi-K2.6-TEE",
+    canonicalSlug: "moonshotai/Kimi-K2.6-TEE",
+    name: "Kimi K2.6",
+    created: 1704067200,
+    description: "GM confidential simulator model served through a TEE.",
+    contextLength: 128000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "", completion: "", request: "" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: true,
   },
 ]
 
@@ -1315,6 +1357,60 @@ const handleSimulatorRequest = (
         prevPage: page > 1 ? page - 1 : 0,
         pageSize,
         releaseWindowMonths: includeLegacy ? undefined : 12,
+      },
+    }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v5/models/gm")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = params.get("q")?.toLowerCase() ?? ""
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const zdrOnly = params.get("zdr") === "true"
+    const filteredModels = simulatorGMModels.filter((model) => {
+      if (
+        query &&
+        !(
+          model.id.toLowerCase().includes(query) ||
+          model.name.toLowerCase().includes(query) ||
+          model.description.toLowerCase().includes(query)
+        )
+      ) {
+        return false
+      }
+      if (zdrOnly && !model.zeroDataRetentionSupported) return false
+      return true
+    })
+    const offset = (page - 1) * pageSize
+    const pageModels = filteredModels.slice(offset, offset + pageSize)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: pageModels,
+        recommendedModelIds: [],
+        filterOptions: {
+          providers: [{ id: "gm", label: "GM", count: filteredModels.length }],
+          inputModalities: [
+            { id: "text", label: "Text", count: filteredModels.length },
+          ],
+          supportedParameters: [
+            { id: "tools", label: "Tools", count: filteredModels.length },
+          ],
+          flags: [
+            {
+              id: "zero_data_retention",
+              label: "Zero data retention",
+              count: filteredModels.filter(
+                (model) => model.zeroDataRetentionSupported
+              ).length,
+            },
+          ].filter((flag) => flag.count > 0),
+        },
+        page,
+        nextPage: offset + pageSize < filteredModels.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
       },
     }
   }

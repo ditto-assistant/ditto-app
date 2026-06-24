@@ -1724,7 +1724,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an OpenRouter key to continue",
+          "Add an API key to continue",
           expect.objectContaining({
             action: expect.objectContaining({ label: "API Keys" }),
           })
@@ -1759,7 +1759,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an OpenRouter key to continue",
+          "Add an API key to continue",
           expect.objectContaining({
             action: expect.objectContaining({ label: "API Keys" }),
           })

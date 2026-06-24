@@ -153,6 +153,7 @@ export const UserSchema = z.object({
   stripeCustomerID: z.string().optional(),
   billingProvider: BillingProviderSchema,
   openRouterKey: BYOKKeyStatusSchema.optional(),
+  gmKey: BYOKKeyStatusSchema.optional(),
   braveSearchKey: BYOKKeyStatusSchema.optional(),
   desearchKey: BYOKKeyStatusSchema.optional(),
   googleSearchKey: BYOKKeyStatusSchema.optional(),
