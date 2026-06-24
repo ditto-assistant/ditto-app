@@ -145,8 +145,17 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   createEffect(
     on(selectedProviderID, () => {
       setKeyDraft("")
-      setEnabledDraft(selectedStatus()?.enabled ?? true)
     })
+  )
+
+  // Keep the Enabled checkbox in sync with the stored state. Tracks the
+  // resolved status (not just the provider id) so it updates when the key
+  // query finishes loading after a provider has already been auto-selected.
+  createEffect(
+    on(
+      () => selectedStatus()?.enabled,
+      (enabled) => setEnabledDraft(enabled ?? true)
+    )
   )
 
   const selectCategory = (category: KeyStorageProvider["category"]) => {
