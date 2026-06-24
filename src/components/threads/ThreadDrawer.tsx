@@ -68,6 +68,7 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         }}
         data-modal-root={props.open ? "true" : undefined}
         data-modal-z-index={props.open ? "101" : undefined}
+        data-thread-drawer-panel={props.open ? "true" : undefined}
         class={cn(
           "fixed left-0 top-0 bottom-0 z-[101] w-[85vw] max-w-[360px]",
           "bg-background border-r border-border flex flex-col",
