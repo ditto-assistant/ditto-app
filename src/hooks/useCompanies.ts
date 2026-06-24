@@ -11,6 +11,8 @@ import {
   CompanyInvitesListSchema,
   type CompanyMember,
   CompanyMembersListSchema,
+  type CompanySubscriberMetrics,
+  CompanySubscriberMetricsSchema,
   createCompany,
   deleteCompanyDomain,
   removeCompanyMember,
@@ -58,6 +60,21 @@ export function useCompanyInvites(companyId: Accessor<string>) {
     schema: CompanyInvitesListSchema,
     enabled: () => companyId().length > 0,
     fallback: { invites: [] as CompanyInvite[] },
+  })
+}
+
+export function useCompanyMetrics(companyId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["companyMetrics", companyId()],
+    url: `/api/v5/companies/${encodeURIComponent(companyId())}/metrics/subscribers`,
+    schema: CompanySubscriberMetricsSchema,
+    enabled: () => companyId().length > 0,
+    fallback: {
+      kgID: "",
+      currentSubscribers: 0,
+      series: [],
+    } as CompanySubscriberMetrics,
+    staleTime: 60 * 1000,
   })
 }
 
