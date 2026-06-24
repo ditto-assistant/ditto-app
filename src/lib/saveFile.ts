@@ -1,4 +1,3 @@
-import { Capacitor } from "@capacitor/core"
 import { isNativePlatform } from "@/lib/platform"
 
 /**
@@ -65,21 +64,6 @@ export async function saveBlob(
     return { ok: true, shared: false }
   }
 
-  // The native save path needs the @capacitor/filesystem and @capacitor/share
-  // plugins, which are only registered once the native app is rebuilt
-  // (`cap sync`). A binary that predates these plugins runs the new web JS but
-  // has no native implementation, so calling the bridge throws "not
-  // implemented". Detect that up front and report it distinctly.
-  if (
-    !Capacitor.isPluginAvailable("Filesystem") ||
-    !Capacitor.isPluginAvailable("Share")
-  ) {
-    console.error(
-      "saveBlob: Filesystem/Share native plugin unavailable — the app needs a rebuild with `cap sync`"
-    )
-    return { ok: false, shared: false, reason: "unavailable" }
-  }
-
   try {
     const base64 = await blobToBase64(blob)
     const { Filesystem, Directory } = await import("@capacitor/filesystem")
@@ -95,12 +79,27 @@ export async function saveBlob(
     await Share.share({ title: filename, files: [uri] })
     return { ok: true, shared: true }
   } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
     // A user dismissing the share sheet rejects with a benign "canceled"
     // error — treat that as success so we don't show a misleading toast.
-    if (error instanceof Error && /cancel/i.test(error.message)) {
+    if (/cancel/i.test(message)) {
       return { ok: true, shared: true }
     }
     console.error("Failed to save file on native platform:", error)
-    return { ok: false, shared: false, reason: "error" }
+    // Capacitor throws "not implemented" / "not available" only when the
+    // plugin genuinely isn't in the running binary (an older build that
+    // predates these plugins). Classify off the ACTUAL failure rather than an
+    // up-front Capacitor.isPluginAvailable() probe, which returns false
+    // negatives for SPM-registered plugins even on a correct, freshly-synced
+    // build.
+    const unavailable =
+      /not implemented|unimplemented|not available|no such module|plugin is not/i.test(
+        message
+      )
+    return {
+      ok: false,
+      shared: false,
+      reason: unavailable ? "unavailable" : "error",
+    }
   }
 }
