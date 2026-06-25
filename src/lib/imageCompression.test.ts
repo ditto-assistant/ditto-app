@@ -211,4 +211,61 @@ describe("compressImage", () => {
     const result = await compressImage(file)
     expect(result).toBe(file)
   })
+
+  // Regression for #1726: Android/Pixel screenshots whose bytes `createImageBitmap`
+  // refuses to decode ("The source image could not be decoded.") must not block
+  // the upload.
+  describe("decode-failure fallbacks (#1726)", () => {
+    // Minimal <img> stub: setting `src` triggers onload/onerror asynchronously.
+    function stubImage(behavior: "load" | "error", w = 4000, h = 3000) {
+      vi.stubGlobal("URL", {
+        createObjectURL: vi.fn(() => "blob:mock"),
+        revokeObjectURL: vi.fn(),
+      })
+      class MockImage {
+        onload: (() => void) | null = null
+        onerror: (() => void) | null = null
+        naturalWidth = w
+        naturalHeight = h
+        width = w
+        height = h
+        set src(_v: string) {
+          queueMicrotask(() => {
+            if (behavior === "load") this.onload?.()
+            else this.onerror?.()
+          })
+        }
+      }
+      vi.stubGlobal("Image", MockImage)
+    }
+
+    it("falls back to <img> decoder when createImageBitmap throws", async () => {
+      const file = makeFile("1000042536.png", "image/png", 5 * 1024 * 1024)
+      mockCreateImageBitmap.mockRejectedValue(
+        new DOMException("The source image could not be decoded.")
+      )
+      stubImage("load", 4000, 3000)
+
+      const result = await compressImage(file)
+
+      // The <img> fallback decoded it, so it still compresses to JPEG.
+      expect(result.type).toBe("image/jpeg")
+      expect(result.name).toBe("1000042536.jpg")
+      expect(mockConvertToBlob).toHaveBeenCalled()
+    })
+
+    it("returns the original file when every decoder fails", async () => {
+      const file = makeFile("1000042536.png", "image/png", 5 * 1024 * 1024)
+      mockCreateImageBitmap.mockRejectedValue(
+        new DOMException("The source image could not be decoded.")
+      )
+      stubImage("error")
+
+      const result = await compressImage(file)
+
+      // Upload must proceed with the untouched original.
+      expect(result).toBe(file)
+      expect(mockConvertToBlob).not.toHaveBeenCalled()
+    })
+  })
 })
