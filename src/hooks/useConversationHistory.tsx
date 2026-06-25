@@ -369,11 +369,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     enabled: !!user()?.uid,
     staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
     maxPages: 10, // limits cache to ~50 conversations
-    // Performance: Show cached data immediately without blocking on refetch
+    // Stale-while-revalidate: render the cached feed instantly (placeholderData),
+    // then refetch in the background and let the ID-keyed <For> diff + re-render
+    // only what changed. This fixes the stale-feed bug where a persisted cache
+    // (IndexedDB) survived a reopen and we never refreshed — so the newest message
+    // (saved after a stream error, or on another device) was missing until a hard
+    // reload or a different device.
     placeholderData: (previousData) => previousData,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    // Prevent refetch when SSE stream closes (browser fires reconnect event)
+    // Always refetch when the ConversationProvider mounts (i.e. app open/reopen),
+    // ignoring staleTime — this is the main "reopen shows stale feed" fix.
+    refetchOnMount: "always",
+    // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
+    // while a message is in flight would replace the cache with server data that
+    // doesn't yet include the optimistic/streaming pair and make it flicker out.
+    refetchOnWindowFocus: () => (hasActivePendingMessage() ? false : "always"),
+    // Leave reconnect off: an SSE stream close fires a browser reconnect event,
+    // and we don't want that to trigger a feed refetch mid-conversation. Freshness
+    // after a stream ends is handled explicitly by invalidating on stream end.
     refetchOnReconnect: false,
   }))
 
