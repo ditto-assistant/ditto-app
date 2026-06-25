@@ -68,6 +68,7 @@ interface ToolCallProgressData {
 export interface StreamingAssistant {
   pendingMessageId: string // temp ID of message in cache
   output: ContentV2[]
+  pendingModerationText?: string
   generatedImagePartial?: string
   /** Live streaming args by tool call ID — signal-backed for guaranteed reactivity */
   streamingArgs: Accessor<Map<string, string>>
@@ -92,6 +93,9 @@ interface ConversationContextType {
     sessionId?: string | null
   ) => string
   updateOptimisticResponse: (responseChunk: string) => void
+  addPendingModerationResponse: (responseChunk: string) => void
+  approvePendingModerationResponse: (responseChunk: string) => void
+  revealPendingModerationResponse: (responseText: string) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
@@ -160,6 +164,42 @@ const mergeImageResultMetadata = (
   return merged
 }
 
+const removeLeadingRunes = (text: string, runeCount: number) => {
+  if (runeCount <= 0) return text
+  return Array.from(text).slice(runeCount).join("")
+}
+
+const takeLeadingRunes = (text: string, runeCount: number) => {
+  if (runeCount <= 0 || !text) return { taken: "", remaining: text }
+  const runes = Array.from(text)
+  return {
+    taken: runes.slice(0, runeCount).join(""),
+    remaining: runes.slice(runeCount).join(""),
+  }
+}
+
+const textRuneCount = (text: string) => Array.from(text).length
+
+const ANDROID_MODERATION_REVEAL_RUNES = 16
+const ANDROID_MODERATION_REVEAL_INTERVAL_MS = 45
+
+const appendTextOutput = (output: ContentV2[], text: string) => {
+  if (!text) return
+
+  if (output.length === 0) {
+    output.push({ type: "text" as const, content: text })
+    return
+  }
+
+  const lastItem = output[output.length - 1]
+  if (lastItem?.type === "text") {
+    lastItem.content += text
+    return
+  }
+
+  output.push({ type: "text" as const, content: text })
+}
+
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
@@ -177,6 +217,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     pendingSessionId: string | null
     pendingInput: PromptV2Content[]
     output: ContentV2[]
+    pendingModerationText: string
+    approvedModerationText: string
     generatedImagePartial?: string
     rollbackData: RollbackData | null
   }>({
@@ -184,6 +226,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     pendingSessionId: null,
     pendingInput: [],
     output: [],
+    pendingModerationText: "",
+    approvedModerationText: "",
     rollbackData: null,
   })
 
@@ -208,16 +252,77 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return {
       pendingMessageId: streamingStore.pendingMessageId,
       output: streamingStore.output,
+      pendingModerationText: streamingStore.pendingModerationText,
       generatedImagePartial: streamingStore.generatedImagePartial,
       streamingArgs,
     }
   }
   let refetchTimer: ReturnType<typeof setTimeout> | undefined
+  let moderationRevealTimer: ReturnType<typeof setTimeout> | undefined
+  let deferredFinalizePairId: string | undefined
 
   // Clean up any pending refetch timer on unmount
   onCleanup(() => {
     if (refetchTimer) clearTimeout(refetchTimer)
+    if (moderationRevealTimer) clearTimeout(moderationRevealTimer)
   })
+
+  const clearModerationRevealTimer = () => {
+    if (moderationRevealTimer) {
+      clearTimeout(moderationRevealTimer)
+      moderationRevealTimer = undefined
+    }
+  }
+
+  const resetModerationRevealState = () => {
+    clearModerationRevealTimer()
+    deferredFinalizePairId = undefined
+  }
+
+  const runModerationRevealTick = () => {
+    moderationRevealTimer = undefined
+
+    let shouldContinue = false
+    setStreamingStore(
+      produce((state) => {
+        if (!state.pendingMessageId || !state.approvedModerationText) {
+          state.approvedModerationText = ""
+          return
+        }
+
+        const { taken, remaining } = takeLeadingRunes(
+          state.approvedModerationText,
+          ANDROID_MODERATION_REVEAL_RUNES
+        )
+        state.approvedModerationText = remaining
+        state.pendingModerationText = removeLeadingRunes(
+          state.pendingModerationText,
+          textRuneCount(taken)
+        )
+        appendTextOutput(state.output, taken)
+        shouldContinue = remaining.length > 0
+      })
+    )
+
+    if (shouldContinue) {
+      scheduleModerationReveal()
+      return
+    }
+
+    if (deferredFinalizePairId) {
+      const finalizedPairId = deferredFinalizePairId
+      deferredFinalizePairId = undefined
+      finalizeOptimisticMessageNow(finalizedPairId)
+    }
+  }
+
+  const scheduleModerationReveal = () => {
+    if (moderationRevealTimer) return
+    moderationRevealTimer = setTimeout(
+      runModerationRevealTick,
+      ANDROID_MODERATION_REVEAL_INTERVAL_MS
+    )
+  }
 
   // Don't destructure - keep as single object to maintain SolidJS store reactivity
   // Note: Token removed from queryKey to prevent query invalidation when Firebase refreshes token.
@@ -498,12 +603,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Initialize streaming state for the assistant response
     // Note: rollbackData is preserved - it was already set via setRollbackData()
     setStreamingArgs(new Map())
+    resetModerationRevealState()
     setStreamingStore(
       produce((state) => {
         state.pendingMessageId = tempPairId
         state.pendingSessionId = sessionId
         state.pendingInput = input
         state.output = []
+        state.pendingModerationText = ""
+        state.approvedModerationText = ""
         state.generatedImagePartial = undefined
         // Don't touch rollbackData - it's already set
       })
@@ -514,6 +622,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Roll back pending message and return user input data for restoration
   const rollbackOptimisticMessage = (): RollbackData | null => {
+    resetModerationRevealState()
     const rollbackData = streamingStore.rollbackData
     const pendingId = streamingStore.pendingMessageId
     const pendingSessionId = getConversationSessionId(
@@ -550,6 +659,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingSessionId: null,
       pendingInput: [],
       output: [],
+      pendingModerationText: "",
+      approvedModerationText: "",
       generatedImagePartial: undefined,
       rollbackData: null,
     })
@@ -562,31 +673,64 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore(
       produce((state) => {
         if (!state.pendingMessageId) return
-
-        const output = state.output
-
-        // If no output yet, create first text content
-        if (output.length === 0) {
-          output.push({ type: "text" as const, content: responseChunk })
-          return
-        }
-
-        const lastItem = output[output.length - 1]
-
-        // If last item is text, append to it
-        if (lastItem?.type === "text") {
-          lastItem.content += responseChunk
-          return
-        }
-
-        // If last item is not text (e.g., tool call), append new text content
-        output.push({ type: "text" as const, content: responseChunk })
+        appendTextOutput(state.output, responseChunk)
       })
     )
   }
 
-  // Finalize the pending message by updating its ID and output in-place
-  const finalizeOptimisticMessage = (finalizedPairId: string) => {
+  const addPendingModerationResponse = (responseChunk: string) => {
+    if (!responseChunk) return
+    setStreamingStore(
+      produce((state) => {
+        if (!state.pendingMessageId) return
+        state.pendingModerationText += responseChunk
+      })
+    )
+  }
+
+  const approvePendingModerationResponse = (responseChunk: string) => {
+    if (!responseChunk) return
+    setStreamingStore(
+      produce((state) => {
+        if (!state.pendingMessageId) return
+        state.approvedModerationText += responseChunk
+      })
+    )
+    scheduleModerationReveal()
+  }
+
+  const revealPendingModerationResponse = (responseText: string) => {
+    const finalizeAfterReveal = deferredFinalizePairId
+    clearModerationRevealTimer()
+    deferredFinalizePairId = undefined
+    setStreamingStore(
+      produce((state) => {
+        if (!state.pendingMessageId) return
+        state.pendingModerationText = ""
+        state.approvedModerationText = ""
+        const nonTextOutput = state.output.filter(
+          (item) => item.type !== "text"
+        )
+        state.output.splice(
+          0,
+          state.output.length,
+          {
+            type: "text" as const,
+            content: responseText,
+          },
+          ...nonTextOutput
+        )
+      })
+    )
+    if (finalizeAfterReveal) {
+      finalizeOptimisticMessageNow(finalizeAfterReveal)
+    }
+  }
+
+  // Finalize the pending message by updating its ID and output in-place.
+  // Keep this private so Android moderation can delay finalization until the
+  // local approved-text reveal queue has drained.
+  const finalizeOptimisticMessageNow = (finalizedPairId: string) => {
     const pendingId = streamingStore.pendingMessageId
     const pendingSessionId = getConversationSessionId(
       streamingStore.pendingSessionId
@@ -718,11 +862,23 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingSessionId: null,
       pendingInput: [],
       output: [],
+      pendingModerationText: "",
+      approvedModerationText: "",
       generatedImagePartial: undefined,
       rollbackData: null,
     })
 
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+  }
+
+  const finalizeOptimisticMessage = (finalizedPairId: string) => {
+    if (streamingStore.approvedModerationText) {
+      deferredFinalizePairId = finalizedPairId
+      scheduleModerationReveal()
+      return
+    }
+
+    finalizeOptimisticMessageNow(finalizedPairId)
   }
 
   // Image generation progressive updates (partial frames)
@@ -1208,6 +1364,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setRollbackData,
     addOptimisticMessage,
     updateOptimisticResponse,
+    addPendingModerationResponse,
+    approvePendingModerationResponse,
+    revealPendingModerationResponse,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,

@@ -89,7 +89,6 @@ import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
-import { evaluateAndroidSafetyFallback } from "@/lib/androidSafetyFallback"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -115,9 +114,9 @@ import {
   getModerationBlockedCategories,
   getModerationBlockedPairID,
   hasErrorStatus,
+  isGeneratedOutputModerationBlock,
   isModerationBlockedError,
   isPaymentRequiredError,
-  ModerationBlockedError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
 
@@ -407,11 +406,13 @@ export default function SendMessage(props: SendMessageProps) {
   const { effectiveTheme } = useTheme()
   const { isMobile, isTablet, isIOS, isAndroid, isPWA, safeAreaBottom } =
     getPlatformInfo()
-  const shouldUseAndroidSafetyFallback = () => isNativePlatform() && isAndroid
   const {
     setRollbackData,
     addOptimisticMessage,
     updateOptimisticResponse,
+    addPendingModerationResponse,
+    approvePendingModerationResponse,
+    revealPendingModerationResponse,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,
@@ -901,18 +902,6 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = message()
-      if (shouldUseAndroidSafetyFallback()) {
-        const requestSafety = evaluateAndroidSafetyFallback(messageText)
-        if (requestSafety.blocked) {
-          track("moderation_blocked", {
-            context: "send_message_preflight",
-            platform: "android",
-            categories: requestSafety.categories.join(","),
-          })
-          toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
-          return
-        }
-      }
 
       setIsWaitingForResponse(true)
       setIsLocalStreamActive(true)
@@ -1044,54 +1033,34 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        const useAndroidSafetyFallback = shouldUseAndroidSafetyFallback()
-        let androidBufferedResponse = ""
-        let androidPendingPairId: string | null = null
-        let androidBlockedOutput: ModerationBlockedError | null = null
-        const markAndroidOutputBlocked = (categories: readonly string[]) => {
-          if (androidBlockedOutput) return
-          androidBlockedOutput = new ModerationBlockedError({
-            blockedCategories: [...categories],
-          })
-        }
-
         await prompt({
           input,
           sessionId: targetThreadId,
           textCallback: (chunk) => {
-            if (!useAndroidSafetyFallback) {
-              updateOptimisticResponse(chunk)
-              return
-            }
-
-            androidBufferedResponse += chunk
-            const responseSafety = evaluateAndroidSafetyFallback(
-              androidBufferedResponse
-            )
-            if (responseSafety.blocked) {
-              markAndroidOutputBlocked(responseSafety.categories)
-            }
+            updateOptimisticResponse(chunk)
+          },
+          pendingTextCallback: (chunk) => {
+            addPendingModerationResponse(chunk)
+          },
+          approvedTextCallback: (chunk) => {
+            approvePendingModerationResponse(chunk)
+          },
+          revealTextCallback: (text) => {
+            revealPendingModerationResponse(text)
           },
           onPairID: (id) => {
-            if (useAndroidSafetyFallback) {
-              androidPendingPairId = id
-              return
-            }
             finalizeOptimisticMessage(id)
           },
           onImagePartial: (toolCallId, index, b64) => {
-            if (useAndroidSafetyFallback) return
             setImagePartial(toolCallId, index, b64)
           },
           onImageCompleted: (toolCallId, url, title) => {
-            if (useAndroidSafetyFallback && androidBlockedOutput) return
             setImageCompleted(toolCallId, url, title)
           },
           onToolCalls: addToolCalls,
           onToolCallProgress: (toolCallData) => {
             // Handle image previews from tool call progress
             if (toolCallData.type === "image_preview") {
-              if (useAndroidSafetyFallback) return
               const tcId = String(toolCallData.id || "")
               const index = Number(toolCallData.index ?? 0)
               const b64 = String(toolCallData.b64 || "")
@@ -1120,16 +1089,6 @@ export default function SendMessage(props: SendMessageProps) {
             addSeedMemories(seedMemories)
           },
         })
-
-        if (androidBlockedOutput) {
-          throw androidBlockedOutput
-        }
-        if (useAndroidSafetyFallback && androidBufferedResponse) {
-          updateOptimisticResponse(androidBufferedResponse)
-        }
-        if (useAndroidSafetyFallback && androidPendingPairId) {
-          finalizeOptimisticMessage(androidPendingPairId)
-        }
 
         // Immediately reset waiting state when prompt completes
         setIsLocalStreamActive(false)
@@ -1165,6 +1124,8 @@ export default function SendMessage(props: SendMessageProps) {
           const blockedCategories =
             getModerationBlockedCategories(moderationPayload)
           const blockedPairID = getModerationBlockedPairID(moderationPayload)
+          const generatedOutputBlocked =
+            isGeneratedOutputModerationBlock(moderationPayload)
           track("moderation_blocked", {
             context: "send_message",
             platform: getPlatformInfo().isAndroid
@@ -1175,11 +1136,16 @@ export default function SendMessage(props: SendMessageProps) {
             categories: blockedCategories.join(","),
           })
           toast.error(ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST)
-          if (blockedPairID) {
+          if (blockedPairID || generatedOutputBlocked) {
             rollbackOptimisticMessage()
             setRollbackData(null)
             dispatchMemoryUpdated({ action: "created" })
             void refetchConversationHistory()
+            if (!blockedPairID) {
+              window.setTimeout(() => {
+                void refetchConversationHistory()
+              }, 2500)
+            }
           } else {
             restoreInputAfterError()
           }

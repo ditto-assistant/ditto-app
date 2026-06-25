@@ -1,5 +1,4 @@
 import type { ContentV2 } from "@/types/memory"
-import { evaluateAndroidSafetyFallback } from "./androidSafetyFallback"
 
 export const ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST =
   "Ditto cannot produce explicit content on the Android platform."
@@ -52,18 +51,5 @@ export function hasAndroidExplicitContentSafety(
 ): boolean {
   if (!parts?.length) return false
 
-  if (parts.some((part) => isAndroidExplicitContentSafety(part.safety))) {
-    return true
-  }
-
-  const displayText = parts
-    .filter(
-      (part) =>
-        (part.type === "text" || part.type === "text/markdown") && !part.safety
-    )
-    .map((part) => part.content)
-    .join("\n\n")
-
-  if (!displayText.trim()) return false
-  return evaluateAndroidSafetyFallback(displayText).blocked
+  return parts.some((part) => isAndroidExplicitContentSafety(part.safety))
 }

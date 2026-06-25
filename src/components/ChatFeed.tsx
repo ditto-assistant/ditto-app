@@ -1432,6 +1432,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         <ChatMessage
           outputParts={props.streamingAssistant!.output}
           streamingArgs={props.streamingAssistant!.streamingArgs}
+          pendingModerationText={
+            props.streamingAssistant!.pendingModerationText
+          }
           timestamp={props.message.timestamp}
           isUser={false}
           isOptimistic={true}

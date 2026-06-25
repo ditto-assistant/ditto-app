@@ -51,6 +51,31 @@ vi.mock("@/lib/platform", () => ({
   isNativePlatform: () => platformMock.isNativePlatform,
 }))
 
+vi.mock("@/lib/revenueCatPurchases", () => ({
+  getRevenueCatEntitlementId: () => "ditto",
+  hasRevenueCatCancelledRenewal: () => false,
+  isRevenueCatPurchaseCancelled: () => false,
+  loadRevenueCatCustomerInfo: vi.fn(),
+  loadRevenueCatPlans: vi.fn(),
+  purchaseRevenueCatPlan: vi.fn(),
+  restoreRevenueCatPurchases: vi.fn(),
+  syncRevenueCatCustomerInfo: vi.fn(),
+}))
+
+vi.mock("@revenuecat/purchases-capacitor", () => ({
+  LOG_LEVEL: { DEBUG: "DEBUG" },
+  PACKAGE_TYPE: {
+    ANNUAL: "ANNUAL",
+    CUSTOM: "CUSTOM",
+    MONTHLY: "MONTHLY",
+  },
+  PURCHASES_ERROR_CODE: {
+    LOG_OUT_ANONYMOUS_USER_ERROR: "22",
+    PURCHASE_CANCELLED_ERROR: "1",
+  },
+  Purchases: {},
+}))
+
 import MessagePartsRenderer from "./MessagePartsRenderer"
 
 beforeEach(() => {
@@ -214,7 +239,7 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ).toBeInTheDocument()
   })
 
-  it("hides flagged stored content on native Android", () => {
+  it("hides backend-flagged stored content on native Android", () => {
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true
     const parts: ContentV2[] = [
@@ -251,7 +276,7 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
-  it("hides explicit stored text on native Android even without safety metadata", () => {
+  it("renders explicit-looking stored text on native Android without backend safety metadata", () => {
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true
     const parts: ContentV2[] = [
@@ -266,11 +291,11 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     ))
 
     expect(
-      screen.getByTestId("android-explicit-message-placeholder")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText("He made her come twice before he fucked her.")
+      screen.queryByTestId("android-explicit-message-placeholder")
     ).not.toBeInTheDocument()
+    expect(
+      screen.getByText("He made her come twice before he fucked her.")
+    ).toBeInTheDocument()
   })
 
   it("renders flagged stored content outside native Android", () => {
