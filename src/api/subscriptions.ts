@@ -89,7 +89,7 @@ export function createSubscriptionCheckoutSession(
   params: CreateSubscriptionCheckoutSessionParams
 ) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v2/users/${userId}/billing/subscription-checkout`,
+    (userId) => `/api/v3/users/${userId}/billing/subscription-checkout`,
     SessionURLResponseSchema,
     {
       method: "POST",
@@ -107,7 +107,7 @@ export function createBillingPortalSession(
   params: CreateBillingPortalSessionParams = {}
 ) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v2/users/${userId}/billing/portal`,
+    (userId) => `/api/v3/users/${userId}/billing/portal`,
     SessionURLResponseSchema,
     {
       method: "POST",
