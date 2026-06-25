@@ -14,6 +14,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
+import ActiveGraphSwitcher from "@/components/ActiveGraphSwitcher"
 import {
   type SettingsNavItem,
   settingsNavItems,
@@ -462,6 +463,16 @@ function DefaultSidebarNav(props: {
           </button>
         </Show>
       </div>
+
+      {/* Active knowledge-graph switcher — switching rebinds the workspace
+          (threads, memories) to that graph. Renders only when the user can write
+          to a graph beyond their main KG (own dedicated graphs or company graphs);
+          hidden in the compact rail. */}
+      <Show when={!props.compact}>
+        <div class="shrink-0 border-b border-border px-2 py-2">
+          <ActiveGraphSwitcher />
+        </div>
+      </Show>
 
       <div
         class={cn(
