@@ -32,31 +32,52 @@ interface DecodedImage {
 }
 
 /**
+ * Delay (ms) before retrying a failed `createImageBitmap`. Android picks a
+ * screenshot from a content provider whose bytes may not be materialized on
+ * the first read; a brief pause lets them land.
+ */
+const DECODE_RETRY_DELAY_MS = 150
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Single `createImageBitmap` attempt; resolves null instead of throwing. */
+async function tryCreateImageBitmap(file: File): Promise<DecodedImage | null> {
+  if (typeof createImageBitmap !== "function") return null
+  try {
+    const bitmap = await createImageBitmap(file)
+    return {
+      source: bitmap,
+      width: bitmap.width,
+      height: bitmap.height,
+      release: () => bitmap.close(),
+    }
+  } catch (err) {
+    console.warn("compressImage: createImageBitmap failed:", err)
+    return null
+  }
+}
+
+/**
  * Decode a file into something we can draw to a canvas.
  *
- * Prefers `createImageBitmap` (fast, off-main-thread), but falls back to an
- * `<img>` element when that throws — the `<img>` decoder is more lenient and
- * handles some Pixel/Android screenshot encodings that `createImageBitmap`
- * rejects with "The source image could not be decoded."
+ * Strategy (each step handles a real failure mode seen on Android/Pixel):
+ *  1. `createImageBitmap` — fast, off-main-thread happy path.
+ *  2. Retry `createImageBitmap` after a short delay — screenshots routinely
+ *     fail the *first* decode then succeed on retry (users work around this
+ *     today by detaching and re-attaching the image). The delay lets the
+ *     content-provider bytes materialize.
+ *  3. `<img>` element decoder — more lenient; handles some encodings that
+ *     `createImageBitmap` rejects with "The source image could not be decoded."
  */
 async function decodeImage(file: File): Promise<DecodedImage> {
-  if (typeof createImageBitmap === "function") {
-    try {
-      const bitmap = await createImageBitmap(file)
-      return {
-        source: bitmap,
-        width: bitmap.width,
-        height: bitmap.height,
-        release: () => bitmap.close(),
-      }
-    } catch (err) {
-      // Fall through to the <img> decoder below.
-      console.warn(
-        "compressImage: createImageBitmap failed, trying <img> fallback:",
-        err
-      )
-    }
-  }
+  const first = await tryCreateImageBitmap(file)
+  if (first) return first
+
+  await delay(DECODE_RETRY_DELAY_MS)
+  const second = await tryCreateImageBitmap(file)
+  if (second) return second
 
   const img = await loadImageElement(file)
   return {

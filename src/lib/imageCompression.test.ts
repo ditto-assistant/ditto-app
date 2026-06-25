@@ -239,6 +239,23 @@ describe("compressImage", () => {
       vi.stubGlobal("Image", MockImage)
     }
 
+    it("retries createImageBitmap when the first decode fails", async () => {
+      // Mirrors the user-observed "fails, then re-attach works" behavior:
+      // the first decode throws, the retry succeeds — no <img> fallback needed.
+      const file = makeFile("1000042536.png", "image/png", 5 * 1024 * 1024)
+      mockCreateImageBitmap
+        .mockRejectedValueOnce(
+          new DOMException("The source image could not be decoded.")
+        )
+        .mockResolvedValueOnce({ width: 4000, height: 3000, close: mockClose })
+
+      const result = await compressImage(file)
+
+      expect(mockCreateImageBitmap).toHaveBeenCalledTimes(2)
+      expect(result.type).toBe("image/jpeg")
+      expect(result.name).toBe("1000042536.jpg")
+    })
+
     it("falls back to <img> decoder when createImageBitmap throws", async () => {
       const file = makeFile("1000042536.png", "image/png", 5 * 1024 * 1024)
       mockCreateImageBitmap.mockRejectedValue(
