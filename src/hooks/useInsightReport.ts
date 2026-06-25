@@ -10,7 +10,7 @@ import {
   InsightScopeInput,
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
-import { selectedKgAlias } from "@/hooks/useHomeScreen"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { hasErrorStatus } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
@@ -66,9 +66,9 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const startedAt = Date.now()
 
   const query = useQuery(() => ({
-    queryKey: insightQueryKey(user()?.uid, selectedKgAlias()),
+    queryKey: insightQueryKey(user()?.uid, activeGraphAlias()),
     queryFn: async (): Promise<InsightReport | null> => {
-      const res = await getLatestInsight(selectedKgAlias())
+      const res = await getLatestInsight(activeGraphAlias())
       if (res.err) {
         if (hasErrorStatus(res.err, 404)) return null
         throw res.err
@@ -108,7 +108,7 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     if (generating()) return null
     // Capture the KG up front too, so the cache writes below target the graph
     // the report was generated for (not whatever is selected when they resolve).
-    const kg = selectedKgAlias()
+    const kg = activeGraphAlias()
     setGenerating(true)
     try {
       const res = await generateInsight(scope, kg)

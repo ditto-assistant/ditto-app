@@ -95,16 +95,21 @@ export default function ViewUrlSync() {
     )
   )
 
-  // signals -> path
+  // signals -> path. We carry the existing search string (?graph=, etc.) through
+  // every surface switch — buildViewPath returns a bare path, so navigating to it
+  // alone would clobber the query. The active graph lives in ?graph= (the single
+  // source of truth), so preserving the search is what keeps it sticky across
+  // in-app navigation. Comparing path+search keeps the effect at a fixed point.
   createEffect(() => {
     if (!hydrated()) return
-    const desired = buildViewPath({
+    const desiredPath = buildViewPath({
       surface: mainSurface(),
       threadId: activeThreadId(),
       settingsTab: settingsSurfaceTab(),
       memoriesTab: memoriesTab(),
     })
-    if (desired !== location.pathname) {
+    const desired = desiredPath + location.search
+    if (desired !== location.pathname + location.search) {
       navigate(desired, { replace: true })
     }
   })

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { AtlasStatus, getAtlasStatus } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
-import { selectedKgAlias } from "@/hooks/useHomeScreen"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 
 // While subjects are pending edge-building, poll this often. The graph build
 // runs at the end of a sync (triggered by a chat or import), so fresh pending
@@ -45,10 +45,10 @@ export function useAtlasStatus(): UseAtlasStatusResult {
   let prevPending = 0
 
   const query = useQuery(() => ({
-    queryKey: atlasStatusKey(user()?.uid, selectedKgAlias()),
+    queryKey: atlasStatusKey(user()?.uid, activeGraphAlias()),
     queryFn: async (): Promise<AtlasStatus | null> => {
       if (!user()?.uid) return null
-      const res = await getAtlasStatus(selectedKgAlias())
+      const res = await getAtlasStatus(activeGraphAlias())
       if (res.err) throw res.err
       return res.ok ?? null
     },

@@ -18,7 +18,7 @@ import {
   initRevenueCatPurchases,
   logOutRevenueCatPurchases,
 } from "../lib/revenueCatPurchases"
-import { setSelectedKgAlias } from "./useHomeScreen"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { preloadAvatar } from "./useUserAvatar"
 
 type AuthContextType = {
@@ -115,7 +115,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     setUser(null)
     // Reset the Memories KG selection so an app-KG alias from the previous
     // session can't carry into the next user's session (wrong ?kg= / data).
-    setSelectedKgAlias("main")
+    setActiveGraphAlias("main")
   }
 
   const getToken = async (): Promise<string | undefined> => {
