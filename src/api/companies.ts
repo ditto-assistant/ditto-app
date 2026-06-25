@@ -26,6 +26,8 @@ export const CompanyMemberSchema = z.object({
   userUid: z.string(),
   email: z.string().default(""),
   name: z.string().default(""),
+  // Unique @handle — shown to disambiguate members who share a display name.
+  handle: z.string().default(""),
   role: z.string(),
   status: z.string(),
   createdAt: z.string().default(""),
