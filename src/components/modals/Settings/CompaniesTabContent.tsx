@@ -446,9 +446,12 @@ export default function CompaniesTabContent() {
   const supersededHandle = () => {
     const h = myHandle().toLowerCase()
     if (!h) return ""
+    // Only a REAL company (kind='company') shadows the personal handle — the
+    // auto-created personal dev-org shell (kind='personal') IS the handle's own
+    // org, so it shouldn't trip the "company handle takes priority" note.
     const owned = (
       companies.isLoading ? [] : (companies.data?.companies ?? [])
-    ).some((c) => c.slug.toLowerCase() === h)
+    ).some((c) => c.kind === "company" && c.slug.toLowerCase() === h)
     return owned ? myHandle() : ""
   }
 
