@@ -1,0 +1,533 @@
+import {
+  Building2,
+  Check,
+  ChevronsUpDown,
+  CornerDownLeft,
+  Database,
+  Eye,
+  Lock,
+  Network,
+  Plus,
+  Search,
+} from "lucide-solid"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
+import { Portal } from "solid-js/web"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
+import { useCompanies } from "@/hooks/useCompanies"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useUser } from "@/hooks/useUser"
+import { track } from "@/lib/analytics"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
+import { cn } from "@/lib/utils"
+
+const HERO_TIER = 3
+
+// A graph row in the picker, or one of the trailing create actions. The flat list
+// is what arrow keys navigate, so create actions are part of it.
+type PaletteItem =
+  | { kind: "graph"; graph: AccessibleKnowledgeGraph }
+  | { kind: "new-graph" }
+  | { kind: "new-company"; locked: boolean }
+
+function graphLabel(g: AccessibleKnowledgeGraph): string {
+  if (g.isMain) return "Main memory"
+  return g.name || g.alias
+}
+
+function graphSubtitle(g: AccessibleKnowledgeGraph): string {
+  if (g.isMain) return "Your primary memory"
+  // Subscribed graphs surface as "@handle"; otherwise the alias is informative.
+  return g.alias.startsWith("@") ? g.alias : ""
+}
+
+// GraphSwitcher: the sidebar "Graphs" control. A trigger button shows the active
+// graph; clicking it (or ⌘K) opens a command-palette quick-switcher that searches
+// + groups every graph you can reach (your graphs, shared/company graphs, and
+// read-only subscriptions) and can create a new graph or company. Writes the
+// ?graph= URL param (single source of truth) via setActiveGraphAlias.
+export default function GraphSwitcher() {
+  const accessible = useAccessibleKnowledgeGraphs()
+  const companies = useCompanies()
+  const user = useUser()
+  const createGraph = useCreateDedicatedGraph()
+
+  const [open, setOpen] = createSignal(false)
+  const [query, setQuery] = createSignal("")
+  const [activeIndex, setActiveIndex] = createSignal(0)
+  // "list" = browse/switch; "new-graph" = inline name entry for a new graph.
+  const [mode, setMode] = createSignal<"list" | "new-graph">("list")
+  const [newName, setNewName] = createSignal("")
+  let inputRef: HTMLInputElement | undefined
+  let nameRef: HTMLInputElement | undefined
+
+  const list = createMemo<AccessibleKnowledgeGraph[]>(() =>
+    accessible.isLoading ? [] : (accessible.data?.knowledgeGraphs ?? [])
+  )
+
+  // Company create is Hero-gated + limited to one real company (mirrors the
+  // backend + Settings → Companies). Locked rows still show, but route to upgrade.
+  const isHero = () =>
+    !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
+  const hasCompany = () =>
+    !companies.isLoading &&
+    (companies.data?.companies ?? []).some((c) => c.kind === "company")
+  const canCreateCompany = () => isHero() && !hasCompany()
+
+  const matches = (g: AccessibleKnowledgeGraph) => {
+    const q = query().trim().toLowerCase()
+    if (!q) return true
+    return (
+      graphLabel(g).toLowerCase().includes(q) ||
+      g.alias.toLowerCase().includes(q)
+    )
+  }
+
+  // Groups in priority order. Main leads; "Your graphs" = ones you own; "Shared"
+  // = writable but not owned (company/team graphs); "Read-only" = subscriptions.
+  const groups = createMemo(() => {
+    const all = list().filter(matches)
+    const main = all.filter((g) => g.isMain)
+    const own = all.filter((g) => !g.isMain && g.owned)
+    const shared = all.filter((g) => !g.isMain && !g.owned && g.canWrite)
+    const readonly = all.filter((g) => !g.isMain && !g.canWrite && g.canRead)
+    return [
+      { label: "", items: main },
+      { label: "Your graphs", items: own },
+      { label: "Shared", items: shared },
+      { label: "Read-only", items: readonly },
+    ].filter((grp) => grp.items.length > 0)
+  })
+
+  // Flat, keyboard-navigable list: every visible graph, then the create actions.
+  const flat = createMemo<PaletteItem[]>(() => {
+    const graphItems: PaletteItem[] = groups().flatMap((grp) =>
+      grp.items.map((graph) => ({ kind: "graph" as const, graph }))
+    )
+    const q = query().trim().toLowerCase()
+    const createItems: PaletteItem[] = []
+    // Hide the create actions while actively filtering to existing graphs.
+    if (!q) {
+      createItems.push({ kind: "new-graph" })
+      createItems.push({ kind: "new-company", locked: !canCreateCompany() })
+    }
+    return [...graphItems, ...createItems]
+  })
+
+  // Keep activeIndex in range as the filtered list changes.
+  createEffect(() => {
+    const n = flat().length
+    if (activeIndex() >= n) setActiveIndex(Math.max(0, n - 1))
+  })
+
+  const flatIndexOfGraph = (alias: string) =>
+    flat().findIndex((it) => it.kind === "graph" && it.graph.alias === alias)
+
+  const activeGraph = createMemo(() => {
+    const alias = activeGraphAlias()
+    return list().find((g) => g.alias === alias)
+  })
+  const activeIsReadOnly = createMemo(() => {
+    const g = activeGraph()
+    return !!g && !g.isMain && !g.canWrite && g.canRead
+  })
+  const triggerLabel = createMemo(() => {
+    const g = activeGraph()
+    return g ? graphLabel(g) : "Main memory"
+  })
+
+  const openPalette = () => {
+    setQuery("")
+    setMode("list")
+    setActiveIndex(0)
+    setOpen(true)
+    queueMicrotask(() => inputRef?.focus())
+  }
+  const close = () => {
+    setOpen(false)
+    setQuery("")
+    setMode("list")
+    setNewName("")
+  }
+
+  const chooseGraph = (g: AccessibleKnowledgeGraph) => {
+    setActiveGraphAlias(g.isMain ? "main" : g.alias)
+    track("graph_switcher", { action: "switch", readonly: !g.canWrite })
+    close()
+  }
+
+  const startNewGraph = () => {
+    setMode("new-graph")
+    setNewName(query().trim())
+    queueMicrotask(() => nameRef?.focus())
+  }
+
+  const submitNewGraph = async () => {
+    const name = newName().trim()
+    if (!name || createGraph.isPending) return
+    try {
+      const res = await createGraph.mutateAsync(name)
+      track("graph_switcher", { action: "create_graph" })
+      // A dedicated graph's alias is its appID (same string the accessible list
+      // reports), so we can switch into it immediately.
+      if (res?.appID) setActiveGraphAlias(res.appID)
+      close()
+    } catch {
+      // useCreateDedicatedGraph already toasts on error.
+    }
+  }
+
+  const goNewCompany = (locked: boolean) => {
+    // Company creation has its own gated form (Hero + KG options) in Settings →
+    // Companies; route there rather than duplicating it. Locked rows land on the
+    // same place so the user sees the upgrade/limit messaging in context.
+    track("graph_switcher", { action: "new_company", locked })
+    requestSettings()
+    setSettingsSurfaceTab("companies")
+    close()
+  }
+
+  const activateItem = (it: PaletteItem) => {
+    if (it.kind === "graph") chooseGraph(it.graph)
+    else if (it.kind === "new-graph") startNewGraph()
+    else goNewCompany(it.locked)
+  }
+
+  const onListKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "ArrowDown") {
+      e.preventDefault()
+      setActiveIndex((i) => Math.min(flat().length - 1, i + 1))
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault()
+      setActiveIndex((i) => Math.max(0, i - 1))
+    } else if (e.key === "Enter") {
+      e.preventDefault()
+      const it = flat()[activeIndex()]
+      if (it) activateItem(it)
+    } else if (e.key === "Escape") {
+      e.preventDefault()
+      close()
+    }
+  }
+
+  // Global ⌘K / Ctrl+K to open the switcher (only meaningful when there's more
+  // than one graph to switch between).
+  onMount(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        if (list().length <= 1) return
+        e.preventDefault()
+        open() ? close() : openPalette()
+      }
+    }
+    window.addEventListener("keydown", onKey)
+    onCleanup(() => window.removeEventListener("keydown", onKey))
+  })
+
+  const showSwitcher = createMemo(() => list().length > 1)
+
+  return (
+    <Show when={showSwitcher()}>
+      <div class="block">
+        <span class="mb-1 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
+          <Database class="h-3.5 w-3.5" /> Graphs
+        </span>
+        {/* Trigger */}
+        <button
+          type="button"
+          onClick={openPalette}
+          aria-label="Switch graph"
+          aria-haspopup="dialog"
+          class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
+        >
+          <span
+            class={cn(
+              "flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]",
+              activeIsReadOnly()
+                ? "bg-amber-500/15 text-amber-500"
+                : "bg-primary/15 text-primary"
+            )}
+          >
+            <Show
+              when={activeIsReadOnly()}
+              fallback={<Network class="h-3 w-3" />}
+            >
+              <Eye class="h-3 w-3" />
+            </Show>
+          </span>
+          <span class="min-w-0 flex-1 truncate">{triggerLabel()}</span>
+          <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+      </div>
+
+      <Show when={open()}>
+        <Portal>
+          <div class="fixed inset-0 z-[300] flex items-start justify-center">
+            {/* Scrim */}
+            <button
+              type="button"
+              aria-label="Close graph switcher"
+              class="absolute inset-0 bg-foreground/20 backdrop-blur-[1px]"
+              onClick={close}
+            />
+            {/* Panel */}
+            <div
+              role="dialog"
+              aria-label="Switch graph"
+              class="relative mt-[12vh] flex max-h-[min(60vh,480px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
+              onKeyDown={onListKeyDown}
+            >
+              <Show
+                when={mode() === "list"}
+                fallback={
+                  // Inline "name your new graph" step
+                  <div class="p-4">
+                    <h2 class="mb-1 text-sm font-semibold text-foreground">
+                      New graph
+                    </h2>
+                    <p class="mb-3 text-xs text-muted-foreground">
+                      A standalone knowledge graph you own — perfect for an
+                      agent or a project workspace.
+                    </p>
+                    <input
+                      ref={nameRef}
+                      value={newName()}
+                      onInput={(e) => setNewName(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        // Stop these keys from bubbling to the dialog's
+                        // onListKeyDown, which would double-trigger (Enter also
+                        // activating a list row; Escape also closing the whole
+                        // dialog instead of just leaving new-graph mode).
+                        if (e.key === "Enter") {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          void submitNewGraph()
+                        } else if (e.key === "Escape") {
+                          e.preventDefault()
+                          e.stopPropagation()
+                          setMode("list")
+                          queueMicrotask(() => inputRef?.focus())
+                        }
+                      }}
+                      placeholder="Graph name (e.g. feedback-triager)"
+                      class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                    />
+                    <div class="mt-3 flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        class="rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-muted"
+                        onClick={() => {
+                          setMode("list")
+                          queueMicrotask(() => inputRef?.focus())
+                        }}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!newName().trim() || createGraph.isPending}
+                        class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
+                        onClick={() => void submitNewGraph()}
+                      >
+                        {createGraph.isPending ? "Creating…" : "Create graph"}
+                      </button>
+                    </div>
+                  </div>
+                }
+              >
+                {/* Search */}
+                <div class="flex items-center gap-2 border-b border-border/60 px-3.5 py-3">
+                  <Search class="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <input
+                    ref={inputRef}
+                    value={query()}
+                    onInput={(e) => {
+                      setQuery(e.currentTarget.value)
+                      setActiveIndex(0)
+                    }}
+                    placeholder="Search graphs…"
+                    class="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                  />
+                </div>
+
+                {/* Results */}
+                <div class="min-h-0 flex-1 overflow-y-auto py-1.5">
+                  <Show
+                    when={groups().length > 0}
+                    fallback={
+                      <div class="px-4 py-8 text-center text-sm text-muted-foreground">
+                        No graphs match “{query()}”
+                      </div>
+                    }
+                  >
+                    <For each={groups()}>
+                      {(grp) => (
+                        <div class="px-1.5">
+                          <Show when={grp.label}>
+                            <div class="px-2.5 pb-1 pt-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                              {grp.label}
+                            </div>
+                          </Show>
+                          <For each={grp.items}>
+                            {(g) => {
+                              const idx = () => flatIndexOfGraph(g.alias)
+                              const isActiveRow = () => activeIndex() === idx()
+                              const isCurrent = () =>
+                                (g.isMain ? "main" : g.alias) ===
+                                activeGraphAlias()
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => chooseGraph(g)}
+                                  onMouseEnter={() => setActiveIndex(idx())}
+                                  class={cn(
+                                    "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left",
+                                    isActiveRow() ? "bg-muted" : ""
+                                  )}
+                                >
+                                  <span
+                                    class={cn(
+                                      "flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px]",
+                                      g.isMain
+                                        ? "bg-primary/15 text-primary"
+                                        : !g.canWrite
+                                          ? "bg-amber-500/15 text-amber-500"
+                                          : g.owned
+                                            ? "bg-primary/15 text-primary"
+                                            : "bg-sky-500/15 text-sky-500"
+                                    )}
+                                  >
+                                    <Show
+                                      when={g.isMain}
+                                      fallback={
+                                        <Show
+                                          when={!g.canWrite}
+                                          fallback={
+                                            <Network class="h-3.5 w-3.5" />
+                                          }
+                                        >
+                                          <Eye class="h-3.5 w-3.5" />
+                                        </Show>
+                                      }
+                                    >
+                                      <Database class="h-3.5 w-3.5" />
+                                    </Show>
+                                  </span>
+                                  <span class="min-w-0 flex-1">
+                                    <span class="block truncate text-sm text-foreground">
+                                      {graphLabel(g)}
+                                    </span>
+                                    <Show when={graphSubtitle(g)}>
+                                      <span class="block truncate text-xs text-muted-foreground">
+                                        {graphSubtitle(g)}
+                                      </span>
+                                    </Show>
+                                  </span>
+                                  <Show when={!g.canWrite && !g.isMain}>
+                                    <span class="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                                      Read-only
+                                    </span>
+                                  </Show>
+                                  <Show when={isCurrent()}>
+                                    <Check class="h-4 w-4 shrink-0 text-primary" />
+                                  </Show>
+                                </button>
+                              )
+                            }}
+                          </For>
+                        </div>
+                      )}
+                    </For>
+                  </Show>
+                </div>
+
+                {/* Create actions — pinned above the footer so creating is always
+                    reachable; hidden while filtering to existing graphs. */}
+                <Show when={!query().trim()}>
+                  <div class="border-t border-border/60 px-1.5 py-1.5">
+                    <For each={flat().filter((it) => it.kind !== "graph")}>
+                      {(it) => {
+                        const idx = () => flat().indexOf(it)
+                        const isActiveRow = () => activeIndex() === idx()
+                        const locked = it.kind === "new-company" && it.locked
+                        return (
+                          <button
+                            type="button"
+                            onClick={() => activateItem(it)}
+                            onMouseEnter={() => setActiveIndex(idx())}
+                            class={cn(
+                              "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left",
+                              isActiveRow() ? "bg-muted" : ""
+                            )}
+                          >
+                            <span class="flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] bg-muted text-muted-foreground">
+                              <Show
+                                when={it.kind === "new-graph"}
+                                fallback={<Building2 class="h-3.5 w-3.5" />}
+                              >
+                                <Plus class="h-3.5 w-3.5" />
+                              </Show>
+                            </span>
+                            <span class="min-w-0 flex-1">
+                              <span class="block truncate text-sm text-foreground">
+                                {it.kind === "new-graph"
+                                  ? "New graph"
+                                  : "New company"}
+                              </span>
+                              <span class="block truncate text-xs text-muted-foreground">
+                                {it.kind === "new-graph"
+                                  ? "A standalone knowledge graph you own"
+                                  : locked
+                                    ? "Upgrade to Hero to create a company"
+                                    : "A shared workspace for your team"}
+                              </span>
+                            </span>
+                            <Show when={locked}>
+                              <span class="flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-500">
+                                <Lock class="h-3 w-3" /> Hero
+                              </span>
+                            </Show>
+                          </button>
+                        )
+                      }}
+                    </For>
+                  </div>
+                </Show>
+
+                {/* Footer hints */}
+                <div class="flex items-center justify-between border-t border-border/60 px-3.5 py-2 text-[11px] text-muted-foreground">
+                  <span class="flex items-center gap-3">
+                    <span class="flex items-center gap-1">
+                      <kbd class="rounded bg-muted px-1">↑</kbd>
+                      <kbd class="rounded bg-muted px-1">↓</kbd> navigate
+                    </span>
+                    <span class="flex items-center gap-1">
+                      <CornerDownLeft class="h-3 w-3" /> open
+                    </span>
+                    <span class="flex items-center gap-1">
+                      <kbd class="rounded bg-muted px-1">esc</kbd> close
+                    </span>
+                  </span>
+                  <span>
+                    {list().filter(matches).length}{" "}
+                    {list().filter(matches).length === 1 ? "graph" : "graphs"}
+                  </span>
+                </div>
+              </Show>
+            </div>
+          </div>
+        </Portal>
+      </Show>
+    </Show>
+  )
+}
