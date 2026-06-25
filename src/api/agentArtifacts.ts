@@ -132,6 +132,9 @@ export interface ListAgentArtifactsOptions {
   // size (up to 1000). Tree/folder views set this so a big project loads in one
   // request; previews are presigned on the per-artifact read instead.
   compact?: boolean
+  // The active knowledge graph ("" = main). Scopes the list to that workspace and,
+  // for a subscribed/shared graph, lets the server read the OWNER's artifacts.
+  kg?: string
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -160,6 +163,7 @@ export function listAgentArtifactsPage(
   if (options.projectDir) params.set("projectDir", options.projectDir)
   if (options.kind) params.set("kind", options.kind)
   if (options.compact) params.set("compact", "true")
+  if (options.kg) params.set("kg", options.kg)
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
@@ -196,16 +200,22 @@ export const AgentProjectsResponseSchema = z.object({
 
 // listAgentProjectsPage returns one aggregated row per DittoCode project for the
 // agent, so the Projects view never has to page through every file artifact.
-export function listAgentProjectsPage(agentId: string) {
+export function listAgentProjectsPage(agentId: string, kg?: string) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    () => projectsPath(agentId),
+    () => `${projectsPath(agentId)}${qs}`,
     AgentProjectsResponseSchema
   )
 }
 
-export function readAgentArtifact(agentId: string, artifactId: string) {
+export function readAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () => `${artifactPath(agentId, artifactId)}${qs}`,
     AgentArtifactReadResultSchema
   )
 }
