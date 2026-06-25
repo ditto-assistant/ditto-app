@@ -6,6 +6,10 @@ import { ContentV2Schema } from "@/api/memories"
 const SingleMemorySchema = z.object({
   id: z.string(),
   timestamp: z.coerce.date(),
+  // Where this memory came from (e.g. an MCP `source` like a CI run, agent, or
+  // app). The backend already returns these; the FE schema was dropping them.
+  source: z.string().optional(),
+  sourceContext: z.string().optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
   seedMemories: z
