@@ -17,7 +17,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
-import { activeGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 type SessionList = z.infer<typeof SessionListSchema>
 
@@ -55,14 +55,15 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const [editingSession, setEditingSession] = createSignal<Session | null>(null)
   const queryClient = useQueryClient()
   const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   const sessionsQuery = useDittoQuery({
-    // FUNCTION form so the activeGraphKgID signal is TRACKED reactively — a plain
-    // array would freeze the value at mount and the list would never swap on switch.
-    queryKey: () => ["sessions", activeGraphKgID()],
+    // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain array
+    // would freeze the value at mount and the list would never swap on switch.
+    queryKey: () => ["sessions", activeKgID()],
     url: (userId) =>
       `/api/v3/users/${userId}/sessions?status=active&limit=50` +
-      (activeGraphKgID() ? `&kg=${encodeURIComponent(activeGraphKgID())}` : ""),
+      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID())}` : ""),
     schema: SessionListSchema,
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
@@ -128,7 +129,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     // ["sessions", <activeGraph>, <uid>] — the kgID segment was added with the
     // active-graph switcher.
     queryClient.setQueryData<SessionList>(
-      ["sessions", activeGraphKgID(), uid],
+      ["sessions", activeKgID(), uid],
       (old) => {
         if (!old) return old
         return {

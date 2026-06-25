@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { activeGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
   AudioLines,
@@ -297,6 +297,7 @@ interface SendMessageProps {
 
 export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
   // images/documents/audios are provided by ComposeContext (not local signals)
   // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
   // on a viewport/scroll change — no longer discards pending attachments.
@@ -1147,7 +1148,7 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
-          kgID: activeGraphKgID(),
+          kgID: activeKgID(),
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },

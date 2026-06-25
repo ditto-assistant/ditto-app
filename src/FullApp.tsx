@@ -10,6 +10,7 @@ import {
   Suspense,
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
+import GraphUrlSync from "@/components/GraphUrlSync"
 import KeyboardShortcutsModal from "@/components/modals/KeyboardShortcutsModal"
 import MemoryNodeModal from "@/components/modals/MemoryNodeModal"
 import Modal from "@/components/modals/Modal"
@@ -233,6 +234,7 @@ const FullApp = () => (
                             path="/"
                             component={(props) => (
                               <RouterErrorBoundary>
+                                <GraphUrlSync />
                                 {props.children}
                               </RouterErrorBoundary>
                             )}
