@@ -12,20 +12,29 @@ import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
 // can write to a graph beyond their main KG.
 export default function ActiveGraphSwitcher() {
   const accessible = useAccessibleKnowledgeGraphs()
-  // Writable graphs only (you switch INTO graphs you can save to). Main always
-  // leads; a viewer-only/read-only graph stays in the Memories list, not here.
-  const graphs = createMemo(() => {
-    const list = accessible.isLoading
-      ? []
-      : (accessible.data?.knowledgeGraphs ?? [])
-    return list.filter((g) => g.isMain || g.canWrite)
-  })
-  const showSwitcher = createMemo(() => graphs().length > 1)
+  const list = createMemo(() =>
+    accessible.isLoading ? [] : (accessible.data?.knowledgeGraphs ?? [])
+  )
+  // Writable graphs (main + your own/company graphs you can save to) — you switch
+  // INTO these fully (threads, chat, memories).
+  const writable = createMemo(() =>
+    list().filter((g) => g.isMain || g.canWrite)
+  )
+  // Read-only graphs you can READ but not write (subscribed graphs like @seby /
+  // @minos, viewer-role company graphs). Switching into one is a view-only mode:
+  // you can browse its Memories, the chat input is hidden. Restores the ability to
+  // load up a subscribed graph that the writable-only switcher had dropped.
+  const readonly = createMemo(() =>
+    list().filter((g) => !g.isMain && !g.canWrite && g.canRead)
+  )
+  const showSwitcher = createMemo(
+    () => writable().length + readonly().length > 1
+  )
 
-  // Keep the selection valid if the active graph is no longer in the list.
+  // Keep the selection valid if the active graph is no longer accessible.
   const current = createMemo(() => {
     const alias = activeGraphAlias()
-    return graphs().some((g) => g.alias === alias) ? alias : "main"
+    return list().some((g) => g.alias === alias) ? alias : "main"
   })
 
   return (
@@ -41,7 +50,7 @@ export default function ActiveGraphSwitcher() {
             onChange={(e) => setActiveGraphAlias(e.currentTarget.value)}
             aria-label="Active knowledge graph"
           >
-            <For each={graphs()}>
+            <For each={writable()}>
               {(g) => (
                 // `selected` is set explicitly (not just via the <select> value
                 // prop) because the options render asynchronously once the
@@ -52,6 +61,17 @@ export default function ActiveGraphSwitcher() {
                 </option>
               )}
             </For>
+            <Show when={readonly().length > 0}>
+              <optgroup label="Read-only (subscribed)">
+                <For each={readonly()}>
+                  {(g) => (
+                    <option value={g.alias} selected={g.alias === current()}>
+                      {g.name || g.alias}
+                    </option>
+                  )}
+                </For>
+              </optgroup>
+            </Show>
           </select>
           <ChevronsUpDown class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         </div>
