@@ -17,6 +17,7 @@ import {
   Plug,
   Search,
   SlidersHorizontal,
+  Terminal,
   Volume2,
 } from "lucide-solid"
 import {
@@ -62,6 +63,12 @@ import {
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
 import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
+import type { ExecutePythonOutput } from "./ExecutePythonTool"
+import {
+  ExecutePythonResult,
+  extractPythonCode,
+  PythonCodeBlock,
+} from "./ExecutePythonTool"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -118,6 +125,11 @@ const TOOL_META: Record<
     icon: Briefcase,
     activeLabel: "Working on artifacts...",
     doneLabel: "Updated artifacts",
+  },
+  execute_python: {
+    icon: Terminal,
+    activeLabel: "Running Python...",
+    doneLabel: "Ran Python",
   },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
@@ -629,11 +641,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         // Must be reactive getters (not plain booleans) so SolidJS re-evaluates
         // when completedToolCallIds memo updates during streaming
         const isStreaming = () => isToolCallStreaming(part)
-        // Use getter function to maintain reactivity when accessing signal
+        const isPython = name === "execute_python"
+        // Use getter function to maintain reactivity when accessing signal.
+        // The Python snippet stays visible after completion (default open) so
+        // the user can always see exactly what was computed.
         const getToolCallOpen = () =>
           collapsedStates()[toolCallKey] !== undefined
             ? collapsedStates()[toolCallKey]
-            : isStreaming()
+            : isPython || isStreaming()
         return (
           <Collapsible
             open={getToolCallOpen()}
@@ -662,11 +677,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </div>
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
-                <div class="text-xs text-muted-foreground">
-                  <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {getToolCallArgsText(part)}
-                  </pre>
-                </div>
+                <Show
+                  when={isPython}
+                  fallback={
+                    <div class="text-xs text-muted-foreground">
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono">
+                        {getToolCallArgsText(part)}
+                      </pre>
+                    </div>
+                  }
+                >
+                  <PythonCodeBlock
+                    code={extractPythonCode(getToolCallArgsText(part))}
+                  />
+                </Show>
               </CollapsibleContent>
             </div>
           </Collapsible>
@@ -836,6 +860,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
+
+        // execute_python owns its own success/error rendering (a snippet that
+        // raises is a normal outcome, shown in-card), so handle it before the
+        // generic error card hijacks the `error` field.
+        if (originToolName === "execute_python" && !isStringFallback) {
+          return (
+            <ExecutePythonResult
+              output={(parsedOutput ?? {}) as ExecutePythonOutput}
+            />
+          )
+        }
+
         const resultError = getToolResultError(parsedOutput, originToolName)
 
         if (resultError) {
