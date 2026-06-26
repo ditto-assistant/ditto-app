@@ -163,6 +163,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
   const liveMode = useLiveMode()
+  // Guard the .data read: reading userQuery.data while the query is pending
+  // suspends the nearest boundary (the app-wide AppSkeleton), and optional
+  // chaining does NOT prevent it — the suspense fires on the .data getter. On a
+  // cold/refetching user query during a surface transition this remounted the
+  // whole shell (incl. the composer). Fall back to the auth photo while pending
+  // (the same value the `|| authUser()?.photoURL` branch would yield anyway).
   const userAvatarSource = createMemo(() =>
     userQuery.isLoading || userQuery.isPending
       ? authUser()?.photoURL
@@ -606,7 +612,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </Match>
               </Switch>
             </Suspense>
-            {/* 4. SendMessage - keep one stable DOM subtree across home -> feed. */}
+            {/* 4. SendMessage - keep one stable DOM subtree across home -> feed.
+                Wrapped in its OWN <Suspense> so that any cold/pending query read
+                in the composer subtree suspends HERE — contained — instead of
+                bubbling to the app-wide <Suspense fallback={AppSkeleton}> in
+                FullApp, which tears down and remounts the entire shell (and the
+                composer with it) on every cold-query resolution during a fresh
+                home/new-chat mount. That app-wide remount cascade is what makes
+                the mobile keyboard flap on Files -> New Chat (see #1845). */}
             <div
               class={
                 showHome()
@@ -614,7 +627,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
               }
             >
-              {props.sendMessage}
+              <Suspense
+                fallback={
+                  <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
+                }
+              >
+                {props.sendMessage}
+              </Suspense>
             </div>
           </CustomScrollToBottom>
         </Match>

@@ -14,9 +14,15 @@ export function useActiveGraphKgID() {
   return createMemo(() => {
     const alias = activeGraphAlias()
     if (!alias || alias === "main") return ""
-    const list = accessible.isLoading
-      ? []
-      : (accessible.data?.knowledgeGraphs ?? [])
+    // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
+    // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
+    // undefined), and reading .data there still suspends. activeKgID() is read
+    // app-wide (ChatFeed, resetKey, every kg-scoped query key), so an
+    // isLoading-only guard let it suspend the app-wide boundary. (#1845)
+    const list =
+      accessible.isLoading || accessible.isPending
+        ? []
+        : (accessible.data?.knowledgeGraphs ?? [])
     return list.find((g) => g.alias === alias)?.kgID ?? ""
   })
 }

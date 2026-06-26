@@ -77,15 +77,20 @@ export default function GraphSwitcher() {
   let previouslyFocused: HTMLElement | null = null
 
   const list = createMemo<AccessibleKnowledgeGraph[]>(() =>
-    accessible.isLoading ? [] : (accessible.data?.knowledgeGraphs ?? [])
+    accessible.isLoading || accessible.isPending
+      ? []
+      : (accessible.data?.knowledgeGraphs ?? [])
   )
 
   // Company create is Hero-gated + limited to one real company (mirrors the
   // backend + Settings → Companies). Locked rows still show, but route to upgrade.
   const isHero = () =>
-    !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
+    !user.isLoading &&
+    !user.isPending &&
+    effectivePlanTier(user.data) >= HERO_TIER
   const hasCompany = () =>
     !companies.isLoading &&
+    !companies.isPending &&
     (companies.data?.companies ?? []).some((c) => c.kind === "company")
   const canCreateCompany = () => isHero() && !hasCompany()
 
@@ -278,16 +283,15 @@ export default function GraphSwitcher() {
 
   return (
     <Show when={showSwitcher()}>
+      {/* No visible "Graphs" heading — the network icon + active graph name in
+          the trigger make it self-evident. The aria-label below carries the
+          "Graphs" semantics for screen readers, including the active graph. */}
       <div class="block">
-        <span class="mb-1 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
-          <Network class="h-3.5 w-3.5" /> Graphs
-        </span>
-        {/* Trigger */}
         <button
           ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label="Switch or create a graph"
+          aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
           title="Switch or create a graph"
           aria-haspopup="dialog"
           class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"

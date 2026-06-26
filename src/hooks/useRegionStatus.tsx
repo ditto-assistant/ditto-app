@@ -69,21 +69,26 @@ export function useRegionStatus() {
     }
   })
 
+  // NOTE: guard with isPending, not just isLoading. A persisted query rehydrating
+  // from the PersistQueryClientProvider cache (or one just after a re-key) is
+  // status:"pending" with fetchStatus:"idle" — isLoading is FALSE but .data is
+  // undefined, and reading it STILL suspends. RegionGate reads isBlocked in
+  // render and wraps the whole app, so an isLoading-only guard let that read
+  // suspend the app-wide <Suspense fallback={AppSkeleton}>, remounting the entire
+  // shell on the home transition (#1845).
+  const settled = () => !query.isLoading && !query.isPending
   return {
     /** True if user is in a Tier 1 blocked region */
     get isBlocked() {
-      if (query.isLoading) return false
-      return query.data?.blocked ?? false
+      return settled() ? (query.data?.blocked ?? false) : false
     },
     /** ISO country code of the user */
     get countryCode() {
-      if (query.isLoading) return ""
-      return query.data?.countryCode ?? ""
+      return settled() ? (query.data?.countryCode ?? "") : ""
     },
     /** Optional notice for Tier 2 users with restricted models */
     get regionNotice() {
-      if (query.isLoading) return null
-      return query.data?.regionNotice ?? null
+      return settled() ? (query.data?.regionNotice ?? null) : null
     },
     /** True while the region check is in progress */
     get isLoading() {
