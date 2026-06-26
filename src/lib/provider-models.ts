@@ -1,12 +1,13 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
+import { stripProviderNamePrefix } from "@/lib/model-display-names"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
   provider: "openai" | "anthropic" | "chutes"
 ): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(`${provider}/`, "")
-  const displayName = model.name || nativeId
+  const displayName = stripProviderNamePrefix(model.name || nativeId)
   const label = providerLabel(provider)
   return {
     name: model.id,
@@ -17,8 +18,8 @@ export function providerModelToLLMModel(
     version: label,
     provider,
     modelFamily: provider,
-    modelFamilyDisplayName: label,
-    modelFlavor: "BYOK",
+    modelFamilyDisplayName: displayName,
+    modelFlavor: label,
     speedLevel: 3,
     intelligenceLevel: 3,
     creativityLevel: 3,

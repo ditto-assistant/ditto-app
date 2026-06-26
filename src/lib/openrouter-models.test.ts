@@ -51,6 +51,22 @@ describe("OpenRouter model helpers", () => {
     expect(isOpenRouterRoutedModel(model)).toBe(true)
   })
 
+  it("strips provider prefixes from OpenRouter display names", () => {
+    const model = openRouterModelToLLMModel({
+      id: "google/gemini-3-pro-image",
+      name: "Google: Nano Banana Pro (Gemini 3 Pro Image)",
+      pricing: { prompt: "0.0000001", completion: "0.0000002" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    })
+
+    expect(model.displayName).toBe("Nano Banana Pro (Gemini 3 Pro Image)")
+    expect(model.modelFamilyDisplayName).toBe(
+      "Nano Banana Pro (Gemini 3 Pro Image)"
+    )
+  })
+
   it("treats DB models with OpenRouter names as OpenRouter-routed", () => {
     expect(
       isOpenRouterRoutedModel({

@@ -20,10 +20,32 @@ describe("provider model helpers", () => {
     expect(model.name).toBe("anthropic/claude-sonnet-4.6")
     expect(model.openrouterName).toBeUndefined()
     expect(model.provider).toBe("anthropic")
+    expect(model.displayName).toBe("Claude Sonnet 4.6")
+    expect(model.modelFamilyDisplayName).toBe("Claude Sonnet 4.6")
+    expect(model.modelFlavor).toBe("Anthropic")
     expect(model.characterClass).toBe("anthropic")
     expect(model.supportsTools).toBe(true)
     expect(model.attachableImageCount).toBe(5)
     expect(model.maxReasoningLevel).toBe(3)
+  })
+
+  it("strips provider prefixes from native provider model names", () => {
+    const model = providerModelToLLMModel(
+      {
+        id: "openai/gpt-5.5",
+        canonicalSlug: "gpt-5.5",
+        name: "OpenAI: GPT-5.5",
+        inputModalities: ["text"],
+        supportedParameters: ["tools"],
+        pricing: {},
+        free: false,
+        recommended: false,
+      },
+      "openai"
+    )
+
+    expect(model.displayName).toBe("GPT-5.5")
+    expect(model.modelFamilyDisplayName).toBe("GPT-5.5")
   })
 
   it("treats Chutes provider catalog models as TEE-backed ZDR", () => {
@@ -42,6 +64,8 @@ describe("provider model helpers", () => {
     )
 
     expect(model.characterClass).toBe("chutes")
+    expect(model.displayName).toBe("Qwen3 32B TEE")
+    expect(model.modelFamilyDisplayName).toBe("Qwen3 32B TEE")
     expect(model.zeroDataRetentionSupported).toBe(true)
   })
 })

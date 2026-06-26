@@ -1,5 +1,6 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
+import { stripProviderNamePrefix } from "@/lib/model-display-names"
 
 export function isOpenRouterModelId(modelId: string) {
   const trimmed = modelId.trim()
@@ -22,7 +23,7 @@ export function isOpenRouterRoutedModel(model: LLMModel) {
 
 export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
   const provider = openRouterProviderFromModelId(model.id)
-  const displayName = model.name || model.id
+  const displayName = stripProviderNamePrefix(model.name || model.id)
   return {
     name: model.id,
     openrouterName: model.id,

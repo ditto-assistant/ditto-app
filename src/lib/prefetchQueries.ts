@@ -7,6 +7,8 @@
  * - Main chat (useConversationHistory) - most critical for page load
  */
 import { getUser } from "@/api/getUser"
+import { OpenRouterModelsResponseSchema } from "@/api/openRouterModels"
+import { getPromptModels } from "@/api/services"
 import { getConversationCount } from "@/api/userContent"
 import {
   fetchAssessmentsFromAPI,
@@ -19,6 +21,7 @@ import { queryClient } from "@/lib/queryClient"
 const FIVE_MINUTES_MS = 5 * 60 * 1000
 const TEN_MINUTES_MS = 1000 * 60 * 10
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
+const MODELS_PAGE_SIZE = 50
 
 /**
  * Prefetch strategic queries after user authentication.
@@ -70,6 +73,70 @@ export function prefetchQueries(uid: string) {
       },
       initialPageParam: "",
       staleTime: FIVE_MINUTES_MS, // Match useConversationHistory staleTime
+    })
+
+    // Settings → Models: warm both the fast DB fallback and the default
+    // OpenRouter provider tab after auth, during idle time. These query keys
+    // intentionally match usePromptModelsInfinite/useOpenRouterModelsInfinite.
+    queryClient.prefetchInfiniteQuery({
+      queryKey: [
+        "modelsV5",
+        "infinite",
+        MODELS_PAGE_SIZE,
+        true,
+        "",
+        "",
+        false,
+        "",
+        "",
+        "release_desc",
+        "",
+        "",
+      ],
+      queryFn: async ({ pageParam = 1 }) => {
+        const result = await getPromptModels({
+          page: Number(pageParam) || 1,
+          pageSize: MODELS_PAGE_SIZE,
+          includeLegacy: true,
+          releaseSort: "release_desc",
+        })
+        if (result.err) throw result.err
+        return result.ok
+      },
+      initialPageParam: 1,
+      staleTime: FIVE_MINUTES_MS,
+    })
+
+    queryClient.prefetchInfiniteQuery({
+      queryKey: [
+        "openRouterModels",
+        "infinite",
+        uid,
+        MODELS_PAGE_SIZE,
+        true,
+        "",
+        "",
+        false,
+        "",
+        "",
+        "release_desc",
+        "",
+        "",
+      ],
+      queryFn: async ({ pageParam = 1 }) => {
+        const query = new URLSearchParams({
+          page: String(Number(pageParam) || 1),
+          pageSize: String(MODELS_PAGE_SIZE),
+          includeLegacy: "true",
+          sort: "release_desc",
+        })
+        return fetchDittoAPIOrThrow(
+          `/api/v5/models/openrouter?${query.toString()}`,
+          OpenRouterModelsResponseSchema
+        )
+      },
+      initialPageParam: 1,
+      staleTime: FIVE_MINUTES_MS,
     })
   }
 

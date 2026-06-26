@@ -9,7 +9,15 @@ import {
   Search,
   Star,
 } from "lucide-solid"
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
@@ -145,6 +153,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
   const [search, setSearch] = createSignal("")
+  const [isEagerLoadingModels, setIsEagerLoadingModels] = createSignal(false)
 
   const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
   const accessTier = () => effectivePlanTier(userProfile())
@@ -154,6 +163,25 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     if (!fusion.enabled()) return models
     return models.filter(isOpenRouterCatalogModel)
   })
+
+  createEffect(
+    on(
+      () => [
+        props.isOpen,
+        hasNextPromptModels(),
+        isFetchingNextPromptModels(),
+        isLoadingPromptModels(),
+      ],
+      ([isOpen, hasNext, isFetchingNext, isLoading]) => {
+        if (!isOpen || !hasNext || isFetchingNext || isLoading) {
+          if (!hasNext && !isFetchingNext) setIsEagerLoadingModels(false)
+          return
+        }
+        setIsEagerLoadingModels(true)
+        void fetchNextPromptModels()
+      }
+    )
+  )
   const isModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {
       return true
@@ -606,6 +634,20 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
                         <span>Loading more models</span>
+                      </div>
+                    </Show>
+                    <Show
+                      when={
+                        isEagerLoadingModels() && !isFetchingNextPromptModels()
+                      }
+                    >
+                      <div
+                        class="mx-1 mt-1 flex items-center justify-center gap-2 px-3 py-2 text-sm text-muted-foreground"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                        <span>Loading full catalog for search</span>
                       </div>
                     </Show>
                   </div>

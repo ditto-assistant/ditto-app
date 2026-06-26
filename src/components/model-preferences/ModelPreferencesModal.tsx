@@ -11,7 +11,6 @@ import {
   createEffect,
   createMemo,
   createSignal,
-  For,
   Show,
 } from "solid-js"
 import { Button } from "@/components/ui/button"
@@ -25,16 +24,16 @@ import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
+import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
-  ProviderCatalogID,
   providerCatalogLabel,
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { getModelIcon } from "@/lib/vendor-utils"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
+import { ProviderCatalogTabs } from "./ProviderCatalogTabs"
 import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
@@ -54,7 +53,10 @@ export const ModelPreferencesModal: Component = () => {
     filterOptions,
     promptFilters,
     setPromptFilters,
-  } = useAllServices({ openRouterOnly: true })
+  } = useAllServices({
+    openRouterOnly: true,
+    fallbackPromptCatalog: true,
+  })
   const keyStorageQuery = useUserKeyStorage()
 
   const allModels = promptModels
@@ -200,42 +202,12 @@ export const ModelPreferencesModal: Component = () => {
                 </div>
               </div>
               <Show when={catalogOptions().length > 0}>
-                <div class="flex flex-wrap items-center gap-2">
-                  <For each={catalogOptions()}>
-                    {(catalog, index) => (
-                      <button
-                        type="button"
-                        onClick={() => selectCatalog(catalog.id)}
-                        data-selected={
-                          (filters().catalogProvider || "openrouter") ===
-                          catalog.id
-                            ? ""
-                            : undefined
-                        }
-                        class={cn(
-                          "flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors",
-                          "border-border bg-card/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
-                          "data-[selected]:border-primary/70 data-[selected]:bg-accent data-[selected]:text-foreground"
-                        )}
-                      >
-                        <span class="flex h-5 w-5 items-center justify-center text-current">
-                          {getModelIcon(catalog.id, catalog.id)}
-                        </span>
-                        <span>{catalog.label}</span>
-                        <Show when={catalog.count !== undefined}>
-                          <span class="text-[11px] opacity-70">
-                            {catalog.count}
-                          </span>
-                        </Show>
-                        <Show when={index() === 0}>
-                          <span class="rounded-full border border-primary/25 bg-background/80 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-primary">
-                            Default
-                          </span>
-                        </Show>
-                      </button>
-                    )}
-                  </For>
-                </div>
+                <ProviderCatalogTabs
+                  options={catalogOptions()}
+                  activeCatalog={filters().catalogProvider || "openrouter"}
+                  onSelect={selectCatalog}
+                  defaultCatalog="openrouter"
+                />
               </Show>
             </div>
           </div>

@@ -70,6 +70,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
@@ -334,6 +335,21 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelDetails = createMemo(() => {
     if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
     return currentModelQuery.data
+  })
+  let lastMissingModelFallback = ""
+  createEffect(() => {
+    const modelName = currentModelName()
+    if (
+      !modelName ||
+      !currentModelQuery.isError ||
+      preferences.isPending ||
+      modelName === DEFAULT_PREFERENCES.mainModel ||
+      lastMissingModelFallback === modelName
+    ) {
+      return
+    }
+    lastMissingModelFallback = modelName
+    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
   })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"

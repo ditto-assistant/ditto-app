@@ -1,5 +1,6 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
+import { stripProviderNamePrefix } from "@/lib/model-display-names"
 
 export function isGMModelId(modelId: string) {
   return modelId.trim().startsWith("gm/")
@@ -7,7 +8,7 @@ export function isGMModelId(modelId: string) {
 
 export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(/^gm\//, "")
-  const displayName = model.name || nativeId
+  const displayName = stripProviderNamePrefix(model.name || nativeId)
   const confidential = model.zeroDataRetentionSupported === true
   return {
     name: model.id,
@@ -18,7 +19,7 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
     version: "GM",
     provider: "gm",
     modelFamily: "gm",
-    modelFamilyDisplayName: "GM",
+    modelFamilyDisplayName: displayName,
     modelFlavor: confidential ? "Confidential" : "Frontier",
     speedLevel: 3,
     intelligenceLevel: 3,

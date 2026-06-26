@@ -17,9 +17,27 @@ describe("GM model helpers", () => {
     expect(model.name).toBe("gm/moonshotai/Kimi-K2.6-TEE")
     expect(model.openrouterName).toBeUndefined()
     expect(model.provider).toBe("gm")
+    expect(model.displayName).toBe("Kimi K2.6")
+    expect(model.modelFamilyDisplayName).toBe("Kimi K2.6")
     expect(model.characterClass).toBe("gm")
     expect(model.supportsTools).toBe(true)
     expect(model.zeroDataRetentionSupported).toBe(true)
+  })
+
+  it("does not group the full GM catalog under one GM family", () => {
+    const model = gmModelToLLMModel({
+      id: "gm/openai/gpt-5.4",
+      canonicalSlug: "openai/gpt-5.4",
+      name: "OpenAI: GPT 5.4",
+      pricing: {},
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+      supportedParameters: ["tools"],
+    })
+
+    expect(model.displayName).toBe("GPT 5.4")
+    expect(model.modelFamilyDisplayName).toBe("GPT 5.4")
   })
 
   it("recognizes GM-prefixed model ids", () => {

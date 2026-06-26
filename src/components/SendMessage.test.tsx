@@ -23,6 +23,7 @@ import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
+import { DEFAULT_PREFERENCES } from "@/constants"
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
@@ -84,6 +85,7 @@ const mockModelPreferences = {
 }
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
+const mockUpdateModelPreferences = vi.fn()
 let mockModelDetailsData:
   | {
       displayName: string
@@ -246,8 +248,10 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: mockModelPreferences,
+    updatePreferences: mockUpdateModelPreferences,
     isLoading: mockModelPreferencesIsLoading,
     isError: mockModelPreferencesIsError,
+    isPending: false,
   }),
 }))
 
@@ -1103,6 +1107,18 @@ describe("SendMessage", () => {
       expect(modelBtn).toBeInTheDocument()
       expect(modelBtn).toHaveTextContent("Model failed to load")
       expect(screen.getByLabelText("Send message")).toBeEnabled()
+    })
+
+    it("falls back to the default model when the selected model disappears", () => {
+      mockModelPreferences.mainModel = "gm/gemini-2.5-flash-lite"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+      })
     })
 
     it("renders hidden file inputs for image, documents, and audio", () => {

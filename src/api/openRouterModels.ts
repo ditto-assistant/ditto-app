@@ -18,6 +18,7 @@ export const OpenRouterModelSchema = z.object({
   inputModalities: z.array(z.string()).optional(),
   outputModalities: z.array(z.string()).optional(),
   supportedParameters: z.array(z.string()).optional(),
+  supportedApis: z.array(z.string()).optional(),
   pricing: OpenRouterModelPricingSchema,
   free: z.boolean(),
   recommended: z.boolean(),

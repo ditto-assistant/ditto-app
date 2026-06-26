@@ -2,6 +2,7 @@ import { Accessor, createMemo, createSignal } from "solid-js"
 import type { OpenRouterModelFilterOption } from "@/api/openRouterModels"
 import { LLMModel } from "@/api/services"
 import { gmModelToLLMModel } from "@/lib/gm-models"
+import { normalizeLLMModelDisplay } from "@/lib/model-display-names"
 import { openRouterModelToLLMModel } from "@/lib/openrouter-models"
 import {
   providerCatalogEnabled,
@@ -78,7 +79,7 @@ interface AllServicesData {
   refetchPromptModels: () => void
   hasNextPromptModels: Accessor<boolean>
   isFetchingNextPromptModels: Accessor<boolean>
-  fetchNextPromptModels: () => void
+  fetchNextPromptModels: () => Promise<void>
 
   // Filter handling (Signal accessors and setters)
   promptFilters: Accessor<FilterValues>
@@ -110,10 +111,18 @@ export interface UseAllServicesOptions {
    * newest model is always at the top.
    */
   openRouterOnly?: boolean
+  /**
+   * Settings → Models defaults to the OpenRouter catalog, whose cold path can
+   * wait on provider availability probes. When this is enabled, the faster
+   * DB-backed prompt catalog can paint the OpenRouter tab while the full
+   * provider catalog is still loading.
+   */
+  fallbackPromptCatalog?: boolean
 }
 
 export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const onlyOpenRouter = opts?.openRouterOnly === true
+  const useFallbackPromptCatalog = opts?.fallbackPromptCatalog === true
   const keyStorageQuery = useUserKeyStorage()
   const keys = () =>
     keyStorageQuery.isPending ? undefined : keyStorageQuery.data?.keys
@@ -141,7 +150,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     50,
     INCLUDE_LEGACY,
     promptFilters,
-    () => !onlyOpenRouter
+    () => !onlyOpenRouter || useFallbackPromptCatalog
   )
   const openRouterModelsQuery = useOpenRouterModelsInfinite(
     50,
@@ -195,7 +204,11 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const isLoadingPromptModels = createMemo(() => {
     if (onlyOpenRouter) {
       const query = activeCatalogQuery()
-      return query.isLoading && !query.data
+      return (
+        query.isLoading &&
+        !query.data &&
+        fallbackPromptModelsForActiveCatalog().length === 0
+      )
     }
     return (
       (modelsQuery.isLoading && !modelsQuery.data) ||
@@ -218,7 +231,11 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const isErrorPromptModels = createMemo(() => {
     if (onlyOpenRouter) {
       const query = activeCatalogQuery()
-      return query.isError && !query.data
+      return (
+        query.isError &&
+        !query.data &&
+        fallbackPromptModelsForActiveCatalog().length === 0
+      )
     }
     return (
       (modelsQuery.isError && !modelsQuery.data) ||
@@ -276,29 +293,46 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     )
   })
 
-  const fetchNextPromptModels = () => {
+  const fetchNextPromptModels = async () => {
     if (onlyOpenRouter) {
       const query = activeCatalogQuery()
-      if (query.hasNextPage) void query.fetchNextPage()
+      if (query.hasNextPage) await query.fetchNextPage()
       return
     }
-    if (modelsQuery.hasNextPage) void modelsQuery.fetchNextPage()
-    if (openRouterModelsQuery.hasNextPage) {
-      void openRouterModelsQuery.fetchNextPage()
-    }
+    const tasks: Promise<unknown>[] = []
+    if (modelsQuery.hasNextPage) tasks.push(modelsQuery.fetchNextPage())
+    if (openRouterModelsQuery.hasNextPage)
+      tasks.push(openRouterModelsQuery.fetchNextPage())
     if (isCatalogEnabled("gm") && gmModelsQuery.hasNextPage) {
-      void gmModelsQuery.fetchNextPage()
+      tasks.push(gmModelsQuery.fetchNextPage())
     }
     if (isCatalogEnabled("openai") && openAIModelsQuery.hasNextPage) {
-      void openAIModelsQuery.fetchNextPage()
+      tasks.push(openAIModelsQuery.fetchNextPage())
     }
     if (isCatalogEnabled("anthropic") && anthropicModelsQuery.hasNextPage) {
-      void anthropicModelsQuery.fetchNextPage()
+      tasks.push(anthropicModelsQuery.fetchNextPage())
     }
     if (isCatalogEnabled("chutes") && chutesModelsQuery.hasNextPage) {
-      void chutesModelsQuery.fetchNextPage()
+      tasks.push(chutesModelsQuery.fetchNextPage())
     }
+    await Promise.all(tasks)
   }
+
+  const fallbackPromptModels = createMemo(() => {
+    if (!useFallbackPromptCatalog || !modelsQuery.data) return []
+    return modelsQuery.data.pages
+      .flatMap((page) => page.items ?? [])
+      .map((model) => ({
+        ...model,
+        catalogProvider: "openrouter" as const,
+        catalogLabel: model.catalogLabel || "OpenRouter",
+      }))
+  })
+
+  const fallbackPromptModelsForActiveCatalog = createMemo(() => {
+    if (!onlyOpenRouter || activeCatalog() !== "openrouter") return []
+    return fallbackPromptModels()
+  })
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
@@ -333,7 +367,14 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     // in the order each backend returned it (already sorted by `releaseSort`).
     // The curated catalog query still runs in the background for other
     // consumers, but we don't merge it here.
-    if (opts?.openRouterOnly) return providerCatalogModels
+    if (opts?.openRouterOnly) {
+      if (providerCatalogModels.length > 0) {
+        return providerCatalogModels.map(normalizeLLMModelDisplay)
+      }
+      return fallbackPromptModelsForActiveCatalog().map(
+        normalizeLLMModelDisplay
+      )
+    }
     const catalogModels = !modelsQuery.data
       ? []
       : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
@@ -341,7 +382,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       catalogModels,
       providerCatalogModels,
       promptFilters().releaseSort
-    )
+    ).map(normalizeLLMModelDisplay)
   })
 
   // Group prompt models by family — derived from API's pre-grouped response
@@ -476,6 +517,9 @@ function mergePromptModels(
   })
 
   const customModels = openRouterModels.filter((model) => {
+    if (model.catalogProvider && model.catalogProvider !== "openrouter") {
+      return true
+    }
     const openRouterName = model.openrouterName || model.name
     return !existing.has(model.name) && !existing.has(openRouterName)
   })
