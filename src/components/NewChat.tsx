@@ -117,6 +117,7 @@ const NewChat: Component = () => {
             src="/assets/originals/paperditto.svg"
             alt="Ditto face"
             class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
+            draggable={false}
           />
           <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
             {greeting()}

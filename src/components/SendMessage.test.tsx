@@ -656,6 +656,22 @@ function createMockFileList(files: File[]) {
   }
 }
 
+function createMockDragEvent(type: string, files: File[] = []): DragEvent {
+  const event = new Event(type, {
+    bubbles: true,
+    cancelable: true,
+  }) as DragEvent
+
+  Object.defineProperty(event, "dataTransfer", {
+    value: {
+      files: createMockFileList(files),
+      types: files.length > 0 ? ["Files"] : [],
+    },
+  })
+
+  return event
+}
+
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   let reject!: (reason?: unknown) => void
@@ -2194,18 +2210,31 @@ describe("SendMessage", () => {
       expect(textarea).toBeInTheDocument()
     })
 
-    it("shows toast for unsupported file types on drop", async () => {
+    it("handles external image file drops", () => {
       renderSendMessage()
 
-      // Get the drop zone container (the div with onDrop handler)
-      const container = screen.getByTestId("message-textarea").closest(".px-3")
-      if (!container) throw new Error("Could not find drop zone container")
+      const file = createTestFile("photo.png", "image/png")
+      window.dispatchEvent(createMockDragEvent("drop", [file]))
 
-      fireEvent(container, new Event("drop", { bubbles: true }))
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_drop",
+      })
+    })
 
-      // The actual toast would fire inside the drop handler.
-      // We verify the container exists and is interactive.
-      expect(container).toBeInTheDocument()
+    it("ignores file-like drops from drags that started inside the app", () => {
+      renderSendMessage()
+
+      const file = createTestFile("ditto-logo.png", "image/png")
+      window.dispatchEvent(new Event("dragstart", { bubbles: true }))
+      window.dispatchEvent(createMockDragEvent("dragenter", [file]))
+      window.dispatchEvent(createMockDragEvent("drop", [file]))
+
+      expect(screen.queryByText("Drop files to upload")).not.toBeInTheDocument()
+      expect(mockTrack).not.toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_drop",
+      })
     })
   })
 
