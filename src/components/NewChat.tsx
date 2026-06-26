@@ -1,77 +1,39 @@
-import { ArrowUpRight, Bot, ChevronDown, Plus, Sparkles } from "lucide-solid"
+import { ArrowUpRight, Bot, ChevronDown } from "lucide-solid"
 import {
   Component,
   createMemo,
   createSignal,
-  For,
   onCleanup,
   onMount,
   Show,
 } from "solid-js"
+import { Portal } from "solid-js/web"
 import { useComposeContext } from "@/contexts/ComposeContext"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
-import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { getGreeting } from "@/lib/time"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import QuickSearch from "@/components/QuickSearch"
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 
-// Lightweight onboarding: a few concrete prompts that show what Ditto is for
-// (and that it remembers). Clicking one drops the text into the composer and
-// sends it, so a brand-new user has a working first turn in one tap.
-const STARTER_PROMPTS: ReadonlyArray<string> = [
-  "What can you help me with?",
-  "What do you remember about me?",
-  "Help me plan my day",
-  "Explain a tricky concept simply",
-]
-
-function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString)
-  const now = new Date()
-  const diffMs = now.getTime() - date.getTime()
-  const diffMins = Math.floor(diffMs / 60000)
-  if (diffMins < 1) return "just now"
-  if (diffMins < 60) return `${diffMins}m ago`
-  const diffHours = Math.floor(diffMins / 60)
-  if (diffHours < 24) return `${diffHours}h ago`
-  const diffDays = Math.floor(diffHours / 24)
-  if (diffDays < 7) return `${diffDays}d ago`
-  return date.toLocaleDateString(undefined, { month: "short", day: "numeric" })
-}
-
 const NewChat: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
-  const modal = useModal()
-  const { sessions, setActiveThreadId, setEditingSession } = useThreads()
-  const {
-    focusMainInput,
-    registerBeforeSubmitCallback,
-    setMessage,
-    handleSubmit,
-  } = useComposeContext()
+  const { sessions, setActiveThreadId } = useThreads()
+  const { focusMainInput, registerBeforeSubmitCallback } = useComposeContext()
   const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
     null
   )
-  // A subscribed (read-only) graph rejects writes on the backend, so the
-  // tap-to-send starter prompts would just produce a confusing failed turn.
-  // Hide them — and bail in the handler — when the active graph isn't writable.
-  const isWritable = useSelectedKgWritable()
+  // The agent picker reuses the QuickSearch palette (searchable), opened from
+  // the "Send to" pill.
+  const [pickerOpen, setPickerOpen] = createSignal(false)
 
   const firstName = createMemo(() => {
     const profile = userQuery.isLoading ? undefined : userQuery.data
@@ -85,16 +47,6 @@ const NewChat: Component = () => {
     return name ? `${greetingText}, ${name}` : greetingText
   })
 
-  const recentAgents = createMemo(() => {
-    return sessions()
-      .slice()
-      .sort(
-        (a, b) =>
-          new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-      )
-      .slice(0, 10) // Increased slightly for dropdown
-  })
-
   const selectedAgentName = createMemo(() => {
     const agentId = selectedAgentId()
     if (!agentId) return "Main Agent"
@@ -102,11 +54,6 @@ const NewChat: Component = () => {
       sessions().find((session) => session.id === agentId)?.title || "Untitled"
     )
   })
-
-  const handleAgentClick = (sessionId: string) => {
-    track("new_chat", { action: "agent_select" })
-    setSelectedAgentId(sessionId)
-  }
 
   const handleOpenSelectedAgent = () => {
     const agentId = selectedAgentId()
@@ -124,19 +71,6 @@ const NewChat: Component = () => {
   const hasNamedThreads = createMemo(() =>
     sessions().some((session) => (session.title ?? "").trim().length > 0)
   )
-
-  const handleStarterPrompt = (prompt: string) => {
-    if (!isWritable()) return
-    track("new_chat", { action: "starter_prompt" })
-    setMessage(prompt)
-    // Leave the new-chat surface so ChatFeed renders the conversation, then
-    // submit once the composer is focused.
-    requestThreadView()
-    requestAnimationFrame(() => {
-      focusMainInput()
-      handleSubmit()
-    })
-  }
 
   onMount(() => {
     registerBeforeSubmitCallback(() => {
@@ -164,37 +98,6 @@ const NewChat: Component = () => {
           </h1>
         </div>
 
-        {/* One-line capability framing so a first-time user knows what Ditto is
-            for before they're staring at an empty composer. */}
-        <p class="new-chat-subtitle -mt-2 text-center text-sm text-muted-foreground sm:text-base">
-          Ask anything — I'll remember what matters.
-        </p>
-
-        {/* Tap-to-send example prompts: the lightweight onboarding for a cold
-            start. Each populates the composer and sends it. Hidden on a
-            read-only (subscribed) graph since sending would be rejected. */}
-        <Show when={isWritable()}>
-          <div class="new-chat-starters mx-auto grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
-            <For each={STARTER_PROMPTS}>
-              {(prompt) => (
-                <button
-                  type="button"
-                  onClick={() => handleStarterPrompt(prompt)}
-                  class={cn(
-                    "group flex items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3",
-                    "text-left text-sm text-foreground shadow-paper transition-colors",
-                    "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  )}
-                >
-                  <Sparkles class="h-4 w-4 shrink-0 text-primary/70" />
-                  <span class="flex-1">{prompt}</span>
-                  <ArrowUpRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
-
         <Show when={hasNamedThreads()}>
           <div class="space-y-4">
             <div class="new-chat-send-to-row flex justify-center">
@@ -202,67 +105,28 @@ const NewChat: Component = () => {
                 <span class="pl-2.5 text-xs font-medium text-muted-foreground">
                   Send to
                 </span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    class={cn(
-                      "flex items-center gap-1.5 rounded-full px-3 py-2",
-                      "text-sm font-semibold text-foreground hover:bg-muted",
-                      "focus:outline-none focus:ring-2 focus:ring-primary/40"
-                    )}
-                  >
-                    <Bot class="h-3.5 w-3.5 text-primary" />
-                    <span class="max-w-[180px] truncate">
-                      {selectedAgentName()}
-                    </span>
-                    <ChevronDown class="h-3.5 w-3.5 text-muted-foreground" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent class="w-64">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        track("new_chat", {
-                          action: "agent_select",
-                          agent: "main",
-                        })
-                        setSelectedAgentId(null)
-                      }}
-                      class="cursor-pointer"
-                    >
-                      <div class="flex items-center gap-2 min-w-0">
-                        <Bot class="h-3.5 w-3.5 text-primary shrink-0" />
-                        <span class="truncate">Main Agent</span>
-                      </div>
-                    </DropdownMenuItem>
-                    <For each={recentAgents()}>
-                      {(session) => (
-                        <DropdownMenuItem
-                          onClick={() => handleAgentClick(session.id)}
-                          class="flex items-center justify-between gap-2 cursor-pointer"
-                        >
-                          <div class="flex items-center gap-2 min-w-0">
-                            <Bot class="h-3.5 w-3.5 text-primary/70 shrink-0" />
-                            <span class="truncate">
-                              {session.title || "Untitled"}
-                            </span>
-                          </div>
-                          <span class="text-[10px] text-muted-foreground shrink-0 ml-2">
-                            {formatRelativeTime(session.updatedAt)}
-                          </span>
-                        </DropdownMenuItem>
-                      )}
-                    </For>
-                    <DropdownMenuItem
-                      onClick={() => {
-                        track("new_chat", { action: "new_agent" })
-                        setEditingSession(null)
-                        modal.createOpenHandler(ModalId.newThread)()
-                      }}
-                      class="cursor-pointer"
-                    >
-                      <Plus class="mr-2 h-3.5 w-3.5" />
-                      New agent
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                {/* Searchable agent picker — reuses the QuickSearch palette
+                    (agents + settings), replacing the old non-searchable
+                    dropdown. */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    track("new_chat", { action: "open_agent_picker" })
+                    setPickerOpen(true)
+                  }}
+                  class={cn(
+                    "flex items-center gap-1.5 rounded-full px-3 py-2",
+                    "text-sm font-semibold text-foreground hover:bg-muted",
+                    "focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  )}
+                  aria-label="Choose an agent"
+                >
+                  <Bot class="h-3.5 w-3.5 text-primary" />
+                  <span class="max-w-[180px] truncate">
+                    {selectedAgentName()}
+                  </span>
+                  <ChevronDown class="h-3.5 w-3.5 text-muted-foreground" />
+                </button>
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <button
@@ -287,6 +151,24 @@ const NewChat: Component = () => {
           </div>
         </Show>
       </div>
+
+      <Portal mount={document.getElementById("modal-root") ?? document.body}>
+        <QuickSearch
+          isOpen={pickerOpen()}
+          onClose={() => setPickerOpen(false)}
+          sections={["agents", "settings"]}
+          showAgentsWhenEmpty
+          placeholder="Search agents and settings…"
+          onSelectThread={(thread) => {
+            track("new_chat", {
+              action: "agent_select",
+              agent: thread.id ?? "main",
+            })
+            setSelectedAgentId(thread.id)
+            setPickerOpen(false)
+          }}
+        />
+      </Portal>
     </div>
   )
 }
