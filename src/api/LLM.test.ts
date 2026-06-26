@@ -1325,6 +1325,26 @@ describe("prompt complex scenarios", () => {
     expect(result).toBe("")
   })
 
+  it("does not reject when an error arrives after pair.created", async () => {
+    const onPairID = vi.fn()
+    simulateSSE([
+      { event: "pair.created", data: JSON.stringify({ id: "pair-001" }) },
+      {
+        event: "error",
+        data: JSON.stringify({
+          message:
+            "The agent stopped because the conversation and tool history is too large to continue.",
+        }),
+      },
+      { event: "chat.done", data: JSON.stringify({}) },
+    ])
+
+    const result = await promptFn({ input: [makeInput()], onPairID })
+
+    expect(result).toBe("")
+    expect(onPairID).toHaveBeenCalledWith("pair-001")
+  })
+
   it("sends multiple input content types", async () => {
     simulateSSE([])
 
