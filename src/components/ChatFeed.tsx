@@ -54,6 +54,7 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { useUser } from "@/hooks/useUser"
@@ -151,6 +152,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
+  // "" for main, else the active graph's kgID. Folded into the scroll-arming
+  // keys so switching ?graph= re-pins the feed to newest instead of opening at
+  // the top with the previous graph's latch still satisfied.
+  const activeKgID = useActiveGraphKgID()
   const liveMode = useLiveMode()
   const userAvatarSource = createMemo(() =>
     userQuery.isLoading || userQuery.isPending
@@ -332,7 +337,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
   createEffect(
     on(
-      () => activeThreadId() ?? "main",
+      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       () => setFeedReadyLatch(false)
     )
   )
@@ -468,7 +473,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             )}
             scrollViewClassName="messages-scroll-view"
             scrollOnReady={feedReadyLatch() && !showHome()}
-            resetKey={activeThreadId() ?? "main"}
+            resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
             style={{
               // opacity: messagesVisible() ? 1 : 0,
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -679,7 +684,7 @@ const FilesSurface: Component<{
                   "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
                   "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
-                aria-label="Select file workspace"
+                aria-label="Filter files by conversation"
               >
                 <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span class="truncate">{selectedWorkspaceName()}</span>
@@ -1019,7 +1024,7 @@ const ThreadEmptyState: Component = () => {
     return sessions().find((s) => s.id === threadId) ?? null
   })
 
-  const threadTitle = createMemo(() => activeSession()?.title || "New Agent")
+  const threadTitle = createMemo(() => activeSession()?.title || "New chat")
 
   // Fetch dynamic starter prompts from the backend
   const [dynamicPrompts] = createResource(
@@ -1053,7 +1058,7 @@ const ThreadEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">
-          All your memories from every agent are available here. Let's dive in!
+          Everything Ditto remembers about you is available here.
         </p>
         <Switch>
           <Match when={dynamicPrompts.loading}>

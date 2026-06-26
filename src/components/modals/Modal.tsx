@@ -1,5 +1,13 @@
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
-import { createEffect, createSignal, For, JSX, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  JSX,
+  onCleanup,
+  Show,
+  untrack,
+} from "solid-js"
 import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -326,8 +334,14 @@ export default function Modal({
   })
 
   createEffect(() => {
-    if (allowsBackgroundInteraction()) return
     if (!modalState || !modalRef) return
+    // Snapshot the layout-derived flag with untrack() so the trap's lifecycle
+    // tracks modal open/close only. Reading allowsBackgroundInteraction()
+    // reactively would re-run this effect when the viewport crosses the dock
+    // breakpoint (isDocked/isSmallViewport/isFullscreen all feed it), tearing
+    // down and recreating the trap mid-interaction and stealing focus from a
+    // field the user is typing in (e.g. ArtifactsModal rename).
+    if (untrack(allowsBackgroundInteraction)) return
 
     const activeModalRef = modalRef
     const activeTabsContainerRef = tabsContainerRef
@@ -349,9 +363,19 @@ export default function Modal({
   createEffect(() => {
     if (!modalState || !tabsContainerRef) return
     const activeTab = tabsContainerRef.querySelector(`[data-state=active]`)
-    if (activeTab instanceof HTMLElement) {
-      activeTab.focus()
-    }
+    if (!(activeTab instanceof HTMLElement)) return
+    // Don't steal focus from a field that's already focused (e.g. an
+    // autofocused input in the first tab's content). Only grab the tab
+    // container when focus isn't already on an editable element.
+    const active = document.activeElement
+    const focusIsOnEditable =
+      active instanceof HTMLElement &&
+      (active.isContentEditable ||
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement)
+    if (focusIsOnEditable) return
+    activeTab.focus()
   })
 
   const handleTabChange = (tabId: string) => {

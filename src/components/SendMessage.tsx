@@ -1896,6 +1896,20 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  // Any element the user might be intentionally interacting with — not just
+  // editable fields. We must never yank focus away from these when the window
+  // refocuses or visibility changes.
+  const isInteractiveElement = (element: Element | null): boolean => {
+    // Check editability first: isEditableElement is an `element is HTMLElement`
+    // type guard, so calling it AFTER an `instanceof HTMLElement` narrow would
+    // collapse the else-branch to `never` (and break `.closest` below).
+    if (isEditableElement(element)) return true
+    if (!(element instanceof HTMLElement)) return false
+    return !!element.closest(
+      "button, a[href], select, [role=button], [role=link], [role=menuitem], [role=tab], [role=switch], [role=checkbox], [contenteditable=true], [contenteditable=''], [tabindex]:not([tabindex='-1'])"
+    )
+  }
+
   const focusTextarea = () => {
     if (
       !shouldAutoFocusTextarea() ||
@@ -1907,7 +1921,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (document.visibilityState === "hidden") return
     const activeElement = document.activeElement
     if (activeElement && activeElement !== textAreaRef) {
-      if (isEditableElement(activeElement)) {
+      if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
