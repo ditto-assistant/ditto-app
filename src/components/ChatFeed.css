@@ -32,6 +32,7 @@
   --home-keyboard-action-gap: 6px;
   --home-keyboard-accessory-reserve: 44px;
   --home-send-to-message-gap: 14px;
+  --follow-button-bottom: 208px;
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   width: 100%;
@@ -52,7 +53,7 @@
   align-items: center;
   justify-content: center;
   position: fixed;
-  bottom: 140px;
+  bottom: var(--follow-button-bottom);
   left: 50%;
   transform: translateX(-50%);
   width: 32px;
@@ -82,7 +83,7 @@
 /* Position follow button relative to chat feed container in widescreen layout */
 .widescreen-chat-content .messages-container .follow-button {
   position: absolute;
-  bottom: 140px;
+  bottom: var(--follow-button-bottom);
   left: 50%;
   right: auto;
   transform: translateX(-50%);

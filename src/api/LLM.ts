@@ -22,6 +22,7 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
+import type { ContentSafety } from "@/types/memory"
 
 type TextCallback = (text: string) => void
 
@@ -33,6 +34,7 @@ export interface PromptV2Content {
   type: PromptContentType
   content: string
   originalFilename?: string
+  safety?: ContentSafety
 }
 
 // Tool call information for streaming
@@ -310,6 +312,7 @@ export async function prompt(opts: {
   pendingTextCallback?: TextCallback | null
   approvedTextCallback?: TextCallback | null
   revealTextCallback?: TextCallback | null
+  inputModerationCallback?: (payload: Record<string, unknown>) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -523,6 +526,14 @@ export async function prompt(opts: {
               opts.revealTextCallback?.(content)
               responseChunks.length = 0
               responseChunks.push(content)
+              break
+            }
+
+            case "prompt.moderation": {
+              const moderationPayload = moderationBlockedPayloadFrom(eventData)
+              if (moderationPayload) {
+                opts.inputModerationCallback?.(moderationPayload)
+              }
               break
             }
 

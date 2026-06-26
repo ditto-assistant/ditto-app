@@ -19,6 +19,7 @@ import { z } from "zod"
 import { ContentV2 } from "@/api/getMemories"
 import { cancelPrompt, type PromptV2Content, ToolCallInfo } from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
+import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   captureChatScrollState,
@@ -96,6 +97,7 @@ interface ConversationContextType {
   addPendingModerationResponse: (responseChunk: string) => void
   approvePendingModerationResponse: (responseChunk: string) => void
   revealPendingModerationResponse: (responseText: string) => void
+  flagOptimisticInputForAndroidModeration: (payload: unknown) => void
   finalizeOptimisticMessage: (finalizedPairId: string) => void
   rollbackOptimisticMessage: () => RollbackData | null
   setImagePartial: (toolCallId: string, index: number, b64: string) => void
@@ -725,6 +727,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (finalizeAfterReveal) {
       finalizeOptimisticMessageNow(finalizeAfterReveal)
     }
+  }
+
+  const flagOptimisticInputForAndroidModeration = (payload: unknown) => {
+    const pendingId = streamingStore.pendingMessageId
+    if (!pendingId) return
+
+    const safety = androidExplicitContentSafetyFromPayload(payload)
+    const pendingSessionId = getConversationSessionId(
+      streamingStore.pendingSessionId
+    )
+    function withSafety<T extends { safety?: unknown }>(input: T[]): T[] {
+      return input.map((part) => ({ ...part, safety: { ...safety } }))
+    }
+
+    setStreamingStore(
+      produce((state) => {
+        state.pendingInput = withSafety(state.pendingInput)
+      })
+    )
+
+    const scrollSnapshot = captureChatScrollState()
+    queryClient.setQueryData(
+      conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+      (oldData: InfiniteData<ConversationResponse> | undefined) => {
+        if (!oldData) return oldData
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page, idx) => {
+            if (idx !== 0) return page
+            return {
+              ...page,
+              items: page.items.map((item) =>
+                item.id === pendingId
+                  ? { ...item, input: withSafety(item.input ?? []) }
+                  : item
+              ),
+            }
+          }),
+        }
+      }
+    )
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Finalize the pending message by updating its ID and output in-place.
@@ -1367,6 +1411,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addPendingModerationResponse,
     approvePendingModerationResponse,
     revealPendingModerationResponse,
+    flagOptimisticInputForAndroidModeration,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,

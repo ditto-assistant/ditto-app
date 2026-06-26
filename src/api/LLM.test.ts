@@ -550,6 +550,34 @@ describe("prompt SSE events", () => {
     expect(revealTextCallback).toHaveBeenCalledWith("maybe safe")
   })
 
+  it("surfaces prompt.moderation without failing the stream", async () => {
+    const inputModerationCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "prompt.moderation",
+        data: JSON.stringify({
+          message: "Blocked by Android safety checks",
+          data: {
+            code: "moderation_blocked",
+            blockedCategories: ["sexual"],
+          },
+        }),
+      },
+      { event: "chat.content", data: JSON.stringify({ data: "Safe answer" }) },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      inputModerationCallback,
+    })
+
+    expect(result).toBe("Safe answer")
+    expect(inputModerationCallback).toHaveBeenCalledWith({
+      code: "moderation_blocked",
+      blockedCategories: ["sexual"],
+    })
+  })
+
   it("handles chat.content with empty data field", async () => {
     simulateSSE([{ event: "chat.content", data: JSON.stringify({ data: "" }) }])
 

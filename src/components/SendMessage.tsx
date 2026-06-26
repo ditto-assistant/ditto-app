@@ -413,6 +413,7 @@ export default function SendMessage(props: SendMessageProps) {
     addPendingModerationResponse,
     approvePendingModerationResponse,
     revealPendingModerationResponse,
+    flagOptimisticInputForAndroidModeration,
     finalizeOptimisticMessage,
     rollbackOptimisticMessage,
     setImagePartial,
@@ -1047,6 +1048,9 @@ export default function SendMessage(props: SendMessageProps) {
           },
           revealTextCallback: (text) => {
             revealPendingModerationResponse(text)
+          },
+          inputModerationCallback: (payload) => {
+            flagOptimisticInputForAndroidModeration(payload)
           },
           onPairID: (id) => {
             finalizeOptimisticMessage(id)

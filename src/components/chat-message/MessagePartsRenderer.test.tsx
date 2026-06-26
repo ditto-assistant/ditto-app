@@ -276,6 +276,38 @@ describe("MessagePartsRenderer Android explicit content placeholder", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument()
   })
 
+  it("hides backend-flagged user prompt attachments on native Android", () => {
+    platformMock.info.isAndroid = true
+    platformMock.isNativePlatform = true
+    const parts: ContentV2[] = [
+      {
+        type: "text",
+        content: "Unsafe prompt",
+        safety: {
+          flagged: true,
+          explicit: true,
+          androidDisplayBlocked: true,
+          code: "moderation_blocked",
+        },
+      },
+      {
+        type: "application/pdf",
+        content: "https://example.com/unsafe.pdf",
+        originalFilename: "unsafe.pdf",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="android-explicit-input" />
+    ))
+
+    expect(
+      screen.getByTestId("android-explicit-message-placeholder")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("Unsafe prompt")).not.toBeInTheDocument()
+    expect(screen.queryByText("unsafe.pdf")).not.toBeInTheDocument()
+  })
+
   it("renders explicit-looking stored text on native Android without backend safety metadata", () => {
     platformMock.info.isAndroid = true
     platformMock.isNativePlatform = true
