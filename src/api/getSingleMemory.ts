@@ -55,3 +55,20 @@ export function fetchMemoryBySourcePairID(sourcePairID: string) {
     V5MemoryResponseSchema
   )
 }
+
+// fetchMemoryByPairID opens a memory by its firestore_pair_id (the id recall/
+// search cards carry) via the KG-aware v5 read. Unlike the legacy v2
+// conversations read (self-scoped: WHERE user_id=caller), this resolves the
+// owning graph the caller can READ — so a memory recalled from a subscribed/
+// shared graph (which the caller does NOT own) opens instead of 404'ing.
+//
+// Pass the active graph kg_id (from useActiveGraphKgID) as `graph` so the read
+// is scoped to the graph the user is viewing; "" (main KG) sends no graph param.
+export function fetchMemoryByPairID(pairID: string, graphKgID?: string) {
+  const query = graphKgID ? `?graph=${encodeURIComponent(graphKgID)}` : ""
+  return fetchDittoAPIOrThrow(
+    (userID) =>
+      `/api/v5/users/${userID}/conversations/${encodeURIComponent(pairID)}${query}`,
+    V5MemoryResponseSchema
+  )
+}

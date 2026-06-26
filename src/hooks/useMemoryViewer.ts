@@ -1,9 +1,10 @@
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import {
+  fetchMemoryByPairID,
   fetchMemoryBySourcePairID,
-  fetchSingleMemory,
 } from "@/api/getSingleMemory"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 
 /**
@@ -11,17 +12,49 @@ import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
  * Consolidates duplicated memory fetching logic from MemoryResultCard, SeedMemoriesDisplay,
  * and MarkdownRenderer into a single reusable hook.
  */
+// Second-click instant: a memory pair is immutable once its response lands, and
+// the v5 read is served with Cache-Control max-age=300 — mirror that TTL here so
+// re-opening a Ditto memory link renders with ZERO network (also skips the CORS
+// preflight round-trip). Module-level so every useMemoryViewer() consumer shares it.
+const memoryViewCache = new Map<
+  string,
+  { memory: Awaited<ReturnType<typeof fetchMemoryByPairID>>; at: number }
+>()
+const MEMORY_VIEW_CACHE_TTL_MS = 5 * 60 * 1000
+
+function cachedMemory(key: string) {
+  const hit = memoryViewCache.get(key)
+  if (!hit) return null
+  if (Date.now() - hit.at > MEMORY_VIEW_CACHE_TTL_MS) {
+    memoryViewCache.delete(key)
+    return null
+  }
+  return hit.memory
+}
+
 export function useMemoryViewer() {
   const [loadingIds, setLoadingIds] = createStore<Record<string, boolean>>({})
   const isLoading = (pairID: string) => loadingIds[pairID] ?? false
   const sourceLoadingKey = (sourcePairID: string) => `source:${sourcePairID}`
   const isSourcePairLoading = (sourcePairID: string) =>
     loadingIds[sourceLoadingKey(sourcePairID)] ?? false
+  // The graph the user is currently viewing (?graph=). Threaded into the
+  // KG-aware v5 read so a memory recalled from a subscribed/shared graph (which
+  // the caller doesn't own) opens instead of 404'ing, while staying scoped to
+  // the active graph. "" = main KG (no graph param sent).
+  const activeKgID = useActiveGraphKgID()
 
   const viewMemory = async (pairID: string) => {
+    const cacheKey = `${activeKgID()}|${pairID}`
+    const cached = cachedMemory(cacheKey)
+    if (cached) {
+      setPendingMemory(cached)
+      return
+    }
     setLoadingIds(pairID, true)
     try {
-      const memoryResult = await fetchSingleMemory(pairID)
+      const memoryResult = await fetchMemoryByPairID(pairID, activeKgID())
+      memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
     } catch (error) {
       const errorMessage = `Failed to load memory: ${error}`
@@ -34,9 +67,15 @@ export function useMemoryViewer() {
 
   const viewMemoryBySourcePairID = async (sourcePairID: string) => {
     const key = sourceLoadingKey(sourcePairID)
+    const cached = cachedMemory(key)
+    if (cached) {
+      setPendingMemory(cached)
+      return
+    }
     setLoadingIds(key, true)
     try {
       const memoryResult = await fetchMemoryBySourcePairID(sourcePairID)
+      memoryViewCache.set(key, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
     } catch (error) {
       const errorMessage = `Failed to load source memory: ${error}`
