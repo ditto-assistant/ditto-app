@@ -65,14 +65,6 @@ export function NewThreadModal() {
   const isEditing = () => !!editingSession()
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
-  // Whether there's anything worth showing in the context picker. For users
-  // with no memories/subjects (empty knowledge base) the picker is dead weight,
-  // so we collapse it to a friendly hint instead of an empty, broken-looking
-  // section. Still show it while loading or once the user has selected items.
-  const hasContextToPick = () =>
-    topSubjectsResult.isLoading() ||
-    topSubjectsResult.topSubjects().length > 0 ||
-    hasSelected()
 
   // Load existing data when editing. Key the effect on the session *id* (not the
   // object reference) so a background sessions() refetch — which produces a new
@@ -379,97 +371,102 @@ export function NewThreadModal() {
           </div>
         </Show>
 
-        {/* Add Context */}
+        {/* Add Context — always available so users can search to seed even
+            when they have no top subjects yet. */}
         <Show when={!isLoadingItems()}>
-          <Show
-            when={hasContextToPick()}
-            fallback={
-              <p class="text-xs text-muted-foreground px-1">
-                Just name it and start chatting — you can add context later.
-              </p>
-            }
-          >
-            <div class="space-y-3">
-              {/* Section header */}
-              <div class="flex items-center gap-2">
-                <div class="h-px flex-1 bg-border" />
-                <span class="text-xs font-medium text-muted-foreground uppercase tracking-wider px-1">
-                  Add Context
-                </span>
-                <div class="h-px flex-1 bg-border" />
-              </div>
-              <p class="text-xs text-muted-foreground -mt-1">
-                Give this agent a head start with relevant subjects, memories,
-                or notes.
-              </p>
+          <div class="space-y-3">
+            {/* Section header */}
+            <div class="flex items-center gap-2">
+              <div class="h-px flex-1 bg-border" />
+              <span class="text-xs font-medium text-muted-foreground uppercase tracking-wider px-1">
+                Add Context
+              </span>
+              <div class="h-px flex-1 bg-border" />
+            </div>
+            <p class="text-xs text-muted-foreground -mt-1">
+              Give this agent a head start with relevant subjects, memories, or
+              notes.
+            </p>
 
-              {/* Selected chips */}
-              <Show when={hasSelected()}>
-                <div class="flex flex-wrap gap-1.5 p-2.5 bg-muted/30 rounded-lg border border-border/50">
-                  <For each={subjects()}>
-                    {(item, i) => (
-                      <span class="flex items-center gap-1 px-2 py-0.5 bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/20 rounded-full text-xs font-medium">
-                        <Tag class="h-2.5 w-2.5" />
-                        {item.label}
-                        <button
-                          onClick={() =>
-                            setSubjects((prev) =>
-                              prev.filter((_, idx) => idx !== i())
-                            )
-                          }
-                          class="ml-0.5 hover:text-destructive transition-colors"
-                          aria-label={`Remove subject ${item.label}`}
-                        >
-                          <X class="h-3 w-3" />
-                        </button>
-                      </span>
-                    )}
-                  </For>
-                  <For each={memories()}>
-                    {(item, i) => (
-                      <span class="flex items-center gap-1 px-2 py-0.5 bg-purple-500/15 text-purple-700 dark:text-purple-400 border border-purple-500/20 rounded-full text-xs font-medium max-w-[200px]">
-                        <Brain class="h-2.5 w-2.5 flex-shrink-0" />
-                        <span class="truncate">{item.label}</span>
-                        <button
-                          onClick={() =>
-                            setMemories((prev) =>
-                              prev.filter((_, idx) => idx !== i())
-                            )
-                          }
-                          class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
-                          aria-label={`Remove memory ${item.label}`}
-                        >
-                          <X class="h-3 w-3" />
-                        </button>
-                      </span>
-                    )}
-                  </For>
-                </div>
+            {/* Selected chips */}
+            <Show when={hasSelected()}>
+              <div class="flex flex-wrap gap-1.5 p-2.5 bg-muted/30 rounded-lg border border-border/50">
+                <For each={subjects()}>
+                  {(item, i) => (
+                    <span class="flex items-center gap-1 px-2 py-0.5 bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/20 rounded-full text-xs font-medium">
+                      <Tag class="h-2.5 w-2.5" />
+                      {item.label}
+                      <button
+                        onClick={() =>
+                          setSubjects((prev) =>
+                            prev.filter((_, idx) => idx !== i())
+                          )
+                        }
+                        class="ml-0.5 hover:text-destructive transition-colors"
+                        aria-label={`Remove subject ${item.label}`}
+                      >
+                        <X class="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+                </For>
+                <For each={memories()}>
+                  {(item, i) => (
+                    <span class="flex items-center gap-1 px-2 py-0.5 bg-purple-500/15 text-purple-700 dark:text-purple-400 border border-purple-500/20 rounded-full text-xs font-medium max-w-[200px]">
+                      <Brain class="h-2.5 w-2.5 flex-shrink-0" />
+                      <span class="truncate">{item.label}</span>
+                      <button
+                        onClick={() =>
+                          setMemories((prev) =>
+                            prev.filter((_, idx) => idx !== i())
+                          )
+                        }
+                        class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
+                        aria-label={`Remove memory ${item.label}`}
+                      >
+                        <X class="h-3 w-3" />
+                      </button>
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Search input */}
+            <div class="relative">
+              <Search class="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search subjects or memories..."
+                value={searchTerm()}
+                onInput={(e) => setSearchTerm(e.currentTarget.value)}
+                class="w-full pl-8 pr-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
+              />
+              <Show when={searchTerm()}>
+                <button
+                  onClick={() => setSearchTerm("")}
+                  class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
+                  aria-label="Clear search"
+                >
+                  <X class="h-3.5 w-3.5" />
+                </button>
               </Show>
+            </div>
 
-              {/* Search input */}
-              <div class="relative">
-                <Search class="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-                <input
-                  type="text"
-                  placeholder="Search subjects or memories..."
-                  value={searchTerm()}
-                  onInput={(e) => setSearchTerm(e.currentTarget.value)}
-                  class="w-full pl-8 pr-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                />
-                <Show when={searchTerm()}>
-                  <button
-                    onClick={() => setSearchTerm("")}
-                    class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                    aria-label="Clear search"
-                  >
-                    <X class="h-3.5 w-3.5" />
-                  </button>
-                </Show>
-              </div>
-
-              {/* No search: top subjects */}
-              <Show when={!searchTerm()}>
+            {/* No search: top subjects, or an empty-state hint when the user
+                  has no top subjects yet (the search above still works). */}
+            <Show when={!searchTerm()}>
+              <Show
+                when={
+                  topSubjectsResult.isLoading() ||
+                  topSubjectsResult.topSubjects().length > 0
+                }
+                fallback={
+                  <p class="text-xs text-muted-foreground px-1">
+                    Just name it and start chatting — you can add context later.
+                  </p>
+                }
+              >
                 <div class="space-y-2">
                   <div class="flex items-center gap-1.5">
                     <Lightbulb class="h-3.5 w-3.5 text-amber-500" />
@@ -507,145 +504,144 @@ export function NewThreadModal() {
                   </Show>
                 </div>
               </Show>
+            </Show>
 
-              {/* Search results */}
-              <Show when={searchTerm().length >= 2}>
+            {/* Search results */}
+            <Show when={searchTerm().length >= 2}>
+              <Show
+                when={!search.isSearching}
+                fallback={
+                  <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
+                    <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                    Searching...
+                  </div>
+                }
+              >
                 <Show
-                  when={!search.isSearching}
+                  when={
+                    search.subjects.length > 0 || search.memories.length > 0
+                  }
                   fallback={
-                    <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
-                      <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                      Searching...
-                    </div>
+                    <p class="text-xs text-muted-foreground py-2 text-center">
+                      No results for "{searchTerm()}"
+                    </p>
                   }
                 >
-                  <Show
-                    when={
-                      search.subjects.length > 0 || search.memories.length > 0
-                    }
-                    fallback={
-                      <p class="text-xs text-muted-foreground py-2 text-center">
-                        No results for "{searchTerm()}"
-                      </p>
-                    }
-                  >
-                    <div class="rounded-lg border border-border/60 overflow-hidden">
-                      {/* Subject results */}
-                      <Show when={search.subjects.length > 0}>
-                        <div class="p-3 space-y-2">
-                          <div class="flex items-center gap-1.5">
-                            <Lightbulb class="h-3 w-3 text-amber-500" />
-                            <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                              Subjects
-                            </span>
-                            <span class="text-xs text-muted-foreground/60">
-                              ({search.subjects.length})
-                            </span>
-                          </div>
-                          <div class="flex flex-wrap gap-1.5">
-                            <For each={search.subjects}>
-                              {(s) => {
-                                const isAdded = () =>
-                                  subjects().some((x) => x.referenceId === s.id)
-                                return (
-                                  <button
-                                    onClick={() => addSubjectFromResult(s)}
-                                    disabled={isAdded()}
-                                    class="px-2.5 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-xs font-medium hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-amber-500/15"
-                                  >
-                                    {s.subjectText}
-                                  </button>
-                                )
-                              }}
-                            </For>
-                          </div>
+                  <div class="rounded-lg border border-border/60 overflow-hidden">
+                    {/* Subject results */}
+                    <Show when={search.subjects.length > 0}>
+                      <div class="p-3 space-y-2">
+                        <div class="flex items-center gap-1.5">
+                          <Lightbulb class="h-3 w-3 text-amber-500" />
+                          <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                            Subjects
+                          </span>
+                          <span class="text-xs text-muted-foreground/60">
+                            ({search.subjects.length})
+                          </span>
                         </div>
-                      </Show>
+                        <div class="flex flex-wrap gap-1.5">
+                          <For each={search.subjects}>
+                            {(s) => {
+                              const isAdded = () =>
+                                subjects().some((x) => x.referenceId === s.id)
+                              return (
+                                <button
+                                  onClick={() => addSubjectFromResult(s)}
+                                  disabled={isAdded()}
+                                  class="px-2.5 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-xs font-medium hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-amber-500/15"
+                                >
+                                  {s.subjectText}
+                                </button>
+                              )
+                            }}
+                          </For>
+                        </div>
+                      </div>
+                    </Show>
 
-                      {/* Divider between sections */}
-                      <Show
-                        when={
-                          search.subjects.length > 0 &&
-                          search.memories.length > 0
-                        }
-                      >
-                        <div class="h-px bg-border/60" />
-                      </Show>
+                    {/* Divider between sections */}
+                    <Show
+                      when={
+                        search.subjects.length > 0 && search.memories.length > 0
+                      }
+                    >
+                      <div class="h-px bg-border/60" />
+                    </Show>
 
-                      {/* Memory results */}
-                      <Show when={search.memories.length > 0}>
-                        <div class="p-3 space-y-2">
-                          <div class="flex items-center gap-1.5">
-                            <Brain class="h-3 w-3 text-purple-500" />
-                            <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                              Memories
-                            </span>
-                            <span class="text-xs text-muted-foreground/60">
-                              ({search.memories.length})
-                            </span>
-                          </div>
-                          <div class="space-y-1.5 max-h-44 overflow-y-auto">
-                            <For each={search.memories}>
-                              {(m) => {
-                                const detail = () => search.pairDetails[m.id]
-                                const isAdded = () =>
-                                  memories().some((x) => x.referenceId === m.id)
-                                const subjectTags = () =>
-                                  detail()
-                                    ?.subjects?.slice(0, 4)
-                                    .map((s) => s.subjectText) ?? []
-                                const description = () => {
-                                  const d = detail()
-                                  if (!d) return null
-                                  return d.description?.trim() || null
-                                }
-                                return (
-                                  <button
-                                    onClick={() => addMemoryFromResult(m)}
-                                    disabled={isAdded()}
-                                    class="w-full text-left p-2.5 rounded-md border border-border/50 bg-background hover:bg-muted/50 disabled:opacity-40 disabled:cursor-default transition-colors group"
+                    {/* Memory results */}
+                    <Show when={search.memories.length > 0}>
+                      <div class="p-3 space-y-2">
+                        <div class="flex items-center gap-1.5">
+                          <Brain class="h-3 w-3 text-purple-500" />
+                          <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
+                            Memories
+                          </span>
+                          <span class="text-xs text-muted-foreground/60">
+                            ({search.memories.length})
+                          </span>
+                        </div>
+                        <div class="space-y-1.5 max-h-44 overflow-y-auto">
+                          <For each={search.memories}>
+                            {(m) => {
+                              const detail = () => search.pairDetails[m.id]
+                              const isAdded = () =>
+                                memories().some((x) => x.referenceId === m.id)
+                              const subjectTags = () =>
+                                detail()
+                                  ?.subjects?.slice(0, 4)
+                                  .map((s) => s.subjectText) ?? []
+                              const description = () => {
+                                const d = detail()
+                                if (!d) return null
+                                return d.description?.trim() || null
+                              }
+                              return (
+                                <button
+                                  onClick={() => addMemoryFromResult(m)}
+                                  disabled={isAdded()}
+                                  class="w-full text-left p-2.5 rounded-md border border-border/50 bg-background hover:bg-muted/50 disabled:opacity-40 disabled:cursor-default transition-colors group"
+                                >
+                                  <Show
+                                    when={subjectTags().length > 0}
+                                    fallback={
+                                      <span class="text-xs text-muted-foreground italic">
+                                        Memory from{" "}
+                                        {detail()?.timestampFormatted ||
+                                          "unknown date"}
+                                      </span>
+                                    }
                                   >
-                                    <Show
-                                      when={subjectTags().length > 0}
-                                      fallback={
-                                        <span class="text-xs text-muted-foreground italic">
-                                          Memory from{" "}
-                                          {detail()?.timestampFormatted ||
-                                            "unknown date"}
-                                        </span>
-                                      }
-                                    >
-                                      <div class="flex flex-wrap gap-1 mb-1">
-                                        <For each={subjectTags()}>
-                                          {(tag) => (
-                                            <span class="px-1.5 py-0.5 bg-purple-500/10 text-purple-700 dark:text-purple-400 rounded text-[10px] font-medium border border-purple-500/15">
-                                              {tag}
-                                            </span>
-                                          )}
-                                        </For>
-                                      </div>
-                                    </Show>
-                                    <Show when={description()}>
-                                      <p class="text-xs text-muted-foreground line-clamp-1 mt-0.5">
-                                        {description()}
-                                      </p>
-                                    </Show>
-                                    <p class="text-[10px] text-muted-foreground/60 mt-0.5">
-                                      {detail()?.timestampFormatted || ""}
+                                    <div class="flex flex-wrap gap-1 mb-1">
+                                      <For each={subjectTags()}>
+                                        {(tag) => (
+                                          <span class="px-1.5 py-0.5 bg-purple-500/10 text-purple-700 dark:text-purple-400 rounded text-[10px] font-medium border border-purple-500/15">
+                                            {tag}
+                                          </span>
+                                        )}
+                                      </For>
+                                    </div>
+                                  </Show>
+                                  <Show when={description()}>
+                                    <p class="text-xs text-muted-foreground line-clamp-1 mt-0.5">
+                                      {description()}
                                     </p>
-                                  </button>
-                                )
-                              }}
-                            </For>
-                          </div>
+                                  </Show>
+                                  <p class="text-[10px] text-muted-foreground/60 mt-0.5">
+                                    {detail()?.timestampFormatted || ""}
+                                  </p>
+                                </button>
+                              )
+                            }}
+                          </For>
                         </div>
-                      </Show>
-                    </div>
-                  </Show>
+                      </div>
+                    </Show>
+                  </div>
                 </Show>
               </Show>
-            </div>
-          </Show>
+            </Show>
+          </div>
         </Show>
 
         {/* Notes section */}

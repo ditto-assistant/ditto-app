@@ -6,6 +6,7 @@ import { SessionListSchema } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useThreads } from "@/hooks/useThreads"
@@ -17,6 +18,10 @@ const ArchivedTabContent: Component = () => {
   const { updateThread, deleteThread } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
   const activeKgID = useActiveGraphKgID()
+  // Write actions (unarchive / delete-forever) must only show on a graph the
+  // caller can write to. The list itself stays browsable on a read-only /
+  // subscribed graph; only the mutating controls hide.
+  const isWritable = useSelectedKgWritable()
 
   const archivedQuery = useDittoQuery({
     // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain
@@ -131,27 +136,29 @@ const ArchivedTabContent: Component = () => {
                         Archived agent - updated {formatDate(session.updatedAt)}
                       </div>
                     </div>
-                    <div class="flex shrink-0 items-center gap-1">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleUnarchive(session)}
-                        aria-label={`Unarchive ${session.title || "agent"}`}
-                      >
-                        <ArchiveRestore class="h-4 w-4" />
-                        Unarchive
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        class="text-destructive hover:text-destructive"
-                        onClick={() => handleDeleteForever(session)}
-                        aria-label={`Delete ${session.title || "agent"} forever`}
-                      >
-                        <Trash2 class="h-4 w-4" />
-                        Delete forever
-                      </Button>
-                    </div>
+                    <Show when={isWritable()}>
+                      <div class="flex shrink-0 items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleUnarchive(session)}
+                          aria-label={`Unarchive ${session.title || "agent"}`}
+                        >
+                          <ArchiveRestore class="h-4 w-4" />
+                          Unarchive
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="text-destructive hover:text-destructive"
+                          onClick={() => handleDeleteForever(session)}
+                          aria-label={`Delete ${session.title || "agent"} forever`}
+                        >
+                          <Trash2 class="h-4 w-4" />
+                          Delete forever
+                        </Button>
+                      </div>
+                    </Show>
                   </div>
                 )}
               </For>

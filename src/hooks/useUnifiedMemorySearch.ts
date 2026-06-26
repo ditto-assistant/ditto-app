@@ -63,12 +63,22 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
     error: null,
   })
 
+  // Monotonically-increasing token to discard results from stale searches.
+  // When the graph switches mid-flight a new search is kicked off; without this
+  // guard whichever request resolves LAST would win and could display the wrong
+  // graph's results.
+  let searchSeq = 0
+
   const search = async (term: string) => {
     if (!user()?.uid || !term.trim()) return
 
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
     const kg = activeGraphAlias()
+
+    // Claim a sequence number for this invocation; every setState below bails
+    // if a newer search has since started.
+    const seq = ++searchSeq
 
     setState({
       isSearching: true,
@@ -175,6 +185,10 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
         subjectsResult.status === "rejected" &&
         memoriesResult.status === "rejected"
 
+      // A newer search superseded this one (e.g. graph switched mid-flight);
+      // discard these results so the latest invocation's state wins.
+      if (seq !== searchSeq) return
+
       setState({
         isSearching: false,
         searchTerm: term,
@@ -186,6 +200,8 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       })
     } catch (error) {
       console.error("Unified search error:", error)
+      // Don't clobber the latest invocation's state with a stale error.
+      if (seq !== searchSeq) return
       setState({
         isSearching: false,
         error:
