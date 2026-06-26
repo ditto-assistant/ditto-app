@@ -58,7 +58,7 @@ export function useGoogleOAuth() {
           window.removeEventListener("message", handleMessage)
           popup.close()
 
-          const { code, error } = event.data
+          const { code, error, state } = event.data
           if (error) {
             toast.error(`Google sign-in failed: ${error}`)
             setIsConnecting(false)
@@ -67,7 +67,7 @@ export function useGoogleOAuth() {
 
           if (code) {
             try {
-              await exchangeGoogleCode(uid, code, redirectUri)
+              await exchangeGoogleCode(uid, code, redirectUri, state)
               queryClient.invalidateQueries({
                 queryKey: ["google-status", uid],
               })

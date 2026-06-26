@@ -76,14 +76,16 @@ export async function getGoogleAuthURL(
 export async function exchangeGoogleCode(
   userId: string,
   code: string,
-  redirectUri: string
+  redirectUri: string,
+  // Google's echoed `state` — the backend now requires + verifies it (CSRF).
+  state?: string
 ): Promise<void> {
   const res = await fetchWithDittoHeaders(
     `${getAPIBaseURL()}/api/v4/users/${userId}/google/callback`,
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, redirectUri }),
+      body: JSON.stringify({ code, redirectUri, state: state ?? "" }),
     }
   )
   if (!res.ok) {

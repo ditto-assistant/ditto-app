@@ -80,6 +80,12 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => false,
 }))
 
+// Graph-aware workflows read the active graph via useActiveGraphKgID (a
+// useDittoQuery hook); mock it so the modal renders without QueryClient/Auth.
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newAgent: 12 },
   useModal: () => ({

@@ -7,7 +7,14 @@ import {
   Luggage,
   ShieldCheck,
 } from "lucide-solid"
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   downloadPassportExport,
@@ -19,6 +26,9 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { track } from "@/lib/analytics"
 import { formatBytes } from "./passport/formatters"
 
@@ -99,11 +109,31 @@ function ExportPassportCard() {
   const [exportStatus, setExportStatus] = createSignal("")
   const [exportError, setExportError] = createSignal<string | null>(null)
 
+  // The passport covers the active ?graph= selection. We pass the alias to the
+  // API (main/omitted = main KG) and surface its name so the user knows which
+  // graph they're exporting.
+  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  // v5 passport resolves ?kg as a FULL kg_id, not the ?graph= alias — export
+  // with the alias matches no rows (silent empty). activeGraphAlias() is kept
+  // only for the display name; the API calls use the full kgID.
+  const activeKgID = useActiveGraphKgID()
+  const activeGraphName = createMemo(() => {
+    const list = accessibleGraphs.isLoading
+      ? []
+      : (accessibleGraphs.data?.knowledgeGraphs ?? [])
+    const g = list.find((k) => k.alias === activeGraphAlias())
+    if (!g || g.isMain) return "your main memory"
+    return g.name || g.alias
+  })
+
   createEffect(() => {
+    // Read the active graph kgID synchronously so this effect re-runs (and the
+    // estimate refetches) whenever the user switches graphs.
+    const kg = activeKgID()
     let cancelled = false
     void (async () => {
       setLoadingEstimate(true)
-      const result = await getPassportExportEstimate()
+      const result = await getPassportExportEstimate(kg)
       if (cancelled) return
       if (result.err || !result.ok) {
         setEstimate(null)
@@ -133,7 +163,7 @@ function ExportPassportCard() {
       // The backend runs the build + sign + upload as an observable job. Start
       // it, poll its state, then download the finished artifact.
       setExportStatus("Starting export…")
-      const started = await startPassportExport()
+      const started = await startPassportExport(activeKgID())
       if (started.err) return fail(started.err.message)
 
       setExportStatus("Building your signed passport…")
@@ -177,8 +207,10 @@ function ExportPassportCard() {
         <p class="text-sm text-muted-foreground">
           Download a signed{" "}
           <code class="rounded bg-muted px-1 py-0.5 text-xs">passport.zip</code>{" "}
-          of your Ditto memory graph. Verify it independently, or re-import it
-          into another Ditto account from the Import tab.
+          of{" "}
+          <span class="font-medium text-foreground">{activeGraphName()}</span>.
+          Verify it independently, or re-import it into another Ditto account
+          from the Import tab.
         </p>
         <Show
           when={!loadingEstimate()}
