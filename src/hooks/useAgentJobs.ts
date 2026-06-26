@@ -13,19 +13,24 @@ import {
   deleteAgentJob,
   getAgentJobArtifacts,
 } from "@/api/agentJobs"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /** List agent jobs for the authenticated user, with optional status filter. */
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
+  // The active graph ("" = main). Scopes the list to the active workspace and,
+  // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
+  const activeKgID = useActiveGraphKgID()
   const query = useDittoQuery({
-    queryKey: ["agent-jobs", status?.() ?? "all"],
+    queryKey: () => ["agent-jobs", status?.() ?? "all", activeKgID()],
     url: (userId) => {
       const params = new URLSearchParams()
       const s = status?.()
       if (s) params.set("status", s)
       params.set("limit", "50")
+      if (activeKgID()) params.set("kg", activeKgID())
       const qs = params.toString()
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
@@ -38,12 +43,14 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
 
 /** Get a single agent job by ID, polling until it reaches a terminal state. */
 export function useAgentJobDetail(jobId: () => string | undefined) {
+  const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
     // Reactive key: jobId() flips from "" to the real id when an approval card
     // transitions decided → actionable, so the key must track it or two cards
     // would share the stale ["agent-job", ""] entry and bleed data.
-    queryKey: () => ["agent-job", jobId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}`,
+    queryKey: () => ["agent-job", jobId() ?? "", activeKgID()],
+    url: (userId) =>
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
     schema: AgentJobSchema,
     enabled: () => !!jobId(),
     // Poll while the job can still change, then stop — a

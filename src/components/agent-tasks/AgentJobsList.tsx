@@ -16,6 +16,7 @@ import {
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
@@ -283,6 +284,10 @@ function CombinedListView(props: {
 }) {
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
+  // Hide the "New Agent Task" write control on a read-only/subscribed graph —
+  // the backend rejects the write anyway, but the affordance shouldn't show
+  // (parity with the hidden memory-delete / artifact-publish controls).
+  const isWritable = useSelectedKgWritable()
   const workflows = () =>
     props.workflowsQuery.isPending
       ? []
@@ -306,15 +311,19 @@ function CombinedListView(props: {
       {/* New Agent Task CTA — visible in every layout that mounts the list.
           Phrased "Agent Task" specifically to disambiguate from the chat
           "Agent" concept (threads / persistent companions) elsewhere in the
-          UI; this button starts a single-shot job or multi-agent workflow. */}
-      <button
-        type="button"
-        onClick={openNewAgent}
-        class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
-      >
-        <Plus class="h-4 w-4" />
-        New Agent Task
-      </button>
+          UI; this button starts a single-shot job or multi-agent workflow.
+          Hidden on read-only graphs (you can browse the owner's runs, not
+          start new ones there). */}
+      <Show when={isWritable()}>
+        <button
+          type="button"
+          onClick={openNewAgent}
+          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+        >
+          <Plus class="h-4 w-4" />
+          New Agent Task
+        </button>
+      </Show>
 
       {/* Task state. Ordered error → loading → empty → content: a failed fetch
           surfaces a retry affordance instead of silently falling through to the
@@ -385,12 +394,23 @@ function CombinedListView(props: {
           <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <Terminal class="h-8 w-8 text-muted-foreground/50" />
             <p class="text-sm text-muted-foreground">No agent tasks yet</p>
-            <p class="max-w-xs text-[12px] text-muted-foreground/70">
-              Click{" "}
-              <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
-              above, or ask Ditto in chat to run a coding, research, or
-              multi-agent task.
-            </p>
+            <Show
+              when={isWritable()}
+              fallback={
+                <p class="max-w-xs text-[12px] text-muted-foreground/70">
+                  This graph has no agent tasks to show.
+                </p>
+              }
+            >
+              <p class="max-w-xs text-[12px] text-muted-foreground/70">
+                Click{" "}
+                <span class="font-medium text-foreground">
+                  + New Agent Task
+                </span>{" "}
+                above, or ask Ditto in chat to run a coding, research, or
+                multi-agent task.
+              </p>
+            </Show>
           </div>
         </Match>
       </Switch>

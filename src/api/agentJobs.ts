@@ -145,12 +145,15 @@ export interface AgentJobArtifactsPageParams {
 
 export async function listAgentJobs(
   userId: string,
-  options?: { status?: string; limit?: number; offset?: number }
+  options?: { status?: string; limit?: number; offset?: number; kg?: string }
 ): Promise<AgentJobListResponse> {
   const params = new URLSearchParams()
   if (options?.status) params.set("status", options.status)
   if (options?.limit) params.set("limit", String(options.limit))
   if (options?.offset) params.set("offset", String(options.offset))
+  // The active knowledge graph ("" = main). Scopes the list to that workspace
+  // and, for a subscribed/shared graph, lets the server read the OWNER's jobs.
+  if (options?.kg) params.set("kg", options.kg)
   const qs = params.toString()
   const url = `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs${qs ? `?${qs}` : ""}`
   return fetchDittoAPIOrThrow(url, AgentJobListResponseSchema)
@@ -158,10 +161,12 @@ export async function listAgentJobs(
 
 export async function getAgentJob(
   userId: string,
-  jobId: string
+  jobId: string,
+  kg?: string
 ): Promise<AgentJob> {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}${qs}`,
     AgentJobSchema
   )
 }
@@ -173,6 +178,9 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // The active knowledge graph to run in ("" / omitted = main). The server
+  // gates a non-empty graph by write access and tags the job + its artifacts.
+  kgID?: string
 }
 
 /**
