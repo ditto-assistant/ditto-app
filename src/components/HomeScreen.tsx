@@ -231,8 +231,9 @@ export default function HomeScreen() {
                     <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                       <Eye class="h-4 w-4 shrink-0" />
                       <span>
-                        Read-only graph — browse its Memories above. Switch to a
-                        writable workspace to chat.
+                        This is a read-only graph. Open Memories in the sidebar
+                        to browse it, or switch to one of your own Graphs to
+                        chat.
                       </span>
                     </div>
                   }

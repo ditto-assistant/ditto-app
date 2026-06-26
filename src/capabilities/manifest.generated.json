@@ -2020,9 +2020,11 @@
         "Copy the API key into your MCP client (Cursor, Codex, or Claude) to finish connecting"
       ],
       "keywords": [
+        "api keys / connections",
         "mcp",
         "api keys",
         "tools",
+        "connections",
         "model context protocol",
         "cursor",
         "codex",
@@ -2124,6 +2126,7 @@
         "Keep it as a backup, verify it, or import it into another account"
       ],
       "keywords": [
+        "export & backup",
         "passport",
         "export",
         "backup",

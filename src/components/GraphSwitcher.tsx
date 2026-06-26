@@ -70,6 +70,11 @@ export default function GraphSwitcher() {
   const [newName, setNewName] = createSignal("")
   let inputRef: HTMLInputElement | undefined
   let nameRef: HTMLInputElement | undefined
+  let triggerRef: HTMLButtonElement | undefined
+  let panelRef: HTMLDivElement | undefined
+  // The element focused before the palette opened, so we can restore focus on
+  // close (a11y requirement for modal dialogs).
+  let previouslyFocused: HTMLElement | null = null
 
   const list = createMemo<AccessibleKnowledgeGraph[]>(() =>
     accessible.isLoading ? [] : (accessible.data?.knowledgeGraphs ?? [])
@@ -147,6 +152,8 @@ export default function GraphSwitcher() {
   })
 
   const openPalette = () => {
+    previouslyFocused =
+      (document.activeElement as HTMLElement | null) ?? triggerRef ?? null
     setQuery("")
     setMode("list")
     setActiveIndex(0)
@@ -158,6 +165,10 @@ export default function GraphSwitcher() {
     setQuery("")
     setMode("list")
     setNewName("")
+    // Restore focus to whatever opened the palette (trigger button or composer).
+    const target = previouslyFocused ?? triggerRef
+    queueMicrotask(() => target?.focus())
+    previouslyFocused = null
   }
 
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
@@ -217,15 +228,41 @@ export default function GraphSwitcher() {
     } else if (e.key === "Escape") {
       e.preventDefault()
       close()
+    } else if (e.key === "Tab") {
+      // Trap focus inside the dialog so Tab/Shift+Tab can't escape to the page.
+      const panel = panelRef
+      if (!panel) return
+      const focusable = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )
+      )
+      if (focusable.length === 0) return
+      const first = focusable[0]
+      const last = focusable[focusable.length - 1]
+      const activeEl = document.activeElement as HTMLElement | null
+      if (e.shiftKey) {
+        if (activeEl === first || !panel.contains(activeEl)) {
+          e.preventDefault()
+          last.focus()
+        }
+      } else if (activeEl === last || !panel.contains(activeEl)) {
+        e.preventDefault()
+        first.focus()
+      }
     }
   }
 
-  // Global ⌘K / Ctrl+K to open the switcher (only meaningful when there's more
-  // than one graph to switch between).
+  // Global ⌘⇧K / Ctrl+Shift+K to open the switcher. ⌘K is reserved for Quick
+  // Search (see TopBar); the graph palette uses the shifted chord to avoid the
+  // conflict.
   onMount(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        if (list().length <= 1) return
+      if (
+        (e.metaKey || e.ctrlKey) &&
+        e.shiftKey &&
+        e.key.toLowerCase() === "k"
+      ) {
         e.preventDefault()
         open() ? close() : openPalette()
       }
@@ -234,19 +271,24 @@ export default function GraphSwitcher() {
     onCleanup(() => window.removeEventListener("keydown", onKey))
   })
 
-  const showSwitcher = createMemo(() => list().length > 1)
+  // Always render the switcher (even when the user only has their Main graph) so
+  // the Graphs concept is discoverable and a new graph is creatable. We wait for
+  // the accessible list to load so the trigger shows the real active graph.
+  const showSwitcher = createMemo(() => !accessible.isLoading)
 
   return (
     <Show when={showSwitcher()}>
       <div class="block">
         <span class="mb-1 flex items-center gap-1.5 px-1 text-xs font-medium text-muted-foreground">
-          <Database class="h-3.5 w-3.5" /> Graphs
+          <Network class="h-3.5 w-3.5" /> Graphs
         </span>
         {/* Trigger */}
         <button
+          ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label="Switch graph"
+          aria-label="Switch or create a graph"
+          title="Switch or create a graph"
           aria-haspopup="dialog"
           class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -282,7 +324,9 @@ export default function GraphSwitcher() {
             />
             {/* Panel */}
             <div
+              ref={panelRef}
               role="dialog"
+              aria-modal="true"
               aria-label="Switch graph"
               class="relative mt-[12vh] flex max-h-[min(60vh,480px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}

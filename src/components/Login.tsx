@@ -927,6 +927,11 @@ const Login = () => {
                   ? "Create your account to start building memory with Ditto."
                   : "Continue to your memories."}
           </p>
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+            <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
+              The AI assistant that remembers you — across every chat.
+            </p>
+          </Show>
         </div>
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">

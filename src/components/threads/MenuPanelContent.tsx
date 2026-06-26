@@ -18,6 +18,7 @@ import GraphSwitcher from "@/components/GraphSwitcher"
 import {
   type SettingsNavItem,
   settingsNavItems,
+  type SettingsSection,
 } from "@/components/modals/Settings/settingsNav"
 import { Button } from "@/components/ui/button"
 import {
@@ -140,7 +141,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabledReason: streamLockReason,
     },
     {
-      label: "Files",
+      // The badge counts running Agent Tasks, which live on the Files surface
+      // alongside artifacts. Labeling this "Files & Tasks" keeps the badge from
+      // reading as a file count (e.g. "3 files").
+      label: "Files & Tasks",
       icon: Briefcase,
       onClick: openArtifacts,
       selected: mainSurface() === "files",
@@ -339,6 +343,31 @@ function SettingsSidebarNav(props: {
     props.onNavigate?.()
   }
 
+  // Presentational grouping for the expanded sidebar. Ids/routes are untouched.
+  // Any item without a `section` still renders (under a trailing untitled group)
+  // so nothing silently disappears. The order array is inlined (rather than
+  // imported) so tests that mock the settingsNav module don't need to provide it.
+  const sectionOrder: SettingsSection[] = [
+    "Account",
+    "Personalization",
+    "Memory & Graphs",
+    "Integrations & Developer",
+    "Advanced",
+  ]
+  const groupedSettingsNav = () => {
+    const items = settingsNavItems()
+    const sections = sectionOrder
+      .map((title) => ({
+        title: title as string,
+        items: items.filter((item) => item.section === title),
+      }))
+      .filter((group) => group.items.length > 0)
+    const untagged = items.filter((item) => !item.section)
+    return untagged.length > 0
+      ? [...sections, { title: "", items: untagged }]
+      : sections
+  }
+
   return (
     <>
       <Show when={props.persistent && !props.compact}>
@@ -367,38 +396,55 @@ function SettingsSidebarNav(props: {
             Settings
           </div>
         </Show>
-        <div class={cn(props.compact ? "grid auto-rows-[44px]" : "space-y-1")}>
-          <For each={settingsNavItems()}>
-            {(item) => (
-              <Show
-                when={props.compact}
-                fallback={
-                  <button
-                    type="button"
-                    onClick={() => navigateToSettingsItem(item)}
-                    class={cn(
-                      "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-                      settingsSurfaceTab() === item.id
-                        ? "bg-muted text-foreground ring-1 ring-border/70"
-                        : "text-muted-foreground hover:bg-muted hover:text-foreground",
-                      item.customClass === "danger" && "text-destructive"
-                    )}
-                  >
-                    <span class="h-4 w-4 shrink-0 text-primary/85">
-                      {item.icon}
-                    </span>
-                    <span class="truncate">{item.label}</span>
-                  </button>
-                }
-              >
+        <Show
+          when={props.compact}
+          fallback={
+            <div class="space-y-3">
+              <For each={groupedSettingsNav()}>
+                {(group) => (
+                  <div class="space-y-1">
+                    <Show when={group.title}>
+                      <div class="px-2.5 pb-0.5 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/70">
+                        {group.title}
+                      </div>
+                    </Show>
+                    <For each={group.items}>
+                      {(item) => (
+                        <button
+                          type="button"
+                          onClick={() => navigateToSettingsItem(item)}
+                          class={cn(
+                            "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                            settingsSurfaceTab() === item.id
+                              ? "bg-muted text-foreground ring-1 ring-border/70"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground",
+                            item.customClass === "danger" && "text-destructive"
+                          )}
+                        >
+                          <span class="h-4 w-4 shrink-0 text-primary/85">
+                            {item.icon}
+                          </span>
+                          <span class="truncate">{item.label}</span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                )}
+              </For>
+            </div>
+          }
+        >
+          <div class="grid auto-rows-[44px]">
+            <For each={settingsNavItems()}>
+              {(item) => (
                 <SettingsNavIconButton
                   item={item}
                   onSelect={navigateToSettingsItem}
                 />
-              </Show>
-            )}
-          </For>
-        </div>
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
     </>
   )
@@ -465,9 +511,9 @@ function DefaultSidebarNav(props: {
       </div>
 
       {/* Active knowledge-graph switcher — switching rebinds the workspace
-          (threads, memories) to that graph. Renders only when the user can write
-          to a graph beyond their main KG (own dedicated graphs or company graphs);
-          hidden in the compact rail. */}
+          (threads, memories) to that graph. Always rendered (even for users with
+          only their Main graph) so the concept is discoverable and a new graph is
+          creatable; hidden in the compact rail. */}
       <Show when={!props.compact}>
         <div class="shrink-0 border-b border-border px-2 py-2">
           <GraphSwitcher />
