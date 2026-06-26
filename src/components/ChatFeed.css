@@ -32,6 +32,7 @@
   --home-keyboard-action-gap: 6px;
   --home-keyboard-accessory-reserve: 44px;
   --home-send-to-message-gap: 14px;
+  --follow-button-bottom: 208px;
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
   width: 100%;
@@ -52,7 +53,7 @@
   align-items: center;
   justify-content: center;
   position: fixed;
-  bottom: 140px;
+  bottom: var(--follow-button-bottom);
   left: 50%;
   transform: translateX(-50%);
   width: 32px;
@@ -82,7 +83,7 @@
 /* Position follow button relative to chat feed container in widescreen layout */
 .widescreen-chat-content .messages-container .follow-button {
   position: absolute;
-  bottom: 140px;
+  bottom: var(--follow-button-bottom);
   left: 50%;
   right: auto;
   transform: translateX(-50%);
@@ -206,6 +207,76 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
     transparent,
     color-mix(in oklch, var(--background-primary) 88%, transparent)
   );
+}
+
+.android-moderation-smoke {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: min(18rem, 72vw);
+  padding: 0.15rem 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+  transition:
+    min-height 0.18s ease,
+    opacity 0.18s ease;
+}
+
+.android-moderation-smoke::before {
+  content: "";
+  position: absolute;
+  inset: -12%;
+  background:
+    radial-gradient(
+      circle at 18% 30%,
+      color-mix(in srgb, var(--muted-foreground) 18%, transparent),
+      transparent 36%
+    ),
+    radial-gradient(
+      circle at 76% 18%,
+      color-mix(in srgb, var(--background) 72%, transparent),
+      transparent 42%
+    ),
+    linear-gradient(
+      100deg,
+      color-mix(in srgb, var(--card) 78%, transparent),
+      color-mix(in srgb, var(--muted) 60%, transparent) 52%,
+      color-mix(in srgb, var(--card) 78%, transparent)
+    );
+  filter: blur(14px);
+  opacity: 0.92;
+  z-index: 1;
+  animation: android-moderation-smoke-drift 2.8s ease-in-out infinite alternate;
+}
+
+.android-moderation-smoke-line {
+  position: relative;
+  z-index: 0;
+  display: block;
+  height: 0.78rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--foreground) 34%, transparent);
+  filter: blur(5px);
+  opacity: 0.36;
+  box-shadow:
+    0 0 12px color-mix(in srgb, var(--foreground) 14%, transparent),
+    inset 0 0 10px color-mix(in srgb, var(--background) 40%, transparent);
+  transition:
+    width 0.22s ease,
+    opacity 0.18s ease,
+    transform 0.18s ease;
+}
+
+@keyframes android-moderation-smoke-drift {
+  from {
+    transform: translate3d(-1.5%, 0, 0) scale(1);
+  }
+  to {
+    transform: translate3d(1.5%, 0.5%, 0) scale(1.02);
+  }
 }
 
 .empty-chat-message {

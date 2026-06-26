@@ -1,5 +1,4 @@
-import type { ContentV2 } from "@/types/memory"
-import { evaluateAndroidSafetyFallback } from "./androidSafetyFallback"
+import type { ContentSafety, ContentV2 } from "@/types/memory"
 
 export const ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST =
   "Ditto cannot produce explicit content on the Android platform."
@@ -31,6 +30,18 @@ const firstString = (...values: unknown[]) => {
   return ""
 }
 
+const firstStringArray = (...values: unknown[]) => {
+  for (const value of values) {
+    if (
+      Array.isArray(value) &&
+      value.every((item) => typeof item === "string")
+    ) {
+      return value
+    }
+  }
+  return []
+}
+
 export function isAndroidExplicitContentSafety(safety: unknown): boolean {
   const record = asRecord(safety)
   if (!record) return false
@@ -52,18 +63,23 @@ export function hasAndroidExplicitContentSafety(
 ): boolean {
   if (!parts?.length) return false
 
-  if (parts.some((part) => isAndroidExplicitContentSafety(part.safety))) {
-    return true
+  return parts.some((part) => isAndroidExplicitContentSafety(part.safety))
+}
+
+export function androidExplicitContentSafetyFromPayload(
+  payload: unknown
+): ContentSafety {
+  const record = asRecord(payload) ?? {}
+  const data = asRecord(record.data)
+  return {
+    flagged: true,
+    explicit: true,
+    code: firstString(record.code, data?.code) || "moderation_blocked",
+    blockedCategories: firstStringArray(
+      record.blockedCategories,
+      data?.blockedCategories
+    ),
+    source: "openai_moderation",
+    androidDisplayBlocked: true,
   }
-
-  const displayText = parts
-    .filter(
-      (part) =>
-        (part.type === "text" || part.type === "text/markdown") && !part.safety
-    )
-    .map((part) => part.content)
-    .join("\n\n")
-
-  if (!displayText.trim()) return false
-  return evaluateAndroidSafetyFallback(displayText).blocked
 }

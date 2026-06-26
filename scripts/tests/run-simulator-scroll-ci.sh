@@ -25,7 +25,9 @@ dump_log() {
 
 trap cleanup EXIT
 
-bun run simulator --host "$SIMULATOR_HOST" --port "$SIMULATOR_PORT" \
+bun run build:simulator
+
+bun run serve --host "$SIMULATOR_HOST" --port "$SIMULATOR_PORT" --strictPort \
   >"$SIMULATOR_LOG_FILE" 2>&1 &
 SIMULATOR_PID="$!"
 
@@ -45,7 +47,10 @@ if ! curl -fsS "$SIMULATOR_URL" >/dev/null; then
   exit 1
 fi
 
-SIMULATOR_URL="$SIMULATOR_URL" \
+if ! SIMULATOR_URL="$SIMULATOR_URL" \
   SCROLL_HARNESS_VIEWPORTS="$SCROLL_HARNESS_VIEWPORTS" \
   SCROLL_HARNESS_SCENARIOS="$SCROLL_HARNESS_SCENARIOS" \
-  bun run test:simulator-scroll
+  bun run test:simulator-scroll; then
+  dump_log
+  exit 1
+fi

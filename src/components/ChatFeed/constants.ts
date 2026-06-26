@@ -20,7 +20,7 @@ export const SCROLL_CONSTANTS = {
 // UI constants
 export const UI_CONSTANTS = {
   // Button positioning
-  KEYBOARD_BUTTON_OFFSET: 20, // px - offset for scroll button when keyboard is visible
+  KEYBOARD_BUTTON_OFFSET: 84, // px - keep scroll button above the composer when keyboard is visible
 
   // Transitions
   BUTTON_TRANSITION_UP: "bottom 0.2s ease-out",
