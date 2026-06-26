@@ -681,6 +681,25 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     keywords: ["pwa", "download", "home screen", "ios", "android", "desktop"],
   },
+  {
+    id: "discovery.edge-swipe-nav",
+    title: "Swipe to go back",
+    summary:
+      "On the iOS and Android apps, swipe in from the left edge to go back — the same native gesture you use elsewhere on your phone.",
+    category: "discovery",
+    kind: "action",
+    exampleQueries: [
+      "how do I go back",
+      "swipe to go back",
+      "is there a back gesture",
+    ],
+    howTo: [
+      "Swipe in from the left edge of the screen to go back",
+      "Use it to dismiss drawers and panels without reaching for a button",
+    ],
+    keywords: ["swipe", "gesture", "back", "navigation", "edge"],
+    platforms: ["ios", "android"],
+  },
   // --- Composer & in-chat actions (uncovered) ---
   {
     id: "action.expand-composer",

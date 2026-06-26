@@ -1090,6 +1090,35 @@
       "source": "curated"
     },
     {
+      "id": "discovery.edge-swipe-nav",
+      "title": "Swipe to go back",
+      "summary": "On the iOS and Android apps, swipe in from the left edge to go back — the same native gesture you use elsewhere on your phone.",
+      "category": "discovery",
+      "kind": "action",
+      "exampleQueries": [
+        "how do I go back",
+        "swipe to go back",
+        "is there a back gesture"
+      ],
+      "howTo": [
+        "Swipe in from the left edge of the screen to go back",
+        "Use it to dismiss drawers and panels without reaching for a button"
+      ],
+      "keywords": [
+        "swipe",
+        "gesture",
+        "back",
+        "navigation",
+        "edge"
+      ],
+      "requires": [],
+      "platforms": [
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "discovery.install-app",
       "title": "Install Ditto as an app",
       "summary": "Install Ditto on your phone or desktop as an app (PWA), with offline shell and update prompts; native iOS and Android apps are also available.",
