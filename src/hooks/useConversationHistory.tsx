@@ -667,8 +667,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       streamingStore.pendingSessionId
     )
 
-    // Remove pending message from cache
+    // Remove pending message from cache. Removing the pending pair shrinks the
+    // feed, so preserve the reader's anchor across the layout change — exactly
+    // as finalizeOptimisticMessage does — otherwise stopping/erroring a stream
+    // steals a mid-history reader's position (standard: "handle interruptions
+    // without stealing position").
     if (pendingId) {
+      const scrollSnapshot = captureChatScrollState()
       queryClient.setQueryData(
         conversationKeys.list(
           user()?.uid ?? "",
@@ -693,6 +698,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           }
         }
       )
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     }
 
     // Clear streaming state

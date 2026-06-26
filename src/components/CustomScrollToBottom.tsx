@@ -9,9 +9,13 @@ import {
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "lucide-solid"
+import { ChevronDown, Loader2 } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
-import { scrollChatFeedToBottom } from "@/lib/chat-scroll"
+import { cn } from "@/lib/utils"
+import {
+  clearChatStreamReaderSnapshot,
+  scrollChatFeedToBottom,
+} from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   installScrollResetGuard,
@@ -41,6 +45,12 @@ interface CustomScrollToBottomProps {
   scrollOnReady?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
+  /**
+   * Whether the assistant is currently streaming a reply. When true and the
+   * reader is scrolled away, the jump button signals that a response is in
+   * progress out of view (standard: "show what's happening out of view").
+   */
+  isStreaming?: boolean
 }
 
 /**
@@ -311,6 +321,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (behavior === "auto") {
       scrollResetGuard?.remember()
     }
+    // Resume following: clear any mid-stream reader anchor so the per-token
+    // restore stops yanking the reader back to where they had scrolled. Without
+    // this, tapping "jump to latest" during a stream scrolls down and then the
+    // next token snaps the reader back up — the affordance silently fails at the
+    // exact moment it's needed. The listener lives in ChatFeed's MessagesList.
+    clearChatStreamReaderSnapshot()
+    document.dispatchEvent(new CustomEvent("ditto:resume-follow"))
   }
 
   // Mobile scroll selection fix (#549)
@@ -415,14 +432,21 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       <Show when={showScrollToBottom()}>
         <button
           ref={scrollButtonRef}
-          class="follow-button"
+          class={cn(
+            "follow-button",
+            props.isStreaming && "follow-button--streaming"
+          )}
           onClick={(e) => {
             e.stopPropagation()
             e.preventDefault()
             triggerHaptic(HapticPattern.Light)
             scrollToBottom()
           }}
-          aria-label={A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL}
+          aria-label={
+            props.isStreaming
+              ? "Assistant is responding — jump to latest"
+              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
+          }
           aria-describedby="scroll-to-bottom-description"
           style={{
             visibility: "visible",
@@ -436,9 +460,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             e.stopPropagation()
           }}
         >
-          <ChevronDown size={18} />
+          <Show when={props.isStreaming} fallback={<ChevronDown size={18} />}>
+            <Loader2 size={18} class="animate-spin" />
+          </Show>
           <span id="scroll-to-bottom-description" class="sr-only">
-            {A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
+            {props.isStreaming
+              ? "A response is still streaming below. Activates to jump to the latest message and resume following."
+              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
           </span>
         </button>
       </Show>
