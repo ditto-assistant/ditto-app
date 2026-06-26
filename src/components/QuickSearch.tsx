@@ -1,4 +1,12 @@
-import { Bot, Hash, Loader2, MessageSquare, Search, X } from "lucide-solid"
+import {
+  Bot,
+  Hash,
+  Loader2,
+  MessageSquare,
+  Search,
+  Sparkles,
+  X,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -15,6 +23,7 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
 import {
+  normalizeSettingsSurfaceTab,
   requestSettings,
   requestSubjectView,
   requestThreadView,
@@ -24,6 +33,11 @@ import {
   type SettingsNavItem,
   settingsNavItems,
 } from "@/components/modals/Settings/settingsNav"
+import {
+  type Capability,
+  parseCapabilityDeepLink,
+  searchCapabilities,
+} from "@/capabilities"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -66,13 +80,18 @@ type QuickSearchNavigationResult =
       type: "memory"
       memory: Memory
     }
+  | {
+      key: string
+      type: "feature"
+      feature: Capability
+    }
 
 // Per-type accent palette so each section reads as a distinct kind of result
 // at a glance. Each entry uses theme-aware `--construction-*` variables that
 // already define light/dark values, so no per-theme branching is needed.
 // Class strings are spelled out in full (not interpolated) so Tailwind can
 // statically detect and emit them.
-type AccentKey = "blue" | "gold" | "green" | "red"
+type AccentKey = "blue" | "gold" | "green" | "red" | "purple"
 
 const ACCENTS: Record<
   AccentKey,
@@ -120,6 +139,15 @@ const ACCENTS: Record<
       "hover:bg-[var(--construction-red-light)]/50 hover:border-[var(--construction-red)]/15",
     titleSelected: "text-[var(--construction-red-text)] font-semibold",
   },
+  purple: {
+    header: "text-[var(--construction-purple-text)]",
+    chip: "border-[var(--construction-purple)]/25 bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)]",
+    rowSelected:
+      "bg-[var(--construction-purple-light)] border-[var(--construction-purple)]/30 shadow-sm",
+    rowHover:
+      "hover:bg-[var(--construction-purple-light)]/50 hover:border-[var(--construction-purple)]/15",
+    titleSelected: "text-[var(--construction-purple-text)] font-semibold",
+  },
 }
 
 const SECTION_HEADER_BASE =
@@ -131,7 +159,7 @@ const CHIP_BASE =
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const unifiedSearch = useUnifiedMemorySearch()
-  const { focusMainInput } = useComposeContext()
+  const { focusMainInput, message, setMessage } = useComposeContext()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
 
   const [inputValue, setInputValue] = createSignal("")
@@ -192,6 +220,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const visibleSettingsResults = createMemo(() => settingsResults().slice(0, 5))
 
+  // Capability "Features" results come from the local manifest — synchronous,
+  // no backend round-trip, so they appear instantly as the user types.
+  // Settings-tab capabilities are dropped here because the "Settings" group
+  // above already covers them; this group surfaces the additive capabilities
+  // (image generation, web search, code tasks, the memory map…).
+  const featureResults = createMemo(() => {
+    const term = inputValue().trim()
+    if (!term) return []
+    // Filter BEFORE capping so dropped settings-tab matches don't eat result
+    // slots and leave fewer feature rows than exist.
+    return searchCapabilities(term, 16)
+      .filter((c) => c.kind !== "settings-tab")
+      .slice(0, 5)
+  })
+
   const visibleSubjectResults = createMemo(() =>
     unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
   )
@@ -215,6 +258,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       key: getSettingsResultKey(setting),
       type: "settings" as const,
       setting,
+    })),
+    ...featureResults().map((feature) => ({
+      key: getFeatureResultKey(feature),
+      type: "feature" as const,
+      feature,
     })),
     ...visibleSubjectResults().map((subject) => ({
       key: getSubjectResultKey(subject),
@@ -343,6 +391,29 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     requestSettings()
   }
 
+  const handleFeatureClick = (feature: Capability) => {
+    track("quick_search", { action: "feature_click", context: feature.id })
+    props.onClose()
+
+    // Settings-backed capability → jump straight to its tab.
+    const target = parseCapabilityDeepLink(feature.deepLink)
+    if (target?.type === "settings-tab") {
+      const tab = normalizeSettingsSurfaceTab(target.tab)
+      if (tab) {
+        setSettingsSurfaceTab(tab)
+        requestSettings()
+        return
+      }
+    }
+
+    // Otherwise it's something Ditto does in chat (image gen, web search, code
+    // tasks…) — prefill an example so the user can just hit send and try it.
+    // Only when the composer is empty, so we never clobber an in-progress draft.
+    const example = feature.exampleQueries[0]
+    if (example && !message().trim()) setMessage(example)
+    focusMainInput()
+  }
+
   const hasResults = () => navigationResults().length > 0
 
   const isSelectedResult = (key: string) =>
@@ -384,6 +455,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     if (selectedResult.type === "subject") {
       handleSubjectClick(selectedResult.subject)
+      return
+    }
+
+    if (selectedResult.type === "feature") {
+      handleFeatureClick(selectedResult.feature)
       return
     }
 
@@ -467,7 +543,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search agents, settings, and memories..."
+              placeholder="Search agents, settings, features, and memories..."
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -475,7 +551,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search agents, settings, and memories"
+              aria-label="Search agents, settings, features, and memories"
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
               }
@@ -496,7 +572,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
             <Show when={!inputValue().trim()}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your agents, settings, and memories
+                Search your agents, settings, features, and memories
               </div>
             </Show>
 
@@ -635,6 +711,62 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             </div>
                             <div class="text-[10px] text-muted-foreground mt-0.5">
                               Settings
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </div>
+            </Show>
+
+            {/* Features */}
+            <Show when={featureResults().length > 0}>
+              <div class="px-3 pt-3 pb-1">
+                <div class={cn(SECTION_HEADER_BASE, ACCENTS.purple.header)}>
+                  Features
+                </div>
+                <div class="space-y-0.5">
+                  <For each={featureResults()}>
+                    {(feature) => {
+                      const resultKey = getFeatureResultKey(feature)
+                      const selected = () => isSelectedResult(resultKey)
+
+                      return (
+                        <button
+                          id={resultKey}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleFeatureClick(feature)}
+                          onMouseEnter={() => selectResultByKey(resultKey)}
+                          class={cn(
+                            ROW_BASE,
+                            "items-start",
+                            selected()
+                              ? ACCENTS.purple.rowSelected
+                              : ACCENTS.purple.rowHover
+                          )}
+                        >
+                          <span
+                            class={cn(CHIP_BASE, ACCENTS.purple.chip)}
+                            aria-hidden="true"
+                          >
+                            <Sparkles />
+                          </span>
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? ACCENTS.purple.titleSelected
+                                  : "text-foreground"
+                              )}
+                            >
+                              {feature.title}
+                            </div>
+                            <div class="text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                              {feature.summary}
                             </div>
                           </div>
                         </button>
@@ -815,4 +947,8 @@ function getSubjectResultKey(subject: Subject) {
 
 function getMemoryResultKey(memory: Memory) {
   return `quick-search-memory-${memory.id}`
+}
+
+function getFeatureResultKey(feature: Capability) {
+  return `quick-search-feature-${feature.id}`
 }

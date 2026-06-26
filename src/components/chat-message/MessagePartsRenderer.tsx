@@ -62,6 +62,7 @@ import {
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
 import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
+import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
@@ -922,6 +923,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (
+          !isStringFallback &&
+          parsedOutput?.kind === "capability_walkthrough"
+        ) {
+          const walkthrough = parseCapabilityWalkthrough(parsedOutput)
+          if (walkthrough) {
+            return <WalkthroughCard walkthrough={walkthrough} />
+          }
+        }
+
         if (originToolName === "artifacts" && !isStringFallback) {
           const artifactsResultKey = `${toolResultKey}-artifacts`
           const getArtifactsOpen = () =>
@@ -1587,7 +1598,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return (
           kind === "job_approval_proposal" ||
           kind === "workflow_approval_proposal" ||
-          kind === "settings_proposal"
+          kind === "settings_proposal" ||
+          kind === "capability_walkthrough"
         )
       })
     )

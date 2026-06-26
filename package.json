@@ -26,6 +26,8 @@
     "test:coverage": "vitest run --coverage",
     "generate:whats-new": "bun scripts/generate-whats-new.ts",
     "generate:icons": "bun scripts/generate-icons.ts",
+    "capabilities:build": "bun scripts/build-capability-manifest.ts",
+    "capabilities:check": "bun scripts/build-capability-manifest.ts --check",
     "test:login": "bun scripts/tests/playwright-login.ts",
     "test:simulator-scroll": "bun scripts/tests/simulator-scroll-harness.ts",
     "test:simulator-scroll:ci": "bash scripts/tests/run-simulator-scroll-ci.sh",

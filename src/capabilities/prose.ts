@@ -1,0 +1,1247 @@
+import type { CapabilityCategory, Platform } from "./schema"
+
+/**
+ * Authored capability content. This is the ONLY file a human edits to describe
+ * Ditto's features in prose. Everything machine-derivable (settings-tab labels,
+ * aliases, deep links) is merged in by `scripts/build-capability-manifest.ts`.
+ *
+ * Two kinds of authored entry:
+ *  - {@link AuthoredSettingsTab}: augments a Settings tab that already exists in
+ *    `settingsNav.tsx`. The generator pulls the tab's label + aliases and builds
+ *    the deep link; you supply the prose. CI fails if a Settings tab has no
+ *    entry here — this file is the enforced "fifth place" when adding a tab.
+ *  - {@link AuthoredCapability}: a fully self-described capability with no
+ *    Settings-tab backing (agent abilities, integrations, in-chat actions).
+ */
+
+export type AuthoredSettingsTab = {
+  /** Matches a `SettingsNavItem.id` in settingsNav.tsx. */
+  tab: string
+  category: CapabilityCategory
+  summary: string
+  exampleQueries: string[]
+  howTo?: string[]
+  /** Extra synonyms beyond the nav item's own aliases. */
+  keywords?: string[]
+  requires?: string[]
+  platforms?: Platform[]
+}
+
+export type AuthoredCapability = {
+  id: string
+  title: string
+  summary: string
+  category: CapabilityCategory
+  kind: "agent-tool" | "integration" | "action" | "screen" | "concept"
+  deepLink?: string
+  exampleQueries: string[]
+  howTo?: string[]
+  keywords?: string[]
+  requires?: string[]
+  platforms?: Platform[]
+}
+
+/**
+ * Prose for every Settings tab. Keep one entry per `SettingsNavItem.id`.
+ * The drift check in the generator enforces completeness.
+ */
+export const settingsTabProse: AuthoredSettingsTab[] = [
+  {
+    tab: "general",
+    category: "account",
+    summary:
+      "Manage your Ditto account — display name, handle, email, and password.",
+    exampleQueries: [
+      "how do I change my name",
+      "update my email",
+      "change my password",
+    ],
+    howTo: ["Open Settings → Account", "Edit your profile fields and save"],
+  },
+  {
+    tab: "preferences",
+    category: "account",
+    summary:
+      "Personalize the app — theme (light/dark/system), fonts, text size, chat density, colors, and the Enter-to-send behavior.",
+    exampleQueries: [
+      "how do I turn on dark mode",
+      "change the font size",
+      "make the chat more compact",
+      "switch to light theme",
+    ],
+    howTo: [
+      "Open Settings → Personalize",
+      "Pick a theme (Light, Dark, or System)",
+      "Adjust fonts, text size, chat density, and accent color to taste",
+      "Tip: you can also just ask Ditto 'switch to dark mode' in chat",
+    ],
+  },
+  {
+    tab: "friends",
+    category: "account",
+    summary:
+      "Add friends and manage who you share memory and knowledge-graph access with.",
+    exampleQueries: ["how do I add a friend", "share my memories with someone"],
+    howTo: ["Open Settings → Friends", "Add people and manage sharing"],
+  },
+  {
+    tab: "graphs",
+    category: "memory",
+    summary:
+      "Create and manage multiple knowledge graphs, their access keys, and transfers between accounts.",
+    exampleQueries: [
+      "how do I make a second knowledge graph",
+      "manage my graph keys",
+    ],
+    howTo: ["Open Settings → Graphs", "Create or manage knowledge graphs"],
+  },
+  {
+    tab: "usage",
+    category: "account",
+    summary:
+      "See your token balance, credits, and usage; top up or review your plan.",
+    exampleQueries: [
+      "how many tokens do I have left",
+      "check my usage",
+      "buy more credits",
+    ],
+    howTo: ["Open Settings → Usage", "Review balance and top up"],
+  },
+  {
+    tab: "apps",
+    category: "integrations",
+    summary:
+      "Connect Google Workspace apps — Gmail, Calendar, Docs, and Sheets — so Ditto can act on your behalf.",
+    exampleQueries: [
+      "connect my Gmail",
+      "let Ditto use my Google Calendar",
+      "enable Google Docs",
+    ],
+    howTo: [
+      "Open Settings → Apps",
+      "Find the Google app you want (Gmail, Calendar, Docs, or Sheets)",
+      "Toggle it on and approve access in the Google sign-in popup",
+      "Back in chat, just ask Ditto to use it — e.g. 'add lunch to my calendar tomorrow at noon'",
+    ],
+    keywords: [
+      "google",
+      "workspace",
+      "gmail",
+      "calendar",
+      "docs",
+      "sheets",
+      "connect",
+    ],
+  },
+  {
+    tab: "agents",
+    category: "integrations",
+    summary:
+      "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",
+    exampleQueries: [
+      "connect Claude Code",
+      "set up the MCP server",
+      "create an API key for an agent",
+    ],
+    howTo: ["Open Settings → Agents", "Pick an integration and follow setup"],
+    keywords: ["claude code", "openclaw", "hermes", "mcp", "api key"],
+  },
+  {
+    tab: "archived",
+    category: "chat",
+    summary: "View, restore, or permanently delete archived conversations.",
+    exampleQueries: [
+      "restore an archived chat",
+      "where are my old conversations",
+    ],
+    howTo: ["Open Settings → Archived", "Restore or delete past conversations"],
+  },
+  {
+    tab: "ditto-code",
+    category: "code",
+    summary:
+      "Configure Ditto Code agent jobs — the model used for coding tasks and custom instructions.",
+    exampleQueries: [
+      "change the coding model",
+      "set custom instructions for code tasks",
+    ],
+    howTo: ["Open Settings → Ditto Code", "Pick a model and add instructions"],
+  },
+  {
+    tab: "models",
+    category: "models",
+    summary:
+      "Choose which LLMs Ditto uses for chat, coding, and image generation across 100+ models and many vendors.",
+    exampleQueries: [
+      "switch to Claude",
+      "use GPT for chat",
+      "change my image model",
+      "what models can I use",
+    ],
+    howTo: ["Open Settings → Models", "Pick models per role"],
+    keywords: ["llm", "claude", "openai", "gpt", "gemini", "anthropic"],
+  },
+  {
+    tab: "memory",
+    category: "memory",
+    summary:
+      "Control how Ditto remembers you — memory settings and what it learns from your conversations.",
+    exampleQueries: [
+      "manage what Ditto remembers",
+      "turn off memory",
+      "memory settings",
+    ],
+    howTo: ["Open Settings → Memory", "Adjust memory controls"],
+  },
+  {
+    tab: "voice",
+    category: "voice",
+    summary:
+      "Pick Ditto's read-aloud voice from 30+ options, preview them, and tune speech settings.",
+    exampleQueries: [
+      "change Ditto's voice",
+      "set up text to speech",
+      "voice settings",
+    ],
+    howTo: ["Open Settings → Voice", "Preview voices and pick one"],
+  },
+  {
+    tab: "mcp",
+    category: "integrations",
+    summary:
+      "Connect Ditto to MCP clients like Codex, Cursor, and Claude, and add custom MCP servers with per-key tool permissions.",
+    exampleQueries: [
+      "add an MCP server",
+      "manage MCP tools",
+      "connect Cursor",
+      "walk me through MCP connection",
+      "how do I set up MCP",
+    ],
+    howTo: [
+      "Open Settings → MCP",
+      "Create an MCP API key (or pick an existing one)",
+      "Choose which tools that key is allowed to use",
+      "To add your own server, enter its name and URL/command under MCP Servers",
+      "Copy the API key into your MCP client (Cursor, Codex, or Claude) to finish connecting",
+    ],
+    keywords: [
+      "model context protocol",
+      "cursor",
+      "codex",
+      "connection",
+      "connect",
+      "server",
+      "client",
+    ],
+  },
+  {
+    tab: "developer",
+    category: "integrations",
+    summary: "Developer tools — API keys, app publishing, and admin controls.",
+    exampleQueries: [
+      "create an API key",
+      "publish an app",
+      "developer settings",
+    ],
+    howTo: ["Open Settings → Developer", "Manage keys and apps"],
+  },
+  {
+    tab: "import",
+    category: "memory",
+    summary:
+      "Import your memory from other assistants — Claude, ChatGPT, Gemini, Notion, Readwise, or pasted JSON.",
+    exampleQueries: [
+      "import my ChatGPT history",
+      "bring my memories from Claude",
+      "import from Notion",
+    ],
+    howTo: [
+      "Open Settings → Import",
+      "Pick a source (Claude, ChatGPT, Gemini, Notion, Readwise) or drop a folder/zip",
+      "Let Ditto parse it and preview what will be added",
+      "Resolve any conflicts, then commit the import",
+    ],
+    keywords: ["passport", "chatgpt", "claude", "gemini", "notion", "readwise"],
+  },
+  {
+    tab: "passport",
+    category: "memory",
+    summary:
+      "Export your entire memory graph as a signed, portable ZIP you can verify or move to another account.",
+    exampleQueries: [
+      "export my memories",
+      "back up my data",
+      "download my memory graph",
+    ],
+    howTo: [
+      "Open Settings → Passport",
+      "Click Export — Ditto packages your memories, subjects, and links",
+      "Download the signed ZIP when it's ready",
+      "Keep it as a backup, verify it, or import it into another account",
+    ],
+    keywords: ["backup", "export", "download", "portable"],
+  },
+  {
+    tab: "dev",
+    category: "account",
+    summary:
+      "Developer-only: switch the API base for testing against different environments.",
+    exampleQueries: ["change the API base", "point at staging"],
+    howTo: ["Open Settings → Dev", "Select an API base"],
+    requires: ["dev-mode"],
+  },
+  {
+    tab: "about",
+    category: "account",
+    summary: "App version, build info, and credits.",
+    exampleQueries: ["what version am I on", "about Ditto"],
+    howTo: ["Open Settings → About"],
+  },
+  {
+    tab: "danger",
+    category: "account",
+    summary: "Danger zone — permanently delete your account.",
+    exampleQueries: ["delete my account", "close my account"],
+    howTo: ["Open Settings → Danger Zone", "Follow the deletion flow"],
+  },
+]
+
+/**
+ * Fully-authored capabilities with no Settings-tab backing: agent abilities,
+ * integrations, and in-chat actions. These describe what Ditto can DO in a
+ * conversation, phrased the way a user would ask about them.
+ */
+export const curatedCapabilities: AuthoredCapability[] = [
+  // --- Agent abilities (things Ditto does in chat) ---
+  {
+    id: "agent.image-generation",
+    title: "Generate images",
+    summary:
+      "Ditto can create images from a text description, right inside the chat.",
+    category: "chat",
+    kind: "agent-tool",
+    exampleQueries: [
+      "draw me a picture of a fox",
+      "generate an image",
+      "make a logo for my app",
+      "can you create images",
+    ],
+    howTo: ["Just ask Ditto to draw or generate an image in chat"],
+    keywords: ["draw", "picture", "art", "dall-e", "illustration"],
+  },
+  {
+    id: "agent.web-search",
+    title: "Search the web",
+    summary:
+      "Ditto can search the web for current information and cite what it finds.",
+    category: "chat",
+    kind: "agent-tool",
+    exampleQueries: [
+      "can you search the web",
+      "look up the latest news on",
+      "find current information about",
+    ],
+    howTo: [
+      "Ask a question that needs up-to-date info; Ditto searches as needed",
+    ],
+    keywords: ["search", "internet", "browse", "current", "news"],
+  },
+  {
+    id: "agent.code-jobs",
+    title: "Run code tasks (Ditto Code)",
+    summary:
+      "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo.",
+    category: "code",
+    kind: "agent-tool",
+    deepLink: "/settings/ditto-code",
+    exampleQueries: [
+      "refactor this folder",
+      "build me a web app",
+      "add tests to my repo",
+      "can you write and run code",
+    ],
+    howTo: [
+      "Ask in chat (e.g. 'refactor this folder') or open the Agent Tasks panel",
+      "Describe the task; optionally pick a GitHub repo to work in",
+      "Ditto returns an approval card with the plan and an estimated cost",
+      "Click Approve to start it, then watch live progress in Agent Tasks",
+    ],
+    keywords: ["coding", "agent", "refactor", "build app", "tests", "github"],
+  },
+  {
+    id: "agent.workflows",
+    title: "Run multi-agent workflows",
+    summary:
+      "For bigger jobs Ditto can orchestrate several agents in parallel — e.g. a security + performance + correctness audit, or building schema + backend + frontend at once.",
+    category: "code",
+    kind: "agent-tool",
+    exampleQueries: [
+      "run a parallel audit",
+      "build an app with multiple workers",
+      "research this from several angles",
+    ],
+    howTo: ["Start an agent workflow from the agent tasks surface"],
+    keywords: ["parallel", "multi-agent", "orchestrate", "audit"],
+  },
+  // --- Memory surfaces ---
+  {
+    id: "memory.automatic",
+    title: "Automatic memory",
+    summary:
+      "Ditto remembers what matters from your conversations and recalls it later — no manual saving needed.",
+    category: "memory",
+    kind: "agent-tool",
+    exampleQueries: [
+      "do you remember me",
+      "what do you know about me",
+      "how does memory work",
+    ],
+    howTo: ["Just chat — Ditto extracts and recalls memories automatically"],
+    keywords: ["remember", "recall", "context"],
+  },
+  {
+    id: "memory.atlas",
+    title: "Memory map (Atlas)",
+    summary: "A visual knowledge graph of your memories and how they connect.",
+    category: "memory",
+    kind: "screen",
+    exampleQueries: [
+      "show me my memory map",
+      "visualize my knowledge graph",
+      "see how my memories connect",
+    ],
+    howTo: ["Open the Memories surface → Map"],
+    keywords: ["graph", "visualization", "atlas", "map"],
+  },
+  {
+    id: "memory.subjects",
+    title: "Browse memory subjects",
+    summary:
+      "Browse, edit, and manage the subjects/topics Ditto has learned about you.",
+    category: "memory",
+    kind: "screen",
+    exampleQueries: ["browse my memory subjects", "edit what Ditto knows"],
+    howTo: ["Open the Memories surface → Subjects"],
+    keywords: ["topics", "subjects"],
+  },
+  {
+    id: "memory.insights",
+    title: "Memory insights",
+    summary:
+      "AI-generated insights about your memories — themes, distinctive topics, and activity patterns.",
+    category: "memory",
+    kind: "screen",
+    exampleQueries: [
+      "show me insights about my memories",
+      "what are my themes",
+    ],
+    howTo: ["Open the Memories surface → Insights"],
+    keywords: ["analytics", "themes", "patterns"],
+  },
+  // --- Google integrations (each tool, deep-linked to the Apps tab) ---
+  {
+    id: "integration.gmail",
+    title: "Gmail",
+    summary: "Once connected, Ditto can draft and send emails for you.",
+    category: "integrations",
+    kind: "integration",
+    deepLink: "/settings/apps",
+    exampleQueries: ["send an email", "can you email someone for me"],
+    howTo: [
+      "Open Settings → Apps and toggle Gmail on",
+      "Approve access in the Google sign-in popup",
+      "In chat, ask Ditto to draft or send an email — it'll show you before sending",
+    ],
+    keywords: ["email", "google", "connect"],
+    requires: ["gmail-connected"],
+  },
+  {
+    id: "integration.calendar",
+    title: "Google Calendar",
+    summary:
+      "Once connected, Ditto can list, create, update, and search your calendar events.",
+    category: "integrations",
+    kind: "integration",
+    deepLink: "/settings/apps",
+    exampleQueries: [
+      "add an event to my calendar",
+      "what's on my calendar",
+      "schedule a meeting",
+    ],
+    howTo: [
+      "Open Settings → Apps and toggle Google Calendar on",
+      "Approve access in the Google sign-in popup",
+      "Ask Ditto things like 'what's on my calendar Friday?' or 'schedule a 3pm sync tomorrow'",
+    ],
+    keywords: ["events", "schedule", "google", "connect"],
+    requires: ["calendar-connected"],
+  },
+  {
+    id: "integration.docs",
+    title: "Google Docs",
+    summary:
+      "Once connected, Ditto can create, read, update, and search your Google Docs.",
+    category: "integrations",
+    kind: "integration",
+    deepLink: "/settings/apps",
+    exampleQueries: ["create a Google Doc", "summarize my doc"],
+    howTo: ["Connect Docs in Settings → Apps"],
+    keywords: ["documents", "google"],
+    requires: ["docs-connected"],
+  },
+  {
+    id: "integration.sheets",
+    title: "Google Sheets",
+    summary:
+      "Once connected, Ditto can create, read, update, and search your spreadsheets.",
+    category: "integrations",
+    kind: "integration",
+    deepLink: "/settings/apps",
+    exampleQueries: ["make a spreadsheet", "update my sheet"],
+    howTo: ["Connect Sheets in Settings → Apps"],
+    keywords: ["spreadsheets", "google"],
+    requires: ["sheets-connected"],
+  },
+  {
+    id: "integration.github",
+    title: "GitHub",
+    summary:
+      "Connect GitHub so Ditto Code can read your repos and run coding tasks against them.",
+    category: "integrations",
+    kind: "integration",
+    deepLink: "/settings/agents",
+    exampleQueries: ["connect my GitHub", "let Ditto work on my repo"],
+    howTo: [
+      "Open Settings → Agents and connect GitHub",
+      "Authorize Ditto for the repos you want it to work on",
+      "Start a Ditto Code task and pick the repo (or paste its github.com URL in chat)",
+      "Review and approve the task card to let it run",
+    ],
+    keywords: ["repo", "repository", "git", "connect"],
+    requires: ["github-connected"],
+  },
+  // --- In-chat actions ---
+  {
+    id: "action.attach-files",
+    title: "Attach images, PDFs, and audio",
+    summary:
+      "Drop in images, PDFs, markdown, or audio files and ask Ditto about them.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "can I upload a PDF",
+      "analyze this image",
+      "summarize this document",
+    ],
+    howTo: ["Use the attachment button in the message box to add files"],
+    keywords: ["upload", "image", "pdf", "document", "multimodal"],
+  },
+  {
+    id: "action.voice-input",
+    title: "Voice input",
+    summary: "Speak instead of typing — Ditto transcribes your voice to text.",
+    category: "voice",
+    kind: "action",
+    exampleQueries: [
+      "can I talk to Ditto",
+      "use my microphone",
+      "voice to text",
+    ],
+    howTo: ["Tap the microphone in the message box and speak"],
+    keywords: ["microphone", "mic", "dictate", "speech"],
+  },
+  {
+    id: "action.read-aloud",
+    title: "Read responses aloud",
+    summary: "Have Ditto read its replies out loud in a voice you choose.",
+    category: "voice",
+    kind: "action",
+    deepLink: "/settings/voice",
+    exampleQueries: ["read this out loud", "text to speech"],
+    howTo: [
+      "Use the read-aloud control on a message; pick a voice in Settings → Voice",
+    ],
+    keywords: ["tts", "speak", "audio"],
+  },
+  {
+    id: "action.model-switch",
+    title: "Switch models",
+    summary:
+      "Change which AI model answers — per chat or per role — from 100+ options.",
+    category: "models",
+    kind: "action",
+    deepLink: "/settings/models",
+    exampleQueries: [
+      "switch the model",
+      "use a different AI",
+      "change to Claude",
+    ],
+    howTo: ["Use the model switcher in the chat, or Settings → Models"],
+    keywords: ["model", "llm", "claude", "gpt", "gemini"],
+  },
+  {
+    // NOTE: keep the bare word "artifacts" out of this TITLE. The backend
+    // injects capability titles into the system prompt, and a backend test
+    // (TestBuildSystemPromptAndConversationMatchesArtifactsPromptToToolAvailability)
+    // asserts "artifacts" only appears when the artifacts tool is enabled. The
+    // word is fine in the summary/keywords (those aren't in the prompt index).
+    id: "action.artifacts",
+    title: "Files & documents",
+    summary:
+      "Browse, edit, share, and download files Ditto generates or you upload — code, docs, images, and agent outputs (artifacts).",
+    category: "files",
+    kind: "screen",
+    exampleQueries: [
+      "where are my files",
+      "show my artifacts",
+      "share a file",
+      "edit the code Ditto wrote",
+    ],
+    howTo: ["Open the Files/Artifacts surface to browse and manage files"],
+    keywords: ["files", "artifacts", "code", "download", "share"],
+  },
+  {
+    id: "action.threads",
+    title: "Multiple conversations",
+    summary:
+      "Run separate chat threads, name them, switch between them, and archive ones you're done with.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "start a new chat",
+      "switch conversations",
+      "rename this thread",
+    ],
+    howTo: ["Use the sidebar to create, rename, switch, or archive threads"],
+    keywords: ["conversation", "thread", "session", "sidebar"],
+  },
+  {
+    id: "discovery.quick-search",
+    title: "Quick Search (⌘K)",
+    summary:
+      "Press ⌘K to jump to any thread, setting, memory, subject, or feature.",
+    category: "discovery",
+    kind: "action",
+    exampleQueries: ["how do I search", "command palette", "find a setting"],
+    howTo: ["Press ⌘K (Ctrl+K) anywhere and start typing"],
+    keywords: ["cmd+k", "ctrl+k", "palette", "search"],
+  },
+  {
+    id: "discovery.keyboard-shortcuts",
+    title: "Keyboard shortcuts",
+    summary:
+      "See the full list of keyboard shortcuts for moving around Ditto fast.",
+    category: "discovery",
+    kind: "action",
+    exampleQueries: [
+      "what are the keyboard shortcuts",
+      "show hotkeys",
+      "shortcut to open settings",
+    ],
+    howTo: [
+      "Press Shift+? anywhere to open the shortcuts reference",
+      "Common ones: ⌘K Quick Search, ⌘, Settings, Shift+↑ expand the composer",
+    ],
+    keywords: ["hotkeys", "shortcut", "keys", "keybindings"],
+  },
+  {
+    id: "discovery.whats-new",
+    title: "What's new",
+    summary:
+      "Release notes and feature announcements, shown when Ditto updates.",
+    category: "discovery",
+    kind: "screen",
+    exampleQueries: [
+      "what's new in Ditto",
+      "show release notes",
+      "what changed recently",
+    ],
+    howTo: [
+      "Open What's New from the menu, or it appears automatically after an update",
+    ],
+    keywords: ["release notes", "changelog", "updates", "announcements"],
+  },
+  {
+    id: "discovery.install-app",
+    title: "Install Ditto as an app",
+    summary:
+      "Install Ditto on your phone or desktop as an app (PWA), with offline shell and update prompts; native iOS and Android apps are also available.",
+    category: "discovery",
+    kind: "action",
+    exampleQueries: [
+      "install Ditto",
+      "add Ditto to my home screen",
+      "is there a desktop app",
+      "get the mobile app",
+    ],
+    howTo: [
+      "On web, use your browser's Install/Add to Home Screen option",
+      "Or download the native app from the App Store / Google Play",
+      "Ditto prompts you to refresh when a new version is ready",
+    ],
+    keywords: ["pwa", "download", "home screen", "ios", "android", "desktop"],
+  },
+  {
+    id: "discovery.edge-swipe-nav",
+    title: "Swipe to go back",
+    summary:
+      "On the iOS and Android apps, swipe in from the left edge to go back — the same native gesture you use elsewhere on your phone.",
+    category: "discovery",
+    kind: "action",
+    exampleQueries: [
+      "how do I go back",
+      "swipe to go back",
+      "is there a back gesture",
+    ],
+    howTo: [
+      "Swipe in from the left edge of the screen to go back",
+      "Use it to dismiss drawers and panels without reaching for a button",
+    ],
+    keywords: ["swipe", "gesture", "back", "navigation", "edge"],
+    platforms: ["ios", "android"],
+  },
+  // --- Composer & in-chat actions (uncovered) ---
+  {
+    id: "action.expand-composer",
+    title: "Expand the composer",
+    summary:
+      "Pop the message box into a full-screen editor for writing longer prompts.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "write a longer message",
+      "full screen editor",
+      "expand the text box",
+    ],
+    howTo: ["Press Shift+↑ in the message box, or tap the expand icon"],
+    keywords: ["compose", "fullscreen", "editor", "long message"],
+  },
+  {
+    id: "action.camera",
+    title: "Take a photo",
+    summary:
+      "Snap a photo with your camera and send it straight into the chat for Ditto to look at.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "take a picture",
+      "use my camera",
+      "snap a photo to ask about",
+    ],
+    howTo: ["Tap the camera button in the message box and capture a photo"],
+    keywords: ["camera", "photo", "capture", "webcam"],
+  },
+  {
+    id: "action.live-mode",
+    title: "Live voice mode",
+    summary:
+      "Have a real-time, two-way spoken conversation with Ditto — talk and listen, with a live transcript and optional camera.",
+    category: "voice",
+    kind: "action",
+    exampleQueries: [
+      "talk to Ditto live",
+      "start a voice call",
+      "real-time voice conversation",
+    ],
+    howTo: [
+      "Tap the live/audio button in the message box to start a session",
+      "Speak naturally; mute or toggle your camera anytime; end the call to stop",
+    ],
+    keywords: ["live", "call", "realtime", "voice mode", "conversation"],
+  },
+  {
+    id: "action.fusion",
+    title: "Fusion mode (blend models)",
+    summary:
+      "Ask several AI models at once and let Ditto blend their answers into one response.",
+    category: "models",
+    kind: "action",
+    exampleQueries: [
+      "use more than one model at once",
+      "blend models",
+      "what is fusion mode",
+    ],
+    howTo: [
+      "Open the model picker in the composer and enable Fusion",
+      "Pick the models to blend; the composer shows 'Fusion · N' when active",
+    ],
+    keywords: ["fusion", "blend", "ensemble", "multiple models"],
+  },
+  {
+    id: "action.repo-mention",
+    title: "Mention a GitHub repo",
+    summary:
+      "Type @ in chat to pull up your connected repos and point a coding task at one.",
+    category: "code",
+    kind: "action",
+    exampleQueries: [
+      "work on my repo",
+      "mention a github repo",
+      "point a task at a repository",
+    ],
+    howTo: [
+      "Connect GitHub in Settings → Agents first",
+      "Type @ in the message box and pick the repo you want Ditto Code to use",
+    ],
+    keywords: ["@", "mention", "repo", "repository", "github"],
+    requires: ["github-connected"],
+  },
+  {
+    id: "action.message-actions",
+    title: "Edit, retry, and copy messages",
+    summary:
+      "Edit a message and resend it, regenerate Ditto's reply, copy text, or branch a new thread from any point.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "edit my message",
+      "regenerate the response",
+      "copy this answer",
+      "redo the last reply",
+    ],
+    howTo: [
+      "Hover or long-press a message to reveal its actions",
+      "Edit & resend, regenerate, copy, or branch from there",
+    ],
+    keywords: ["edit", "regenerate", "retry", "copy", "branch", "resend"],
+  },
+  {
+    id: "action.feedback",
+    title: "Rate and report responses",
+    summary:
+      "Give a thumbs up/down on Ditto's replies, add a comment, or flag a response that was off — it helps tune quality.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "how do I give feedback",
+      "report a bad answer",
+      "thumbs down this response",
+    ],
+    howTo: [
+      "Use the thumbs up/down on a message",
+      "Optionally add a comment, or use Flag to report a problem with a reason",
+    ],
+    keywords: ["feedback", "thumbs", "like", "dislike", "report", "flag"],
+  },
+  {
+    id: "action.bookmarks",
+    title: "Bookmark messages",
+    summary:
+      "Save standout question-and-answer pairs to a bookmarks collection you can revisit anytime.",
+    category: "chat",
+    kind: "action",
+    exampleQueries: [
+      "bookmark this answer",
+      "save this message",
+      "where are my bookmarks",
+    ],
+    howTo: [
+      "Use the bookmark action on a message to save it",
+      "Open the Bookmarks tab in the Files workspace to browse saved pairs",
+    ],
+    keywords: ["bookmark", "save", "favorite", "collection", "library"],
+  },
+  // --- Files & artifacts (uncovered) ---
+  {
+    id: "action.share-artifacts",
+    title: "Share & publish files",
+    summary:
+      "Publish a file Ditto made as a private, friend-shared, or public link — under your own Ditto handle.",
+    category: "files",
+    kind: "action",
+    exampleQueries: [
+      "share a file",
+      "make this public",
+      "publish what Ditto built",
+      "get a link to my artifact",
+    ],
+    howTo: [
+      "Open the file in the Files workspace",
+      "Use Share to set visibility (private, friends, or public)",
+      "Set a Ditto handle so public links carry your username",
+    ],
+    keywords: ["share", "publish", "public", "link", "handle", "visibility"],
+  },
+  // --- Memory surfaces (uncovered) ---
+  {
+    id: "memory.manage-nodes",
+    title: "View & edit individual memories",
+    summary:
+      "Open any single memory to read it in full, edit it, or delete it — you stay in control of what Ditto keeps.",
+    category: "memory",
+    kind: "screen",
+    exampleQueries: [
+      "edit a memory",
+      "delete something Ditto remembered",
+      "view a specific memory",
+    ],
+    howTo: [
+      "Open the Memories surface or a memory link",
+      "Select a memory to view it, then edit or delete it",
+    ],
+    keywords: ["memory", "node", "edit", "delete", "forget", "remove"],
+  },
+  {
+    id: "memory.personality",
+    title: "Personality assessments",
+    summary:
+      "Generate MBTI, Big Five, and DISC personality profiles from what Ditto has learned about you, with visual results.",
+    category: "memory",
+    kind: "screen",
+    exampleQueries: [
+      "what's my personality type",
+      "run a Big Five assessment",
+      "MBTI from my memories",
+    ],
+    howTo: [
+      "Open Personality Assessments from the Memories area",
+      "Sync your data and view your MBTI, Big Five, and DISC results",
+    ],
+    keywords: ["personality", "mbti", "big five", "disc", "assessment"],
+  },
+  // --- Agents & tasks (uncovered) ---
+  {
+    id: "code.agent-tasks",
+    title: "Agent Tasks panel",
+    summary:
+      "Queue, watch, and review Ditto Code jobs — live progress, event logs, and approval cards all in one place.",
+    category: "code",
+    kind: "screen",
+    exampleQueries: [
+      "show my agent tasks",
+      "check on my coding job",
+      "where do I see running tasks",
+    ],
+    howTo: [
+      "Open the Agent Tasks surface",
+      "Approve queued jobs, then watch step-by-step progress and logs",
+    ],
+    keywords: ["agent tasks", "jobs", "progress", "queue", "logs"],
+  },
+  {
+    id: "code.byok",
+    title: "Bring your own API keys",
+    summary:
+      "Connect your own model-provider key (e.g. OpenRouter) so requests run on your account and bill the provider directly instead of using Ditto tokens.",
+    category: "models",
+    kind: "action",
+    exampleQueries: [
+      "use my own API key",
+      "bring my own key",
+      "connect OpenRouter",
+      "byok",
+    ],
+    howTo: [
+      "Open Settings → Models",
+      "Add your provider API key to route requests through your own account",
+    ],
+    keywords: ["byok", "api key", "openrouter", "own key", "provider"],
+  },
+  // ===================================================================
+  // How Ditto works — conceptual explainers (kind: "concept").
+  // These answer "how does X work?" without exposing implementation. Keep
+  // them accurate but high-level: no source files, table names, model names,
+  // queue names, exact prices, or algorithms. The agent reads these to explain
+  // Ditto to a curious user in its own words.
+  // ===================================================================
+  {
+    id: "about.what-is-ditto",
+    title: "What Ditto is",
+    summary:
+      "Ditto is an AI assistant with a long-term memory that's yours — it learns from your conversations, connects them into a personal knowledge graph, and works across chat, voice, code, and your connected apps.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "what is Ditto",
+      "what makes Ditto different",
+      "who are you",
+    ],
+    howTo: [
+      "Ditto remembers what matters from your conversations so it gets more useful over time",
+      "Your memory is portable: you can export it, import from other assistants, and share parts of it",
+      "It connects to many AI models and to apps like Gmail, Calendar, and GitHub",
+    ],
+    keywords: ["about", "overview", "what is", "ditto", "assistant"],
+  },
+  {
+    id: "about.memory",
+    title: "How Ditto's memory works",
+    summary:
+      "Ditto automatically remembers the meaningful parts of your conversations — no manual saving — and brings them back when they're relevant.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does your memory work",
+      "how do you remember things",
+      "do you store everything I say",
+    ],
+    howTo: [
+      "As you chat, Ditto captures each exchange and notes what's worth keeping",
+      "Your most recent messages stay in immediate context; older ones are filed away",
+      "When you ask something, Ditto pulls back the older memories that relate to it",
+      "You stay in control — you can view, edit, or delete any memory, or turn memory off",
+    ],
+    keywords: ["memory", "remember", "recall", "context", "store"],
+  },
+  {
+    id: "about.knowledge-graph",
+    title: "How the knowledge graph works",
+    summary:
+      "Ditto organizes your memories into a knowledge graph — the people, topics, and ideas in your life, and how they connect.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does the knowledge graph work",
+      "what are subjects",
+      "how do you connect my memories",
+    ],
+    howTo: [
+      "Ditto reads your memories and pulls out subjects — the key topics, people, and concepts",
+      "It links subjects that appear together and that mean similar things",
+      "Related subjects group into themes, so your memory becomes explorable, not just a list",
+      "You can browse this as the Memory Map (Atlas) or the Subjects view",
+    ],
+    keywords: ["knowledge graph", "subjects", "topics", "connections", "atlas"],
+  },
+  {
+    id: "about.recall",
+    title: "How Ditto finds the right memories",
+    summary:
+      "When you ask something, Ditto ranks your memories by meaning, recency, and how related their topics are — then refines the top results so the most relevant ones surface.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how do you find relevant memories",
+      "how does recall work",
+      "how do you know what to bring up",
+    ],
+    howTo: [
+      "Ditto compares your question to your memories by meaning, not just keywords",
+      "It also weighs how recent a memory is and how connected its topics are to your question",
+      "A ranking model learns your personal patterns, so recall improves the more you use it",
+      "A final pass re-checks the top candidates to catch the truly relevant ones",
+    ],
+    keywords: ["recall", "retrieval", "search", "relevant", "ranking"],
+  },
+  {
+    id: "about.dreaming",
+    title: "How Ditto processes memory in the background",
+    summary:
+      "Between conversations, Ditto quietly tidies your memory — building connections, merging duplicate topics, and setting aside trivial chatter so the graph stays clean.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "what is dreaming",
+      "what happens to my memories in the background",
+      "how do you clean up my memory",
+    ],
+    howTo: [
+      "New memories are analyzed in the background, so you never wait on the request",
+      "Ditto merges subjects that clearly mean the same thing and sets aside noise like 'ok thanks'",
+      "Large jobs (like a big import) are broken into resumable chunks",
+      "These changes are reversible — nothing is deleted without being recoverable",
+    ],
+    keywords: ["dreaming", "background", "merge", "prune", "noise", "cleanup"],
+  },
+  {
+    id: "about.portability",
+    title: "How memory portability works",
+    summary:
+      "Your memory belongs to you: import it from other assistants, and export the whole graph as a signed, portable bundle you can verify or move.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "is my memory portable",
+      "can I take my data with me",
+      "how does import and export work",
+    ],
+    howTo: [
+      "Import brings in memories from ChatGPT, Claude, Gemini, Notion, Readwise, and more",
+      "Imported items go through the same subject extraction as live conversations",
+      "Export packages your memories, subjects, and links into one signed file",
+      "You can keep it as a backup, verify it, or import it into another account",
+    ],
+    keywords: [
+      "portable",
+      "import",
+      "export",
+      "passport",
+      "ownership",
+      "backup",
+    ],
+  },
+  {
+    id: "about.models",
+    title: "How Ditto uses AI models",
+    summary:
+      "Ditto doesn't run its own models — it routes each request to the best of 100+ models from labs like Anthropic, OpenAI, and Google, and you choose which to use.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how do you choose a model",
+      "what models do you use",
+      "do you run your own AI",
+    ],
+    howTo: [
+      "Ditto connects to many third-party models and picks per task: chat, coding, images, voice",
+      "You can override the choice per role in Settings → Models, or per chat in the model picker",
+      "Different models trade off speed, quality, and price — Ditto shows the options",
+      "You can bring your own provider key to run on your own account instead of Ditto tokens",
+    ],
+    keywords: ["models", "llm", "routing", "claude", "gpt", "gemini", "byok"],
+  },
+  {
+    id: "about.pricing",
+    title: "How tokens and pricing work",
+    summary:
+      "Usage is metered by model tokens (the text in and out). You either draw from your Ditto balance or bring your own key and pay the provider directly.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does pricing work",
+      "what are tokens",
+      "how am I billed",
+      "why did that cost tokens",
+    ],
+    howTo: [
+      "Each model has its own price; bigger or more powerful models cost more per request",
+      "On a Ditto plan, usage draws from your balance — check it in Settings → Usage",
+      "Expensive actions like coding tasks show an estimate before they run",
+      "With your own provider key, you pay that provider directly instead",
+    ],
+    keywords: ["tokens", "credits", "pricing", "billing", "cost", "usage"],
+  },
+  {
+    id: "about.privacy",
+    title: "How Ditto handles your data",
+    summary:
+      "Your conversations, the topics Ditto learns, and your usage are stored to power memory; data is encrypted in transit, and you can delete memories or your whole account anytime.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "is my data private",
+      "how do you handle my data",
+      "can I delete my data",
+      "do you train on my conversations",
+    ],
+    howTo: [
+      "Ditto stores your memories and the subjects it extracts so it can recall them later",
+      "Data is encrypted in transit between you, Ditto, and the model providers",
+      "You can delete any memory, or delete your entire account from Settings → Danger Zone",
+      "You control what connected apps and friends can see of your memory",
+    ],
+    keywords: ["privacy", "data", "security", "encryption", "delete", "gdpr"],
+  },
+  {
+    id: "about.code-agents",
+    title: "How Ditto Code runs tasks",
+    summary:
+      "Ditto Code is an autonomous coding agent: it plans a task, you approve it, then it works in an isolated sandbox with your repo and hands back reviewable changes.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does Ditto Code work",
+      "how do coding agents run",
+      "is it safe to let Ditto change my code",
+    ],
+    howTo: [
+      "You describe a task; Ditto proposes a plan with an estimated cost",
+      "Nothing runs until you approve the plan",
+      "The agent works in a sandboxed environment with the repo you chose",
+      "Changes come back as branches/PRs and editable files you review before merging",
+    ],
+    keywords: [
+      "ditto code",
+      "agent",
+      "sandbox",
+      "autonomous",
+      "coding",
+      "jobs",
+    ],
+  },
+  {
+    id: "about.mcp",
+    title: "How Ditto connects to other AI tools",
+    summary:
+      "Ditto exposes your memory through the Model Context Protocol (MCP), so other AI tools and agents can read and write it — with you controlling exactly what each one can access.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does the MCP server work",
+      "how do other apps use my memory",
+      "can other AI tools see my Ditto memory",
+    ],
+    howTo: [
+      "Ditto acts as a shared memory layer other tools (Cursor, Codex, Claude) can plug into",
+      "Apps connect with an API key you create and can revoke",
+      "Each key is scoped — which graphs it sees and which actions it can take",
+      "Access is deny-by-default: an app only gets what you explicitly grant",
+    ],
+    keywords: [
+      "mcp",
+      "model context protocol",
+      "integration",
+      "agents",
+      "memory hub",
+    ],
+  },
+  {
+    id: "about.sharing",
+    title: "How sharing & multiple graphs work",
+    summary:
+      "You can keep more than one knowledge graph and share specific ones with friends or apps — each graph is separate, so others see only what you've shared.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does sharing work",
+      "can I have more than one memory graph",
+      "how do friends see my memories",
+    ],
+    howTo: [
+      "Your main graph is private to you by default",
+      "Create additional graphs for different contexts or to share",
+      "Grant a friend or app access to a specific graph — they don't see your others",
+      "You can change or revoke that access at any time",
+    ],
+    keywords: ["sharing", "graphs", "friends", "multiple", "access", "private"],
+  },
+  {
+    id: "about.insights",
+    title: "How memory insights are made",
+    summary:
+      "Ditto can look across your knowledge graph and write up the themes, distinctive topics, and patterns it sees — always linking back to the memories behind them.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how do insights work",
+      "how are my themes generated",
+      "where do insights come from",
+    ],
+    howTo: [
+      "Ditto gathers your top subjects and how your activity trends over time",
+      "It writes a short narrative of what stands out — no raw numbers, just the story",
+      "Every insight links back to the source memories so you can dig in",
+      "Insights are generated on demand or on a schedule",
+    ],
+    keywords: ["insights", "themes", "patterns", "analytics", "reports"],
+  },
+  {
+    id: "about.voice",
+    title: "How voice works",
+    summary:
+      "Ditto can listen and speak: your voice is transcribed to text, handled like any other message, and replies can be read aloud in a voice you choose.",
+    category: "about",
+    kind: "concept",
+    exampleQueries: [
+      "how does voice work",
+      "how does talking to Ditto work",
+      "how is my voice processed",
+    ],
+    howTo: [
+      "Speech is transcribed to text, then processed through the normal chat and memory flow",
+      "Replies can be read aloud using a voice you pick in Settings → Voice",
+      "Live voice mode does this in real time, two-way",
+    ],
+    keywords: ["voice", "speech", "transcription", "tts", "audio"],
+  },
+]
