@@ -28,6 +28,7 @@ import {
 } from "@/components/ui/popover"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   getAgentDisplayName,
@@ -73,9 +74,15 @@ type SessionOption = { id: string; title: string }
 
 /** Lightweight read-only fetch of the user's threads for the picker. */
 function useSessionOptions() {
+  const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
-    queryKey: "sessions",
-    url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
+    // FUNCTION form so the active-graph kg_id is TRACKED reactively and the
+    // picker lists threads from the graph the user is actually viewing — a flat
+    // key + un-scoped url would pin it to the main graph after a switch.
+    queryKey: () => ["sessions", "agent-picker", activeKgID()],
+    url: (userId) =>
+      `/api/v3/users/${userId}/sessions?status=active&limit=50` +
+      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID())}` : ""),
     schema: SessionsSchema,
     staleTime: 5 * 60 * 1000,
     fallback: { items: [], nextCursor: "" },

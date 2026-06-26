@@ -75,9 +75,11 @@ export function useAgentJobArtifacts(
   jobId: () => string | undefined,
   enabled?: () => boolean
 ) {
+  const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
-    queryKey: () => ["agent-job-artifacts", jobId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts`,
+    queryKey: () => ["agent-job-artifacts", jobId() ?? "", activeKgID()],
+    url: (userId) =>
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
     schema: AgentJobArtifactsResponseSchema,
     enabled: () => !!jobId() && (enabled ? enabled() : true),
     staleTime: 30_000,
@@ -104,6 +106,7 @@ export function useAgentJobArtifactsInfinite(
   enabled?: () => boolean
 ) {
   const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
   return useInfiniteQuery<
     AgentJobArtifactsResponse,
     Error,
@@ -113,15 +116,21 @@ export function useAgentJobArtifactsInfinite(
   >(() => {
     const userId = user()?.uid
     const id = jobId()
+    const kg = activeKgID()
     return {
-      queryKey: ["agent-job-artifacts-infinite", id, userId],
+      queryKey: ["agent-job-artifacts-infinite", id, userId, kg],
       queryFn: ({ pageParam }) =>
-        getAgentJobArtifacts(userId as string, id as string, {
-          limit: JOB_ARTIFACTS_PAGE,
-          offset: pageParam.offset,
-          manifestLimit: JOB_MANIFEST_PAGE,
-          manifestOffset: pageParam.manifestOffset,
-        }),
+        getAgentJobArtifacts(
+          userId as string,
+          id as string,
+          {
+            limit: JOB_ARTIFACTS_PAGE,
+            offset: pageParam.offset,
+            manifestLimit: JOB_MANIFEST_PAGE,
+            manifestOffset: pageParam.manifestOffset,
+          },
+          kg
+        ),
       initialPageParam: { offset: 0, manifestOffset: 0 },
       getNextPageParam: (lastPage, allPages) => {
         const loadedArtifacts = allPages.reduce(

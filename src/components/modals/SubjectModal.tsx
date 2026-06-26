@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/solid-query"
 import { Hash, Loader2, MessageSquare } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { getComprehensivePairDetails, getPairIdsBySubjectId } from "@/api/kg"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -67,16 +68,23 @@ export default function SubjectModal() {
   const subjectId = createMemo(() => subjectViewerData()?.id)
 
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
-    queryKey: ["subject-memories", user()?.uid ?? "anon", subjectId() ?? ""],
+    queryKey: [
+      "subject-memories",
+      user()?.uid ?? "anon",
+      activeGraphAlias(),
+      subjectId() ?? "",
+    ],
     queryFn: async () => {
       const id = subjectId()
       if (!id) return []
-      const pairsResult = await getPairIdsBySubjectId(id)
+      const kg = activeGraphAlias()
+      const pairsResult = await getPairIdsBySubjectId(id, kg)
       if ("err" in pairsResult) throw pairsResult.err
       const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
       if (pairIds.length === 0) return []
       const detailsResult = await getComprehensivePairDetails({
         pairIDs: pairIds,
+        kg,
       })
       if ("err" in detailsResult) throw detailsResult.err
       return Object.entries(detailsResult.ok)

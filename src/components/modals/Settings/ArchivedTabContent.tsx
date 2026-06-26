@@ -6,6 +6,7 @@ import { SessionListSchema } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
@@ -15,11 +16,16 @@ const ArchivedTabContent: Component = () => {
   const [search, setSearch] = createSignal("")
   const { updateThread, deleteThread } = useThreads()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const activeKgID = useActiveGraphKgID()
 
   const archivedQuery = useDittoQuery({
-    queryKey: ["sessions", "archived"],
+    // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain
+    // array would freeze the value at mount and the list (plus delete-forever)
+    // would stay pinned to the main graph after switching.
+    queryKey: () => ["sessions", "archived", activeKgID()],
     url: (userId) =>
-      `/api/v3/users/${userId}/sessions?status=archived&limit=100`,
+      `/api/v3/users/${userId}/sessions?status=archived&limit=100` +
+      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID())}` : ""),
     schema: SessionListSchema,
     staleTime: 60 * 1000,
     fallback: { items: [] as Session[], nextCursor: "" },

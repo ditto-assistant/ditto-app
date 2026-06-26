@@ -1,3 +1,4 @@
+import { createEffect, on } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   ComprehensivePairDetails,
@@ -12,6 +13,7 @@ import {
   searchMemoriesWithDetails,
 } from "@/api/memories"
 import { Subject } from "@/types/common"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAuth } from "@/hooks/useAuth"
 
 interface UnifiedSearchState {
@@ -64,6 +66,10 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   const search = async (term: string) => {
     if (!user()?.uid || !term.trim()) return
 
+    // Capture the active graph alias ONCE so every downstream call in this
+    // search scopes to the same KG, even if the user switches mid-flight.
+    const kg = activeGraphAlias()
+
     setState({
       isSearching: true,
       searchTerm: term,
@@ -73,8 +79,13 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
     try {
       // Phase 1: Search subjects and memories in parallel
       const [subjectsResult, memoriesResult] = await Promise.allSettled([
-        searchSubjects({ query: term.trim(), topK: 10, minSimilarity: 0.1 }),
-        searchMemoriesWithDetails([term.trim()]),
+        searchSubjects({
+          query: term.trim(),
+          topK: 10,
+          minSimilarity: 0.1,
+          kg,
+        }),
+        searchMemoriesWithDetails([term.trim()], { kg }),
       ])
 
       const subjects: Subject[] =
@@ -106,7 +117,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       if (topMatchedSubjects.length > 0) {
         // Fetch pair IDs for all matching subjects in parallel
         const pairIdResults = await Promise.allSettled(
-          topMatchedSubjects.map((s) => getPairIdsBySubjectId(s.id))
+          topMatchedSubjects.map((s) => getPairIdsBySubjectId(s.id, kg))
         )
 
         // Collect all unique pair IDs, excluding ones we already have
@@ -129,6 +140,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           // Fetch pair details for metadata (subjects, timestamps)
           const detailsResult = await getComprehensivePairDetails({
             pairIDs: pairIdsToFetch,
+            kg,
           })
           if (detailsResult.ok) {
             pairDetails = { ...pairDetails, ...detailsResult.ok }
@@ -136,7 +148,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
 
           // Fetch real memory content in parallel
           const memoryResults = await Promise.allSettled(
-            pairIdsToFetch.map((id) => getMemoryById(id))
+            pairIdsToFetch.map((id) => getMemoryById(id, { kg }))
           )
           memoryResults.forEach((result) => {
             if (result.status === "fulfilled" && result.value?.length > 0) {
@@ -195,6 +207,21 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       error: null,
     })
   }
+
+  // Re-run the in-flight search when the active graph changes so results always
+  // reflect the currently-selected KG. Deferred so it doesn't fire on mount.
+  createEffect(
+    on(
+      activeGraphAlias,
+      () => {
+        const term = state.searchTerm
+        if (term?.trim()) {
+          void search(term)
+        }
+      },
+      { defer: true }
+    )
+  )
 
   return {
     get subjects() {

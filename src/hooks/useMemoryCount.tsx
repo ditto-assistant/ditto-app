@@ -3,6 +3,7 @@ import { createEffect } from "solid-js"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useAuth } from "@/hooks/useAuth"
 
 interface MemoryCountData {
@@ -23,8 +24,13 @@ export function useMemoryCount(): MemoryCountData {
   const queryClient = useQueryClient()
 
   const query = useDittoQuery({
-    queryKey: "memory-count",
-    url: (userId) => `/api/v2/users/${userId}/conversation-count`,
+    // Function-form key so a graph switch re-keys (and refetches) the count.
+    queryKey: () => ["memory-count", activeGraphAlias()],
+    url: (userId) => {
+      const kg = activeGraphAlias()
+      const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+      return `/api/v2/users/${userId}/conversation-count${suffix}`
+    },
     schema: ConversationCountResponseSchema,
     staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
     refetchOnWindowFocus: false, // Don't refetch if data is cached
@@ -35,7 +41,9 @@ export function useMemoryCount(): MemoryCountData {
   // Set up event listeners for real-time updates
   createEffect(() => {
     const handleMemoryUpdate = () => {
-      queryClient.invalidateQueries({ queryKey: ["memory-count", user()?.uid] })
+      // Prefix match invalidates every graph variant of the count, since the key
+      // now carries the active-graph alias before the userId.
+      queryClient.invalidateQueries({ queryKey: ["memory-count"] })
     }
 
     if (user()?.uid) {
@@ -57,7 +65,7 @@ export function useMemoryCount(): MemoryCountData {
     },
     refetch: () =>
       queryClient.invalidateQueries({
-        queryKey: ["memory-count", user()?.uid],
+        queryKey: ["memory-count"],
       }),
   }
 }

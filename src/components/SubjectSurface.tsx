@@ -18,6 +18,7 @@ import {
   getPairIdsBySubjectId,
   patchSubject,
 } from "@/api/kg"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
@@ -390,6 +391,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       const result = await patchSubject({
         subjectId: props.subject.id,
         updates: { [field]: value },
+        kg: activeGraphAlias(),
       })
       if (result.err) {
         toast.error(`Failed to update: ${result.err.message}`)
@@ -419,14 +421,21 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   }
 
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
-    queryKey: ["subject-memories", user()?.uid ?? "anon", props.subject.id],
+    queryKey: [
+      "subject-memories",
+      user()?.uid ?? "anon",
+      activeGraphAlias(),
+      props.subject.id,
+    ],
     queryFn: async () => {
-      const pairsResult = await getPairIdsBySubjectId(props.subject.id)
+      const kg = activeGraphAlias()
+      const pairsResult = await getPairIdsBySubjectId(props.subject.id, kg)
       if ("err" in pairsResult) throw pairsResult.err
       const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
       if (pairIds.length === 0) return []
       const detailsResult = await getComprehensivePairDetails({
         pairIDs: pairIds,
+        kg,
       })
       if ("err" in detailsResult) throw detailsResult.err
       return Object.entries(detailsResult.ok)

@@ -317,7 +317,8 @@ export async function listAgentJobEvents(
 export async function getAgentJobArtifacts(
   userId: string,
   jobId: string,
-  params: AgentJobArtifactsPageParams = {}
+  params: AgentJobArtifactsPageParams = {},
+  kg?: string
 ): Promise<AgentJobArtifactsResponse> {
   const qs = new URLSearchParams()
   if (params.limit != null) qs.set("limit", String(params.limit))
@@ -326,6 +327,10 @@ export async function getAgentJobArtifacts(
     qs.set("manifestLimit", String(params.manifestLimit))
   if (params.manifestOffset != null)
     qs.set("manifestOffset", String(params.manifestOffset))
+  // The active knowledge graph ("" = main). Scopes the read to that workspace
+  // so a subscribed/shared graph reads the OWNER's run artifacts (read-only).
+  // URLSearchParams.set already percent-encodes the value.
+  if (kg) qs.set("kg", kg)
   const q = qs.toString()
   return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/artifacts${q ? `?${q}` : ""}`,
