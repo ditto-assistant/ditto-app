@@ -86,14 +86,16 @@ export function useAtlasStatus(): UseAtlasStatusResult {
     })
   })
 
-  const status = () =>
-    query.isLoading || query.isPending ? null : (query.data ?? null)
-
+  // Guard every .data read with isLoading/isPending. Optional chaining and ??
+  // do NOT prevent suspense — the .data getter itself suspends while pending, so
+  // an unguarded read here would throw to the app-wide boundary. (Project rule:
+  // see ditto-app CLAUDE.md "Guard at the source".)
+  const settled = () => !query.isLoading && !query.isPending
   return {
-    status,
-    pendingCount: () => status()?.pendingCount ?? 0,
-    isPending: () => (status()?.pendingCount ?? 0) > 0,
-    lastBuiltAt: () => status()?.lastBuiltAt ?? null,
+    status: () => (settled() ? (query.data ?? null) : null),
+    pendingCount: () => (settled() ? (query.data?.pendingCount ?? 0) : 0),
+    isPending: () => (settled() ? (query.data?.pendingCount ?? 0) > 0 : false),
+    lastBuiltAt: () => (settled() ? (query.data?.lastBuiltAt ?? null) : null),
     isLoading: () => query.isLoading,
     refetch: () => query.refetch(),
   }
