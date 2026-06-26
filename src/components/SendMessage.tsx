@@ -1920,6 +1920,14 @@ export default function SendMessage(props: SendMessageProps) {
       return
     if (document.visibilityState === "hidden") return
     const activeElement = document.activeElement
+    // Already focused — skip re-calling focus(). It's a harmless no-op on desktop,
+    // but on mobile re-focusing an already-focused textarea re-summons the soft
+    // keyboard, and the focus is scheduled as a burst (0/120/320/650/1000ms) AND
+    // re-armed on focus/pageshow/visibilitychange, so the redundant calls flap the
+    // keyboard. We DON'T cancel the pending burst here — if a genuine blur occurs
+    // (e.g. a transient remount during a surface transition) a later attempt must
+    // still restore focus.
+    if (activeElement === textAreaRef) return
     if (activeElement && activeElement !== textAreaRef) {
       if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
