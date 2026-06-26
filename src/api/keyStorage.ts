@@ -5,7 +5,7 @@ import { Result } from "@/types/common"
 export const KeyStorageProviderSchema = z.object({
   id: z.string(),
   displayName: z.string(),
-  category: z.enum(["llm", "search", "link-reader"]),
+  category: z.enum(["llm", "search", "link-reader", "storage"]),
   keyType: z.string().optional(),
   docsUrl: z.string(),
 })

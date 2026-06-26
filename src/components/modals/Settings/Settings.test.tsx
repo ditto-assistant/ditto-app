@@ -29,15 +29,22 @@ vi.mock("lucide-solid", () => {
     Archive: Icon,
     Bot: Icon,
     FlaskConical: Icon,
+    Handshake: Icon,
+    HardDrive: Icon,
+    Import: Icon,
+    Info: Icon,
     KeyRound: Icon,
     LayoutGrid: Icon,
+    Luggage: Icon,
     MemoryStick: Icon,
+    Network: Icon,
     Palette: Icon,
     Settings: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
     UserCheck: Icon,
     UserCircle: Icon,
+    Users: Icon,
     Volume2: Icon,
   }
 })
@@ -97,6 +104,10 @@ vi.mock("@/components/modals/Settings/PreferencesTabContent", () => ({
 
 vi.mock("@/components/modals/Settings/UsageTabContent", () => ({
   default: () => <div>Usage settings content</div>,
+}))
+
+vi.mock("@/components/modals/Settings/StorageTabContent", () => ({
+  default: () => <div>Storage settings content</div>,
 }))
 
 vi.mock("@/components/modals/Settings/AccountTabContent", () => ({
@@ -210,6 +221,14 @@ describe("SettingsSurfaceContent", () => {
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
     expect(screen.getByText("Admin settings content")).toBeInTheDocument()
+    expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  it("renders the Storage tab content when the storage tab is active", () => {
+    mocks.settingsTab = "storage"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.getByText("Storage settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 

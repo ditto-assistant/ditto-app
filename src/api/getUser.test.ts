@@ -189,11 +189,17 @@ describe("UserSchema", () => {
             enabled: false,
             keyHint: "fc-...off",
           },
+          hippiusStorage: {
+            configured: true,
+            enabled: true,
+            keyHint: "hip_...data",
+          },
         })
       )
       expect(result.braveSearchKey?.enabled).toBe(true)
       expect(result.jinaKey?.configured).toBe(false)
       expect(result.firecrawlKey?.keyHint).toBe("fc-...off")
+      expect(result.hippiusStorage?.keyHint).toBe("hip_...data")
     })
 
     it("should parse profile fields", () => {

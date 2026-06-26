@@ -1189,7 +1189,7 @@ describe("createPresignedUpload (via uploadImage)", () => {
     expect(urlBuilder("uid-abc")).toBe("/api/v2/users/uid-abc/upload/presigned")
   })
 
-  it("should pass contentType and fileSize in request body", async () => {
+  it("should pass contentType, fileSize, and filename in request body", async () => {
     mockFetchDittoAPI.mockResolvedValue({ err: "test abort" })
 
     const file = new File(["small image data"], "photo.png", {
@@ -1201,6 +1201,7 @@ describe("createPresignedUpload (via uploadImage)", () => {
     expect(options.method).toBe("POST")
     expect(options.body.contentType).toBe("image/png")
     expect(options.body.fileSize).toBe(file.size)
+    expect(options.body.filename).toBe("photo.png")
   })
 
   it("should use POST method for presigned upload", async () => {

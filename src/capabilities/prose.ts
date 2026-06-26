@@ -206,6 +206,32 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Voice", "Preview voices and pick one"],
   },
   {
+    tab: "storage",
+    category: "files",
+    summary:
+      "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",
+    exampleQueries: [
+      "set up private storage",
+      "connect my Hippius bucket",
+      "bring my own storage",
+      "store my files privately",
+    ],
+    howTo: [
+      "Open Settings → Storage",
+      "Create a bucket-scoped Hippius Sub Token with read, write, and delete access",
+      "Enter the access key ID, secret access key, bucket, endpoint, and region",
+      "Test the connection, then save and enable it for new files",
+    ],
+    keywords: [
+      "hippius",
+      "s3",
+      "bucket",
+      "byo storage",
+      "private files",
+      "uploads",
+    ],
+  },
+  {
     tab: "mcp",
     category: "integrations",
     summary:

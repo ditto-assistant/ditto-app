@@ -27,6 +27,7 @@ import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModa
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
@@ -170,6 +171,8 @@ function useSettingsContent() {
         return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
+      case "storage":
+        return <StorageTabContent />
       case "mcp":
         return mcpTabContent
       case "developer":
@@ -310,6 +313,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "storage"}>
+              {content.tabContent("storage")}
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}

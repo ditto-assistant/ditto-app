@@ -64,6 +64,8 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("usage")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("billing")).toBe("usage")
     expect(normalizeSettingsSurfaceTab("api-keys")).toBe("usage")
+    expect(normalizeSettingsSurfaceTab("hippius")).toBe("storage")
+    expect(normalizeSettingsSurfaceTab("private-storage")).toBe("storage")
     expect(normalizeSettingsSurfaceTab("account")).toBe("general")
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })

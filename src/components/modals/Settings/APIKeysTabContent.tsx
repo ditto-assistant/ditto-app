@@ -35,13 +35,12 @@ const CATEGORY_LABELS: Record<KeyStorageProvider["category"], string> = {
   llm: "Models",
   search: "Search",
   "link-reader": "Link Readers",
+  storage: "Storage",
 }
 
-const CATEGORY_ORDER: KeyStorageProvider["category"][] = [
-  "llm",
-  "search",
-  "link-reader",
-]
+type APIKeyCategory = Exclude<KeyStorageProvider["category"], "storage">
+
+const CATEGORY_ORDER: APIKeyCategory[] = ["llm", "search", "link-reader"]
 
 function keyStatusLabel(status?: KeyStorageStatus) {
   if (!status?.configured) return "Not connected"
@@ -101,7 +100,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const deleteMutation = useDeleteUserKeys()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [activeCategory, setActiveCategory] =
-    createSignal<KeyStorageProvider["category"]>("llm")
+    createSignal<APIKeyCategory>("llm")
   const [selectedProviderID, setSelectedProviderID] = createSignal("")
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
@@ -158,7 +157,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     )
   )
 
-  const selectCategory = (category: KeyStorageProvider["category"]) => {
+  const selectCategory = (category: APIKeyCategory) => {
     setActiveCategory(category)
     const first = providers().find((provider) => provider.category === category)
     if (first) setSelectedProviderID(first.id)

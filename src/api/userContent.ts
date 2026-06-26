@@ -54,6 +54,7 @@ export type DeleteConversationResponse = z.infer<
 const CreatePresignedUploadRequestSchema = z.object({
   contentType: z.string().optional(),
   fileSize: z.number().optional(),
+  filename: z.string().optional(),
 })
 type CreatePresignedUploadRequest = z.infer<
   typeof CreatePresignedUploadRequestSchema
@@ -70,11 +71,13 @@ function asError(error: unknown, fallbackMessage: string): Error {
  */
 async function createPresignedUpload(
   contentType?: string,
-  fileSize?: number
+  fileSize?: number,
+  filename?: string
 ): Promise<PresignedUploadResponse | Error> {
   const requestBody: CreatePresignedUploadRequest = {}
   if (contentType) requestBody.contentType = contentType
   if (fileSize) requestBody.fileSize = fileSize
+  if (filename) requestBody.filename = filename
 
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/upload/presigned`,
@@ -178,7 +181,8 @@ export async function uploadImage(
     // Get presigned upload URL
     const presignedResponse = await createPresignedUpload(
       contentType,
-      file.size
+      file.size,
+      file.name
     )
 
     if (presignedResponse instanceof Error) {
