@@ -309,6 +309,7 @@ export default function SendMessage(props: SendMessageProps) {
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
   const [isDragOver, setIsDragOver] = createSignal(false)
+  const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
@@ -1529,8 +1530,20 @@ export default function SendMessage(props: SendMessageProps) {
   const isFileDragEvent = (event: DragEvent) =>
     Array.from(event.dataTransfer?.types ?? []).includes("Files")
 
+  const shouldHandleFileDragEvent = (event: DragEvent) =>
+    !isInternalDragActive() && isFileDragEvent(event)
+
+  const handleDragStart = () => {
+    setIsInternalDragActive(true)
+    setIsDragOver(false)
+  }
+
+  const resetInternalDragState = () => {
+    setIsInternalDragActive(false)
+  }
+
   const showFileDropTarget = (event: DragEvent) => {
-    if (!isFileDragEvent(event)) return
+    if (!shouldHandleFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1543,7 +1556,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragOver = (event: DragEvent) => {
-    if (!isFileDragEvent(event)) return
+    if (!shouldHandleFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     if (!isUploading() && !isWaitingForResponse()) {
@@ -1552,7 +1565,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDragLeave = (event: DragEvent) => {
-    if (!isFileDragEvent(event)) return
+    if (!shouldHandleFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     const nextTarget = event.relatedTarget
@@ -1563,10 +1576,19 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const handleDrop = (event: DragEvent) => {
+    if (isInternalDragActive()) {
+      event.preventDefault()
+      event.stopPropagation()
+      setIsDragOver(false)
+      resetInternalDragState()
+      return
+    }
+
     if (!isFileDragEvent(event)) return
     event.preventDefault()
     event.stopPropagation()
     setIsDragOver(false)
+    resetInternalDragState()
 
     if (isUploading() || isWaitingForResponse()) {
       toast.error("Please wait for the current operation to complete")
@@ -1894,12 +1916,16 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   onMount(() => {
+    window.addEventListener("dragstart", handleDragStart)
+    window.addEventListener("dragend", resetInternalDragState)
     window.addEventListener("dragenter", handleDragEnter)
     window.addEventListener("dragover", handleDragOver)
     window.addEventListener("dragleave", handleDragLeave)
     window.addEventListener("drop", handleDrop)
 
     onCleanup(() => {
+      window.removeEventListener("dragstart", handleDragStart)
+      window.removeEventListener("dragend", resetInternalDragState)
       window.removeEventListener("dragenter", handleDragEnter)
       window.removeEventListener("dragover", handleDragOver)
       window.removeEventListener("dragleave", handleDragLeave)
