@@ -53,7 +53,7 @@
 
 ## Adding a Settings tab
 
-A Settings tab is wired in **four** places — miss any one and you get subtle,
+A Settings tab is wired in **five** places — miss any one and you get subtle,
 silent breakage (e.g. the nav highlights the tab and the title updates, but the
 panel renders the wrong/`general` content):
 
@@ -71,6 +71,12 @@ panel renders the wrong/`general` content):
 4. If the tab is gated (only some users see it), filter it out of the nav list
    passed to `<For>` (see the `partner` gate via `visibleNavItems`), and have
    the tab content also guard itself so a deep link can't bypass the nav.
+5. `src/capabilities/prose.ts` — add an `AuthoredSettingsTab` entry with the
+   same `tab` id (summary, category, example queries). CI
+   (`capabilities:check`) fails if a Settings tab has no prose entry.
+   Regenerate the manifest with `capabilities:build`, then copy it to the
+   backend (`pkg/capabilities/manifest.json`) — see that package's SYNC
+   PROCEDURE; there is no automated cross-repo sync.
 
 ## State Management Patterns
 

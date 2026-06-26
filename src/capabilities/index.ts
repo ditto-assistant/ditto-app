@@ -36,6 +36,7 @@ export const CATEGORY_ORDER: CapabilityCategory[] = [
   "models",
   "account",
   "discovery",
+  "about",
 ]
 
 export const CATEGORY_LABELS: Record<CapabilityCategory, string> = {
@@ -48,6 +49,7 @@ export const CATEGORY_LABELS: Record<CapabilityCategory, string> = {
   models: "Models",
   account: "Account & Settings",
   discovery: "Getting around",
+  about: "How Ditto works",
 }
 
 export function capabilitiesByCategory(): {
@@ -67,7 +69,13 @@ export function capabilitiesByCategory(): {
 /**
  * Filler/question words stripped before matching so natural-language phrasings
  * ("how do I export my memories", "walk me through MCP connection") reduce to
- * their meaningful tokens. Kept in sync with the backend `stopwords`.
+ * their meaningful tokens.
+ *
+ * PARITY: this list and the scoring in {@link searchCapabilities} are a
+ * hand-port of the backend `stopwords` + `Manifest.Search` in
+ * pkg/capabilities/capabilities.go. The two have no shared source, so they must
+ * be edited together — this STOPWORDS set is the most drift-prone part. Both
+ * sides have tests pinning the key NL queries.
  */
 const STOPWORDS = new Set([
   "a",
