@@ -56,7 +56,7 @@ function graphSubtitle(g: AccessibleKnowledgeGraph): string {
 // + groups every graph you can reach (your graphs, shared/company graphs, and
 // read-only subscriptions) and can create a new graph or company. Writes the
 // ?graph= URL param (single source of truth) via setActiveGraphAlias.
-export default function GraphSwitcher() {
+export default function GraphSwitcher(props: { collapsed?: boolean }) {
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
@@ -286,7 +286,42 @@ export default function GraphSwitcher() {
       {/* No visible "Graphs" heading — the network icon + active graph name in
           the trigger make it self-evident. The aria-label below carries the
           "Graphs" semantics for screen readers, including the active graph. */}
-      <div class="block">
+      <Show
+        when={props.collapsed}
+        fallback={
+          <div class="block">
+            <button
+              ref={triggerRef}
+              type="button"
+              onClick={openPalette}
+              aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
+              title="Switch or create a graph"
+              aria-haspopup="dialog"
+              class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
+            >
+              <span
+                class={cn(
+                  "flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]",
+                  activeIsReadOnly()
+                    ? "bg-amber-500/15 text-amber-500"
+                    : "bg-primary/15 text-primary"
+                )}
+              >
+                <Show
+                  when={activeIsReadOnly()}
+                  fallback={<Network class="h-3 w-3" />}
+                >
+                  <Eye class="h-3 w-3" />
+                </Show>
+              </span>
+              <span class="min-w-0 flex-1 truncate">{triggerLabel()}</span>
+              <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+            </button>
+          </div>
+        }
+      >
+        {/* Compact icon-only trigger for the collapsed rail. Styled to match the
+            other rail icon buttons (SidebarIconButton). Opens the same palette. */}
         <button
           ref={triggerRef}
           type="button"
@@ -294,27 +329,16 @@ export default function GraphSwitcher() {
           aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
           title="Switch or create a graph"
           aria-haspopup="dialog"
-          class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
+          class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
-          <span
-            class={cn(
-              "flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]",
-              activeIsReadOnly()
-                ? "bg-amber-500/15 text-amber-500"
-                : "bg-primary/15 text-primary"
-            )}
+          <Show
+            when={activeIsReadOnly()}
+            fallback={<Network class="h-[18px] w-[18px] text-primary/85" />}
           >
-            <Show
-              when={activeIsReadOnly()}
-              fallback={<Network class="h-3 w-3" />}
-            >
-              <Eye class="h-3 w-3" />
-            </Show>
-          </span>
-          <span class="min-w-0 flex-1 truncate">{triggerLabel()}</span>
-          <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+            <Eye class="h-[18px] w-[18px] text-amber-500" />
+          </Show>
         </button>
-      </div>
+      </Show>
 
       <Show when={open()}>
         <Portal>

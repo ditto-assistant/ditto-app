@@ -528,6 +528,13 @@ function DefaultSidebarNav(props: {
             : "px-2 py-2 space-y-1"
         )}
       >
+        {/* Collapsed-rail graph switcher — mirrors the expanded GraphSwitcher
+            that sits above New chat, reusing its palette/open logic. */}
+        <Show when={props.compact}>
+          <div class="grid w-full place-items-center">
+            <GraphSwitcher collapsed />
+          </div>
+        </Show>
         <For each={props.actions}>
           {(action) => (
             <Show
