@@ -447,7 +447,17 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       ref={agentTasksContainerRef}
                       class="min-h-0 flex-1 overflow-y-auto bg-background"
                     >
-                      <AgentJobsList />
+                      <SidebarErrorBoundary context="agent-tasks">
+                        <Suspense
+                          fallback={
+                            <div class="widescreen-sidebar-loading">
+                              <Spinner size="lg" />
+                            </div>
+                          }
+                        >
+                          <AgentJobsList />
+                        </Suspense>
+                      </SidebarErrorBoundary>
                     </div>
                   </Show>
                 </Show>

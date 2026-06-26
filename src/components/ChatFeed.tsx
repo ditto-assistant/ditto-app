@@ -263,11 +263,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     surfaceEntryScrollFrame = requestAnimationFrame(run)
   }
 
+  // Mask on BOTH thread and graph switches: the conversations query keeps the
+  // previous feed rendered via placeholderData, so without masking a kg change
+  // the old graph's messages stay visible (wrong-graph flash) and the late row
+  // swap lands at an arbitrary scroll position once the entry pin has retired.
   createEffect(
     on(
-      () => activeThreadId(),
-      (_id, prevId) => {
-        if (_id !== prevId && prevId !== undefined) {
+      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
+      (_key, prevKey) => {
+        if (_key !== prevKey && prevKey !== undefined) {
           setSwitchingThread(true)
           // Safety timeout — clear after 2s even if query hangs
           clearTimeout(switchTimer)

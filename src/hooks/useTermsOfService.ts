@@ -193,13 +193,25 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     }
   }
 
-  // Return object with getters to maintain SolidJS reactivity
+  // Return object with getters to maintain SolidJS reactivity.
+  // Guard with isPending, not just isLoading: a persist-rehydrated / re-keyed
+  // query is status:"pending" + fetchStatus:"idle" (isLoading false) with .data
+  // still undefined, so reading .data here would suspend. These getters are read
+  // in render scope on the always-mounted home path (HomeScreen's
+  // blockUsernamePrompt() and OnboardingConsentDialog's tosContent()), so an
+  // idle-pending read would suspend the app-wide AppSkeleton boundary and remount
+  // the whole shell (incl. the chat composer). Return the same null the empty
+  // case already yields. See #1845.
   return {
     get tos() {
-      return tosQuery.isLoading ? null : tosQuery.data || null
+      return tosQuery.isLoading || tosQuery.isPending
+        ? null
+        : tosQuery.data || null
     },
     get status() {
-      return statusQuery.isLoading ? null : statusQuery.data || null
+      return statusQuery.isLoading || statusQuery.isPending
+        ? null
+        : statusQuery.data || null
     },
     get tosLoading() {
       return tosQuery.isLoading
