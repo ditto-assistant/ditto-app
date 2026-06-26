@@ -32,6 +32,10 @@ export const CapabilityKind = z.enum([
   "action",
   // A top-level screen / surface.
   "screen",
+  // A conceptual explainer of how Ditto works (memory, knowledge graph,
+  // retrieval, privacy, pricing…). Not a clickable feature — answers
+  // "how does X work?" questions without exposing implementation details.
+  "concept",
 ])
 export type CapabilityKind = z.infer<typeof CapabilityKind>
 
@@ -45,6 +49,8 @@ export const CapabilityCategory = z.enum([
   "models",
   "account",
   "discovery",
+  // How Ditto works under the hood, explained for users (no source code).
+  "about",
 ])
 export type CapabilityCategory = z.infer<typeof CapabilityCategory>
 
