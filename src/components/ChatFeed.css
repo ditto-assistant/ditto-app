@@ -113,9 +113,7 @@
   scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
 }
 
-body.platform-ios.ios-keyboard-open
-  .messages-container.home-surface-active
-  .messages-scroll-view {
+body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   justify-content: flex-end;
   overflow-y: hidden !important;
 }
@@ -238,7 +236,7 @@ body.platform-ios.ios-keyboard-open
   z-index: 20;
 }
 
-body.platform-ios.ios-keyboard-open .home-compose-floating {
+body.kb-open .home-compose-floating {
   position: static;
   flex: 0 0 auto;
   width: min(calc(100% - 48px), 46rem);
@@ -246,17 +244,17 @@ body.platform-ios.ios-keyboard-open .home-compose-floating {
   transform: none;
 }
 
-body.platform-ios.ios-keyboard-open .home-compose-shell > div > div {
+body.kb-open .home-compose-shell > div > div {
   padding-bottom: 0 !important;
 }
 
-body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
+body.kb-open .home-compose-shell .composer-form-body {
   padding-bottom: calc(
     var(--home-keyboard-accessory-reserve) + var(--home-keyboard-action-gap)
   );
 }
 
-body.platform-ios.ios-keyboard-open .home-compose-shell .composer-form-body {
+body.kb-open .home-compose-shell .composer-form-body {
   padding-top: var(--home-send-to-message-gap);
 }
 
@@ -299,16 +297,12 @@ body.platform-android
   margin-bottom: 12px;
 }
 
-body.platform-ios.ios-keyboard-open
-  .messages-container.home-surface-active
-  .new-chat-surface {
+body.kb-open .messages-container.home-surface-active .new-chat-surface {
   flex: 0 0 auto;
   padding: 0 1.25rem;
 }
 
-body.platform-ios.ios-keyboard-open
-  .messages-container.home-surface-active
-  .new-chat-content {
+body.kb-open .messages-container.home-surface-active .new-chat-content {
   max-width: 46rem;
   margin-inline: auto;
 }
@@ -319,7 +313,7 @@ body.platform-ios.ios-keyboard-open
     width: min(calc(100% - 72px), 48rem);
   }
 
-  body.platform-ios.ios-keyboard-open .home-compose-floating {
+  body.kb-open .home-compose-floating {
     width: min(calc(100% - 72px), 48rem);
   }
 

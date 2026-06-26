@@ -102,6 +102,7 @@ const UserPreferencesSchema = z.object({
   // Legacy top-level theme; kept for back-compat. New code reads `appearance`.
   theme: z.enum(["light", "dark", "system"]),
   appearance: AppearanceSchema.optional(),
+  appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
   memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),

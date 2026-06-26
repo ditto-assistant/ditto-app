@@ -278,6 +278,27 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeInTheDocument()
   })
 
+  it("shows native subscription legal links", () => {
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(
+      screen.getByText(/Apple handles payment/i).closest("p")
+    ).toHaveTextContent(
+      "By subscribing, you agree to Apple's standard EULA for iOS apps as well as Ditto's Terms and Privacy Policy."
+    )
+    expect(screen.getByRole("link", { name: "EULA" })).toHaveAttribute(
+      "href",
+      "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+    )
+    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute(
+      "href",
+      "https://heyditto.ai/terms"
+    )
+    expect(
+      screen.getByRole("link", { name: "Privacy Policy" })
+    ).toHaveAttribute("href", "https://heyditto.ai/privacy")
+  })
+
   it("disambiguates bare non-US dollar prices", () => {
     mocks.plansQuery.data = [
       {

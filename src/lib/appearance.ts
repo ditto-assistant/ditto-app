@@ -165,6 +165,14 @@ export const DEFAULT_APPEARANCE: Appearance = {
 }
 
 export const APPEARANCE_STORAGE_KEY = "ditto-appearance"
+export const APPEARANCE_META_STORAGE_KEY = "ditto-appearance-meta"
+
+export interface AppearanceStorageMeta {
+  /** Server write time for the appearance blob currently cached locally. */
+  serverUpdatedAt?: string
+  /** True when a local appearance change has not been confirmed by the server. */
+  pendingLocal?: boolean
+}
 
 /** Legacy keys we migrate from on first run. */
 const LEGACY_THEME_KEY = "ditto-ui-theme"
@@ -372,6 +380,31 @@ export function readStoredAppearance(): Appearance {
 export function writeStoredAppearance(appearance: Appearance): void {
   try {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance))
+  } catch {
+    // ignore quota / privacy-mode errors
+  }
+}
+
+export function readStoredAppearanceMeta(): AppearanceStorageMeta {
+  try {
+    const raw = localStorage.getItem(APPEARANCE_META_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Partial<AppearanceStorageMeta>
+    return {
+      serverUpdatedAt:
+        typeof parsed.serverUpdatedAt === "string"
+          ? parsed.serverUpdatedAt
+          : undefined,
+      pendingLocal: parsed.pendingLocal === true,
+    }
+  } catch {
+    return {}
+  }
+}
+
+export function writeStoredAppearanceMeta(meta: AppearanceStorageMeta): void {
+  try {
+    localStorage.setItem(APPEARANCE_META_STORAGE_KEY, JSON.stringify(meta))
   } catch {
     // ignore quota / privacy-mode errors
   }

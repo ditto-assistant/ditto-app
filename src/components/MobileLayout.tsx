@@ -1,4 +1,5 @@
 import { JSX } from "solid-js"
+import NativeEdgeGestures from "@/components/NativeEdgeGestures"
 import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
@@ -30,6 +31,7 @@ export default function MobileLayout(props: MobileLayoutProps) {
         open={mobileDrawerOpen()}
         onClose={() => setMobileDrawerOpen(false)}
       />
+      <NativeEdgeGestures />
 
       {/* TopBar - fixed height */}
       <div class="shrink-0">{props.topBar}</div>

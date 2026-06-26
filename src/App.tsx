@@ -11,9 +11,15 @@ import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
 import useLazyLoadErrorHandler from "@/hooks/useLazyLoadErrorHandler"
 import "@/lib/analytics" // Initialize Plausible analytics (auto-injects script)
-import { applyPlatformClasses, getPlatformInfo } from "@/lib/platform"
+import {
+  applyPlatformClasses,
+  getPlatformInfo,
+  isNativePlatform,
+} from "@/lib/platform"
+import { getToasterLayout } from "@/lib/toasterLayout"
 import { initUpdateService } from "@/lib/updateService"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import {
   evaluateIOSKeyboardState,
   getEditableElement,
@@ -52,16 +58,23 @@ const AppErrorBoundary: Component<{ children: JSX.Element }> = (props) => {
   return <ErrorBoundaryWrapper>{props.children}</ErrorBoundaryWrapper>
 }
 
-// Component to handle dynamic toast offset based on PWA vs web and screen size
+// Component to keep top toasts inside the app chrome on native platforms.
 const ToasterWrapper = () => {
   const { isPWA } = getPlatformInfo()
-  const isSmallScreen = window.innerHeight < 700
-  // PWA needs more offset to clear iOS safe area (status bar/notch)
-  const offset = isPWA ? (isSmallScreen ? 120 : 120) : isSmallScreen ? 50 : 50
+  const toasterLayout = getToasterLayout({
+    isNative: isNativePlatform(),
+    isPWA,
+  })
 
   return (
     <Portal mount={getInteractiveOverlayRoot()}>
-      <Toaster position="top-center" closeButton richColors offset={offset} />
+      <Toaster
+        position="top-center"
+        closeButton
+        richColors
+        offset={toasterLayout.offset}
+        style={toasterLayout.style}
+      />
     </Portal>
   )
 }
@@ -93,7 +106,7 @@ function applySnapshotThemeOverride() {
   if (!import.meta.env.VITE_SIMULATOR || typeof window === "undefined") return
   const theme = new URL(window.location.href).searchParams.get("snapshotTheme")
   if (theme === "light" || theme === "dark") {
-    localStorage.setItem("ditto-ui-theme", theme)
+    writeStoredAppearance({ ...DEFAULT_APPEARANCE, theme })
   }
 }
 
@@ -113,12 +126,34 @@ function App() {
       const vh = viewportHeight * 0.01
       document.documentElement.style.setProperty("--vh", `${vh}px`)
     }
+    // Android soft-keyboard detection. iOS gets keyboard state from the richer
+    // handler below; Android has no equivalent, so the welcome hero used to stay
+    // pinned (only the compose bar rose). Toggle the same body.kb-open class via
+    // a visualViewport height delta so the home hero collapses up here too.
+    let androidInitialHeight =
+      window.visualViewport?.height ?? window.innerHeight
+    const handleAndroidKeyboard = () => {
+      const vv = window.visualViewport
+      if (!vv) return
+      // Track the tallest stable viewport as the no-keyboard baseline (covers
+      // URL-bar show/hide and rotation without tripping the keyboard threshold).
+      if (vv.height > androidInitialHeight) androidInitialHeight = vv.height
+      const keyboardHeight = androidInitialHeight - vv.height
+      const isKeyboardOpen = keyboardHeight > 150
+      document.documentElement.style.setProperty(
+        "--keyboard-height",
+        isKeyboardOpen ? `${keyboardHeight}px` : "0px"
+      )
+      document.body.classList.toggle("kb-open", isKeyboardOpen)
+    }
     if (isAndroid) {
       updateHeight()
       timeoutId = setTimeout(updateHeight, 500) // After-update hack
       window.addEventListener("resize", updateHeight)
       window.addEventListener("orientationchange", updateHeight)
       window.visualViewport?.addEventListener("resize", updateHeight)
+      window.visualViewport?.addEventListener("resize", handleAndroidKeyboard)
+      window.addEventListener("orientationchange", handleAndroidKeyboard)
     }
 
     // --- iOS keyboard handling ---
@@ -158,11 +193,15 @@ function App() {
         "ios-keyboard-open",
         keyboardState.isKeyboardOpen
       )
+      // Platform-neutral mirror so cross-platform CSS (e.g. the home/welcome
+      // hero collapsing up) can react to the keyboard without an iOS gate.
+      document.body.classList.toggle("kb-open", keyboardState.isKeyboardOpen)
     }
 
     const clearKeyboardState = () => {
       document.documentElement.style.setProperty("--ios-keyboard-height", "0px")
       document.body.classList.remove("ios-keyboard-open")
+      document.body.classList.remove("kb-open")
     }
 
     let keyboardFocusRaf: number | undefined
@@ -209,6 +248,13 @@ function App() {
         window.removeEventListener("resize", updateHeight)
         window.removeEventListener("orientationchange", updateHeight)
         window.visualViewport?.removeEventListener("resize", updateHeight)
+        window.visualViewport?.removeEventListener(
+          "resize",
+          handleAndroidKeyboard
+        )
+        window.removeEventListener("orientationchange", handleAndroidKeyboard)
+        document.body.classList.remove("kb-open")
+        document.documentElement.style.removeProperty("--keyboard-height")
       }
 
       if (isIOS) {

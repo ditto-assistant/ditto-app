@@ -50,18 +50,20 @@ export default function HomeScreen() {
     const openTab = urlParams.get("openTab")
     const tokenSuccess = urlParams.get("tokenSuccess")
     const portalReturn = urlParams.get("portalReturn")
+    const success = urlParams.get("success")
     // Exit early if no params to process
-    if (!openModalParam && !tokenSuccess && !portalReturn) {
+    if (
+      !openModalParam &&
+      !tokenSuccess &&
+      !portalReturn &&
+      success !== "true"
+    ) {
       return
     }
     // Clear URL parameters using non-reactive history API
     window.history.replaceState({}, document.title, window.location.pathname)
     // Invalidate user cache after returning from Stripe to show updated balance/subscription
-    if (
-      portalReturn ||
-      tokenSuccess === "true" ||
-      urlParams.get("success") === "true"
-    ) {
+    if (portalReturn || tokenSuccess === "true" || success === "true") {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
     }
     // Legacy Stripe redirects may still return here; account data was already

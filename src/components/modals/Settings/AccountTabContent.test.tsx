@@ -34,6 +34,7 @@ const mocks = vi.hoisted(() => ({
   updateProfileDetails: vi.fn(),
   updateUserName: vi.fn(),
   uploadProfileAvatar: vi.fn(),
+  isNativeIOS: false,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -69,6 +70,10 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
     hasAccepted: () => true,
     ensureAIDataConsent: vi.fn(),
   }),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativeIOSPlatform: () => mocks.isNativeIOS,
 }))
 
 vi.mock("@/api/handle", async (importOriginal) => {
@@ -156,6 +161,7 @@ describe("AccountTabContent", () => {
     mocks.updateUserName.mockResolvedValue({ ok: makeUser() })
     mocks.uploadProfileAvatar.mockReset()
     mocks.uploadProfileAvatar.mockResolvedValue({ ok: makeUser() })
+    mocks.isNativeIOS = false
   })
 
   afterEach(() => {
@@ -257,6 +263,38 @@ describe("AccountTabContent", () => {
       "src",
       "blob:account-avatar"
     )
+  })
+
+  it("puts the privacy policy link on a separate legal links row", () => {
+    renderAccount()
+
+    const version = screen.getByText(/^Version /)
+    const privacyPolicy = screen.getByRole("link", { name: /Privacy Policy/ })
+
+    expect(privacyPolicy).toHaveAttribute("href", "https://heyditto.ai/privacy")
+    expect(screen.queryByRole("link", { name: /Terms of Service/ })).toBeNull()
+    expect(screen.queryByRole("link", { name: /EULA/ })).toBeNull()
+    expect(version.parentElement).not.toBe(privacyPolicy.parentElement)
+  })
+
+  it("shows native iOS legal links next to Privacy Policy", () => {
+    mocks.isNativeIOS = true
+
+    renderAccount()
+
+    const termsOfService = screen.getByRole("link", {
+      name: /Terms of Service/,
+    })
+    const eula = screen.getByRole("link", { name: /EULA/ })
+    const privacyPolicy = screen.getByRole("link", { name: /Privacy Policy/ })
+
+    expect(termsOfService).toHaveAttribute("href", "https://heyditto.ai/terms/")
+    expect(eula).toHaveAttribute(
+      "href",
+      "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+    )
+    expect(termsOfService.parentElement).toBe(privacyPolicy.parentElement)
+    expect(eula.parentElement).toBe(privacyPolicy.parentElement)
   })
 
   it("updates avatar controls from current user data after upload", async () => {
