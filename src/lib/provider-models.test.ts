@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest"
+import { providerModelToLLMModel } from "@/lib/provider-models"
+
+describe("provider model helpers", () => {
+  it("maps native provider catalog models to selectable BYOK models", () => {
+    const model = providerModelToLLMModel(
+      {
+        id: "anthropic/claude-sonnet-4.6",
+        canonicalSlug: "claude-sonnet-4.6",
+        name: "Claude Sonnet 4.6",
+        inputModalities: ["text", "image", "file"],
+        supportedParameters: ["tools", "reasoning"],
+        pricing: {},
+        free: false,
+        recommended: false,
+      },
+      "anthropic"
+    )
+
+    expect(model.name).toBe("anthropic/claude-sonnet-4.6")
+    expect(model.openrouterName).toBeUndefined()
+    expect(model.provider).toBe("anthropic")
+    expect(model.characterClass).toBe("anthropic")
+    expect(model.supportsTools).toBe(true)
+    expect(model.attachableImageCount).toBe(5)
+    expect(model.maxReasoningLevel).toBe(3)
+  })
+
+  it("treats Chutes provider catalog models as TEE-backed ZDR", () => {
+    const model = providerModelToLLMModel(
+      {
+        id: "chutes/Qwen/Qwen3-32B-TEE",
+        canonicalSlug: "Qwen/Qwen3-32B-TEE",
+        name: "Qwen3 32B TEE",
+        inputModalities: ["text"],
+        supportedParameters: ["tools"],
+        pricing: {},
+        free: false,
+        recommended: false,
+      },
+      "chutes"
+    )
+
+    expect(model.characterClass).toBe("chutes")
+    expect(model.zeroDataRetentionSupported).toBe(true)
+  })
+})

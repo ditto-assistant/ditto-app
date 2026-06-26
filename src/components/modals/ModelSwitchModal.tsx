@@ -80,6 +80,12 @@ const DEFAULT_DITTO_PICK_IDS = [
   "openai/gpt-5.5",
 ]
 
+function isOpenRouterCatalogModel(model: LLMModel) {
+  return model.catalogProvider
+    ? model.catalogProvider === "openrouter"
+    : model.characterClass === "openrouter" || !!model.openrouterName
+}
+
 interface ModelSwitchModalProps {
   isOpen: boolean
   onClose: () => void
@@ -143,6 +149,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
+  const pickerModels = createMemo(() => {
+    const models = promptModels()
+    if (!fusion.enabled()) return models
+    return models.filter(isOpenRouterCatalogModel)
+  })
   const isModelAccessible = (model: LLMModel) => {
     if (isOpenRouterRoutedModel(model)) {
       return true
@@ -152,7 +163,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const modelById = createMemo(() => {
     const byId = new Map<string, LLMModel>()
-    for (const model of promptModels()) {
+    for (const model of pickerModels()) {
       byId.set(model.name, model)
       if (model.openrouterName) byId.set(model.openrouterName, model)
     }
@@ -176,7 +187,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   })
 
   const pickerSections = createMemo(() => {
-    const models = promptModels()
+    const models = pickerModels()
     if (!models.length) return []
 
     const needle = search().trim().toLowerCase()

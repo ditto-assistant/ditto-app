@@ -289,6 +289,26 @@ const simulatorUser = {
     enabled: true,
     keyHint: "sk-or-...demo",
   },
+  gmKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "gm_...demo",
+  },
+  openAIKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-...demo",
+  },
+  claudeKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-ant-...demo",
+  },
+  chutesKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "cpk_...demo",
+  },
   preferences: {
     preferredModels: {
       mainModel: "gpt-5.4-mini",
@@ -675,6 +695,63 @@ const simulatorGMModels = [
     zeroDataRetentionSupported: true,
   },
 ]
+
+const simulatorNativeProviderModels = {
+  openai: [
+    {
+      id: "openai/gpt-5.4-mini",
+      canonicalSlug: "gpt-5.4-mini",
+      name: "GPT-5.4 Mini",
+      created: 1800000000,
+      description: "OpenAI simulator model available through BYOK.",
+      contextLength: 128000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
+  anthropic: [
+    {
+      id: "anthropic/claude-sonnet-4.6",
+      canonicalSlug: "claude-sonnet-4.6",
+      name: "Claude Sonnet 4.6",
+      created: 1800000000,
+      description: "Anthropic simulator model available through BYOK.",
+      contextLength: 200000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
+  chutes: [
+    {
+      id: "chutes/Qwen/Qwen3-32B-TEE",
+      canonicalSlug: "Qwen/Qwen3-32B-TEE",
+      name: "Qwen3 32B",
+      created: 1800000000,
+      description: "Chutes simulator model available through BYOK.",
+      contextLength: 128000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
+}
 
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
@@ -1403,6 +1480,95 @@ const handleSimulatorRequest = (
               label: "Zero data retention",
               count: filteredModels.filter(
                 (model) => model.zeroDataRetentionSupported
+              ).length,
+            },
+          ].filter((flag) => flag.count > 0),
+        },
+        page,
+        nextPage: offset + pageSize < filteredModels.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
+      },
+    }
+  }
+
+  const nativeProviderMatch = path.match(
+    /^\/api\/v5\/models\/(openai|anthropic|chutes)(?:\?|$)/
+  )
+  if (method === "GET" && nativeProviderMatch) {
+    const provider = nativeProviderMatch[1] as "openai" | "anthropic" | "chutes"
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = params.get("q")?.toLowerCase() ?? ""
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const inputModality = params.get("inputModality")
+    const filteredModels = simulatorNativeProviderModels[provider].filter(
+      (model) => {
+        if (
+          query &&
+          !(
+            model.id.toLowerCase().includes(query) ||
+            model.name.toLowerCase().includes(query) ||
+            model.description.toLowerCase().includes(query)
+          )
+        ) {
+          return false
+        }
+        if (inputModality && !model.inputModalities.includes(inputModality)) {
+          return false
+        }
+        return true
+      }
+    )
+    const offset = (page - 1) * pageSize
+    const pageModels = filteredModels.slice(offset, offset + pageSize)
+    const label =
+      provider === "openai"
+        ? "OpenAI"
+        : provider === "anthropic"
+          ? "Anthropic"
+          : "Chutes"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: pageModels,
+        recommendedModelIds: [],
+        filterOptions: {
+          providers: [{ id: provider, label, count: filteredModels.length }],
+          inputModalities: [
+            { id: "text", label: "Text", count: filteredModels.length },
+            {
+              id: "image",
+              label: "Image",
+              count: filteredModels.filter((model) =>
+                model.inputModalities.includes("image")
+              ).length,
+            },
+            {
+              id: "file",
+              label: "File",
+              count: filteredModels.filter((model) =>
+                model.inputModalities.includes("file")
+              ).length,
+            },
+          ].filter((option) => option.count > 0),
+          supportedParameters: [
+            { id: "tools", label: "Tools", count: filteredModels.length },
+          ],
+          flags: [
+            {
+              id: "image",
+              label: "Image input",
+              count: filteredModels.filter((model) =>
+                model.inputModalities.includes("image")
+              ).length,
+            },
+            {
+              id: "reasoning",
+              label: "Reasoning",
+              count: filteredModels.filter((model) =>
+                model.supportedParameters.includes("reasoning")
               ).length,
             },
           ].filter((flag) => flag.count > 0),

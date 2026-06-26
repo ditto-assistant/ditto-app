@@ -9,7 +9,8 @@ import type { OpenRouterModelQueryFilters } from "./useOpenRouterModels"
 export function useGMModelsInfinite(
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
-  filters: Accessor<OpenRouterModelQueryFilters> = () => ({})
+  filters: Accessor<OpenRouterModelQueryFilters> = () => ({}),
+  enabled: Accessor<boolean> = () => true
 ) {
   const { user } = useAuth()
 
@@ -68,7 +69,7 @@ export function useGMModelsInfinite(
       initialPageParam: 1,
       getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
       placeholderData: (previousData) => previousData,
-      enabled: !!userId,
+      enabled: !!userId && enabled(),
       staleTime: 5 * 60 * 1000,
       retry: 2,
     }

@@ -467,7 +467,11 @@ export default function SendMessage(props: SendMessageProps) {
   const hasLLMBYOK = () =>
     user.isLoading
       ? false
-      : !!user.data?.openRouterKey?.enabled || !!user.data?.gmKey?.enabled
+      : !!user.data?.openRouterKey?.enabled ||
+        !!user.data?.gmKey?.enabled ||
+        !!user.data?.openAIKey?.enabled ||
+        !!user.data?.claudeKey?.enabled ||
+        !!user.data?.chutesKey?.enabled
   const showSalesPitch = createMemo(() => {
     if (hasLLMBYOK()) return false
     return (

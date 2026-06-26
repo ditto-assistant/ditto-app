@@ -1,10 +1,12 @@
-import { Bolt, LockKeyhole, Microchip } from "lucide-solid"
+import { Bolt, Microchip } from "lucide-solid"
 import { JSXElement } from "solid-js"
 import {
   SiAnthropic,
   SiBytedance,
+  SiChutes,
   SiDeepseek,
   SiGemini,
+  SiGM,
   SiGoogle,
   SiGrok,
   SiInception,
@@ -13,6 +15,7 @@ import {
   SiMoonshot,
   SiNvidia,
   SiOpenai,
+  SiOpenrouter,
   SiQwen,
   SiX,
   SiZhipu,
@@ -37,6 +40,8 @@ export const VENDOR_COLORS: Record<string, string> = {
   inception: "#FF6B35",
   zhipu: "#3B82F6",
   gm: "#0F8A7A",
+  chutes: "#63D297",
+  openrouter: "#7C6F64",
 }
 
 // Icons for specific model families (checked before vendor fallback)
@@ -64,7 +69,9 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     bytedance: (p) => <SiBytedance {...p} />,
     inception: (p) => <SiInception {...p} />,
     zhipu: (p) => <SiZhipu {...p} />,
-    gm: (p) => <LockKeyhole {...p} />,
+    gm: (p) => <SiGM {...p} />,
+    chutes: (p) => <SiChutes {...p} />,
+    openrouter: (p) => <SiOpenrouter {...p} />,
   }
 
 // Infer vendor from model name when vendor is not provided
@@ -95,6 +102,8 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["glm", "zhipu"],
   ["chatglm", "zhipu"],
   ["gm/", "gm"],
+  ["chutes/", "chutes"],
+  ["openrouter/", "openrouter"],
 ]
 
 /**

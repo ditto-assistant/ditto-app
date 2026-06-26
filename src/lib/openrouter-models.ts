@@ -46,6 +46,8 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     weaknesses: "Availability and limits depend on OpenRouter",
     avatarStyle: "default",
     minimumTier: 0,
+    catalogProvider: "openrouter",
+    catalogLabel: "OpenRouter",
     supportsTools: supportsToolCalling(model),
     isDateTagged: false,
     isDisabled: false,

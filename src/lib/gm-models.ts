@@ -33,6 +33,8 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
     weaknesses: "Availability and limits depend on your GM access",
     avatarStyle: "default",
     minimumTier: 0,
+    catalogProvider: "gm",
+    catalogLabel: "GM",
     supportsTools: (model.supportedParameters ?? []).some(
       (param) => param.toLowerCase() === "tools"
     ),

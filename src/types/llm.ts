@@ -30,6 +30,8 @@ export type Vendor =
   | "inception"
   | "zhipu"
   | "gm"
+  | "chutes"
+  | "openrouter"
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number

@@ -22,7 +22,8 @@ export interface PromptModelQueryFilters {
 export function usePromptModelsInfinite(
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
-  filters: Accessor<PromptModelQueryFilters> = () => ({})
+  filters: Accessor<PromptModelQueryFilters> = () => ({}),
+  enabled: Accessor<boolean> = () => true
 ) {
   return useInfiniteQuery<PaginatedLLMModels, Error>(() => ({
     queryKey: [
@@ -60,6 +61,7 @@ export function usePromptModelsInfinite(
     initialPageParam: 1,
     getNextPageParam: (lastPage) => lastPage.nextPage || undefined,
     placeholderData: (previousData) => previousData,
+    enabled: enabled(),
     staleTime: 5 * 60 * 1000,
     retry: 3,
     refetchOnMount: "always",

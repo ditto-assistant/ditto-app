@@ -30,6 +30,7 @@ import {
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
 import { cn } from "@/lib/utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 
 const CATEGORY_LABELS: Record<KeyStorageProvider["category"], string> = {
   llm: "Models",
@@ -71,12 +72,15 @@ const ProviderRow: Component<{
         : "border-border bg-card/70 hover:bg-muted/60"
     )}
   >
-    <div class="min-w-0">
-      <div class="truncate text-sm font-medium">
-        {props.provider.displayName}
-      </div>
-      <div class="mt-0.5 truncate text-xs text-muted-foreground">
-        {props.status?.keyHint || CATEGORY_LABELS[props.provider.category]}
+    <div class="flex min-w-0 items-center gap-3">
+      <ProviderMark providerID={props.provider.id} />
+      <div class="min-w-0">
+        <div class="truncate text-sm font-medium">
+          {props.provider.displayName}
+        </div>
+        <div class="mt-0.5 truncate text-xs text-muted-foreground">
+          {props.status?.keyHint || CATEGORY_LABELS[props.provider.category]}
+        </div>
       </div>
     </div>
     <span
@@ -90,6 +94,20 @@ const ProviderRow: Component<{
       {keyStatusLabel(props.status)}
     </span>
   </button>
+)
+
+const ProviderMark: Component<{ providerID: string }> = (props) => (
+  <span
+    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-primary-foreground"
+    style={{
+      "background-color":
+        VENDOR_COLORS[props.providerID] || "var(--muted-foreground)",
+    }}
+  >
+    {getModelIcon(props.providerID, props.providerID, "h-4 w-4") ?? (
+      <KeyRound class="h-4 w-4" />
+    )}
+  </span>
 )
 
 const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
@@ -237,7 +255,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
               {activeCategory() === "search"
                 ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
-                : "Store encrypted provider keys for BYOK model and tool routing."}
+                : "Store encrypted provider keys for BYOK model routing. Enabled model keys add their catalog to Settings → Models."}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -306,6 +324,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                   <div class="flex items-start justify-between gap-4 border-b p-4">
                     <div class="min-w-0">
                       <div class="flex items-center gap-2">
+                        <ProviderMark providerID={provider().id} />
                         <h3 class="truncate text-base font-semibold">
                           {provider().displayName}
                         </h3>
@@ -332,6 +351,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                             {helpText()}
                           </p>
                         )}
+                      </Show>
+                      <Show when={provider().category === "llm"}>
+                        <p class="mt-2 max-w-xl text-sm text-muted-foreground">
+                          Enabled keys make this provider's native model list
+                          visible in Settings → Models. OpenRouter is always
+                          shown first.
+                        </p>
                       </Show>
                     </div>
                     <a
