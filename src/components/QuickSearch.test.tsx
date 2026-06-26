@@ -182,7 +182,9 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, settings, and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "Enter" })
 
@@ -196,7 +198,9 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, settings, and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowDown" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -210,7 +214,9 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, settings, and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowUp" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -222,7 +228,9 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents, settings, and memories")
+    const input = screen.getByLabelText(
+      "Search agents, settings, features, and memories"
+    )
     fireEvent.input(input, { target: { value: "preferences" } })
     fireEvent.keyDown(input, { key: "Enter" })
 

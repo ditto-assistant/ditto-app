@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest"
+import {
+  allCapabilities,
+  capabilitiesByCategory,
+  getCapability,
+  parseCapabilityDeepLink,
+  searchCapabilities,
+} from "./index"
+import { CapabilityManifestSchema } from "./schema"
+
+describe("capability manifest", () => {
+  it("the generated manifest is schema-valid", () => {
+    const result = CapabilityManifestSchema.safeParse({
+      version: "1",
+      generatedFrom: ["settingsNav.tsx", "prose.ts"],
+      capabilities: allCapabilities(),
+    })
+    expect(result.success).toBe(true)
+  })
+
+  it("has unique ids", () => {
+    const ids = allCapabilities().map((c) => c.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it("every settings-tab capability has a /settings/<tab> deep link", () => {
+    for (const cap of allCapabilities()) {
+      if (cap.kind === "settings-tab") {
+        expect(cap.deepLink).toMatch(/^\/settings\/[\w-]+$/)
+      }
+    }
+  })
+})
+
+describe("searchCapabilities", () => {
+  it("returns nothing for an empty term", () => {
+    expect(searchCapabilities("")).toEqual([])
+    expect(searchCapabilities("   ")).toEqual([])
+  })
+
+  it("finds export via the Passport keyword", () => {
+    const ids = searchCapabilities("export").map((c) => c.id)
+    expect(ids).toContain("settings.passport")
+  })
+
+  it("finds image generation from a natural phrasing", () => {
+    const ids = searchCapabilities("draw a picture").map((c) => c.id)
+    expect(ids).toContain("agent.image-generation")
+  })
+
+  it("handles filler-heavy natural language (stopwords stripped, OR match)", () => {
+    // The exact query that previously returned nothing (every token had to
+    // match): "walk/me/through" are stopwords, "connection" matches nothing,
+    // but "mcp" should still surface the MCP feature.
+    const ids = searchCapabilities("walk me through MCP connection").map(
+      (c) => c.id
+    )
+    expect(ids).toContain("settings.mcp")
+  })
+
+  it("returns nothing for an all-stopword query", () => {
+    expect(searchCapabilities("what can you do")).toEqual([])
+  })
+
+  it("ranks a strong title/keyword hit above a weak summary hit", () => {
+    const results = searchCapabilities("voice")
+    expect(results.length).toBeGreaterThan(0)
+    // The Voice settings tab (title + keyword "voice") should lead.
+    expect(results[0].category === "voice").toBe(true)
+  })
+
+  it("respects the limit", () => {
+    // "memory" matches several capabilities; cap to 3.
+    expect(searchCapabilities("memory", 3).length).toBeLessThanOrEqual(3)
+  })
+})
+
+describe("getCapability / grouping", () => {
+  it("looks up by id", () => {
+    expect(getCapability("settings.passport")?.title).toBeTruthy()
+    expect(getCapability("nope.not.real")).toBeUndefined()
+  })
+
+  it("groups into non-empty categories in order", () => {
+    const groups = capabilitiesByCategory()
+    expect(groups.length).toBeGreaterThan(0)
+    for (const g of groups) expect(g.capabilities.length).toBeGreaterThan(0)
+  })
+})
+
+describe("parseCapabilityDeepLink", () => {
+  it("parses a settings deep link", () => {
+    expect(parseCapabilityDeepLink("/settings/passport")).toEqual({
+      type: "settings-tab",
+      tab: "passport",
+    })
+  })
+
+  it("returns unknown for other paths", () => {
+    expect(parseCapabilityDeepLink("/somewhere/else")).toEqual({
+      type: "unknown",
+      path: "/somewhere/else",
+    })
+  })
+
+  it("returns null for no link", () => {
+    expect(parseCapabilityDeepLink(undefined)).toBeNull()
+  })
+})
