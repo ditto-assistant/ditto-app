@@ -17,7 +17,9 @@ import {
   Plug,
   Search,
   SlidersHorizontal,
+  Terminal,
   Volume2,
+  Wrench,
 } from "lucide-solid"
 import {
   Accessor,
@@ -119,6 +121,16 @@ const TOOL_META: Record<
     icon: Briefcase,
     activeLabel: "Working on artifacts...",
     doneLabel: "Updated artifacts",
+  },
+  run_code: {
+    icon: Terminal,
+    activeLabel: "Running code...",
+    doneLabel: "Ran code",
+  },
+  search_tools: {
+    icon: Wrench,
+    activeLabel: "Finding tools...",
+    doneLabel: "Found tools",
   },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
@@ -489,6 +501,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     return part.toolCall.args
   }
 
+  // For run_code, pull the JS source out of the `{ code: "..." }` arguments so we
+  // can render it as a formatted code block instead of raw JSON. Returns null
+  // while the arguments are still streaming (partial/invalid JSON), so the caller
+  // falls back to the raw args view until the snippet is complete.
+  const getRunCodeSource = (part: ContentV2): string | null => {
+    if (part.toolCall?.name !== "run_code") return null
+    try {
+      const parsed = JSON.parse(getToolCallArgsText(part))
+      if (parsed && typeof parsed.code === "string") return parsed.code
+    } catch {
+      // arguments still streaming — not valid JSON yet
+    }
+    return null
+  }
+
   const getToolCallLabel = (part: ContentV2) => {
     if (!part.toolCall) return ""
     const { name, args } = part.toolCall
@@ -663,11 +690,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </div>
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
-                <div class="text-xs text-muted-foreground">
-                  <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {getToolCallArgsText(part)}
-                  </pre>
-                </div>
+                <Show
+                  when={getRunCodeSource(part)}
+                  fallback={
+                    <div class="text-xs text-muted-foreground">
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono">
+                        {getToolCallArgsText(part)}
+                      </pre>
+                    </div>
+                  }
+                >
+                  {(code) => (
+                    <div class="space-y-1">
+                      <div class="text-xs font-medium text-muted-foreground">
+                        Code
+                      </div>
+                      <MarkdownRenderer>
+                        {"```js\n" + code() + "\n```"}
+                      </MarkdownRenderer>
+                    </div>
+                  )}
+                </Show>
               </CollapsibleContent>
             </div>
           </Collapsible>
@@ -1335,6 +1378,83 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       )}
                     </For>
                   </div>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
+          )
+        }
+
+        // run_code result: distinguish the produced Output (return value) from
+        // the Console log, and surface errors — rather than dumping the raw
+        // {return, console, ...} envelope.
+        if (originToolName === "run_code" && !isStringFallback) {
+          const ret = parsedOutput?.return
+          const hasReturn = ret !== undefined && ret !== null
+          const retText =
+            typeof ret === "string" ? ret : JSON.stringify(ret, null, 2)
+          const consoleText =
+            typeof parsedOutput?.console === "string"
+              ? parsedOutput.console
+              : ""
+          const runErr =
+            typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+          const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
+          return (
+            <Collapsible
+              open={getRunOpen()}
+              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
+            >
+              <div class="bg-muted/30 rounded-md border border-border">
+                <CollapsibleTrigger asChild>
+                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                    <Terminal size={16} class="text-muted-foreground" />
+                    <div class="flex-1">
+                      <span class="text-sm font-medium text-muted-foreground">
+                        Output
+                      </span>
+                    </div>
+                    <Show
+                      when={getRunOpen()}
+                      fallback={
+                        <ChevronRight size={16} class="text-muted-foreground" />
+                      }
+                    >
+                      <ChevronDown size={16} class="text-muted-foreground" />
+                    </Show>
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent class="px-3 pb-3 space-y-2">
+                  <Show when={runErr}>
+                    <div class="text-xs text-destructive">
+                      <span class="font-medium">Error: </span>
+                      {runErr}
+                    </div>
+                  </Show>
+                  <Show when={hasReturn}>
+                    <div class="space-y-1">
+                      <div class="text-xs font-medium text-muted-foreground">
+                        Result
+                      </div>
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                        {retText}
+                      </pre>
+                    </div>
+                  </Show>
+                  <Show when={consoleText}>
+                    <div class="space-y-1">
+                      <div class="text-xs font-medium text-muted-foreground">
+                        Console
+                      </div>
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                        {consoleText}
+                      </pre>
+                    </div>
+                  </Show>
+                  <Show when={!hasReturn && !consoleText && !runErr}>
+                    <div class="text-xs text-muted-foreground italic">
+                      No output.
+                    </div>
+                  </Show>
                 </CollapsibleContent>
               </div>
             </Collapsible>
