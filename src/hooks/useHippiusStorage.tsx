@@ -1,7 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   deleteHippiusStorage,
+  deleteHippiusStorageObject,
+  type DeleteHippiusStorageObjectOptions,
   HippiusStorageObjectListSchema,
+  type HippiusStorageObjectRead,
   hippiusStorageObjectsUrl,
   type HippiusStorageObjectURL,
   type HippiusStorageSettingsInput,
@@ -14,6 +17,8 @@ import {
   type PatchHippiusStorageInput,
   presignHippiusStorageObject,
   putHippiusStorage,
+  readHippiusStorageObject,
+  type ReadHippiusStorageObjectOptions,
   testHippiusStorage,
 } from "@/api/hippiusStorage"
 import { useAuth } from "@/hooks/useAuth"
@@ -104,6 +109,23 @@ export function useDeleteHippiusStorage() {
   }))
 }
 
+export function useDeleteHippiusStorageObject() {
+  const queryClient = useQueryClient()
+
+  return useMutation<void, Error, DeleteHippiusStorageObjectOptions>(() => ({
+    mutationFn: async (input) => {
+      const result = await deleteHippiusStorageObject(input)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY],
+      })
+    },
+  }))
+}
+
 export function useTestHippiusStorage() {
   return useMutation<
     HippiusStorageTestResponse,
@@ -151,6 +173,20 @@ export function usePresignHippiusStorageObject() {
       const key = typeof input === "string" ? input : input.key
       const bucketID = typeof input === "string" ? undefined : input.bucketID
       const result = await presignHippiusStorageObject(key, bucketID)
+      if (result.err) throw result.err
+      return result.ok
+    },
+  }))
+}
+
+export function useReadHippiusStorageObject() {
+  return useMutation<
+    HippiusStorageObjectRead,
+    Error,
+    ReadHippiusStorageObjectOptions
+  >(() => ({
+    mutationFn: async (input) => {
+      const result = await readHippiusStorageObject(input)
       if (result.err) throw result.err
       return result.ok
     },

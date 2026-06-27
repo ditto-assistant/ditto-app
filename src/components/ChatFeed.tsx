@@ -27,6 +27,7 @@ import {
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
+import type { HippiusStorageBucket } from "@/api/hippiusStorage"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
@@ -62,6 +63,7 @@ import {
 } from "@/hooks/useConversationHistory"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
+import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import {
   expandFrozenMessage,
   messageHeightFreezes,
@@ -93,6 +95,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import {
@@ -106,6 +109,9 @@ import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
+
+const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
+  bucket.name?.trim() || bucket.bucket || "Hippius bucket"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -537,10 +543,22 @@ const FilesSurface: Component<{
   const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
   const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
     createSignal(false)
+  const [selectedHippiusBucketID, setSelectedHippiusBucketID] = createSignal<
+    string | null
+  >(null)
   const [mobileFilesTab, setMobileFilesTab] = createSignal<
     "files" | "agent-tasks"
   >("files")
   const { count: runningJobCount } = useRunningJobCount()
+  const hippiusStatusQuery = useHippiusStorage()
+  const hippiusBuckets = createMemo(
+    () => hippiusStatusQuery.data?.buckets ?? []
+  )
+  const selectedHippiusBucket = createMemo(() => {
+    const selectedID = selectedHippiusBucketID()
+    if (!selectedID) return null
+    return hippiusBuckets().find((bucket) => bucket.id === selectedID) ?? null
+  })
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
   const sourceFilterLabel = () =>
     fileSourceFilterOptions.find((option) => option.id === sourceFilter())
@@ -565,6 +583,34 @@ const FilesSurface: Component<{
       "Agent"
     )
   }
+  const selectedWorkspaceName = () => {
+    const bucket = selectedHippiusBucket()
+    if (bucket) return hippiusBucketLabel(bucket)
+    return workspaceName(filesSurfaceWorkspaceId())
+  }
+  const switchFilesWorkspace = (threadId: string | null) => {
+    setSelectedHippiusBucketID(null)
+    setFilesSurfaceWorkspaceId(threadId)
+  }
+  const switchHippiusBucket = (bucketID: string) => {
+    setSelectedHippiusBucketID(bucketID)
+    setFilesSurfaceWorkspaceId(null)
+  }
+
+  createEffect(() => {
+    const selectedID = selectedHippiusBucketID()
+    if (!selectedID) return
+    if (hippiusBuckets().some((bucket) => bucket.id === selectedID)) return
+    setSelectedHippiusBucketID(null)
+  })
+
+  createEffect(
+    on(filesSurfaceWorkspaceId, (workspaceId) => {
+      if (workspaceId !== null && selectedHippiusBucketID()) {
+        setSelectedHippiusBucketID(null)
+      }
+    })
+  )
 
   return (
     <section
@@ -606,19 +652,22 @@ const FilesSurface: Component<{
             </Show>
           </button>
           <Show when={mobileFilesTab() === "files"}>
-            <button
-              type="button"
-              class={cn(
-                "ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
-                sourceFilter() !== "all" && "border-primary/50 text-foreground"
-              )}
-              aria-label={`Filter files by source: ${sourceFilterLabel()}`}
-              aria-pressed={sourceFilter() !== "all"}
-              title="Filter files by source"
-              onClick={() => setSourceFilterDialogOpen(true)}
-            >
-              <ListFilter class="h-3.5 w-3.5" />
-            </button>
+            <Show when={!selectedHippiusBucket()}>
+              <button
+                type="button"
+                class={cn(
+                  "ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+                  sourceFilter() !== "all" &&
+                    "border-primary/50 text-foreground"
+                )}
+                aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+                aria-pressed={sourceFilter() !== "all"}
+                title="Filter files by source"
+                onClick={() => setSourceFilterDialogOpen(true)}
+              >
+                <ListFilter class="h-3.5 w-3.5" />
+              </button>
+            </Show>
             <DropdownMenu>
               <DropdownMenuTrigger
                 class={cn(
@@ -629,21 +678,20 @@ const FilesSurface: Component<{
                 aria-label="Select file workspace"
               >
                 <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span class="truncate">
-                  {workspaceName(filesSurfaceWorkspaceId())}
-                </span>
+                <span class="truncate">{selectedWorkspaceName()}</span>
                 <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent class="w-60">
                 <DropdownMenuItem
-                  onClick={() => setFilesSurfaceWorkspaceId(null)}
+                  onClick={() => switchFilesWorkspace(null)}
                   class="flex cursor-pointer items-center justify-between gap-2"
                 >
                   <span class="min-w-0 truncate">All conversations</span>
                   <Check
                     class={cn(
                       "h-4 w-4 shrink-0 text-primary",
-                      filesSurfaceWorkspaceId() === null
+                      filesSurfaceWorkspaceId() === null &&
+                        !selectedHippiusBucket()
                         ? "opacity-100"
                         : "opacity-0"
                     )}
@@ -652,7 +700,7 @@ const FilesSurface: Component<{
                 <For each={props.sessions}>
                   {(session) => (
                     <DropdownMenuItem
-                      onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                      onClick={() => switchFilesWorkspace(session.id)}
                       class="flex cursor-pointer items-center justify-between gap-2"
                     >
                       <span class="min-w-0 truncate">
@@ -669,6 +717,45 @@ const FilesSurface: Component<{
                     </DropdownMenuItem>
                   )}
                 </For>
+                <Show when={hippiusBuckets().length > 0}>
+                  <DropdownMenuSeparator />
+                  <div class="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+                    Hippius buckets
+                  </div>
+                  <For each={hippiusBuckets()}>
+                    {(bucket) => (
+                      <DropdownMenuItem
+                        onClick={() => switchHippiusBucket(bucket.id)}
+                        class="flex cursor-pointer items-center justify-between gap-2"
+                        title={bucket.bucket}
+                      >
+                        <span class="min-w-0 flex-1 truncate">
+                          {hippiusBucketLabel(bucket)}
+                        </span>
+                        <span class="flex shrink-0 items-center gap-1">
+                          <Show when={bucket.default}>
+                            <span class="rounded border border-primary/30 px-1.5 py-0.5 text-[10px] text-primary">
+                              Default
+                            </span>
+                          </Show>
+                          <Show when={!bucket.enabled}>
+                            <span class="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                              Off
+                            </span>
+                          </Show>
+                          <Check
+                            class={cn(
+                              "h-4 w-4 shrink-0 text-primary",
+                              selectedHippiusBucketID() === bucket.id
+                                ? "opacity-100"
+                                : "opacity-0"
+                            )}
+                          />
+                        </span>
+                      </DropdownMenuItem>
+                    )}
+                  </For>
+                </Show>
               </DropdownMenuContent>
             </DropdownMenu>
           </Show>
@@ -687,11 +774,12 @@ const FilesSurface: Component<{
             context="modal"
             variant="workspace"
             agentId={filesSurfaceWorkspaceId()}
-            threadTitle={workspaceName(filesSurfaceWorkspaceId())}
+            threadTitle={selectedWorkspaceName()}
             searchQuery={searchQuery()}
             onSearchQueryChange={setSearchQuery}
             sourceFilter={sourceFilter()}
             onSourceFilterChange={setSourceFilter}
+            hippiusBucket={selectedHippiusBucket()}
             hideBrowserTitle
             browserPaneWidth="w-[420px]"
           />

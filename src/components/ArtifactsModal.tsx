@@ -70,6 +70,11 @@ import {
   listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
+import type {
+  HippiusStorageBucket,
+  HippiusStorageObject,
+  HippiusStorageObjectRead,
+} from "@/api/hippiusStorage"
 import {
   deleteAgentApp,
   deleteAgentSnapshot,
@@ -131,6 +136,13 @@ import {
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
+import {
+  useDeleteHippiusStorageObject,
+  useHippiusStorage,
+  useHippiusStorageObjects,
+  usePresignHippiusStorageObject,
+  useReadHippiusStorageObject,
+} from "@/hooks/useHippiusStorage"
 import {
   clearArtifactViewerRequest,
   requestArtifactWorkspaceMode,
@@ -358,6 +370,9 @@ const timestampValue = (value: string | Date) => {
   const timestamp = date.getTime()
   return Number.isNaN(timestamp) ? 0 : timestamp
 }
+
+const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
+  bucket.name?.trim() || bucket.bucket || "Hippius bucket"
 
 const scheduleIdleTask = (callback: () => void) => {
   if (typeof window === "undefined") return () => {}
@@ -2723,6 +2738,806 @@ const ArtifactFloatingAssistant: Component<{
   </div>
 )
 
+type HippiusBucketPreviewKind =
+  | "folder"
+  | "image"
+  | "pdf"
+  | "audio"
+  | "html"
+  | "text"
+  | "file"
+
+const hippiusTextFileExtensions = new Set([
+  ".bash",
+  ".c",
+  ".cpp",
+  ".cs",
+  ".css",
+  ".csv",
+  ".env",
+  ".go",
+  ".h",
+  ".hpp",
+  ".ini",
+  ".java",
+  ".js",
+  ".json",
+  ".jsonl",
+  ".jsx",
+  ".kt",
+  ".log",
+  ".md",
+  ".markdown",
+  ".php",
+  ".py",
+  ".rb",
+  ".rs",
+  ".sh",
+  ".sql",
+  ".swift",
+  ".toml",
+  ".ts",
+  ".tsx",
+  ".tsv",
+  ".txt",
+  ".xml",
+  ".yaml",
+  ".yml",
+  ".zsh",
+])
+
+const hippiusObjectPath = (item: HippiusStorageObject) =>
+  item.kind === "folder" ? item.prefix : item.key
+
+const hippiusObjectExtension = (item: HippiusStorageObject) => {
+  const value = hippiusObjectPath(item).toLowerCase()
+  const lastSlash = value.lastIndexOf("/")
+  const filename = lastSlash >= 0 ? value.slice(lastSlash + 1) : value
+  const lastDot = filename.lastIndexOf(".")
+  return lastDot > 0 ? filename.slice(lastDot) : ""
+}
+
+const hippiusObjectPreviewKind = (
+  item: HippiusStorageObject
+): HippiusBucketPreviewKind => {
+  if (item.kind === "folder") return "folder"
+  const ext = hippiusObjectExtension(item)
+  switch (ext) {
+    case ".apng":
+    case ".avif":
+    case ".gif":
+    case ".jpg":
+    case ".jpeg":
+    case ".png":
+    case ".svg":
+    case ".webp":
+      return "image"
+    case ".pdf":
+      return "pdf"
+    case ".aac":
+    case ".flac":
+    case ".m4a":
+    case ".mp3":
+    case ".oga":
+    case ".ogg":
+    case ".wav":
+    case ".webm":
+      return "audio"
+    case ".htm":
+    case ".html":
+      return "html"
+    default:
+      return hippiusTextFileExtensions.has(ext) ? "text" : "file"
+  }
+}
+
+const hippiusObjectArtifactID = (
+  bucket: HippiusStorageBucket,
+  item: HippiusStorageObject
+) => `hippius:${bucket.id}:${item.key}`
+
+const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
+  item.lastModified instanceof Date &&
+  !Number.isNaN(item.lastModified.getTime())
+    ? item.lastModified.toISOString()
+    : ""
+
+const hippiusObjectFileType = (item: HippiusStorageObject) => {
+  const ext = hippiusObjectExtension(item).replace(/^\./, "").toLowerCase()
+  switch (hippiusObjectPreviewKind(item)) {
+    case "html":
+      return "html"
+    case "pdf":
+      return "pdf"
+    case "audio":
+      return ext || "audio"
+    case "image":
+      return ext || "image"
+    case "text":
+      return "markdown"
+    case "file":
+      return ext || "file"
+    case "folder":
+      return "folder"
+  }
+}
+
+const hippiusObjectContentType = (
+  item: HippiusStorageObject,
+  read?: HippiusStorageObjectRead | null
+) => {
+  if (read?.contentType) return read.contentType
+  const ext = hippiusObjectExtension(item)
+  switch (ext) {
+    case ".html":
+    case ".htm":
+      return "text/html"
+    case ".md":
+    case ".markdown":
+      return "text/markdown"
+    case ".pdf":
+      return "application/pdf"
+    case ".json":
+    case ".jsonl":
+      return "application/json"
+    case ".svg":
+      return "image/svg+xml"
+    case ".png":
+      return "image/png"
+    case ".jpg":
+    case ".jpeg":
+      return "image/jpeg"
+    case ".gif":
+      return "image/gif"
+    case ".webp":
+      return "image/webp"
+    case ".mp3":
+      return "audio/mpeg"
+    case ".wav":
+      return "audio/wav"
+    case ".ogg":
+    case ".oga":
+      return "audio/ogg"
+    case ".m4a":
+      return "audio/mp4"
+    default:
+      return hippiusObjectPreviewKind(item) === "text"
+        ? "text/plain"
+        : "application/octet-stream"
+  }
+}
+
+const hippiusObjectArtifactType = (item: HippiusStorageObject) => {
+  switch (hippiusObjectPreviewKind(item)) {
+    case "html":
+      return "html"
+    case "text":
+      return "markdown"
+    default:
+      return "attachment"
+  }
+}
+
+const hippiusObjectNeedsContent = (item: HippiusStorageObject) =>
+  hippiusObjectPreviewKind(item) === "text" ||
+  hippiusObjectPreviewKind(item) === "html"
+
+const hippiusObjectToArtifact = (
+  bucket: HippiusStorageBucket,
+  item: HippiusStorageObject,
+  options: {
+    downloadURL?: string
+    content?: string
+    read?: HippiusStorageObjectRead | null
+  } = {}
+): AgentArtifact => {
+  const updatedAt = hippiusObjectUpdatedAt(item)
+  const content = options.content ?? options.read?.content ?? ""
+  const totalLines =
+    options.read?.totalLines ??
+    (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0)
+  return {
+    id: hippiusObjectArtifactID(bucket, item),
+    userId: "",
+    agentId: `hippius:${bucket.id}`,
+    path: item.key,
+    title: item.name || titleFromPath(item.key),
+    artifactType: hippiusObjectArtifactType(item),
+    fileType: hippiusObjectFileType(item),
+    contentType: hippiusObjectContentType(item, options.read),
+    content,
+    downloadURL: options.downloadURL ?? options.read?.downloadURL ?? "",
+    fileURL: options.downloadURL ?? options.read?.downloadURL ?? "",
+    previewURL:
+      hippiusObjectPreviewKind(item) === "image"
+        ? (options.downloadURL ?? options.read?.downloadURL ?? "")
+        : "",
+    storageKey: item.key,
+    fileID: "",
+    originalFilename: item.name,
+    sourcePairID: "",
+    sourceUserContentID: null,
+    messageRole: "",
+    contentIndex: null,
+    metadata: {
+      source: "hippius",
+      external: true,
+      hippiusBucketID: bucket.id,
+      hippiusBucket: bucket.bucket,
+      hippiusBucketName: hippiusBucketLabel(bucket),
+      hippiusObjectKey: item.key,
+      hippiusObjectETag: item.etag,
+    },
+    revision: 0,
+    editable: false,
+    sizeBytes: options.read?.totalBytes ?? item.size,
+    totalLines,
+    createdAt: updatedAt,
+    updatedAt,
+  }
+}
+
+const HippiusBucketObjectRow: Component<{
+  item: HippiusStorageObject
+  onOpenFolder: (prefix: string) => void
+}> = (props) => {
+  const objectPath = () => hippiusObjectPath(props.item)
+
+  return (
+    <button
+      type="button"
+      class="group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+      onClick={() => props.onOpenFolder(props.item.prefix)}
+      title={objectPath()}
+    >
+      <span class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left">
+        <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+        <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+        <span class="min-w-0 flex-1 truncate">{props.item.name}</span>
+      </span>
+    </button>
+  )
+}
+
+const HippiusBucketArtifactViewer: Component<{
+  bucket: HippiusStorageBucket
+  artifact: AgentArtifact | null
+  content: string
+  loading: boolean
+  error: Error | null
+  deleting: boolean
+  confirmDelete: boolean
+  onOpen: () => void
+  onDelete: () => void
+  onCancelDelete: () => void
+  onRetry: () => void
+}> = (props) => (
+  <section class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+    <Show
+      keyed
+      when={props.artifact}
+      fallback={
+        <div class="flex h-full flex-col items-center justify-start gap-3 p-10 pt-32 text-center">
+          <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
+            <SplitSquareHorizontal class="h-7 w-7" />
+          </div>
+          <p class="text-sm font-semibold">Pick a file to preview</p>
+          <p class="max-w-xs text-xs leading-5 text-muted-foreground">
+            Select a file from {hippiusBucketLabel(props.bucket)}.
+          </p>
+        </div>
+      }
+    >
+      {(artifact) => {
+        const ArtifactIcon = getArtifactIcon(artifact)
+        return (
+          <>
+            <div class="flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4">
+              <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
+                <ArtifactIcon class="hidden h-4 w-4 text-primary md:block" />
+                <div class="hidden min-w-0 flex-1 md:block">
+                  <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5 text-foreground">
+                    {artifact.title || artifact.path}
+                  </h3>
+                  <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
+                    {artifact.path}
+                  </p>
+                </div>
+                <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
+                  {getArtifactKindLabel(artifact)}
+                </span>
+              </div>
+              <Show when={getArtifactOpenURL(artifact)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
+                  onClick={props.onOpen}
+                  aria-label="Open"
+                >
+                  <ExternalLink class="h-4 w-4 text-primary" />
+                  <span class="hidden md:inline">Open</span>
+                </Button>
+              </Show>
+              <ArtifactHeaderAction
+                label={props.confirmDelete ? "Confirm delete" : "Delete file"}
+                variant={props.confirmDelete ? "destructive" : "ghost"}
+                onClick={props.onDelete}
+                disabled={props.deleting}
+              >
+                <Show
+                  when={props.deleting}
+                  fallback={
+                    <Trash2
+                      class={cn(
+                        "h-4 w-4",
+                        !props.confirmDelete && "text-destructive"
+                      )}
+                    />
+                  }
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+              </ArtifactHeaderAction>
+              <Show when={props.confirmDelete && !props.deleting}>
+                <ArtifactHeaderAction
+                  label="Cancel delete"
+                  onClick={props.onCancelDelete}
+                >
+                  <X class="h-4 w-4" />
+                </ArtifactHeaderAction>
+              </Show>
+              <Show when={props.loading}>
+                <span class="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground">
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </span>
+              </Show>
+            </div>
+            <div class="min-h-0 flex-1 overflow-hidden">
+              <Switch>
+                <Match when={props.error}>
+                  <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+                    <AlertCircle class="h-8 w-8 text-destructive" />
+                    <div>
+                      <p class="text-sm font-medium">Content did not load</p>
+                      <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+                        Ditto could not read this Hippius bucket file.
+                      </p>
+                    </div>
+                    <Button size="sm" variant="outline" onClick={props.onRetry}>
+                      <RefreshCw class="h-4 w-4" />
+                      Try again
+                    </Button>
+                  </div>
+                </Match>
+                <Match
+                  when={
+                    props.loading &&
+                    (!getArtifactOpenURL(artifact) ||
+                      isHtmlArtifact(artifact) ||
+                      (canReadArtifactContent(artifact, props.content) &&
+                        !props.content))
+                  }
+                >
+                  <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+                    <Loader2 class="h-5 w-5 animate-spin" />
+                    Loading artifact content
+                  </div>
+                </Match>
+                <Match when={true}>
+                  <ArtifactBody
+                    artifact={artifact}
+                    readLoading={props.loading}
+                    readError={props.error}
+                    viewMode="preview"
+                    content={props.content}
+                    attachment={undefined}
+                    setContent={() => {}}
+                    onSave={() => {}}
+                    editorRestoreToken={0}
+                    imageHydrationToken={0}
+                    editorFocusToken={0}
+                    canEdit={false}
+                    twoPane
+                    readerMode={false}
+                  />
+                </Match>
+              </Switch>
+            </div>
+          </>
+        )
+      }}
+    </Show>
+  </section>
+)
+
+const HippiusBucketWorkspace: Component<{
+  bucket: HippiusStorageBucket
+  searchQuery: string
+  onSearchQueryChange: (value: string) => void
+  hideSearchInput?: boolean
+  browserPaneWidth?: string
+}> = (props) => {
+  const [bucketPrefix, setBucketPrefix] = createSignal("")
+  const [selectedObjectKey, setSelectedObjectKey] = createSignal("")
+  const [selectedObjectURL, setSelectedObjectURL] = createSignal("")
+  const [selectedObjectContent, setSelectedObjectContent] = createSignal("")
+  const [selectedObjectRead, setSelectedObjectRead] =
+    createSignal<HippiusStorageObjectRead | null>(null)
+  const [selectedObjectLoading, setSelectedObjectLoading] = createSignal(false)
+  const [selectedObjectError, setSelectedObjectError] =
+    createSignal<Error | null>(null)
+  const [confirmDeleteObjectKey, setConfirmDeleteObjectKey] = createSignal("")
+  const presignObjectMutation = usePresignHippiusStorageObject()
+  const readObjectMutation = useReadHippiusStorageObject()
+  const deleteObjectMutation = useDeleteHippiusStorageObject()
+  const bucketBrowserEnabled = () => !!props.bucket.enabled
+  const bucketObjectsQuery = useHippiusStorageObjects(
+    bucketPrefix,
+    () => props.bucket.id,
+    bucketBrowserEnabled
+  )
+  const bucketBreadcrumbs = createMemo(() => {
+    const normalized = bucketPrefix().replace(/\/+$/, "")
+    if (!normalized) return []
+    const parts = normalized.split("/").filter(Boolean)
+    return parts.map((name, index) => ({
+      name,
+      prefix: `${parts.slice(0, index + 1).join("/")}/`,
+    }))
+  })
+  const visibleObjects = createMemo(() => {
+    const query = props.searchQuery.trim().toLowerCase()
+    const items = bucketObjectsQuery.data?.items ?? []
+    if (!query) return items
+    return items.filter((item) => {
+      const path = item.kind === "folder" ? item.prefix : item.key
+      return (
+        item.name.toLowerCase().includes(query) ||
+        path.toLowerCase().includes(query)
+      )
+    })
+  })
+  const selectedObject = createMemo(() => {
+    const key = selectedObjectKey()
+    if (!key) return null
+    return (
+      (bucketObjectsQuery.data?.items ?? []).find(
+        (item) => item.kind === "file" && item.key === key
+      ) ?? null
+    )
+  })
+  const selectedArtifact = createMemo(() => {
+    const item = selectedObject()
+    if (!item) return null
+    return hippiusObjectToArtifact(props.bucket, item, {
+      downloadURL: selectedObjectURL(),
+      content: selectedObjectContent(),
+      read: selectedObjectRead(),
+    })
+  })
+
+  let loadSequence = 0
+  const resetSelectedObject = () => {
+    loadSequence += 1
+    setSelectedObjectKey("")
+    setSelectedObjectURL("")
+    setSelectedObjectContent("")
+    setSelectedObjectRead(null)
+    setSelectedObjectLoading(false)
+    setSelectedObjectError(null)
+    setConfirmDeleteObjectKey("")
+  }
+  const navigateToPrefix = (prefix: string) => {
+    setBucketPrefix(prefix)
+    resetSelectedObject()
+  }
+
+  const loadSelectedObject = async (item = selectedObject()) => {
+    if (!item?.key) return ""
+    const requestID = ++loadSequence
+    setSelectedObjectLoading(true)
+    setSelectedObjectError(null)
+    try {
+      const result = hippiusObjectNeedsContent(item)
+        ? await readObjectMutation.mutateAsync({
+            key: item.key,
+            bucketID: props.bucket.id,
+          })
+        : await presignObjectMutation.mutateAsync({
+            key: item.key,
+            bucketID: props.bucket.id,
+          })
+      if (requestID === loadSequence) {
+        setSelectedObjectURL(result.downloadURL)
+        if ("content" in result) {
+          setSelectedObjectContent(result.content)
+          setSelectedObjectRead(result)
+        } else {
+          setSelectedObjectContent("")
+          setSelectedObjectRead(null)
+        }
+      }
+      return result.downloadURL
+    } catch (error) {
+      const nextError =
+        error instanceof Error ? error : new Error("Failed to load file")
+      if (requestID === loadSequence) {
+        setSelectedObjectError(nextError)
+        setSelectedObjectURL("")
+        setSelectedObjectContent("")
+        setSelectedObjectRead(null)
+      }
+      console.error("Failed to preview Hippius file:", nextError)
+      return ""
+    } finally {
+      if (requestID === loadSequence) {
+        setSelectedObjectLoading(false)
+      }
+    }
+  }
+
+  const selectBucketObject = (item: HippiusStorageObject) => {
+    if (item.kind === "folder") {
+      navigateToPrefix(item.prefix)
+      return
+    }
+    if (!item.key) return
+    setConfirmDeleteObjectKey("")
+    if (item.key !== selectedObjectKey()) {
+      setSelectedObjectKey(item.key)
+      setSelectedObjectURL("")
+      setSelectedObjectContent("")
+      setSelectedObjectRead(null)
+      setSelectedObjectError(null)
+    }
+    void loadSelectedObject(item)
+  }
+
+  const openSelectedObject = async () => {
+    const item = selectedObject()
+    if (!item?.key) return
+    const downloadURL = selectedObjectURL() || (await loadSelectedObject(item))
+    if (!downloadURL) {
+      toast.error("Failed to open Hippius file")
+      return
+    }
+    window.open(downloadURL, "_blank", "noopener,noreferrer")
+    track("artifacts", { action: "open_hippius_file" })
+  }
+
+  const deleteSelectedObject = async () => {
+    const item = selectedObject()
+    if (!item?.key || deleteObjectMutation.isPending) return
+    if (confirmDeleteObjectKey() !== item.key) {
+      setConfirmDeleteObjectKey(item.key)
+      return
+    }
+    try {
+      await deleteObjectMutation.mutateAsync({
+        key: item.key,
+        bucketID: props.bucket.id,
+      })
+      toast.success("Deleted file from Hippius bucket")
+      track("artifacts", { action: "delete_hippius_file" })
+      resetSelectedObject()
+      await bucketObjectsQuery.refetch()
+    } catch (error) {
+      console.error("Failed to delete Hippius file:", error)
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  let lastBucketID = ""
+  createEffect(() => {
+    const nextBucketID = props.bucket.id
+    if (nextBucketID === lastBucketID) return
+    lastBucketID = nextBucketID
+    navigateToPrefix("")
+  })
+
+  createEffect(() => {
+    if (!bucketBrowserEnabled() || bucketObjectsQuery.isLoading) return
+    const items = visibleObjects()
+    const selectedKey = selectedObjectKey()
+    if (
+      selectedKey &&
+      items.some((item) => item.kind === "file" && item.key === selectedKey)
+    ) {
+      return
+    }
+    const firstFile = items.find((item) => item.kind === "file" && item.key)
+    if (firstFile) {
+      selectBucketObject(firstFile)
+      return
+    }
+    if (selectedKey) {
+      resetSelectedObject()
+    }
+  })
+
+  return (
+    <section class="flex h-full min-h-0 overflow-hidden bg-background">
+      <aside
+        class={cn(
+          "flex min-h-0 flex-none shrink-0 flex-col overflow-hidden border-r border-border",
+          props.browserPaneWidth ?? "w-[420px]"
+        )}
+      >
+        <div class="shrink-0 border-b border-border px-3 py-2.5">
+          <div class="mb-2 flex w-full min-w-0 items-center gap-2">
+            <Show when={!props.hideSearchInput}>
+              <div class="relative min-w-0 flex-1">
+                <Search class="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-primary" />
+                <Input
+                  value={props.searchQuery}
+                  onInput={(event) =>
+                    props.onSearchQueryChange(event.currentTarget.value)
+                  }
+                  aria-label="Search Hippius files"
+                  placeholder="Search bucket files..."
+                  class={cn(
+                    "h-9 w-full rounded-lg pl-10 pr-3 text-sm font-medium text-foreground",
+                    "border border-border bg-muted shadow-inner",
+                    "placeholder:text-muted-foreground/70",
+                    "transition-all focus:border-construction-gold focus:outline-none focus:ring-0"
+                  )}
+                />
+              </div>
+            </Show>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              class="h-9 shrink-0"
+              onClick={() => {
+                bucketObjectsQuery.refetch()
+                if (selectedObjectKey()) void loadSelectedObject()
+              }}
+              disabled={
+                !bucketBrowserEnabled() || bucketObjectsQuery.isFetching
+              }
+            >
+              <Show
+                when={!bucketObjectsQuery.isFetching}
+                fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+              >
+                <RefreshCw class="h-4 w-4" />
+              </Show>
+              Refresh
+            </Button>
+          </div>
+          <div class="flex min-w-0 flex-wrap items-center gap-1 text-sm">
+            <button
+              type="button"
+              class="max-w-[240px] truncate rounded-md px-1.5 py-1 font-mono text-xs font-medium text-foreground hover:bg-muted"
+              onClick={() => navigateToPrefix("")}
+              title={props.bucket.bucket}
+            >
+              {hippiusBucketLabel(props.bucket)}
+            </button>
+            <For each={bucketBreadcrumbs()}>
+              {(crumb) => (
+                <>
+                  <ChevronRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                  <button
+                    type="button"
+                    class="max-w-[180px] truncate rounded-md px-1.5 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                    onClick={() => navigateToPrefix(crumb.prefix)}
+                    title={crumb.prefix}
+                  >
+                    {crumb.name}
+                  </button>
+                </>
+              )}
+            </For>
+          </div>
+        </div>
+
+        <div class="min-h-0 flex-1 overflow-auto p-2">
+          <Switch>
+            <Match when={!props.bucket.enabled}>
+              <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                <Folder class="h-10 w-10 text-muted-foreground/50" />
+                <p class="mt-3 text-sm font-medium">Bucket disabled</p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Enable this Hippius bucket in Settings to browse its files.
+                </p>
+              </div>
+            </Match>
+            <Match when={bucketObjectsQuery.isLoading}>
+              <ArtifactListSkeleton />
+            </Match>
+            <Match when={bucketObjectsQuery.isError}>
+              <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                <AlertCircle class="h-10 w-10 text-destructive" />
+                <p class="mt-3 text-sm font-medium">
+                  Bucket files did not load
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="mt-4"
+                  onClick={() => bucketObjectsQuery.refetch()}
+                >
+                  Try again
+                </Button>
+              </div>
+            </Match>
+            <Match when={visibleObjects().length === 0}>
+              <div class="flex h-full flex-col items-center justify-center px-6 text-center">
+                <FolderOpen class="h-10 w-10 text-muted-foreground/50" />
+                <p class="mt-3 text-sm font-medium">
+                  {props.searchQuery.trim()
+                    ? "No bucket files found"
+                    : "This folder is empty"}
+                </p>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  {props.searchQuery.trim()
+                    ? "Try another name or path."
+                    : "Files uploaded to this bucket will appear here."}
+                </p>
+              </div>
+            </Match>
+            <Match when={true}>
+              <div class="space-y-1">
+                <For each={visibleObjects()}>
+                  {(item) => (
+                    <Show
+                      when={item.kind === "folder"}
+                      fallback={
+                        <SavedItemListItem
+                          item={{
+                            id: hippiusObjectArtifactID(props.bucket, item),
+                            artifact: hippiusObjectToArtifact(
+                              props.bucket,
+                              item
+                            ),
+                            timestamp: timestampValue(item.lastModified ?? ""),
+                          }}
+                          selected={item.key === selectedObjectKey()}
+                          onSelect={() => selectBucketObject(item)}
+                        />
+                      }
+                    >
+                      <HippiusBucketObjectRow
+                        item={item}
+                        onOpenFolder={navigateToPrefix}
+                      />
+                    </Show>
+                  )}
+                </For>
+              </div>
+              <Show when={bucketObjectsQuery.data?.isTruncated}>
+                <div class="border-t border-border px-2 py-3 text-xs text-muted-foreground">
+                  Showing the first 500 items in this folder.
+                </div>
+              </Show>
+            </Match>
+          </Switch>
+        </div>
+      </aside>
+
+      <div class="min-w-0 flex-1">
+        <HippiusBucketArtifactViewer
+          bucket={props.bucket}
+          artifact={selectedArtifact()}
+          content={selectedObjectContent()}
+          loading={selectedObjectLoading()}
+          error={selectedObjectError()}
+          deleting={deleteObjectMutation.isPending}
+          confirmDelete={confirmDeleteObjectKey() === selectedObjectKey()}
+          onOpen={openSelectedObject}
+          onDelete={deleteSelectedObject}
+          onCancelDelete={() => setConfirmDeleteObjectKey("")}
+          onRetry={() => void loadSelectedObject()}
+        />
+      </div>
+    </section>
+  )
+}
+
 export const ArtifactsWorkspace: Component<{
   context?: "modal" | "sidebar"
   variant?: "workspace" | "reader"
@@ -2737,6 +3552,7 @@ export const ArtifactsWorkspace: Component<{
   onSourceFilterChange?: (value: ArtifactSourceFilter) => void
   hideSearchInput?: boolean
   hideBrowserTitle?: boolean
+  hippiusBucket?: HippiusStorageBucket | null
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
@@ -2757,12 +3573,19 @@ export const ArtifactsWorkspace: Component<{
     "main",
     ...sessions().map((session) => session.id),
   ])
+  const selectedHippiusBucket = createMemo(() => props.hippiusBucket ?? null)
+  const isHippiusWorkspace = () => !!selectedHippiusBucket()
 
   const [workspaceStates, setWorkspaceStates] = createSignal<
     Record<string, ArtifactWorkspaceState>
   >(readArtifactWorkspaceStates())
   const workspaceStateKey = () =>
-    artifactWorkspaceStateKey(authUser()?.uid, artifactListAgentId())
+    artifactWorkspaceStateKey(
+      authUser()?.uid,
+      selectedHippiusBucket()
+        ? `hippius:${selectedHippiusBucket()?.id ?? ""}`
+        : artifactListAgentId()
+    )
   const workspaceState = createMemo(
     () =>
       workspaceStates()[workspaceStateKey()] ?? defaultArtifactWorkspaceState()
@@ -2978,7 +3801,7 @@ export const ArtifactsWorkspace: Component<{
       // The Projects view renders from the aggregated projectsQuery below, so we
       // don't run the file-artifact infinite query for it. That's what used to
       // page through every project file (per agent) and spam /artifacts.
-      enabled: () => filter() !== "projects",
+      enabled: () => filter() !== "projects" && !isHippiusWorkspace(),
     }
   )
   const isAllConversationsList = () =>
@@ -2987,7 +3810,7 @@ export const ArtifactsWorkspace: Component<{
   // one request per agent instead of paging through hundreds of file artifacts.
   const projectsQuery = useAgentProjects(artifactListAgentId, {
     allAgentIds: allArtifactAgentIds,
-    enabled: () => filter() === "projects",
+    enabled: () => filter() === "projects" && !isHippiusWorkspace(),
   })
   const projectGroups = createMemo<ProjectGroup[]>(() => {
     if (projectsQuery.isPending) return []
@@ -3087,6 +3910,7 @@ export const ArtifactsWorkspace: Component<{
     selectedArtifactReadAgentId,
     selectedArtifactId,
     () => {
+      if (isHippiusWorkspace()) return false
       const id = selectedArtifactId()
       if (!id) return false
       const artifact = selectedArtifactFromList()
@@ -3320,6 +4144,15 @@ export const ArtifactsWorkspace: Component<{
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
 
   createEffect(() => {
+    const bucket = selectedHippiusBucket()
+    if (bucket) {
+      setFilesSurfaceSelection({
+        title: hippiusBucketLabel(bucket),
+        kind: "Hippius bucket",
+      })
+      return
+    }
+
     const artifact = selectedArtifactMountAnchor()
     const title =
       props.hideBrowserTitle &&
@@ -3347,13 +4180,13 @@ export const ArtifactsWorkspace: Component<{
   const shareQuery = useAgentArtifactShare(
     selectedArtifactAgentId,
     selectedArtifactId,
-    () => !!selectedArtifactId()
+    () => !isHippiusWorkspace() && !!selectedArtifactId()
   )
   const publishShare = usePublishAgentArtifactShare()
   const unpublishShare = useUnpublishAgentArtifactShare()
 
   const listScrollKey = () =>
-    `${artifactListAgentId()}::${filter()}::${searchQuery().trim()}`
+    `${workspaceStateKey()}::${filter()}::${searchQuery().trim()}`
 
   const currentListScrollTop = () => listScrollTops()[listScrollKey()] ?? 0
 
@@ -3967,6 +4800,8 @@ export const ArtifactsWorkspace: Component<{
   })
 
   createEffect(() => {
+    if (isHippiusWorkspace()) return
+
     const items = filteredItems()
     const selectedKey = selectedArtifactId() ?? ""
     const requestedId = selectedArtifactViewerId()
@@ -7155,114 +7990,153 @@ ${instruction}`
   )
 
   return (
-    <div
-      class={cn(
-        "flex h-full min-h-0 flex-col overflow-hidden bg-background",
-        props.hideBrowserTitle && "files-surface-artifacts-workspace"
-      )}
-    >
-      <Show
-        when={usesSinglePaneFlow()}
-        fallback={
-          <div class="flex h-full min-h-0 overflow-hidden bg-background">
-            <Show when={!isReaderMode()}>
-              <div
-                class={cn(
-                  "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
-                  browserPaneCollapsed()
-                    ? "w-0 min-w-0 opacity-0 border-r-0"
-                    : cn(
-                        props.hideBrowserTitle && "files-surface-browser-pane",
-                        props.browserPaneWidth ??
-                          (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
-                        "opacity-100 border-r"
-                      )
-                )}
-              >
-                {browserPane("h-full w-full min-w-0")}
-              </div>
-            </Show>
-            {viewerPane(
-              cn(
-                props.hideBrowserTitle &&
-                  !browserPaneCollapsed() &&
-                  "files-surface-viewer-pane",
-                !hasSelectedItem() && !isReaderMode() ? "hidden md:flex" : ""
-              )
-            )}
-          </div>
-        }
-      >
-        <div class="flex h-full min-h-0 overflow-hidden bg-background">
-          <Show
-            when={isReaderMode() || workspaceScreen() === "viewer"}
-            fallback={browserPane("flex-1")}
-          >
-            {viewerPane("flex-1")}
-          </Show>
+    <Switch>
+      <Match when={selectedHippiusBucket()}>
+        <div
+          class={cn(
+            "flex h-full min-h-0 flex-col overflow-hidden bg-background",
+            props.hideBrowserTitle && "files-surface-artifacts-workspace"
+          )}
+        >
+          <HippiusBucketWorkspace
+            bucket={selectedHippiusBucket()!}
+            searchQuery={searchQuery()}
+            onSearchQueryChange={setSearchQuery}
+            hideSearchInput={props.hideSearchInput}
+            browserPaneWidth={props.browserPaneWidth}
+          />
         </div>
-      </Show>
-      <Dialog
-        open={deleteDialogArtifact() !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteDialogArtifact(null)
-        }}
-      >
-        <DialogContent class="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>Delete file</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to delete{" "}
-              <strong>
-                {deleteDialogArtifact()?.title ||
-                  titleFromPath(
-                    deleteDialogArtifact()?.path ?? "",
-                    "this file"
-                  )}
-              </strong>
-              ? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter class="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => setDeleteDialogArtifact(null)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={deleteArtifact.isPending}
-              onClick={async () => {
-                const target = deleteDialogArtifact()
-                if (!target) return
-                try {
-                  await performDelete(target)
-                  setDeleteDialogArtifact(null)
-                } catch {
-                  // performDelete surfaces its own error toast; keep the dialog
-                  // open so the user can retry.
-                }
-              }}
-            >
-              Delete
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </div>
+      </Match>
+      <Match when={true}>
+        <div
+          class={cn(
+            "flex h-full min-h-0 flex-col overflow-hidden bg-background",
+            props.hideBrowserTitle && "files-surface-artifacts-workspace"
+          )}
+        >
+          <Show
+            when={usesSinglePaneFlow()}
+            fallback={
+              <div class="flex h-full min-h-0 overflow-hidden bg-background">
+                <Show when={!isReaderMode()}>
+                  <div
+                    class={cn(
+                      "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
+                      browserPaneCollapsed()
+                        ? "w-0 min-w-0 opacity-0 border-r-0"
+                        : cn(
+                            props.hideBrowserTitle &&
+                              "files-surface-browser-pane",
+                            props.browserPaneWidth ??
+                              (props.workspaceColumn
+                                ? "w-[560px]"
+                                : "w-[420px]"),
+                            "opacity-100 border-r"
+                          )
+                    )}
+                  >
+                    {browserPane("h-full w-full min-w-0")}
+                  </div>
+                </Show>
+                {viewerPane(
+                  cn(
+                    props.hideBrowserTitle &&
+                      !browserPaneCollapsed() &&
+                      "files-surface-viewer-pane",
+                    !hasSelectedItem() && !isReaderMode()
+                      ? "hidden md:flex"
+                      : ""
+                  )
+                )}
+              </div>
+            }
+          >
+            <div class="flex h-full min-h-0 overflow-hidden bg-background">
+              <Show
+                when={isReaderMode() || workspaceScreen() === "viewer"}
+                fallback={browserPane("flex-1")}
+              >
+                {viewerPane("flex-1")}
+              </Show>
+            </div>
+          </Show>
+          <Dialog
+            open={deleteDialogArtifact() !== null}
+            onOpenChange={(open) => {
+              if (!open) setDeleteDialogArtifact(null)
+            }}
+          >
+            <DialogContent class="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Delete file</DialogTitle>
+                <DialogDescription>
+                  Are you sure you want to delete{" "}
+                  <strong>
+                    {deleteDialogArtifact()?.title ||
+                      titleFromPath(
+                        deleteDialogArtifact()?.path ?? "",
+                        "this file"
+                      )}
+                  </strong>
+                  ? This cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter class="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setDeleteDialogArtifact(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  disabled={deleteArtifact.isPending}
+                  onClick={async () => {
+                    const target = deleteDialogArtifact()
+                    if (!target) return
+                    try {
+                      await performDelete(target)
+                      setDeleteDialogArtifact(null)
+                    } catch {
+                      // performDelete surfaces its own error toast; keep the dialog
+                      // open so the user can retry.
+                    }
+                  }}
+                >
+                  Delete
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        </div>
+      </Match>
+    </Switch>
   )
 }
 const ArtifactsModal: Component = () => {
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
+  const hippiusStatusQuery = useHippiusStorage()
   const [sourceFilter, setSourceFilter] =
     createSignal<ArtifactSourceFilter>("all")
   const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
     createSignal(false)
+  const [selectedHippiusBucketID, setSelectedHippiusBucketID] = createSignal<
+    string | null
+  >(null)
+  const hippiusBuckets = createMemo(
+    () => hippiusStatusQuery.data?.buckets ?? []
+  )
+  const selectedHippiusBucket = createMemo(() => {
+    const selectedID = selectedHippiusBucketID()
+    if (!selectedID) return null
+    return hippiusBuckets().find((bucket) => bucket.id === selectedID) ?? null
+  })
   const sourceFilterLabel = () =>
     sourceFilterOptions.find((option) => option.id === sourceFilter())?.label ??
     "All files"
   const threadTitle = () => {
+    const selectedBucket = selectedHippiusBucket()
+    if (selectedBucket) return hippiusBucketLabel(selectedBucket)
     const activeId = activeThreadId()
     if (!activeId) return "All conversations"
     return (
@@ -7271,26 +8145,42 @@ const ArtifactsModal: Component = () => {
   }
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = createSignal(false)
 
+  createEffect(() => {
+    const selectedID = selectedHippiusBucketID()
+    if (!selectedID) return
+    if (hippiusBuckets().some((bucket) => bucket.id === selectedID)) return
+    setSelectedHippiusBucketID(null)
+  })
+
   const switchWorkspace = (threadId: string | null) => {
+    setSelectedHippiusBucketID(null)
     setActiveThreadId(threadId)
     setWorkspaceMenuOpen(false)
     track("artifacts", { action: "switch_workspace" })
   }
 
+  const switchHippiusBucket = (bucketID: string) => {
+    setSelectedHippiusBucketID(bucketID)
+    setWorkspaceMenuOpen(false)
+    track("artifacts", { action: "switch_hippius_bucket" })
+  }
+
   const headerAfterTitle = (
-    <button
-      type="button"
-      class={cn(
-        "hidden h-8 items-center justify-center rounded-md border border-border bg-muted/10 px-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex",
-        sourceFilter() !== "all" && "border-primary/50 text-foreground"
-      )}
-      aria-label={`Filter files by source: ${sourceFilterLabel()}`}
-      aria-pressed={sourceFilter() !== "all"}
-      title="Filter files"
-      onClick={() => setSourceFilterDialogOpen(true)}
-    >
-      <ListFilter class="h-4 w-4" />
-    </button>
+    <Show when={!selectedHippiusBucket()}>
+      <button
+        type="button"
+        class={cn(
+          "hidden h-8 items-center justify-center rounded-md border border-border bg-muted/10 px-2 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:inline-flex",
+          sourceFilter() !== "all" && "border-primary/50 text-foreground"
+        )}
+        aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+        aria-pressed={sourceFilter() !== "all"}
+        title="Filter files"
+        onClick={() => setSourceFilterDialogOpen(true)}
+      >
+        <ListFilter class="h-4 w-4" />
+      </button>
+    </Show>
   )
 
   const headerRight = (
@@ -7316,7 +8206,9 @@ const ArtifactsModal: Component = () => {
             <Check
               class={cn(
                 "h-4 w-4",
-                activeThreadId() === null ? "opacity-100" : "opacity-0"
+                activeThreadId() === null && !selectedHippiusBucket()
+                  ? "opacity-100"
+                  : "opacity-0"
               )}
             />
             <span class="min-w-0 truncate text-sm">All conversations</span>
@@ -7331,7 +8223,7 @@ const ArtifactsModal: Component = () => {
                 <Check
                   class={cn(
                     "h-4 w-4",
-                    activeThreadId() === session.id
+                    activeThreadId() === session.id && !selectedHippiusBucket()
                       ? "opacity-100"
                       : "opacity-0"
                   )}
@@ -7342,6 +8234,44 @@ const ArtifactsModal: Component = () => {
               </button>
             )}
           </For>
+          <Show when={hippiusBuckets().length > 0}>
+            <div class="my-1 border-t border-border" />
+            <div class="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
+              Hippius buckets
+            </div>
+            <For each={hippiusBuckets()}>
+              {(bucket) => (
+                <button
+                  type="button"
+                  onClick={() => switchHippiusBucket(bucket.id)}
+                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                  title={bucket.bucket}
+                >
+                  <Check
+                    class={cn(
+                      "h-4 w-4",
+                      selectedHippiusBucketID() === bucket.id
+                        ? "opacity-100"
+                        : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0 flex-1 truncate text-sm">
+                    {hippiusBucketLabel(bucket)}
+                  </span>
+                  <Show when={bucket.default}>
+                    <span class="shrink-0 rounded border border-primary/30 px-1.5 py-0.5 text-[10px] text-primary">
+                      Default
+                    </span>
+                  </Show>
+                  <Show when={!bucket.enabled}>
+                    <span class="shrink-0 rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                      Off
+                    </span>
+                  </Show>
+                </button>
+              )}
+            </For>
+          </Show>
         </div>
       </Show>
     </div>
@@ -7368,6 +8298,7 @@ const ArtifactsModal: Component = () => {
           variant="workspace"
           sourceFilter={sourceFilter()}
           onSourceFilterChange={setSourceFilter}
+          hippiusBucket={selectedHippiusBucket()}
         />
       </Modal>
       <Dialog
@@ -8502,7 +9433,12 @@ const ArtifactBody: Component<{
           <div>
             <p class="text-sm font-medium">{props.artifact.title}</p>
             <p class="mt-1 text-xs text-muted-foreground">
-              {getArtifactKindLabel(props.artifact)} stored from this agent.
+              <Show
+                when={props.artifact.metadata?.source === "hippius"}
+                fallback={`${getArtifactKindLabel(props.artifact)} stored from this agent.`}
+              >
+                Stored in your Hippius bucket.
+              </Show>
             </p>
           </div>
           <Button

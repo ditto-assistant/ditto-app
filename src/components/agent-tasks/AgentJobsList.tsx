@@ -42,6 +42,7 @@ export function AgentJobsList() {
   const { approveJob, deleteJob, cancelJob } = useAgentJobActions()
   const { approveWorkflow, cancelWorkflow } = useAgentWorkflowActions()
   const { showConfirmationDialog } = useConfirmationDialog()
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
 
   const scrollSidebarToTop = () => {

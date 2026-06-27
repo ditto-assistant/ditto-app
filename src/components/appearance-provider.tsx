@@ -20,11 +20,11 @@ import {
   applyAppearance,
   DEFAULT_APPEARANCE,
   normalizeAppearance,
-  readStoredAppearanceMeta,
   readStoredAppearance,
+  readStoredAppearanceMeta,
   resolveBase,
-  writeStoredAppearanceMeta,
   writeStoredAppearance,
+  writeStoredAppearanceMeta,
 } from "@/lib/appearance"
 
 interface AppearanceContextValue {

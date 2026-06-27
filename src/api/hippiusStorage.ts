@@ -81,6 +81,23 @@ export const HippiusStorageObjectURLSchema = z.object({
   expiration: z.coerce.date(),
 })
 
+export const HippiusStorageObjectReadSchema = z.object({
+  bucketID: z.string().optional().default(""),
+  key: z.string(),
+  name: z.string(),
+  contentType: z.string().optional().default(""),
+  modelReadable: z.boolean(),
+  startLine: z.number().optional().default(0),
+  endLine: z.number().optional().default(0),
+  totalLines: z.number().optional().default(0),
+  totalBytes: z.number(),
+  truncated: z.boolean(),
+  maxDisplayLineBytes: z.number().optional().default(0),
+  content: z.string().optional().default(""),
+  downloadURL: z.string().optional().default(""),
+  hint: z.string().optional().default(""),
+})
+
 export type HippiusStorageBucket = z.infer<typeof HippiusStorageBucketSchema>
 export type HippiusStorageStatus = z.infer<typeof HippiusStorageStatusSchema>
 export type HippiusStorageSettingsInput = z.infer<
@@ -99,12 +116,27 @@ export type HippiusStorageObjectList = z.infer<
 export type HippiusStorageObjectURL = z.infer<
   typeof HippiusStorageObjectURLSchema
 >
+export type HippiusStorageObjectRead = z.infer<
+  typeof HippiusStorageObjectReadSchema
+>
 
 export interface ListHippiusStorageObjectsOptions {
   bucketID?: string
   prefix?: string
   cursor?: string
   limit?: number
+}
+
+export interface ReadHippiusStorageObjectOptions {
+  bucketID?: string
+  key: string
+  startLine?: number
+  endLine?: number
+}
+
+export interface DeleteHippiusStorageObjectOptions {
+  bucketID?: string
+  key: string
 }
 
 export interface PatchHippiusStorageInput {
@@ -130,6 +162,26 @@ export const hippiusStorageObjectsUrl =
     if (options.limit) params.set("limit", String(options.limit))
     const query = params.toString()
     return `${hippiusStorageUrl(userId)}/objects${query ? `?${query}` : ""}`
+  }
+
+export const hippiusStorageObjectReadUrl =
+  (options: ReadHippiusStorageObjectOptions) => (userId: string) => {
+    const params = new URLSearchParams({ key: options.key })
+    if (options.bucketID) params.set("bucketID", options.bucketID)
+    if (options.startLine !== undefined) {
+      params.set("startLine", String(options.startLine))
+    }
+    if (options.endLine !== undefined) {
+      params.set("endLine", String(options.endLine))
+    }
+    return `${hippiusStorageUrl(userId)}/objects/read?${params.toString()}`
+  }
+
+export const hippiusStorageObjectDeleteUrl =
+  (options: DeleteHippiusStorageObjectOptions) => (userId: string) => {
+    const params = new URLSearchParams({ key: options.key })
+    if (options.bucketID) params.set("bucketID", options.bucketID)
+    return `${hippiusStorageUrl(userId)}/objects?${params.toString()}`
   }
 
 export const hippiusStorageObjectPresignUrl = (userId: string) =>
@@ -213,6 +265,23 @@ export function listHippiusStorageObjects(
     hippiusStorageObjectsUrl(options),
     HippiusStorageObjectListSchema
   )
+}
+
+export function readHippiusStorageObject(
+  options: ReadHippiusStorageObjectOptions
+): Promise<Result<HippiusStorageObjectRead>> {
+  return fetchDittoAPI(
+    hippiusStorageObjectReadUrl(options),
+    HippiusStorageObjectReadSchema
+  )
+}
+
+export function deleteHippiusStorageObject(
+  options: DeleteHippiusStorageObjectOptions
+): Promise<Result<void>> {
+  return fetchDittoAPI(hippiusStorageObjectDeleteUrl(options), z.void(), {
+    method: "DELETE",
+  })
 }
 
 export function presignHippiusStorageObject(

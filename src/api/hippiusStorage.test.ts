@@ -17,6 +17,7 @@ import {
   hippiusStorageTestUrl,
   hippiusStorageUrl,
   listHippiusStorageObjects,
+  patchHippiusStorage,
   presignHippiusStorageObject,
   putHippiusStorage,
   testHippiusStorage,
@@ -157,6 +158,26 @@ describe("Hippius storage API", () => {
     )
   })
 
+  it("can clear the default Hippius bucket", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({
+      ok: { configured: true, enabled: false, buckets: [] },
+    })
+
+    await patchHippiusStorage({ id: "bucket-1", default: false })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      hippiusStorageUrl,
+      HippiusStorageStatusSchema,
+      {
+        method: "PATCH",
+        body: {
+          id: "bucket-1",
+          default: false,
+        },
+      }
+    )
+  })
+
   it("tests the stored configuration when no draft is provided", async () => {
     mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: true } })
 
@@ -183,6 +204,39 @@ describe("Hippius storage API", () => {
       {
         method: "POST",
         body: { id: "bucket-1" },
+      }
+    )
+  })
+
+  it("tests an edited stored bucket draft", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: true } })
+
+    await testHippiusStorage({
+      id: "bucket-1",
+      accessKeyID: "",
+      secretAccessKey: "",
+      bucket: " edited-bucket ",
+      endpoint: " https://eu-central-1.hippius.com ",
+      region: " eu-central-1 ",
+      enabled: true,
+      default: false,
+    })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      hippiusStorageTestUrl,
+      expect.any(Object),
+      {
+        method: "POST",
+        body: {
+          id: "bucket-1",
+          accessKeyID: "",
+          secretAccessKey: "",
+          bucket: "edited-bucket",
+          endpoint: "https://eu-central-1.hippius.com",
+          region: "eu-central-1",
+          enabled: true,
+          default: false,
+        },
       }
     )
   })
