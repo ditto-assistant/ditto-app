@@ -63,6 +63,7 @@ const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const AgentClaim = lazy(() => import("@/screens/AgentClaim"))
 const AppInviteAccept = lazy(() => import("@/screens/AppInviteAccept"))
+const CompanyInviteAccept = lazy(() => import("@/screens/CompanyInviteAccept"))
 const TryoutAccept = lazy(() => import("@/screens/TryoutAccept"))
 const GraphTransfers = lazy(() => import("@/screens/GraphTransfers"))
 const KgKeyClaim = lazy(() => import("@/screens/KgKeyClaim"))
@@ -335,6 +336,18 @@ const FullApp = () => (
                                   <AuthenticatedRoute>
                                     <Layout class="device-auth-layout">
                                       <AppInviteAccept />
+                                    </Layout>
+                                  </AuthenticatedRoute>
+                                </Suspense>
+                              )}
+                            />
+                            <Route
+                              path="/companies/join/:token"
+                              component={() => (
+                                <Suspense fallback={<FullScreenSpinner />}>
+                                  <AuthenticatedRoute>
+                                    <Layout class="device-auth-layout">
+                                      <CompanyInviteAccept />
                                     </Layout>
                                   </AuthenticatedRoute>
                                 </Suspense>
