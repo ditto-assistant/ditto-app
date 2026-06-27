@@ -656,6 +656,22 @@ function createMockFileList(files: File[]) {
   }
 }
 
+function createMockDragEvent(type: string, files: File[] = []): DragEvent {
+  const event = new Event(type, {
+    bubbles: true,
+    cancelable: true,
+  }) as DragEvent
+
+  Object.defineProperty(event, "dataTransfer", {
+    value: {
+      files: createMockFileList(files),
+      types: files.length > 0 ? ["Files"] : [],
+    },
+  })
+
+  return event
+}
+
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   let reject!: (reason?: unknown) => void
@@ -1231,7 +1247,7 @@ describe("SendMessage", () => {
   // Message Submission — Validation
   // --------------------------------------------------------------------------
   describe("handleSubmit — validation", () => {
-    it("blocks unsafe native Android requests before calling prompt", async () => {
+    it("does not locally block unsafe native Android requests before prompt", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -1243,19 +1259,13 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
-        )
+        expect(mockPrompt).toHaveBeenCalled()
       })
 
-      expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockSetRollbackData).not.toHaveBeenCalled()
-      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
-      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
-        context: "send_message_preflight",
-        platform: "android",
-        categories: "sexual",
-      })
+      expect(toast.error).not.toHaveBeenCalledWith(
+        ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
     })
 
     it("does not submit when message is empty and no attachments", async () => {
@@ -1321,7 +1331,7 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
-    it("buffers safe native Android response text until prompt completes", async () => {
+    it("streams safe native Android response text as chunks arrive", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -1329,9 +1339,10 @@ describe("SendMessage", () => {
       mockMessage[1]("hello")
       mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
         opts.textCallback("Safe ")
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("Safe ")
         opts.textCallback("reply.")
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("reply.")
         opts.onPairID("pair-safe")
-        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
         return "Safe reply."
       })
       renderSendMessage()
@@ -1340,10 +1351,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("Safe reply.")
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(2)
       })
 
-      expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(1)
+      expect(mockUpdateOptimisticResponse).toHaveBeenNthCalledWith(1, "Safe ")
+      expect(mockUpdateOptimisticResponse).toHaveBeenNthCalledWith(2, "reply.")
       expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-safe")
     })
 
@@ -1574,7 +1586,7 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
-    it("blocks unsafe native Android generated text before rendering it", async () => {
+    it("streams native Android generated text without local safety scanning", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -1591,15 +1603,16 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+          "He made her come twice before he fucked her."
         )
       })
 
-      expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
-      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
-      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
-      expect(mockSetMessage).toHaveBeenCalledWith("continue the story")
+      expect(toast.error).not.toHaveBeenCalledWith(
+        ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+      )
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-unsafe")
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
     it("handles Android moderation-blocked errors by restoring the composer", async () => {
@@ -1665,6 +1678,38 @@ describe("SendMessage", () => {
       })
       expect(mockRefetchConversationHistory).toHaveBeenCalled()
       expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+    })
+
+    it("hides optimistic output when backend blocks generated Android output before pair creation", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          generatedOutput: true,
+          blockedCategories: ["sexual"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).not.toHaveBeenCalledWith("continue the story")
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+      expect(mockRefetchConversationHistory).toHaveBeenCalled()
     })
 
     it("handles payment required error", async () => {
@@ -2165,18 +2210,31 @@ describe("SendMessage", () => {
       expect(textarea).toBeInTheDocument()
     })
 
-    it("shows toast for unsupported file types on drop", async () => {
+    it("handles external image file drops", () => {
       renderSendMessage()
 
-      // Get the drop zone container (the div with onDrop handler)
-      const container = screen.getByTestId("message-textarea").closest(".px-3")
-      if (!container) throw new Error("Could not find drop zone container")
+      const file = createTestFile("photo.png", "image/png")
+      window.dispatchEvent(createMockDragEvent("drop", [file]))
 
-      fireEvent(container, new Event("drop", { bubbles: true }))
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_drop",
+      })
+    })
 
-      // The actual toast would fire inside the drop handler.
-      // We verify the container exists and is interactive.
-      expect(container).toBeInTheDocument()
+    it("ignores file-like drops from drags that started inside the app", () => {
+      renderSendMessage()
+
+      const file = createTestFile("ditto-logo.png", "image/png")
+      window.dispatchEvent(new Event("dragstart", { bubbles: true }))
+      window.dispatchEvent(createMockDragEvent("dragenter", [file]))
+      window.dispatchEvent(createMockDragEvent("drop", [file]))
+
+      expect(screen.queryByText("Drop files to upload")).not.toBeInTheDocument()
+      expect(mockTrack).not.toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_drop",
+      })
     })
   })
 
@@ -2853,7 +2911,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("onToolCallProgress ignores image_preview while native Android fallback is active", async () => {
+    it("routes image_preview on native Android", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -2880,7 +2938,11 @@ describe("SendMessage", () => {
         b64: "base64data",
       })
 
-      expect(mockSetImagePartial).not.toHaveBeenCalled()
+      expect(mockSetImagePartial).toHaveBeenCalledWith(
+        "tc-img-1",
+        0,
+        "base64data"
+      )
     })
 
     it("onToolCallProgress routes non-image data to addToolCallProgress", async () => {

@@ -57,7 +57,8 @@ function getCapacitor(): CapacitorGlobal | undefined {
 function getPlugin(): NativeStreamPlugin | undefined {
   const capacitor = getCapacitor()
   if (!capacitor?.isNativePlatform?.()) return undefined
-  if (capacitor.getPlatform?.() !== "ios") return undefined
+  const platform = capacitor.getPlatform?.()
+  if (platform !== "ios" && platform !== "android") return undefined
   if (!capacitor.isPluginAvailable?.(PLUGIN_NAME)) return undefined
   return capacitor.Plugins?.[PLUGIN_NAME]
 }
@@ -86,10 +87,10 @@ function requestBodyFrom(init?: RequestInit): string | undefined {
   const body = init?.body
   if (body == null) return undefined
   if (typeof body === "string") return body
-  throw new Error("Native iOS streaming fetch only supports string bodies")
+  throw new Error("Native streaming fetch only supports string bodies")
 }
 
-async function nativeIOSStreamingFetch(
+async function nativeStreamingFetch(
   plugin: NativeStreamPlugin,
   input: RequestInfo | URL,
   init?: RequestInit
@@ -173,7 +174,7 @@ async function nativeIOSStreamingFetch(
       return
     }
 
-    fail(new Error(event.message || "Native iOS stream failed"))
+    fail(new Error(event.message || "Native stream failed"))
   })
 
   if (init?.signal?.aborted) {
@@ -198,9 +199,9 @@ async function nativeIOSStreamingFetch(
   return openPromise
 }
 
-export function getNativeIOSEventSourceFetch(): typeof fetch | undefined {
+export function getNativeEventSourceFetch(): typeof fetch | undefined {
   const plugin = getPlugin()
   if (!plugin) return undefined
   return ((input, init) =>
-    nativeIOSStreamingFetch(plugin, input, init)) as typeof fetch
+    nativeStreamingFetch(plugin, input, init)) as typeof fetch
 }

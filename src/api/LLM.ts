@@ -5,7 +5,7 @@ import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { getNativeIOSEventSourceFetch } from "@/lib/nativeIOSStreamingFetch"
+import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { getUserTimezoneOffset } from "@/lib/time"
 import { devLog } from "@/lib/utils"
@@ -22,13 +22,19 @@ import {
   ModerationBlockedError,
   ProblemDetailError,
 } from "@/types/errors"
+import type { ContentSafety } from "@/types/memory"
 
 type TextCallback = (text: string) => void
+
+const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
+const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
+const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
 
 export interface PromptV2Content {
   type: PromptContentType
   content: string
   originalFilename?: string
+  safety?: ContentSafety
 }
 
 // Tool call information for streaming
@@ -99,6 +105,77 @@ const getImageCompletionData = (value: unknown) => {
       artifact?.path,
       artifact?.originalFilename
     ),
+  }
+}
+
+const chunkTextByRunes = (text: string, chunkRunes: number): string[] => {
+  if (!text) return []
+  if (chunkRunes <= 0) return [text]
+  const runes = Array.from(text)
+  const chunks: string[] = []
+  for (let index = 0; index < runes.length; index += chunkRunes) {
+    chunks.push(runes.slice(index, index + chunkRunes).join(""))
+  }
+  return chunks
+}
+
+function createApprovedTextDisplayPacer(options: {
+  enabled: boolean
+  emit?: TextCallback | null
+}) {
+  let cancelled = false
+  let queue = Promise.resolve()
+  let activeTimer: ReturnType<typeof setTimeout> | undefined
+  let resolveActiveTimer: (() => void) | undefined
+
+  const sleep = (ms: number) =>
+    new Promise<void>((resolve) => {
+      resolveActiveTimer = resolve
+      activeTimer = setTimeout(() => {
+        activeTimer = undefined
+        resolveActiveTimer = undefined
+        resolve()
+      }, ms)
+    })
+
+  const display = async (text: string) => {
+    if (!text || cancelled) return
+    if (!options.enabled) {
+      options.emit?.(text)
+      return
+    }
+
+    const chunks = chunkTextByRunes(text, ANDROID_APPROVED_STREAM_CHUNK_RUNES)
+    for (const [index, chunk] of chunks.entries()) {
+      if (cancelled) return
+      options.emit?.(chunk)
+      if (index < chunks.length - 1) {
+        await sleep(ANDROID_APPROVED_STREAM_CHUNK_MS)
+      }
+    }
+  }
+
+  return {
+    enqueue(text: string) {
+      if (!options.emit) return
+      if (!text) {
+        if (!options.enabled) options.emit(text)
+        return
+      }
+      queue = queue.then(() => display(text))
+    },
+    flush() {
+      return queue
+    },
+    cancel() {
+      cancelled = true
+      if (activeTimer) {
+        clearTimeout(activeTimer)
+        activeTimer = undefined
+      }
+      resolveActiveTimer?.()
+      resolveActiveTimer = undefined
+    },
   }
 }
 
@@ -232,6 +309,10 @@ export async function getStreamStatus(userID: string) {
 export async function prompt(opts: {
   input: PromptV2Content[]
   textCallback?: TextCallback | null
+  pendingTextCallback?: TextCallback | null
+  approvedTextCallback?: TextCallback | null
+  revealTextCallback?: TextCallback | null
+  inputModerationCallback?: (payload: Record<string, unknown>) => void
   onPairID?: (pairID: string) => void
   onImagePartial?: (toolCallId: string, index: number, b64: string) => void
   onImageCompleted?: (toolCallId: string, url: string, title: string) => void
@@ -346,6 +427,19 @@ export async function prompt(opts: {
   if (tok.err) throw tok.err
   if (!tok.ok) throw new Error("Unable to get token")
 
+  const nativeEventSourceFetch = getNativeEventSourceFetch()
+  const platform = getPlatformString()
+  const useAndroidObfuscatedStreaming =
+    platform === "android" && !!nativeEventSourceFetch
+  const approvedTextDisplay = createApprovedTextDisplayPacer({
+    enabled:
+      platform === "android" &&
+      !!nativeEventSourceFetch &&
+      !useAndroidObfuscatedStreaming,
+    emit: opts.textCallback,
+  })
+  let sawPendingAndroidContent = false
+
   try {
     // Backend now fetches personalitySummary and memoryStats concurrently
     // See backend/pkg/api/v2/chatv2.go for the errgroup implementation
@@ -369,19 +463,22 @@ export async function prompt(opts: {
       body.outputSummary = opts.outputSummary
     }
 
-    const nativeIOSEventSourceFetch = getNativeIOSEventSourceFetch()
-
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${tok.ok.token}`,
+      "X-Device-ID": getDeviceID(),
+      "X-App-Version": APP_VERSION,
+      "X-Platform": platform,
+      "X-Email": tok.ok.email ?? "",
+    }
+    if (useAndroidObfuscatedStreaming) {
+      headers["X-Ditto-Android-Streaming-Moderation"] =
+        ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+    }
     await fetchEventSource(routes.promptV2, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${tok.ok.token}`,
-        "X-Device-ID": getDeviceID(),
-        "X-App-Version": APP_VERSION,
-        "X-Platform": getPlatformString(),
-        "X-Email": tok.ok.email ?? "",
-      },
-      fetch: nativeIOSEventSourceFetch,
+      headers,
+      fetch: nativeEventSourceFetch,
       openWhenHidden: true,
       body: JSON.stringify(body),
       onopen: async (response) => {
@@ -398,8 +495,45 @@ export async function prompt(opts: {
             case "chat.content": {
               // Backend sends: EventContent{Data: delta} -> {"data": "text content"}
               const content = String(eventData?.data || "")
-              if (opts.textCallback) opts.textCallback(content)
+              approvedTextDisplay.enqueue(content)
+              if (!sawPendingAndroidContent) {
+                responseChunks.push(content)
+              }
+              break
+            }
+
+            case "chat.content.pending": {
+              const content = String(eventData?.data || "")
+              sawPendingAndroidContent = true
+              opts.pendingTextCallback?.(content)
               responseChunks.push(content)
+              break
+            }
+
+            case "chat.content.approved": {
+              const content = String(eventData?.data || "")
+              if (opts.approvedTextCallback) {
+                opts.approvedTextCallback(content)
+              } else {
+                approvedTextDisplay.enqueue(content)
+              }
+              break
+            }
+
+            case "chat.content.reveal_all": {
+              const content = String(eventData?.data || "")
+              approvedTextDisplay.cancel()
+              opts.revealTextCallback?.(content)
+              responseChunks.length = 0
+              responseChunks.push(content)
+              break
+            }
+
+            case "prompt.moderation": {
+              const moderationPayload = moderationBlockedPayloadFrom(eventData)
+              if (moderationPayload) {
+                opts.inputModerationCallback?.(moderationPayload)
+              }
               break
             }
 
@@ -475,7 +609,11 @@ export async function prompt(opts: {
               const pairId: string = String(eventData?.id || "")
               if (pairId) {
                 devLog("✅ [LLM] Pair created", { pairId })
-                if (opts.onPairID) opts.onPairID(pairId)
+                if (opts.onPairID) {
+                  approvedTextDisplay
+                    .flush()
+                    .then(() => opts.onPairID?.(pairId))
+                }
               }
               break
             }
@@ -529,9 +667,11 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
               const moderationPayload = moderationBlockedPayloadFrom(eventData)
               if (moderationPayload) {
+                approvedTextDisplay.cancel()
                 throw new ModerationBlockedError(moderationPayload)
               }
               const msg: string = String(eventData?.message || message.data)
+              approvedTextDisplay.cancel()
               throw new Error(msg)
             }
 
@@ -565,10 +705,12 @@ export async function prompt(opts: {
         throw error
       },
     })
+    await approvedTextDisplay.flush()
 
     // If we get here, the streaming completed successfully
     return responseChunks.join("")
   } catch (error) {
+    approvedTextDisplay.cancel()
     if (isPaymentRequiredError(error)) {
       throw ErrorPaymentRequired
     }

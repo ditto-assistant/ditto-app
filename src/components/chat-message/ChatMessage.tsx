@@ -3,6 +3,7 @@ import {
   type Accessor,
   createMemo,
   createSignal,
+  For,
   mergeProps,
   Show,
 } from "solid-js"
@@ -50,6 +51,8 @@ interface ChatMessageProps {
   outputParts?: ContentV2[]
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
+  /** Native Android moderation-pending text. Never render this as readable text. */
+  pendingModerationText?: string
   /** Feedback data from conversations endpoint */
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
@@ -83,6 +86,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const hasContent = createMemo(
     () =>
       props.content ||
+      (!props.isUser &&
+        isNativePlatform() &&
+        getPlatformInfo().isAndroid &&
+        props.pendingModerationText &&
+        props.pendingModerationText.length > 0) ||
       (props.outputParts && props.outputParts.length > 0) ||
       (props.inputParts && props.inputParts.length > 0)
   )
@@ -95,7 +103,24 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     hasAndroidExplicitContentSafety(
       props.isUser ? props.inputParts : props.outputParts
     )
+  const shouldShowPendingModerationSmoke = () =>
+    !props.isUser &&
+    isNativePlatform() &&
+    getPlatformInfo().isAndroid &&
+    (props.pendingModerationText?.length ?? 0) > 0
   const [summaryOpen, setSummaryOpen] = createSignal(false)
+  const pendingModerationLines = createMemo(() => {
+    const runeCount = Array.from(props.pendingModerationText ?? "").length
+    if (runeCount <= 0) return []
+    const lineCount = Math.min(12, Math.max(1, Math.ceil(runeCount / 52)))
+    return Array.from({ length: lineCount }, (_, index) => {
+      const widthPattern = [88, 76, 94, 68, 82, 58]
+      if (index === lineCount - 1) {
+        return Math.max(34, Math.min(86, 28 + (runeCount % 52) * 1.1))
+      }
+      return widthPattern[index % widthPattern.length]!
+    })
+  })
 
   return (
     // Outer wrapper: stack messages vertically, align left/right
@@ -153,6 +178,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             keyPrefix="out"
                             streamingArgs={props.streamingArgs}
                           />
+                        </Show>
+                        <Show when={shouldShowPendingModerationSmoke()}>
+                          <div
+                            class="android-moderation-smoke"
+                            aria-hidden="true"
+                            data-testid="android-moderation-pending-smoke"
+                          >
+                            <For each={pendingModerationLines()}>
+                              {(width) => (
+                                <span
+                                  class="android-moderation-smoke-line"
+                                  style={{ width: `${width}%` }}
+                                />
+                              )}
+                            </For>
+                          </div>
                         </Show>
 
                         {/* Only render plain text content as fallback when no v2 parts exist.
