@@ -9,6 +9,12 @@ export const AdminAccountSchema = z.object({
   enabled: z.boolean().default(false),
   /** Stable slug for the admin org, immutable once enabled. */
   adminID: z.string().optional().default(""),
+  /**
+   * The company UUID the org maps to (the dev-org is a kind='personal' company).
+   * Bridges the Developer placard to the canonical editor at
+   * Settings → Companies (deep-linked via ?company=<companyID>).
+   */
+  companyID: z.string().optional().default(""),
   /** Renameable display/org name (distinct from the user's Ditto handle). */
   name: z.string().optional().default(""),
   enabledAt: z.coerce.date().optional().nullable(),

@@ -99,6 +99,19 @@ export function createCompany(input: { name: string; slug?: string }) {
   })
 }
 
+// updateCompany edits the company's mutable profile fields — currently the
+// display name (and description). The handle/@slug has its own endpoint
+// (updateCompanySlug) because it needs collision + reserved-handle checks.
+export function updateCompany(
+  companyId: string,
+  input: { name?: string; description?: string }
+) {
+  return fetchDittoAPI(`/api/v5/companies/${enc(companyId)}`, CompanySchema, {
+    method: "PATCH",
+    body: input,
+  })
+}
+
 // updateCompanySlug renames the company handle (the @slug). 409 if taken, 422 if
 // the handle is empty/invalid after normalization.
 export function updateCompanySlug(companyId: string, slug: string) {
