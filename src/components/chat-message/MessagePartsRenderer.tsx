@@ -273,6 +273,11 @@ const getToolResultError = (
   parsedOutput: unknown,
   originToolName?: string
 ): ToolResultError | null => {
+  // run_code owns its own error rendering (it shows the error alongside any
+  // console output and the return value). Letting the generic error box claim it
+  // here would hide the console logs of a failed run, and a falsy `error` field
+  // would masquerade as a failure.
+  if (originToolName === "run_code") return null
   const record = parseRecord(parsedOutput)
   if (!record || !("error" in record)) return null
 

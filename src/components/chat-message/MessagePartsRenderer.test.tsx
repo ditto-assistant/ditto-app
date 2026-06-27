@@ -686,7 +686,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
           id: "rc-2",
           output: JSON.stringify({
             return: null,
-            console: "",
+            console: "partial log before timeout",
             error: "code execution timed out",
           }),
         },
@@ -698,8 +698,12 @@ describe("MessagePartsRenderer run_code rendering", () => {
     ))
     openActivity()
 
+    // run_code owns its error rendering, so the console output of a failed run
+    // is preserved (the generic error box would have dropped it).
     expect(
       screen.getAllByText(/code execution timed out/).length
     ).toBeGreaterThan(0)
+    expect(screen.getByText("Console")).toBeInTheDocument()
+    expect(screen.getByText(/partial log before timeout/)).toBeInTheDocument()
   })
 })
