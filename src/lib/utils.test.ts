@@ -6,6 +6,7 @@ import {
   isImageFile,
   isMarkdownFile,
   isPDFFile,
+  isWordFile,
   MAX_FILE_SIZE_BYTES,
   MAX_FILE_SIZE_MB,
   validateFileSize,
@@ -215,6 +216,23 @@ describe("file type helpers", () => {
     const file = new File(["pdf"], "doc.pdf", { type: "" })
 
     expect(isPDFFile(file)).toBe(true)
+  })
+
+  it("detects Word documents by filename when MIME type is missing", () => {
+    const file = new File(["docx"], "proposal.docx", { type: "" })
+
+    expect(getEffectiveFileType(file)).toBe(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    )
+    expect(isWordFile(file)).toBe(true)
+  })
+
+  it("detects Word documents by MIME type", () => {
+    const file = new File(["doc"], "proposal", {
+      type: "application/msword",
+    })
+
+    expect(isWordFile(file)).toBe(true)
   })
 
   it("detects Markdown files by filename when MIME type is missing", () => {

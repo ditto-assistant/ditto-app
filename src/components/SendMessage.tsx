@@ -102,6 +102,7 @@ import {
   isImageFile,
   isMarkdownFile,
   isPDFFile,
+  isWordFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
@@ -1617,7 +1618,7 @@ export default function SendMessage(props: SendMessageProps) {
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+      } else if (isPDFFile(file) || isMarkdownFile(file) || isWordFile(file)) {
         documentFiles.push(file)
       } else if (isAudioFile(file)) {
         if (supportsAudioInput()) {

@@ -220,6 +220,7 @@ import {
   isImageFile,
   isMarkdownFile,
   isPDFFile,
+  isWordFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
@@ -2087,7 +2088,8 @@ const ArtifactChatBox: Component<{
     Array.from(files).forEach((file) => {
       if (!validateFileSizeCallback(file)) return
       if (isImageFile(file)) nextImages.push(file)
-      else if (isPDFFile(file) || isMarkdownFile(file)) nextDocuments.push(file)
+      else if (isPDFFile(file) || isMarkdownFile(file) || isWordFile(file))
+        nextDocuments.push(file)
       else if (isAudioFile(file)) nextAudios.push(file)
       else unsupported.push(file)
     })
