@@ -32,12 +32,26 @@ describe("HippiusStorageStatusSchema", () => {
       endpoint: "https://s3.hippius.com",
       region: "decentralized",
       tokenKind: "sub-token",
+      defaultBucketID: "bucket-1",
+      buckets: [
+        {
+          id: "bucket-1",
+          enabled: true,
+          default: true,
+          keyHint: "hip_...abcd",
+          bucket: "ditto-user-data",
+          endpoint: "https://s3.hippius.com",
+          region: "decentralized",
+          updatedAt: "2026-06-29T12:00:00Z",
+        },
+      ],
       expiresAt: "2026-07-01T00:00:00Z",
       lastUsedAt: "2026-06-30T12:00:00Z",
       updatedAt: "2026-06-29T12:00:00Z",
     })
 
     expect(result.configured).toBe(true)
+    expect(result.buckets[0].id).toBe("bucket-1")
     expect(result.expiresAt).toBeInstanceOf(Date)
     expect(result.lastUsedAt).toBeInstanceOf(Date)
     expect(result.updatedAt).toBeInstanceOf(Date)
@@ -91,12 +105,13 @@ describe("Hippius storage API", () => {
   it("builds the bucket object listing URL", () => {
     expect(
       hippiusStorageObjectsUrl({
+        bucketID: "bucket-1",
         prefix: "docs/",
         cursor: "next",
         limit: 50,
       })("user-123")
     ).toBe(
-      "/api/v2/users/user-123/storage/hippius/objects?prefix=docs%2F&cursor=next&limit=50"
+      "/api/v2/users/user-123/storage/hippius/objects?bucketID=bucket-1&prefix=docs%2F&cursor=next&limit=50"
     )
   })
 
@@ -157,6 +172,21 @@ describe("Hippius storage API", () => {
     )
   })
 
+  it("tests a stored bucket by ID", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: true } })
+
+    await testHippiusStorage({ id: "bucket-1" })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      hippiusStorageTestUrl,
+      expect.any(Object),
+      {
+        method: "POST",
+        body: { id: "bucket-1" },
+      }
+    )
+  })
+
   it("lists Hippius bucket objects", async () => {
     mockFetchDittoAPI.mockResolvedValueOnce({
       ok: {
@@ -192,6 +222,26 @@ describe("Hippius storage API", () => {
       {
         method: "POST",
         body: { key: "docs/readme.md" },
+      }
+    )
+  })
+
+  it("requests a presigned URL for a bucket object by bucket ID", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({
+      ok: {
+        downloadURL: "https://s3.example.com/file",
+        expiration: new Date("2026-06-27T20:30:12Z"),
+      },
+    })
+
+    await presignHippiusStorageObject("docs/readme.md", "bucket-1")
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      hippiusStorageObjectPresignUrl,
+      expect.any(Object),
+      {
+        method: "POST",
+        body: { key: "docs/readme.md", bucketID: "bucket-1" },
       }
     )
   })

@@ -7,9 +7,11 @@ import {
   type HippiusStorageSettingsInput,
   HippiusStorageStatus,
   HippiusStorageStatusSchema,
+  type HippiusStorageTestInput,
   type HippiusStorageTestResponse,
   hippiusStorageUrl,
   patchHippiusStorage,
+  type PatchHippiusStorageInput,
   presignHippiusStorageObject,
   putHippiusStorage,
   testHippiusStorage,
@@ -24,8 +26,9 @@ export const hippiusStorageQueryKey = (userId: string | undefined) =>
   [HIPPIUS_STORAGE_QUERY_BASE_KEY, userId] as const
 export const hippiusStorageObjectsQueryKey = (
   userId: string | undefined,
+  bucketID = "",
   prefix = ""
-) => [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY, userId, prefix] as const
+) => [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY, userId, bucketID, prefix] as const
 
 export function useHippiusStorage() {
   return useDittoQuery({
@@ -74,9 +77,13 @@ export function useSaveHippiusStorage() {
 export function useToggleHippiusStorage() {
   const storeStatus = useStoreHippiusStorageStatus()
 
-  return useMutation<HippiusStorageStatus, Error, boolean>(() => ({
-    mutationFn: async (enabled) => {
-      const result = await patchHippiusStorage(enabled)
+  return useMutation<
+    HippiusStorageStatus,
+    Error,
+    boolean | PatchHippiusStorageInput
+  >(() => ({
+    mutationFn: async (input) => {
+      const result = await patchHippiusStorage(input)
       if (result.err) throw result.err
       return result.ok
     },
@@ -87,9 +94,9 @@ export function useToggleHippiusStorage() {
 export function useDeleteHippiusStorage() {
   const storeStatus = useStoreHippiusStorageStatus()
 
-  return useMutation<HippiusStorageStatus, Error, void>(() => ({
-    mutationFn: async () => {
-      const result = await deleteHippiusStorage()
+  return useMutation<HippiusStorageStatus, Error, string | undefined>(() => ({
+    mutationFn: async (bucketID) => {
+      const result = await deleteHippiusStorage(bucketID)
       if (result.err) throw result.err
       return result.ok
     },
@@ -101,7 +108,7 @@ export function useTestHippiusStorage() {
   return useMutation<
     HippiusStorageTestResponse,
     Error,
-    HippiusStorageSettingsInput | undefined
+    HippiusStorageTestInput | undefined
   >(() => ({
     mutationFn: async (input) => {
       const result = await testHippiusStorage(input)
@@ -113,12 +120,21 @@ export function useTestHippiusStorage() {
 
 export function useHippiusStorageObjects(
   prefix: Accessor<string>,
+  bucketID: Accessor<string>,
   enabled: Accessor<boolean>
 ) {
   return useDittoQuery({
-    queryKey: () => [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY, prefix()],
+    queryKey: () => [
+      HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY,
+      bucketID(),
+      prefix(),
+    ],
     url: (userId) =>
-      hippiusStorageObjectsUrl({ prefix: prefix(), limit: 500 })(userId),
+      hippiusStorageObjectsUrl({
+        bucketID: bucketID(),
+        prefix: prefix(),
+        limit: 500,
+      })(userId),
     schema: HippiusStorageObjectListSchema,
     staleTime: 15 * 1000,
     enabled,
@@ -126,9 +142,15 @@ export function useHippiusStorageObjects(
 }
 
 export function usePresignHippiusStorageObject() {
-  return useMutation<HippiusStorageObjectURL, Error, string>(() => ({
-    mutationFn: async (key) => {
-      const result = await presignHippiusStorageObject(key)
+  return useMutation<
+    HippiusStorageObjectURL,
+    Error,
+    string | { key: string; bucketID?: string }
+  >(() => ({
+    mutationFn: async (input) => {
+      const key = typeof input === "string" ? input : input.key
+      const bucketID = typeof input === "string" ? undefined : input.bucketID
+      const result = await presignHippiusStorageObject(key, bucketID)
       if (result.err) throw result.err
       return result.ok
     },
