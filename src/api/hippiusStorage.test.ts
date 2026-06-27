@@ -82,6 +82,9 @@ describe("HippiusStorageObjectListSchema", () => {
           name: "readme.md",
           key: "docs/readme.md",
           size: 42,
+          contentType: "text/markdown",
+          contentBytes: 42,
+          totalLines: 3,
           lastModified: "2026-06-27T19:30:12Z",
         },
       ],
@@ -89,6 +92,9 @@ describe("HippiusStorageObjectListSchema", () => {
 
     expect(result.items[0].prefix).toBe("docs/reports/")
     expect(result.items[1].lastModified).toBeInstanceOf(Date)
+    expect(result.items[1].contentType).toBe("text/markdown")
+    expect(result.items[1].contentBytes).toBe(42)
+    expect(result.items[1].totalLines).toBe(3)
   })
 })
 

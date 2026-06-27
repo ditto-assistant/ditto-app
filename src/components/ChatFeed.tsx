@@ -551,8 +551,10 @@ const FilesSurface: Component<{
   >("files")
   const { count: runningJobCount } = useRunningJobCount()
   const hippiusStatusQuery = useHippiusStorage()
-  const hippiusBuckets = createMemo(
-    () => hippiusStatusQuery.data?.buckets ?? []
+  const hippiusBuckets = createMemo(() =>
+    hippiusStatusQuery.isLoading || hippiusStatusQuery.isPending
+      ? []
+      : (hippiusStatusQuery.data?.buckets ?? [])
   )
   const selectedHippiusBucket = createMemo(() => {
     const selectedID = selectedHippiusBucketID()

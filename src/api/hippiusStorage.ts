@@ -60,6 +60,9 @@ export const HippiusStorageObjectSchema = z.object({
   size: z.number().optional().default(0),
   etag: z.string().optional().default(""),
   lastModified: z.coerce.date().optional(),
+  contentType: z.string().optional().default(""),
+  contentBytes: z.number().optional().default(0),
+  totalLines: z.number().optional().default(0),
 })
 
 export const HippiusStorageObjectListSchema = z.object({

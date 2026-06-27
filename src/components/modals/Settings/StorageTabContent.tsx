@@ -757,6 +757,19 @@ const StorageTabContent: Component = () => {
                         Test
                       </Button>
                       <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="text-destructive hover:text-destructive"
+                        onClick={handleCancelDraft}
+                        disabled={isBusy()}
+                      >
+                        <X class="h-4 w-4" />
+                        <Show when={isEditing()} fallback="Cancel">
+                          Cancel Edit
+                        </Show>
+                      </Button>
+                      <Button
                         type="submit"
                         size="sm"
                         disabled={isBusy() || !draftCanSave()}
@@ -774,19 +787,6 @@ const StorageTabContent: Component = () => {
                         </Show>
                         <Show when={isEditing()} fallback="Add bucket">
                           Save changes
-                        </Show>
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        class="text-destructive hover:text-destructive"
-                        onClick={handleCancelDraft}
-                        disabled={isBusy()}
-                      >
-                        <X class="h-4 w-4" />
-                        <Show when={isEditing()} fallback="Cancel">
-                          Cancel Edit
                         </Show>
                       </Button>
                     </div>

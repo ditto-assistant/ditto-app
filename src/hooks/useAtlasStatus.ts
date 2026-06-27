@@ -86,11 +86,14 @@ export function useAtlasStatus(): UseAtlasStatusResult {
     })
   })
 
+  const status = () =>
+    query.isLoading || query.isPending ? null : (query.data ?? null)
+
   return {
-    status: () => query.data ?? null,
-    pendingCount: () => query.data?.pendingCount ?? 0,
-    isPending: () => (query.data?.pendingCount ?? 0) > 0,
-    lastBuiltAt: () => query.data?.lastBuiltAt ?? null,
+    status,
+    pendingCount: () => status()?.pendingCount ?? 0,
+    isPending: () => (status()?.pendingCount ?? 0) > 0,
+    lastBuiltAt: () => status()?.lastBuiltAt ?? null,
     isLoading: () => query.isLoading,
     refetch: () => query.refetch(),
   }

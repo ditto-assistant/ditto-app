@@ -207,6 +207,18 @@ const readResultFromArtifact = (
   hint: "",
 })
 
+const hydrateArtifactFromReadResult = (
+  result: AgentArtifactReadResult
+): AgentArtifactReadResult => {
+  const artifact = {
+    ...result.artifact,
+    totalLines: result.totalLines,
+    sizeBytes: result.totalBytes,
+    revision: result.revision,
+  }
+  return { ...result, artifact }
+}
+
 const replaceArtifactInPage = (
   page: AgentArtifactListResult,
   artifact: AgentArtifact
@@ -463,6 +475,7 @@ export function useAgentArtifactRead(
   } = {}
 ) {
   const { user: authUser } = useAuth()
+  const queryClient = useQueryClient()
 
   return useQuery<AgentArtifactReadResult, Error>(() => {
     const normalized = normalizedAgentId(agentId())
@@ -486,14 +499,32 @@ export function useAgentArtifactRead(
           throw new Error("Missing artifact id")
         }
 
+        const rememberRead = (result: AgentArtifactReadResult) => {
+          const hydrated = hydrateArtifactFromReadResult(result)
+          updateArtifactListCaches(queryClient, hydrated.artifact)
+          queryClient.setQueryData(
+            agentArtifactDetailQueryKey(
+              hydrated.artifact.agentId,
+              hydrated.artifact.id,
+              userId
+            ),
+            hydrated
+          )
+          return hydrated
+        }
+
         if (!isAllAgents) {
-          return readAgentArtifact(normalized, currentArtifactId)
+          return rememberRead(
+            await readAgentArtifact(normalized, currentArtifactId)
+          )
         }
 
         let lastError: unknown
         for (const candidateAgentId of candidateAgentIds) {
           try {
-            return await readAgentArtifact(candidateAgentId, currentArtifactId)
+            return rememberRead(
+              await readAgentArtifact(candidateAgentId, currentArtifactId)
+            )
           } catch (error) {
             lastError = error
           }

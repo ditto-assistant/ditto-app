@@ -46,6 +46,7 @@ import {
 } from "lucide-solid"
 import {
   type Accessor,
+  batch,
   type Component,
   createEffect,
   createMemo,
@@ -2867,6 +2868,7 @@ const hippiusObjectContentType = (
   read?: HippiusStorageObjectRead | null
 ) => {
   if (read?.contentType) return read.contentType
+  if (item.contentType) return item.contentType
   const ext = hippiusObjectExtension(item)
   switch (ext) {
     case ".html":
@@ -2935,7 +2937,8 @@ const hippiusObjectToArtifact = (
   const content = options.content ?? options.read?.content ?? ""
   const totalLines =
     options.read?.totalLines ??
-    (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0)
+    (item.totalLines ||
+      (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0))
   return {
     id: hippiusObjectArtifactID(bucket, item),
     userId: "",
@@ -2970,7 +2973,7 @@ const hippiusObjectToArtifact = (
     },
     revision: 0,
     editable: false,
-    sizeBytes: options.read?.totalBytes ?? item.size,
+    sizeBytes: options.read?.totalBytes ?? (item.contentBytes || item.size),
     totalLines,
     createdAt: updatedAt,
     updatedAt,
@@ -2979,23 +2982,213 @@ const hippiusObjectToArtifact = (
 
 const HippiusBucketObjectRow: Component<{
   item: HippiusStorageObject
-  onOpenFolder: (prefix: string) => void
+  depth?: number
+  expanded: boolean
+  onToggle: (prefix: string) => void
 }> = (props) => {
   const objectPath = () => hippiusObjectPath(props.item)
+  const depth = () => props.depth ?? 0
 
   return (
     <button
       type="button"
       class="group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
-      onClick={() => props.onOpenFolder(props.item.prefix)}
+      style={{
+        "padding-left": `${0.5 + depth() * 0.75}rem`,
+      }}
+      aria-expanded={props.expanded}
+      onClick={() => props.onToggle(props.item.prefix)}
       title={objectPath()}
     >
-      <span class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pl-2 pr-2 text-left">
-        <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
-        <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+      <span class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left">
+        <Show
+          when={props.expanded}
+          fallback={
+            <ChevronRight class="h-4 w-4 shrink-0 text-muted-foreground" />
+          }
+        >
+          <ChevronDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+        </Show>
+        <Show
+          when={props.expanded}
+          fallback={
+            <Folder class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+          }
+        >
+          <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
+        </Show>
         <span class="min-w-0 flex-1 truncate">{props.item.name}</span>
       </span>
     </button>
+  )
+}
+
+type HippiusBucketObjectTreeProps = {
+  bucket: HippiusStorageBucket
+  items: HippiusStorageObject[]
+  selectedObjectKey: string
+  selectedObjectURL: string
+  selectedObjectContent: string
+  selectedObjectRead: HippiusStorageObjectRead | null
+  expandedFolders: Record<string, boolean>
+  bucketBrowserEnabled: boolean
+  depth?: number
+  onToggleFolder: (prefix: string) => void
+  onSelectFile: (item: HippiusStorageObject) => void
+}
+
+const hippiusObjectSavedItem = (
+  bucket: HippiusStorageBucket,
+  item: HippiusStorageObject,
+  options?: {
+    downloadURL?: string
+    content?: string
+    read?: HippiusStorageObjectRead | null
+  }
+): SavedItem => ({
+  id: hippiusObjectArtifactID(bucket, item),
+  artifact: hippiusObjectToArtifact(bucket, item, options),
+  timestamp: timestampValue(item.lastModified ?? ""),
+})
+
+const HippiusBucketFolderChildren: Component<
+  Omit<HippiusBucketObjectTreeProps, "items"> & {
+    prefix: string
+    searchQuery: string
+  }
+> = (props) => {
+  const childObjectsQuery = useHippiusStorageObjects(
+    () => props.prefix,
+    () => props.bucket.id,
+    () => props.bucketBrowserEnabled
+  )
+  const childItems = createMemo(() =>
+    childObjectsQuery.isLoading || childObjectsQuery.isPending
+      ? null
+      : (childObjectsQuery.data?.items ?? [])
+  )
+  const visibleChildItems = createMemo(() => {
+    const query = props.searchQuery.trim().toLowerCase()
+    const items = childItems() ?? []
+    if (!query) return items
+    return items.filter((item) => {
+      const path = item.kind === "folder" ? item.prefix : item.key
+      return (
+        item.name.toLowerCase().includes(query) ||
+        path.toLowerCase().includes(query)
+      )
+    })
+  })
+  const depth = () => props.depth ?? 0
+
+  return (
+    <Switch>
+      <Match when={childObjectsQuery.isLoading || childObjectsQuery.isPending}>
+        <div
+          class="flex items-center gap-2 py-2 text-xs text-muted-foreground"
+          style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
+        >
+          <Loader2 class="h-3.5 w-3.5 animate-spin" />
+          Loading folder
+        </div>
+      </Match>
+      <Match when={childObjectsQuery.isError}>
+        <button
+          type="button"
+          class="flex items-center gap-2 rounded-md py-2 text-left text-xs text-destructive hover:bg-muted/50"
+          style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
+          onClick={() => childObjectsQuery.refetch()}
+        >
+          <AlertCircle class="h-3.5 w-3.5" />
+          Folder did not load
+        </button>
+      </Match>
+      <Match when={visibleChildItems().length === 0}>
+        <div
+          class="py-2 text-xs text-muted-foreground"
+          style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
+        >
+          Empty folder
+        </div>
+      </Match>
+      <Match when={true}>
+        <HippiusBucketObjectTree
+          bucket={props.bucket}
+          items={visibleChildItems()}
+          selectedObjectKey={props.selectedObjectKey}
+          selectedObjectURL={props.selectedObjectURL}
+          selectedObjectContent={props.selectedObjectContent}
+          selectedObjectRead={props.selectedObjectRead}
+          expandedFolders={props.expandedFolders}
+          bucketBrowserEnabled={props.bucketBrowserEnabled}
+          depth={depth()}
+          onToggleFolder={props.onToggleFolder}
+          onSelectFile={props.onSelectFile}
+          searchQuery={props.searchQuery}
+        />
+      </Match>
+    </Switch>
+  )
+}
+
+const HippiusBucketObjectTree: Component<
+  HippiusBucketObjectTreeProps & { searchQuery: string }
+> = (props) => {
+  const depth = () => props.depth ?? 0
+
+  return (
+    <div class="space-y-1">
+      <For each={props.items}>
+        {(item) => (
+          <Show
+            when={item.kind === "folder"}
+            fallback={
+              <SavedItemListItem
+                item={hippiusObjectSavedItem(
+                  props.bucket,
+                  item,
+                  item.key === props.selectedObjectKey
+                    ? {
+                        downloadURL: props.selectedObjectURL,
+                        content: props.selectedObjectContent,
+                        read: props.selectedObjectRead,
+                      }
+                    : undefined
+                )}
+                selected={item.key === props.selectedObjectKey}
+                indent={depth()}
+                onSelect={() => props.onSelectFile(item)}
+              />
+            }
+          >
+            <div>
+              <HippiusBucketObjectRow
+                item={item}
+                depth={depth()}
+                expanded={props.expandedFolders[item.prefix] === true}
+                onToggle={props.onToggleFolder}
+              />
+              <Show when={props.expandedFolders[item.prefix] === true}>
+                <HippiusBucketFolderChildren
+                  bucket={props.bucket}
+                  prefix={item.prefix}
+                  selectedObjectKey={props.selectedObjectKey}
+                  selectedObjectURL={props.selectedObjectURL}
+                  selectedObjectContent={props.selectedObjectContent}
+                  selectedObjectRead={props.selectedObjectRead}
+                  expandedFolders={props.expandedFolders}
+                  bucketBrowserEnabled={props.bucketBrowserEnabled}
+                  depth={depth() + 1}
+                  onToggleFolder={props.onToggleFolder}
+                  onSelectFile={props.onSelectFile}
+                  searchQuery={props.searchQuery}
+                />
+              </Show>
+            </div>
+          </Show>
+        )}
+      </For>
+    </div>
   )
 }
 
@@ -3160,6 +3353,8 @@ const HippiusBucketWorkspace: Component<{
 }> = (props) => {
   const [bucketPrefix, setBucketPrefix] = createSignal("")
   const [selectedObjectKey, setSelectedObjectKey] = createSignal("")
+  const [selectedObjectItem, setSelectedObjectItem] =
+    createSignal<HippiusStorageObject | null>(null)
   const [selectedObjectURL, setSelectedObjectURL] = createSignal("")
   const [selectedObjectContent, setSelectedObjectContent] = createSignal("")
   const [selectedObjectRead, setSelectedObjectRead] =
@@ -3167,6 +3362,9 @@ const HippiusBucketWorkspace: Component<{
   const [selectedObjectLoading, setSelectedObjectLoading] = createSignal(false)
   const [selectedObjectError, setSelectedObjectError] =
     createSignal<Error | null>(null)
+  const [expandedBucketFolders, setExpandedBucketFolders] = createSignal<
+    Record<string, boolean>
+  >({})
   const [confirmDeleteObjectKey, setConfirmDeleteObjectKey] = createSignal("")
   const presignObjectMutation = usePresignHippiusStorageObject()
   const readObjectMutation = useReadHippiusStorageObject()
@@ -3177,6 +3375,12 @@ const HippiusBucketWorkspace: Component<{
     () => props.bucket.id,
     bucketBrowserEnabled
   )
+  const bucketObjectList = createMemo(() =>
+    bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending
+      ? null
+      : (bucketObjectsQuery.data ?? null)
+  )
+  const bucketObjectItems = createMemo(() => bucketObjectList()?.items ?? [])
   const bucketBreadcrumbs = createMemo(() => {
     const normalized = bucketPrefix().replace(/\/+$/, "")
     if (!normalized) return []
@@ -3188,7 +3392,7 @@ const HippiusBucketWorkspace: Component<{
   })
   const visibleObjects = createMemo(() => {
     const query = props.searchQuery.trim().toLowerCase()
-    const items = bucketObjectsQuery.data?.items ?? []
+    const items = bucketObjectItems()
     if (!query) return items
     return items.filter((item) => {
       const path = item.kind === "folder" ? item.prefix : item.key
@@ -3201,8 +3405,12 @@ const HippiusBucketWorkspace: Component<{
   const selectedObject = createMemo(() => {
     const key = selectedObjectKey()
     if (!key) return null
+    const selectedItem = selectedObjectItem()
+    if (selectedItem?.kind === "file" && selectedItem.key === key) {
+      return selectedItem
+    }
     return (
-      (bucketObjectsQuery.data?.items ?? []).find(
+      bucketObjectItems().find(
         (item) => item.kind === "file" && item.key === key
       ) ?? null
     )
@@ -3221,6 +3429,7 @@ const HippiusBucketWorkspace: Component<{
   const resetSelectedObject = () => {
     loadSequence += 1
     setSelectedObjectKey("")
+    setSelectedObjectItem(null)
     setSelectedObjectURL("")
     setSelectedObjectContent("")
     setSelectedObjectRead(null)
@@ -3230,7 +3439,14 @@ const HippiusBucketWorkspace: Component<{
   }
   const navigateToPrefix = (prefix: string) => {
     setBucketPrefix(prefix)
+    setExpandedBucketFolders({})
     resetSelectedObject()
+  }
+  const toggleBucketFolder = (prefix: string) => {
+    setExpandedBucketFolders((current) => ({
+      ...current,
+      [prefix]: !current[prefix],
+    }))
   }
 
   const loadSelectedObject = async (item = selectedObject()) => {
@@ -3279,18 +3495,22 @@ const HippiusBucketWorkspace: Component<{
 
   const selectBucketObject = (item: HippiusStorageObject) => {
     if (item.kind === "folder") {
-      navigateToPrefix(item.prefix)
+      toggleBucketFolder(item.prefix)
       return
     }
     if (!item.key) return
-    setConfirmDeleteObjectKey("")
-    if (item.key !== selectedObjectKey()) {
-      setSelectedObjectKey(item.key)
-      setSelectedObjectURL("")
-      setSelectedObjectContent("")
-      setSelectedObjectRead(null)
-      setSelectedObjectError(null)
-    }
+    const sameObject = item.key === selectedObjectKey()
+    batch(() => {
+      setConfirmDeleteObjectKey("")
+      setSelectedObjectItem(item)
+      if (!sameObject) {
+        setSelectedObjectKey(item.key)
+        setSelectedObjectURL("")
+        setSelectedObjectContent("")
+        setSelectedObjectRead(null)
+        setSelectedObjectError(null)
+      }
+    })
     void loadSelectedObject(item)
   }
 
@@ -3337,13 +3557,15 @@ const HippiusBucketWorkspace: Component<{
   })
 
   createEffect(() => {
-    if (!bucketBrowserEnabled() || bucketObjectsQuery.isLoading) return
+    if (
+      !bucketBrowserEnabled() ||
+      bucketObjectsQuery.isLoading ||
+      bucketObjectsQuery.isPending
+    )
+      return
     const items = visibleObjects()
     const selectedKey = selectedObjectKey()
-    if (
-      selectedKey &&
-      items.some((item) => item.kind === "file" && item.key === selectedKey)
-    ) {
+    if (selectedObject()) {
       return
     }
     const firstFile = items.find((item) => item.kind === "file" && item.key)
@@ -3445,7 +3667,11 @@ const HippiusBucketWorkspace: Component<{
                 </p>
               </div>
             </Match>
-            <Match when={bucketObjectsQuery.isLoading}>
+            <Match
+              when={
+                bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending
+              }
+            >
               <ArtifactListSkeleton />
             </Match>
             <Match when={bucketObjectsQuery.isError}>
@@ -3481,35 +3707,20 @@ const HippiusBucketWorkspace: Component<{
               </div>
             </Match>
             <Match when={true}>
-              <div class="space-y-1">
-                <For each={visibleObjects()}>
-                  {(item) => (
-                    <Show
-                      when={item.kind === "folder"}
-                      fallback={
-                        <SavedItemListItem
-                          item={{
-                            id: hippiusObjectArtifactID(props.bucket, item),
-                            artifact: hippiusObjectToArtifact(
-                              props.bucket,
-                              item
-                            ),
-                            timestamp: timestampValue(item.lastModified ?? ""),
-                          }}
-                          selected={item.key === selectedObjectKey()}
-                          onSelect={() => selectBucketObject(item)}
-                        />
-                      }
-                    >
-                      <HippiusBucketObjectRow
-                        item={item}
-                        onOpenFolder={navigateToPrefix}
-                      />
-                    </Show>
-                  )}
-                </For>
-              </div>
-              <Show when={bucketObjectsQuery.data?.isTruncated}>
+              <HippiusBucketObjectTree
+                bucket={props.bucket}
+                items={visibleObjects()}
+                selectedObjectKey={selectedObjectKey()}
+                selectedObjectURL={selectedObjectURL()}
+                selectedObjectContent={selectedObjectContent()}
+                selectedObjectRead={selectedObjectRead()}
+                expandedFolders={expandedBucketFolders()}
+                bucketBrowserEnabled={bucketBrowserEnabled()}
+                onToggleFolder={toggleBucketFolder}
+                onSelectFile={selectBucketObject}
+                searchQuery={props.searchQuery}
+              />
+              <Show when={bucketObjectList()?.isTruncated}>
                 <div class="border-t border-border px-2 py-3 text-xs text-muted-foreground">
                   Showing the first 500 items in this folder.
                 </div>
@@ -3938,9 +4149,13 @@ export const ArtifactsWorkspace: Component<{
   })
   const selectedArtifact = createMemo(() => {
     const listArtifact = selectedArtifactFromList()
-    if (listArtifact) return listArtifact
     const read = selectedRead()
-    return read?.artifact.id === selectedArtifactId() ? read.artifact : null
+    if (read?.artifact.id === selectedArtifactId()) {
+      return listArtifact
+        ? { ...listArtifact, ...read.artifact }
+        : read.artifact
+    }
+    return listArtifact
   })
   const imageVersionArtifacts = createMemo(() => {
     const byId = new Map<string, AgentArtifact>()
@@ -6132,8 +6347,7 @@ ${instruction}`
     const share = selectedShare()
     return share?.published ? share.publicUrl : ""
   }
-  const shareIsBusy = () =>
-    shareQuery.isFetching || publishShare.isPending || unpublishShare.isPending
+  const shareIsBusy = () => publishShare.isPending || unpublishShare.isPending
 
   const publishArtifact = async (
     artifact: AgentArtifact,
@@ -8123,8 +8337,10 @@ const ArtifactsModal: Component = () => {
   const [selectedHippiusBucketID, setSelectedHippiusBucketID] = createSignal<
     string | null
   >(null)
-  const hippiusBuckets = createMemo(
-    () => hippiusStatusQuery.data?.buckets ?? []
+  const hippiusBuckets = createMemo(() =>
+    hippiusStatusQuery.isLoading || hippiusStatusQuery.isPending
+      ? []
+      : (hippiusStatusQuery.data?.buckets ?? [])
   )
   const selectedHippiusBucket = createMemo(() => {
     const selectedID = selectedHippiusBucketID()
