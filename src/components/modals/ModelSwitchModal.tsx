@@ -54,6 +54,11 @@ import {
 } from "@/lib/model-families"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
+import {
+  PROVIDER_CATALOG_ORDER,
+  ProviderCatalogID,
+  providerCatalogLabel,
+} from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
@@ -87,6 +92,9 @@ const DEFAULT_DITTO_PICK_IDS = [
   "openai/gpt-5.4",
   "openai/gpt-5.5",
 ]
+const PROVIDER_FILTER_ORDER = ["all", ...PROVIDER_CATALOG_ORDER] as const
+
+type ProviderFilterID = (typeof PROVIDER_FILTER_ORDER)[number]
 
 function isOpenRouterCatalogModel(model: LLMModel) {
   return model.catalogProvider
@@ -154,6 +162,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
   const [search, setSearch] = createSignal("")
   const [isEagerLoadingModels, setIsEagerLoadingModels] = createSignal(false)
+  const [activeProviderFilter, setActiveProviderFilter] =
+    createSignal<ProviderFilterID>("all")
 
   const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
   const accessTier = () => effectivePlanTier(userProfile())
@@ -162,6 +172,50 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     const models = promptModels()
     if (!fusion.enabled()) return models
     return models.filter(isOpenRouterCatalogModel)
+  })
+
+  const providerFilterOptions = createMemo(() => {
+    const counts = new Map<ProviderCatalogID, number>()
+    for (const model of pickerModels()) {
+      const source = catalogSourceForModel(model)
+      counts.set(source, (counts.get(source) ?? 0) + 1)
+    }
+    const total = pickerModels().length
+    if (fusion.enabled()) {
+      return [
+        {
+          id: "openrouter" as const,
+          label: providerCatalogLabel("openrouter"),
+          count: total,
+        },
+      ]
+    }
+    return PROVIDER_FILTER_ORDER.map((id) => ({
+      id,
+      label: id === "all" ? "All" : providerCatalogLabel(id),
+      count: id === "all" ? total : (counts.get(id) ?? 0),
+    })).filter((option) => option.count > 0)
+  })
+
+  createEffect(() => {
+    if (fusion.enabled() && activeProviderFilter() !== "openrouter") {
+      setActiveProviderFilter("openrouter")
+      return
+    }
+    const available = new Set(
+      providerFilterOptions().map((option) => option.id)
+    )
+    if (!available.has(activeProviderFilter())) {
+      setActiveProviderFilter("all")
+    }
+  })
+
+  const filteredPickerModels = createMemo(() => {
+    const active = activeProviderFilter()
+    if (active === "all") return pickerModels()
+    return pickerModels().filter(
+      (model) => catalogSourceForModel(model) === active
+    )
   })
 
   createEffect(
@@ -191,7 +245,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
   const modelById = createMemo(() => {
     const byId = new Map<string, LLMModel>()
-    for (const model of pickerModels()) {
+    for (const model of filteredPickerModels()) {
       byId.set(model.name, model)
       if (model.openrouterName) byId.set(model.openrouterName, model)
     }
@@ -215,7 +269,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   })
 
   const pickerSections = createMemo(() => {
-    const models = pickerModels()
+    const models = filteredPickerModels()
     if (!models.length) return []
 
     const needle = search().trim().toLowerCase()
@@ -484,7 +538,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               </span>
             </button>
           </DialogHeader>
-          <div class="border-b bg-background px-3 py-2">
+          <div class="border-b bg-background px-3 py-2.5">
             <div class="relative">
               <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -497,6 +551,54 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 class="h-9 pl-9"
               />
             </div>
+            <div
+              class="mt-2 flex gap-1.5 overflow-x-auto pb-0.5"
+              aria-label="Filter models by provider"
+            >
+              <For each={providerFilterOptions()}>
+                {(option) => (
+                  <button
+                    type="button"
+                    aria-pressed={activeProviderFilter() === option.id}
+                    onClick={() => setActiveProviderFilter(option.id)}
+                    class={cn(
+                      "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
+                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                      activeProviderFilter() === option.id
+                        ? "border-primary bg-primary text-primary-foreground shadow-sm"
+                        : "border-border bg-muted/20 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    )}
+                  >
+                    <Show when={option.id !== "all"}>
+                      <span aria-hidden="true" class="h-3.5 w-3.5">
+                        {getModelIcon(
+                          option.id,
+                          option.id as ProviderCatalogID,
+                          "h-3.5 w-3.5"
+                        )}
+                      </span>
+                    </Show>
+                    <span>{option.label}</span>
+                    <span
+                      class={cn(
+                        "tabular-nums",
+                        activeProviderFilter() === option.id
+                          ? "text-primary-foreground/75"
+                          : "text-muted-foreground/75"
+                      )}
+                    >
+                      {option.count}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+            <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
+              <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
+                <Loader2 class="h-3 w-3 animate-spin" />
+                <span>Loading full catalog for search</span>
+              </div>
+            </Show>
           </div>
 
           <div
@@ -542,11 +644,11 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                     </div>
                   }
                 >
-                  <div class="py-2 px-2 flex flex-col gap-1">
+                  <div class="py-1.5 px-2 flex flex-col gap-1">
                     <For each={pickerSections()}>
                       {(section) => (
                         <section class="space-y-1">
-                          <div class="px-3 pb-1 pt-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                          <div class="px-3 pb-1.5 pt-2.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                             {section.title}
                           </div>
                           <For each={section.families}>
@@ -626,19 +728,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         </section>
                       )}
                     </For>
-                    <Show when={isFetchingNextPromptModels()}>
-                      <div
-                        class="mx-1 mt-1 flex items-center justify-center gap-2 px-3 py-2 text-sm text-muted-foreground"
-                        role="status"
-                        aria-live="polite"
-                      >
-                        <Loader2 class="h-4 w-4 animate-spin" />
-                        <span>Loading more models</span>
-                      </div>
-                    </Show>
                     <Show
                       when={
-                        isEagerLoadingModels() && !isFetchingNextPromptModels()
+                        isFetchingNextPromptModels() && !isEagerLoadingModels()
                       }
                     >
                       <div
@@ -647,7 +739,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                         aria-live="polite"
                       >
                         <Loader2 class="h-4 w-4 animate-spin" />
-                        <span>Loading full catalog for search</span>
+                        <span>Loading more models</span>
                       </div>
                     </Show>
                   </div>
@@ -695,6 +787,46 @@ function modelMatchesSearch(model: LLMModel, needle: string) {
     .join(" ")
     .toLowerCase()
     .includes(needle)
+}
+
+function catalogSourceForModel(model: LLMModel): ProviderCatalogID {
+  if (model.catalogProvider) return model.catalogProvider
+  return "openrouter"
+}
+
+function sourceLabelForModel(model: LLMModel) {
+  return providerCatalogLabel(catalogSourceForModel(model))
+}
+
+function modelCostLabel(model: LLMModel) {
+  if (
+    model.costPerMillionInputTokens === 0 &&
+    model.costPerMillionOutputTokens === 0
+  ) {
+    return "Free"
+  }
+  return `${pricePerMillionLabel(model.costPerMillionInputTokens)}/M in · ${pricePerMillionLabel(model.costPerMillionOutputTokens)}/M out`
+}
+
+function pricePerMillionLabel(value: number) {
+  if (value === 0) return "$0"
+  if (value < 0.01) return `<$0.01`
+  if (value < 1) return `$${value.toFixed(2)}`
+  return `$${value.toFixed(value % 1 === 0 ? 0 : 2)}`
+}
+
+function modelBadges(model: LLMModel) {
+  const badges = [sourceLabelForModel(model)]
+  if (model.catalogProvider && model.catalogProvider !== "openrouter") {
+    badges.push("BYOK")
+  }
+  if (model.catalogProvider === "chutes") {
+    badges.push("TEE")
+  } else if (model.zeroDataRetentionSupported === true) {
+    badges.push("ZDR")
+  }
+  if ((model.maxReasoningLevel ?? 0) > 0) badges.push("Reasoning")
+  return badges
 }
 
 function modelsForIds(modelIds: string[], modelById: Map<string, LLMModel>) {
@@ -865,12 +997,12 @@ function FamilyRow(props: FamilyRowProps) {
   return (
     <div
       class={cn(
-        "rounded-lg transition-all",
+        "rounded-lg border border-transparent transition-all",
         isHighlighted()
           ? props.fusionEnabled
-            ? "bg-accent ring-1 ring-inset ring-primary/50"
-            : "bg-accent"
-          : "hover:bg-accent/30"
+            ? "border-primary/50 bg-accent ring-1 ring-inset ring-primary/40"
+            : "border-primary/20 bg-accent"
+          : "hover:border-border hover:bg-accent/25"
       )}
     >
       {/* Family header — click to select default flavor (or toggle in fusion) */}
@@ -895,7 +1027,8 @@ function FamilyRow(props: FamilyRowProps) {
         >
           {/* Provider icon */}
           <div
-            class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5"
+            class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5 shadow-sm"
+            aria-hidden="true"
             style={{
               "background-color": VENDOR_COLORS[provider()] || "var(--muted)",
             }}
@@ -909,8 +1042,23 @@ function FamilyRow(props: FamilyRowProps) {
 
           {/* Family name */}
           <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-2 pr-1">
               <span class="font-medium truncate">{props.family.name}</span>
+              <Show when={isExpensiveModel(displayModel())}>
+                <span class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
+                  High cost
+                </span>
+              </Show>
+            </div>
+            <div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+              <For each={modelBadges(displayModel())}>
+                {(badge) => (
+                  <span class="rounded bg-muted px-1.5 py-0.5 leading-none">
+                    {badge}
+                  </span>
+                )}
+              </For>
+              <span class="tabular-nums">{modelCostLabel(displayModel())}</span>
             </div>
 
             <Show
@@ -979,7 +1127,7 @@ function FamilyRow(props: FamilyRowProps) {
       {/* Flavor pills — always visible for multi-flavor families */}
       <Show when={hasFlavors()}>
         <div
-          class="flex flex-wrap items-center gap-2 sm:gap-1.5 px-3 pb-2.5 -mt-0.5"
+          class="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 -mt-0.5"
           role={props.fusionEnabled ? "group" : "radiogroup"}
           aria-label={`${props.family.name} variants`}
         >
@@ -1013,7 +1161,7 @@ function FamilyRow(props: FamilyRowProps) {
                   }}
                   class={cn(
                     "flex items-center rounded-md whitespace-nowrap",
-                    "px-3 py-1.5 text-sm font-medium sm:px-2.5 sm:py-1 sm:text-xs",
+                    "px-2.5 py-1 text-xs font-medium",
                     "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
                     "transition-all duration-200",
                     isJustSelected() &&
