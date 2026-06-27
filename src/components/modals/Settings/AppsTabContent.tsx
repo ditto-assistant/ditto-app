@@ -492,6 +492,11 @@ const AppsTabContent: Component = () => {
   )
 }
 
+// Number of connected tools above which the backend auto-enables Code Mode.
+// Mirrors `codeModeToolThreshold` in the backend (pkg/api/v2/chatv2.go); keep in
+// sync if that changes.
+const CODE_MODE_AUTO_THRESHOLD = 40
+
 const CodeModeSection: Component = () => {
   const codeMode = useCodeModePreference()
   return (
@@ -507,8 +512,9 @@ const CodeModeSection: Component = () => {
               <p class="text-xs text-muted-foreground">
                 Have the agent discover and call tools by writing code in a
                 sandbox instead of receiving every tool's schema. Scales to many
-                connected tools and apps. When off, Ditto switches to this
-                automatically once you have a large number of tools.
+                connected tools and apps. When off, Ditto turns this on
+                automatically once you have more than {CODE_MODE_AUTO_THRESHOLD}{" "}
+                connected tools.
               </p>
             </div>
             <Switch
