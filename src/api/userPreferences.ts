@@ -79,6 +79,7 @@ export const UserPreferencesUpdateSchema = z
         readLinks: z.boolean().optional(),
         githubTools: z.boolean().optional(),
         githubReadOnly: z.boolean().optional(),
+        codeMode: z.boolean().optional(),
       })
       .optional(),
     memory: z

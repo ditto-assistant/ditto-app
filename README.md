@@ -19,20 +19,20 @@ Live at [heyditto.ai](https://heyditto.ai).
 
 ## Frontend stack
 
-| Layer | Technology |
-|-------|------------|
-| Framework | [SolidJS](https://www.solidjs.com/) 1.9 + [Vite](https://vitejs.dev/) |
-| Language | TypeScript 5.9 |
-| Runtime / package manager | [Bun](https://bun.sh/) |
-| Styling | Tailwind CSS 4, Kobalte primitives, custom design tokens |
-| State & data fetching | TanStack Solid Query with IndexedDB persistence |
-| Validation | Zod 4 |
-| Native apps | Capacitor 8 (iOS & Android) with native camera, clipboard, and push-notification plugins |
-| PWA | `vite-plugin-pwa` with service-worker caching and installable manifest |
-| Auth | Firebase Auth (web + native) |
-| Knowledge-graph visualization | Sigma.js |
-| Lint / format / typecheck | oxlint, oxfmt, tsgo, Husky |
-| Testing | Vitest, Playwright |
+| Layer                         | Technology                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| Framework                     | [SolidJS](https://www.solidjs.com/) 1.9 + [Vite](https://vitejs.dev/)                    |
+| Language                      | TypeScript 5.9                                                                           |
+| Runtime / package manager     | [Bun](https://bun.sh/)                                                                   |
+| Styling                       | Tailwind CSS 4, Kobalte primitives, custom design tokens                                 |
+| State & data fetching         | TanStack Solid Query with IndexedDB persistence                                          |
+| Validation                    | Zod 4                                                                                    |
+| Native apps                   | Capacitor 8 (iOS & Android) with native camera, clipboard, and push-notification plugins |
+| PWA                           | `vite-plugin-pwa` with service-worker caching and installable manifest                   |
+| Auth                          | Firebase Auth (web + native)                                                             |
+| Knowledge-graph visualization | Sigma.js                                                                                 |
+| Lint / format / typecheck     | oxlint, oxfmt, tsgo, Husky                                                               |
+| Testing                       | Vitest, Playwright                                                                       |
 
 The codebase is organized around `src/components`, `src/screens`, `src/hooks`, `src/api`, and `src/lib`. It currently contains roughly 500 source files plus 130+ test files.
 
@@ -40,25 +40,25 @@ The codebase is organized around `src/components`, `src/screens`, `src/hooks`, `
 
 Ditto's backend is a Go 1.26 monolith in the [`backend`](https://github.com/ditto-assistant/backend) repository.
 
-| Layer | Technology |
-|-------|------------|
-| Language | Go 1.26 |
-| APIs | REST (v1–v5), Swagger docs, realtime WebSocket endpoints |
-| MCP server | Streamable HTTP, legacy SSE, and OAuth discovery at `api.heyditto.ai/mcp` |
-| Auth | Firebase Auth middleware, admin auth, geoblocking |
-| SQLite database | Turso / LibSQL for services, models, pricing, migrations, and user data |
-| Vector database | PostgreSQL + pgvector for the knowledge graph and embeddings |
-| Job queue | River, backed by Postgres (`cmd/worker` drains the queue) |
-| LLM routing | OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, Cerebras, Llama.cpp, and GCP Vertex AI |
-| Search | Brave, Google, Perplexity, Desearch |
-| Link reading | Firecrawl, Jina |
-| Image gen | Black Forest Labs, DALL·E |
-| Speech | ElevenLabs TTS, Google TTS, Whisper STT |
-| File storage | Backblaze B2, Hippius, AWS S3 SDK, session caches |
-| Billing | Stripe + RevenueCat |
-| Email | Resend |
-| Analytics / tracing | Plausible, Datadog Orchestrion |
-| Infra | Cloud Run, Hetzner `dittobox`, Docker, Firebase |
+| Layer               | Technology                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| Language            | Go 1.26                                                                                       |
+| APIs                | REST (v1–v5), Swagger docs, realtime WebSocket endpoints                                      |
+| MCP server          | Streamable HTTP, legacy SSE, and OAuth discovery at `api.heyditto.ai/mcp`                     |
+| Auth                | Firebase Auth middleware, admin auth, geoblocking                                             |
+| SQLite database     | Turso / LibSQL for services, models, pricing, migrations, and user data                       |
+| Vector database     | PostgreSQL + pgvector for the knowledge graph and embeddings                                  |
+| Job queue           | River, backed by Postgres (`cmd/worker` drains the queue)                                     |
+| LLM routing         | OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, Cerebras, Llama.cpp, and GCP Vertex AI |
+| Search              | Brave, Google, Perplexity, Desearch                                                           |
+| Link reading        | Firecrawl, Jina                                                                               |
+| Image gen           | Black Forest Labs, DALL·E                                                                     |
+| Speech              | ElevenLabs TTS, Google TTS, Whisper STT                                                       |
+| File storage        | Backblaze B2, Hippius, AWS S3 SDK, session caches                                             |
+| Billing             | Stripe + RevenueCat                                                                           |
+| Email               | Resend                                                                                        |
+| Analytics / tracing | Plausible, Datadog Orchestrion                                                                |
+| Infra               | Cloud Run, Hetzner `dittobox`, Docker, Firebase                                               |
 
 ## Quick start for contributors
 

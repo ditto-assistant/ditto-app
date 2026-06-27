@@ -621,3 +621,89 @@ describe("MessagePartsRenderer attachments", () => {
     }
   })
 })
+
+describe("MessagePartsRenderer run_code rendering", () => {
+  it("shows the code with a Code label and a labeled Output/Result/Console", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-1",
+          name: "run_code",
+          args: JSON.stringify({ code: "return 6 * 7;" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-1",
+          output: JSON.stringify({
+            return: 42,
+            console: "hello from console",
+            tool_calls: 0,
+          }),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="run-code" />)
+
+    // Expand the activity group, then the individual run_code call.
+    openActivity()
+    const ranCodeButtons = screen.getAllByRole("button", { name: /Ran code/i })
+    // Click the inner run_code call toggle (not the outer activity row).
+    fireEvent.click(ranCodeButtons[ranCodeButtons.length - 1])
+
+    // The call renders the JS source under a "Code" label (not raw JSON args).
+    expect(screen.getByText("Code")).toBeInTheDocument()
+    expect(screen.getByText(/return 6 \* 7/)).toBeInTheDocument()
+
+    // The result (auto-open) distinguishes Output / Result / Console.
+    expect(screen.getByText("Output")).toBeInTheDocument()
+    expect(screen.getByText("Result")).toBeInTheDocument()
+    expect(screen.getByText("42")).toBeInTheDocument()
+    expect(screen.getByText("Console")).toBeInTheDocument()
+    expect(screen.getByText("hello from console")).toBeInTheDocument()
+  })
+
+  it("surfaces run_code errors", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "rc-2",
+          name: "run_code",
+          args: JSON.stringify({ code: "while(true){}" }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "rc-2",
+          output: JSON.stringify({
+            return: null,
+            console: "partial log before timeout",
+            error: "code execution timed out",
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="run-code-err" />
+    ))
+    openActivity()
+
+    // run_code owns its error rendering, so the console output of a failed run
+    // is preserved (the generic error box would have dropped it).
+    expect(
+      screen.getAllByText(/code execution timed out/).length
+    ).toBeGreaterThan(0)
+    expect(screen.getByText("Console")).toBeInTheDocument()
+    expect(screen.getByText(/partial log before timeout/)).toBeInTheDocument()
+  })
+})
