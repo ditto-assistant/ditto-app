@@ -57,10 +57,11 @@ export default function DevTabContent() {
     const option = selectedOption()
     if (!option || typeof window === "undefined") return ""
 
-    const redirect = `/?apiBase=${encodeURIComponent(option.queryValue)}&openModal=settings&openTab=dev`
-    const url = new URL("/login", window.location.origin)
+    // Path-based deep link straight to Settings → Dev on the current origin,
+    // carrying only the apiBase backend selector (the legacy
+    // /login?redirect=…openModal=settings&openTab=dev query form is dropped).
+    const url = new URL("/settings/dev", window.location.origin)
     url.searchParams.set("apiBase", option.queryValue)
-    url.searchParams.set("redirect", redirect)
     return url.toString()
   })
 

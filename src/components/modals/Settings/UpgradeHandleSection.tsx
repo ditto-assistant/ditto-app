@@ -34,6 +34,19 @@ export default function UpgradeHandleSection() {
       (c) => c.slug.toLowerCase() === h
     )
   })
+  // Only wait-then-decide once company data has resolved (avoids a flash of the
+  // pitch before we know whether the user already owns a company).
+  const companiesReady = createMemo(
+    () => !companies.isLoading && !companies.isPending
+  )
+  // The pitch is for users with ZERO real companies — once you own one (a real
+  // 'company', not the auto 'personal' dev-org shell) the "turn @x into a company"
+  // CTA is noise. Mirrors CompaniesTabContent's hasCompany() create-gate.
+  const hasCompany = createMemo(() =>
+    companiesReady()
+      ? (companies.data?.companies ?? []).some((c) => c.kind === "company")
+      : false
+  )
   const isHero = createMemo(
     () => !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
   )
@@ -74,7 +87,14 @@ export default function UpgradeHandleSection() {
   }
 
   return (
-    <Show when={oldHandle() !== "" && !handleAlreadyCompany()}>
+    <Show
+      when={
+        companiesReady() &&
+        oldHandle() !== "" &&
+        !handleAlreadyCompany() &&
+        !hasCompany()
+      }
+    >
       <div class="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
         <div class="flex items-start gap-2">
           <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />

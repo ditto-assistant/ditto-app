@@ -377,9 +377,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // (saved after a stream error, or on another device) was missing until a hard
     // reload or a different device.
     placeholderData: (previousData) => previousData,
-    // Always refetch when the ConversationProvider mounts (i.e. app open/reopen),
-    // ignoring staleTime — this is the main "reopen shows stale feed" fix.
-    refetchOnMount: "always",
+    // Respect staleTime on mount: re-opening a thread whose feed is still fresh
+    // (< staleTime) serves the cache with NO network. `"always"` re-fired on every
+    // query-KEY change — and the key includes the active thread's session_id + the
+    // active graph's kg_id — so switching/opening threads hit the network every
+    // time, which is the chat-thread caching regression. The "reopen shows stale
+    // feed" fix is preserved by the once-per-app-open refresh in onMount below
+    // (the provider mounts exactly once per app open) plus the existing stream-end
+    // invalidation and window-focus refetch.
+    refetchOnMount: true,
     // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
     // while a message is in flight would replace the cache with server data that
     // doesn't yet include the optimistic/streaming pair and make it flicker out.
@@ -389,6 +395,27 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // after a stream ends is handled explicitly by invalidating on stream end.
     refetchOnReconnect: false,
   }))
+
+  // Once-per-app-open freshness: refresh ONLY the currently-active feed once, the
+  // first time we have an authenticated uid (NOT on every thread switch). This
+  // preserves the "reopen shows the newest message" fix while refetchOnMount:true
+  // serves cache on subsequent in-session switches. It must be REACTIVE to uid,
+  // not a fire-once onMount: on a cold relaunch the ConversationProvider mounts
+  // before Firebase auth resolves (user() is null), so an onMount no-op would skip
+  // the refresh entirely and the reopen-fresh fix would silently regress.
+  let didInitialRefresh = false
+  createEffect(() => {
+    const uid = user()?.uid
+    if (!uid || didInitialRefresh) return
+    didInitialRefresh = true
+    void queryClient.invalidateQueries({
+      queryKey: conversationKeys.list(
+        uid,
+        activeKgID(),
+        currentConversationSessionId()
+      ),
+    })
+  })
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)

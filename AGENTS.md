@@ -1,5 +1,42 @@
 # Ditto App - Development Guide
 
+## Graphs & Companies — GLOSSARY (read this first)
+
+The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
+
+- **graph** = a backend `apps` row `kind='graph'` (an _app_ is `kind='app'`).
+  "Dedicated graph", "company graph", "app graph" are all graphs with different
+  owners. The FE type is `AppResponse` (`appID`, `name`, `kind`, `parentAppID`);
+  a company's graphs use `CompanyGraph` (`appID`, `kgID`, `role`, `isMain`).
+- **kg_id** = the backend graph id `app_<appID>_<ownerUid>` ("" / `main` = the
+  user's main memory). The ACTIVE graph kg is `useActiveGraphKgID()`; pass it as
+  the v5 `?graph=` param (NOT the alias).
+- **company** owns graphs via the backend `resource_acl` (graph→company role).
+  Members inherit the company's role; **Viewer** reads (+ can mint read-only
+  keys), **Editor** reads & writes (+ read-write keys), **Admin/Owner** manage.
+  `Company.role` is the caller's role; `kind` is 'company' vs 'personal'.
+- **graph key** = a CI/agent MCP key scoped to one graph (mint/list/revoke/
+  threads); a Viewer-minted key is read-only.
+- **sharing UI** = General access (Private/Friends/Public) + a **Company access**
+  row (share with a company at a role) — Google-Docs style.
+
+### FE file INDEX (graph + company system)
+
+- API: `src/api/companies.ts` (companies, invite links, join, `joinLinkFor`,
+  company graphs), `src/api/appStore.ts` (graphs, graph keys + threads, graph
+  shares, transfers, `createDedicatedGraph`/`listCompanyGraphs`/`shareGraph`),
+  `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
+  settings + friend shares).
+- Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
+  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
+  `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
+- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
+  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
+  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
+  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
+  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+
 ## Essential Commands
 
 - Build: `bun run build`

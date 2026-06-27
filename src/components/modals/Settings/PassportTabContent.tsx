@@ -7,14 +7,7 @@ import {
   Luggage,
   ShieldCheck,
 } from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   downloadPassportExport,
@@ -26,9 +19,8 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import GraphSwitcher from "@/components/GraphSwitcher"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { track } from "@/lib/analytics"
 import { formatBytes } from "./passport/formatters"
 
@@ -109,22 +101,11 @@ function ExportPassportCard() {
   const [exportStatus, setExportStatus] = createSignal("")
   const [exportError, setExportError] = createSignal<string | null>(null)
 
-  // The passport covers the active ?graph= selection. We pass the alias to the
-  // API (main/omitted = main KG) and surface its name so the user knows which
-  // graph they're exporting.
-  const accessibleGraphs = useAccessibleKnowledgeGraphs()
-  // v5 passport resolves ?kg as a FULL kg_id, not the ?graph= alias — export
-  // with the alias matches no rows (silent empty). activeGraphAlias() is kept
-  // only for the display name; the API calls use the full kgID.
+  // The passport covers the active ?graph= selection (the GraphSwitcher below
+  // lets the user change it). v5 passport resolves ?kg as a FULL kg_id, not the
+  // ?graph= alias — so the API calls use the full kgID from useActiveGraphKgID
+  // ("" / omitted = main KG).
   const activeKgID = useActiveGraphKgID()
-  const activeGraphName = createMemo(() => {
-    const list = accessibleGraphs.isLoading
-      ? []
-      : (accessibleGraphs.data?.knowledgeGraphs ?? [])
-    const g = list.find((k) => k.alias === activeGraphAlias())
-    if (!g || g.isMain) return "your main memory"
-    return g.name || g.alias
-  })
 
   createEffect(() => {
     // Read the active graph kgID synchronously so this effect re-runs (and the
@@ -207,11 +188,13 @@ function ExportPassportCard() {
         <p class="text-sm text-muted-foreground">
           Download a signed{" "}
           <code class="rounded bg-muted px-1 py-0.5 text-xs">passport.zip</code>{" "}
-          of{" "}
-          <span class="font-medium text-foreground">{activeGraphName()}</span>.
-          Verify it independently, or re-import it into another Ditto account
-          from the Import tab.
+          of the graph below. Verify it independently, or re-import it into
+          another Ditto account from the Import tab.
         </p>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-muted-foreground">Exporting from</span>
+          <GraphSwitcher />
+        </div>
         <Show
           when={!loadingEstimate()}
           fallback={<Skeleton class="h-16 w-full" />}

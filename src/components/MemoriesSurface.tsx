@@ -1,5 +1,5 @@
 import { type Component, For, lazy, Match, Show, Switch } from "solid-js"
-import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
+import { ArrowLeft, Hash, Lightbulb, Network, Share2 } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
@@ -8,8 +8,10 @@ import {
   type MemoriesTab,
   memoriesTab,
   requestMainAgent,
+  requestSettings,
   setActiveSubject,
   setMemoriesTab,
+  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { track } from "@/lib/analytics"
@@ -83,6 +85,23 @@ const MemoriesSurface: Component = () => {
         </div>
         {/* Graph selection lives in the single sidebar Graphs switcher (synced to
             ?graph=), so the Memories surface no longer has its own dropdown. */}
+        {/* Sharing for the active graph also lives in Settings → Graphs; surface
+            it here so a user browsing their memories can share that graph (with
+            a company / friends / publicly) without hunting through Settings. */}
+        <button
+          type="button"
+          onClick={() => {
+            requestSettings()
+            setSettingsSurfaceTab("graphs")
+            track("memories", { action: "share" })
+          }}
+          class="ml-auto flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+          aria-label="Share this graph"
+          title="Share this graph"
+        >
+          <Share2 class="h-4 w-4" />
+          <span class="hidden sm:inline">Share</span>
+        </button>
       </header>
 
       {/* Plain-language framing so the Atlas isn't a wall of unexplained nodes.

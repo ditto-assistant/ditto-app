@@ -6,7 +6,7 @@ import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
-import { useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
+import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
 import { getErrorMessage } from "@/types/errors"
 
 // CompanyInviteAccept is the standalone landing page for a shareable company
@@ -36,6 +36,23 @@ export default function CompanyInviteAccept() {
       i.companyName || (i.companySlug ? `@${i.companySlug}` : "this company")
     )
   })
+
+  // If the signed-in user is ALREADY a member of this company, don't pitch
+  // "Join" — show that they're in (or that they own it, if it's their own link).
+  // Matched by the public info's company slug against the user's companies.
+  const companies = useCompanies()
+  const existingMembership = createMemo(() => {
+    const slug = info()?.companySlug?.toLowerCase()
+    if (!slug || companies.isLoading || companies.isPending) return undefined
+    return (companies.data?.companies ?? []).find(
+      (c) => c.slug.toLowerCase() === slug
+    )
+  })
+  const isOwner = createMemo(() => existingMembership()?.role === "owner")
+  const openCompany = () => {
+    const slug = existingMembership()?.slug
+    navigate(slug ? `/?graph=${encodeURIComponent(slug)}` : "/")
+  }
 
   const redeem = useRedeemCompanyInviteLink()
 
@@ -88,7 +105,38 @@ export default function CompanyInviteAccept() {
               </div>
             </Match>
 
-            <Match when={!redeem.isError && !redeem.isSuccess}>
+            {/* Already a member (or the owner of this very link) — don't pitch Join. */}
+            <Match
+              when={
+                !redeem.isError && !redeem.isSuccess && existingMembership()
+              }
+            >
+              <div class="flex flex-col items-center gap-3 py-4 text-center">
+                <CheckCircle class="h-10 w-10 text-green-500" />
+                <Show
+                  when={isOwner()}
+                  fallback={
+                    <p class="text-sm">
+                      You've already joined{" "}
+                      <span class="font-medium">{companyLabel()}</span>.
+                    </p>
+                  }
+                >
+                  <p class="text-sm">
+                    You're the owner of{" "}
+                    <span class="font-medium">{companyLabel()}</span> — this is
+                    your own invite link.
+                  </p>
+                </Show>
+                <Button onClick={openCompany}>Open {companyLabel()}</Button>
+              </div>
+            </Match>
+
+            <Match
+              when={
+                !redeem.isError && !redeem.isSuccess && !existingMembership()
+              }
+            >
               <Show
                 when={info()?.valid !== false}
                 fallback={

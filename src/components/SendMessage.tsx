@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
   AudioLines,
@@ -297,7 +297,8 @@ interface SendMessageProps {
 
 export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
   // images/documents/audios are provided by ComposeContext (not local signals)
   // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
   // on a viewport/scroll change — no longer discards pending attachments.
@@ -1022,6 +1023,22 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (!preferences.preferences) {
       toast.error("Please set your model preferences")
+      return
+    }
+    // Active-graph readiness guard: never send while a non-main graph alias is
+    // still resolving (kgID unknown) or unresolvable. "" is the main-KG sentinel,
+    // so sending during that window would silently save this turn into the user's
+    // MAIN graph instead of the company/dedicated graph they're viewing. Block
+    // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
+    const graph = activeGraph()
+    if (!graph.ready) {
+      if (graph.status === "loading") {
+        toast.info("Loading your graph — try again in a moment.")
+      } else {
+        toast.error(
+          "That graph isn't available right now. Switch graphs and try again."
+        )
+      }
       return
     }
 

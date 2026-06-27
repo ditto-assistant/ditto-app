@@ -25,9 +25,12 @@ const IncomingGraphTransfers: Component = () => {
   )
 
   const confirmAccept = (t: IncomingGraphTransfer) => {
+    const isCompany = t.targetType === "company"
     showConfirmationDialog({
       title: "Accept graph transfer",
-      content: `Take ownership of "${t.graphName || t.appID}" from @${t.fromUsername || "the sender"}? Its memories move into your account and become yours to manage.`,
+      content: isCompany
+        ? `Take ownership of "${t.graphName || t.appID}" for ${t.companyName || "your company"}? The company will co-own this graph (no data moves; the sender's keys keep working).`
+        : `Take ownership of "${t.graphName || t.appID}" from @${t.fromUsername || "the sender"}? Its memories move into your account and become yours to manage.`,
       confirmLabel: "Accept",
       onConfirm: () => accept.mutate(t.transferId),
     })
@@ -49,6 +52,10 @@ const IncomingGraphTransfers: Component = () => {
                   </p>
                   <p class="truncate text-[11px] text-muted-foreground">
                     from @{t.fromUsername || t.fromEmail || "another account"}
+                    <Show when={t.targetType === "company" && t.companyName}>
+                      {" "}
+                      · for {t.companyName}
+                    </Show>
                   </p>
                 </div>
                 <div class="flex shrink-0 items-center gap-1">

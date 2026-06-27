@@ -10,7 +10,6 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { useUser } from "@/hooks/useUser"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
@@ -220,11 +219,16 @@ export function SettingsSurfaceContent(props: {
 }) {
   const content = useSettingsContent()
   // Staff-only tabs (omniauraOnly) are hidden from the nav for everyone else;
-  // their content also self-guards so a deep link can't bypass this.
-  const user = useUser()
-  const isStaff = createMemo(
-    () => !user.isLoading && isOmniauraEmail(user.data?.email)
-  )
+  // their content also self-guards so a deep link can't bypass this. Gate on the
+  // VERIFIED Firebase identity (matches the backend's RequireOmniauraAdmin) — NOT
+  // the mutable Ditto profile email, which can read @omniaura.ai even when you're
+  // signed in via a different account (e.g. a personal account that owns the
+  // @omniaura company).
+  const { user: authUser } = useAuth()
+  const isStaff = createMemo(() => {
+    const u = authUser()
+    return !!u?.emailVerified && isOmniauraEmail(u.email)
+  })
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => !item.omniauraOnly || isStaff())
   )

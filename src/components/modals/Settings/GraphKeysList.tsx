@@ -1,9 +1,10 @@
-import { Pencil, Trash2 } from "lucide-solid"
+import { ListTree, Pencil, Trash2 } from "lucide-solid"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { GraphKey } from "@/api/appStore"
 import { Button } from "@/components/ui/button"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useGraphKeys, useRevokeGraphKey } from "@/hooks/useAppStore"
+import GraphKeyThreadEditor from "./GraphKeyThreadEditor"
 import GraphKeyToolEditor from "./GraphKeyToolEditor"
 
 // Short, human date for distinguishing same-named keys, e.g. "Jun 21".
@@ -40,6 +41,7 @@ const GraphKeysList: Component<{ appId: string }> = (props) => {
   )
 
   const [editFor, setEditFor] = createSignal<number | null>(null)
+  const [threadsFor, setThreadsFor] = createSignal<number | null>(null)
 
   return (
     <Show when={list().length > 0}>
@@ -64,13 +66,22 @@ const GraphKeysList: Component<{ appId: string }> = (props) => {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() =>
-                      editFor() === k.keyID
-                        ? setEditFor(null)
-                        : setEditFor(k.keyID)
-                    }
+                    onClick={() => {
+                      setThreadsFor(null)
+                      setEditFor(editFor() === k.keyID ? null : k.keyID)
+                    }}
                   >
                     <Pencil class="h-3 w-3" /> Edit tools
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditFor(null)
+                      setThreadsFor(threadsFor() === k.keyID ? null : k.keyID)
+                    }}
+                  >
+                    <ListTree class="h-3 w-3" /> Threads
                   </Button>
                   <Button
                     variant="ghost"
@@ -91,6 +102,15 @@ const GraphKeysList: Component<{ appId: string }> = (props) => {
                     keyId={k.keyID}
                     initialTools={k.tools}
                     onSaved={() => setEditFor(null)}
+                  />
+                </div>
+              </Show>
+              <Show when={threadsFor() === k.keyID}>
+                <div class="mt-2">
+                  <GraphKeyThreadEditor
+                    appId={props.appId}
+                    keyId={k.keyID}
+                    onSaved={() => setThreadsFor(null)}
                   />
                 </div>
               </Show>
