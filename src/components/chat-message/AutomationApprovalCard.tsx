@@ -1,0 +1,155 @@
+import { AlertTriangle, CalendarClock, Check, Loader2, X } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { z } from "zod"
+import { Button } from "@/components/ui/button"
+import { useCreateAutomation } from "@/hooks/useAutomations"
+
+/**
+ * AutomationApprovalProposalSchema mirrors the backend automationProposal
+ * emitted by the in-chat create_automation tool
+ * (pkg/api/v2/chatv2-automation-tool.go). The tool only PROPOSES; this card
+ * creates the automation when the user clicks Apply (POST .../automations).
+ */
+export const AutomationWriteSpecSchema = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  enabled: z.boolean().optional(),
+  triggerType: z.enum(["cron", "once"]),
+  cronExpr: z.string().optional(),
+  timezone: z.string().optional(),
+  runAt: z.string().nullable().optional(),
+  executionMode: z.enum(["agentic", "script"]),
+  goal: z.string().optional(),
+  script: z.string().optional(),
+  model: z.string().optional(),
+  allowedTools: z.array(z.string()).optional(),
+  autoApproveTools: z.array(z.string()).optional(),
+  maxCostMillicents: z.number().optional(),
+})
+
+export const AutomationApprovalProposalSchema = z.object({
+  kind: z.literal("automation_proposal"),
+  status: z.string(),
+  spec: AutomationWriteSpecSchema,
+  scheduleSummary: z.string().default(""),
+  implications: z.array(z.string()).nullable().optional(),
+})
+
+export type AutomationApprovalProposal = z.infer<
+  typeof AutomationApprovalProposalSchema
+>
+
+export function parseAutomationApprovalProposal(
+  value: unknown
+): AutomationApprovalProposal | null {
+  const result = AutomationApprovalProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+export const AutomationApprovalCard: Component<{
+  proposal: AutomationApprovalProposal
+}> = (props) => {
+  const mutation = useCreateAutomation()
+  const [state, setState] = createSignal<
+    "pending" | "applying" | "applied" | "cancelled" | "error"
+  >("pending")
+  const [errorMsg, setErrorMsg] = createSignal("")
+
+  const spec = () => props.proposal.spec
+  const implications = createMemo(() => props.proposal.implications ?? [])
+
+  const onApply = async () => {
+    setState("applying")
+    try {
+      await mutation.mutateAsync(spec())
+      setState("applied")
+    } catch (e) {
+      setState("error")
+      setErrorMsg(
+        e instanceof Error ? e.message : "Failed to create automation"
+      )
+    }
+  }
+
+  return (
+    <div class="my-2 rounded-lg border border-border bg-card p-4">
+      <div class="flex items-start gap-3">
+        <CalendarClock size={18} class="mt-0.5 text-muted-foreground" />
+        <div class="min-w-0 flex-1">
+          <h3 class="font-medium">{spec().name}</h3>
+          <Show when={spec().description}>
+            <p class="text-sm text-muted-foreground">{spec().description}</p>
+          </Show>
+          <p class="mt-1 text-xs text-muted-foreground">
+            {props.proposal.scheduleSummary}
+          </p>
+
+          <div class="mt-2 text-sm">
+            <span class="text-muted-foreground">Mode: </span>
+            {spec().executionMode}
+          </div>
+          <Show when={spec().executionMode === "agentic" && spec().goal}>
+            <p class="mt-1 whitespace-pre-wrap text-sm">{spec().goal}</p>
+          </Show>
+
+          <Show when={(spec().allowedTools ?? []).length > 0}>
+            <p class="mt-2 text-xs text-muted-foreground">
+              Tools: {(spec().allowedTools ?? []).join(", ")}
+            </p>
+          </Show>
+
+          {/* Implications warning: destructive/outbound tools pre-authorized
+              to run automatically without per-run approval. */}
+          <Show when={implications().length > 0}>
+            <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+              <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
+                <AlertTriangle size={14} />
+                Runs destructive actions automatically
+              </div>
+              <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+                <For each={implications()}>{(line) => <li>{line}</li>}</For>
+              </ul>
+            </div>
+          </Show>
+
+          <Show when={state() === "error"}>
+            <p class="mt-2 text-xs text-destructive">{errorMsg()}</p>
+          </Show>
+
+          <div class="mt-3 flex gap-2">
+            <Show
+              when={state() !== "applied" && state() !== "cancelled"}
+              fallback={
+                <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                  <Check size={14} />
+                  {state() === "applied" ? "Automation created" : "Dismissed"}
+                </span>
+              }
+            >
+              <Button
+                size="sm"
+                onClick={onApply}
+                disabled={state() === "applying"}
+              >
+                <Show
+                  when={state() === "applying"}
+                  fallback={<>Create automation</>}
+                >
+                  <Loader2 size={14} class="animate-spin" /> Creating…
+                </Show>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setState("cancelled")}
+                disabled={state() === "applying"}
+              >
+                <X size={14} /> Dismiss
+              </Button>
+            </Show>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

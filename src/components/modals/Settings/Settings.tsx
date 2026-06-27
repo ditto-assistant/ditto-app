@@ -16,6 +16,7 @@ import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import AutomationsTabContent from "@/components/modals/Settings/AutomationsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
@@ -175,6 +176,8 @@ function useSettingsContent() {
         return <AppsTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
+      case "automations":
+        return <AutomationsTabContent />
       case "archived":
         return <ArchivedTabContent />
       case "ditto-code":

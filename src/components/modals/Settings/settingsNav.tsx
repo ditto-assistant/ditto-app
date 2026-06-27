@@ -2,6 +2,7 @@ import {
   Archive,
   Bot,
   Building2,
+  CalendarClock,
   FlaskConical,
   Handshake,
   HardDrive,
@@ -130,6 +131,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Bot size={16} />,
     section: "Memory & Graphs",
     aliases: ["bots", "assistants"],
+  },
+  {
+    id: "automations",
+    label: "Automations",
+    icon: <CalendarClock size={16} />,
+    aliases: ["scheduled", "schedules", "workflows", "tasks", "cron"],
   },
   {
     id: "archived",

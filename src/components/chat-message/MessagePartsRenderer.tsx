@@ -62,6 +62,10 @@ import {
   SettingsProposalCard,
 } from "./SettingsProposalCard"
 import {
+  AutomationApprovalCard,
+  parseAutomationApprovalProposal,
+} from "./AutomationApprovalCard"
+import {
   parseWorkflowApprovalProposal,
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
@@ -972,6 +976,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseJobApprovalProposal(parsedOutput)
           if (proposal) {
             return <JobApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "automation_proposal") {
+          const proposal = parseAutomationApprovalProposal(parsedOutput)
+          if (proposal) {
+            return <AutomationApprovalCard proposal={proposal} />
           }
         }
 

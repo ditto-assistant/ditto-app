@@ -1,0 +1,255 @@
+import { z } from "zod"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { Result } from "@/types/common"
+
+// Schemas mirror pkg/services/automations/types.go (camelCase JSON tags).
+
+export const AutomationSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  description: z.string().default(""),
+  enabled: z.boolean(),
+  triggerType: z.enum(["cron", "once"]),
+  cronExpr: z.string().default(""),
+  timezone: z.string(),
+  runAt: z.string().nullable().optional(),
+  nextRunAt: z.string().nullable().optional(),
+  lastRunAt: z.string().nullable().optional(),
+  lastRunStatus: z.string().default(""),
+  executionMode: z.enum(["agentic", "script"]),
+  goal: z.string().default(""),
+  script: z.string().default(""),
+  model: z.string().default(""),
+  allowedTools: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
+  autoApproveTools: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
+  maxCostMillicents: z.number().default(0),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+export type Automation = z.infer<typeof AutomationSchema>
+
+export const AutomationListResponseSchema = z.object({
+  automations: z
+    .array(AutomationSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const AutomationRunSchema = z.object({
+  id: z.string(),
+  automationId: z.string(),
+  userId: z.string(),
+  status: z.enum([
+    "pending",
+    "running",
+    "completed",
+    "failed",
+    "awaiting_approval",
+    "cancelled",
+  ]),
+  trigger: z.enum(["scheduled", "manual"]),
+  startedAt: z.string().nullable().optional(),
+  finishedAt: z.string().nullable().optional(),
+  output: z.string().default(""),
+  errorMessage: z.string().default(""),
+  errorCode: z.string().default(""),
+  inputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
+  costMillicents: z.number().default(0),
+  pendingActionsCount: z.number().default(0),
+  createdAt: z.string(),
+})
+export type AutomationRun = z.infer<typeof AutomationRunSchema>
+
+export const AutomationRunsResponseSchema = z.object({
+  runs: z
+    .array(AutomationRunSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const RunEventSchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  eventType: z.string(),
+  payload: z.unknown().optional(),
+  createdAt: z.string(),
+})
+export type RunEvent = z.infer<typeof RunEventSchema>
+
+export const ProposedActionSchema = z.object({
+  id: z.string(),
+  runId: z.string(),
+  automationId: z.string(),
+  userId: z.string(),
+  toolName: z.string(),
+  args: z.unknown().optional(),
+  summary: z.string().default(""),
+  status: z.enum(["pending", "applied", "rejected", "expired"]),
+  result: z.unknown().optional(),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable().optional(),
+})
+export type ProposedAction = z.infer<typeof ProposedActionSchema>
+
+export const AutomationRunDetailSchema = z.object({
+  run: AutomationRunSchema,
+  events: z
+    .array(RunEventSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  actions: z
+    .array(ProposedActionSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+export type AutomationRunDetail = z.infer<typeof AutomationRunDetailSchema>
+
+// WriteSpec is the create/update body (mirrors automations.WriteSpec).
+export interface AutomationWriteSpec {
+  name: string
+  description?: string
+  enabled?: boolean
+  triggerType: "cron" | "once"
+  cronExpr?: string
+  timezone?: string
+  runAt?: string | null
+  executionMode: "agentic" | "script"
+  goal?: string
+  script?: string
+  model?: string
+  allowedTools?: string[]
+  autoApproveTools?: string[]
+  maxCostMillicents?: number
+}
+
+const base = (userId: string) =>
+  `/api/v2/users/${encodeURIComponent(userId)}/automations`
+
+export function listAutomations(
+  userId: string
+): Promise<Result<z.infer<typeof AutomationListResponseSchema>>> {
+  return fetchDittoAPI(base(userId), AutomationListResponseSchema)
+}
+
+export function createAutomation(
+  userId: string,
+  spec: AutomationWriteSpec
+): Promise<Result<Automation>> {
+  return fetchDittoAPI(base(userId), AutomationSchema, {
+    method: "POST",
+    body: spec,
+  })
+}
+
+export function updateAutomation(
+  userId: string,
+  id: string,
+  spec: AutomationWriteSpec
+): Promise<Result<Automation>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}`,
+    AutomationSchema,
+    {
+      method: "PATCH",
+      body: spec,
+    }
+  )
+}
+
+export function deleteAutomation(
+  userId: string,
+  id: string
+): Promise<Result<{ deleted: boolean }>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}`,
+    z.object({ deleted: z.boolean() }),
+    { method: "DELETE" }
+  )
+}
+
+export function pauseAutomation(
+  userId: string,
+  id: string
+): Promise<Result<Automation>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/pause`,
+    AutomationSchema,
+    {
+      method: "POST",
+    }
+  )
+}
+
+export function resumeAutomation(
+  userId: string,
+  id: string
+): Promise<Result<Automation>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/resume`,
+    AutomationSchema,
+    {
+      method: "POST",
+    }
+  )
+}
+
+export function runAutomationNow(
+  userId: string,
+  id: string
+): Promise<Result<AutomationRun>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/run-now`,
+    AutomationRunSchema,
+    { method: "POST" }
+  )
+}
+
+export function listAutomationRuns(
+  userId: string,
+  id: string
+): Promise<Result<z.infer<typeof AutomationRunsResponseSchema>>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/runs`,
+    AutomationRunsResponseSchema
+  )
+}
+
+export function getAutomationRun(
+  userId: string,
+  runId: string
+): Promise<Result<AutomationRunDetail>> {
+  return fetchDittoAPI(
+    `${base(userId)}/runs/${encodeURIComponent(runId)}`,
+    AutomationRunDetailSchema
+  )
+}
+
+export function applyAutomationAction(
+  userId: string,
+  actionId: string
+): Promise<Result<ProposedAction>> {
+  return fetchDittoAPI(
+    `${base(userId)}/actions/${encodeURIComponent(actionId)}/apply`,
+    ProposedActionSchema,
+    { method: "POST" }
+  )
+}
+
+export function rejectAutomationAction(
+  userId: string,
+  actionId: string
+): Promise<Result<ProposedAction>> {
+  return fetchDittoAPI(
+    `${base(userId)}/actions/${encodeURIComponent(actionId)}/reject`,
+    ProposedActionSchema,
+    { method: "POST" }
+  )
+}
