@@ -6,6 +6,8 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   aac: "audio/aac",
   avif: "image/avif",
   bmp: "image/bmp",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -73,6 +75,15 @@ export function isPDFFile(file: File): boolean {
 export function isMarkdownFile(file: File): boolean {
   const type = getEffectiveFileType(file)
   return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isWordFile(file: File): boolean {
+  const type = getEffectiveFileType(file)
+  return (
+    type === "application/msword" ||
+    type ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+  )
 }
 
 export function isAudioFile(file: File): boolean {
