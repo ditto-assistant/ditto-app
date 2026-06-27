@@ -89,14 +89,20 @@ const mockUpdateModelPreferences = vi.fn()
 let mockModelDetailsData:
   | {
       displayName: string
+      name?: string
       provider?: string
+      catalogProvider?: "openrouter" | "gm" | "openai" | "anthropic" | "chutes"
+      modelFamilyDisplayName?: string
+      modelFlavor?: string
       attachableImageCount?: number
+      attachableFileCount?: number
       attachableAudioFiles?: number
     }
   | undefined = {
   displayName: "Claude Sonnet 4",
   provider: "anthropic",
   attachableImageCount: 1,
+  attachableFileCount: 1,
   attachableAudioFiles: 1,
 }
 let mockModelDetailsIsLoading = false
@@ -724,6 +730,7 @@ beforeEach(() => {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
     attachableImageCount: 1,
+    attachableFileCount: 1,
     attachableAudioFiles: 1,
   }
   mockModelDetailsIsLoading = false
@@ -1132,6 +1139,51 @@ describe("SendMessage", () => {
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeInTheDocument()
+    })
+
+    it("disables all media entry points for TEE models", () => {
+      mockCameraHasCamera[1](true)
+      mockModelDetailsData = {
+        displayName: "Qwen3 32B TEE",
+        name: "chutes/Qwen/Qwen3-32B-TEE",
+        provider: "chutes",
+        catalogProvider: "chutes",
+        modelFamilyDisplayName: "Qwen3 32B TEE",
+        modelFlavor: "Chutes",
+        attachableImageCount: 5,
+        attachableFileCount: 5,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload image"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
+    it("disables document uploads when the selected model lacks file input", () => {
+      mockModelDetailsData = {
+        displayName: "Text and image model",
+        provider: "openai",
+        attachableImageCount: 5,
+        attachableFileCount: 0,
+        attachableAudioFiles: 0,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
     })
   })
 

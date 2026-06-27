@@ -42,9 +42,11 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
     isDateTagged: false,
     isDisabled: false,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
+    attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
     costPerMillionInputTokens: gmPricePerMillion(model.pricing.prompt),
     costPerMillionOutputTokens: gmPricePerMillion(model.pricing.completion),
+    hasCatalogPricing: hasGMPricing(model.pricing),
     maxReasoningLevel: 0,
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
     recommended: model.recommended,
@@ -56,4 +58,11 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
 function gmPricePerMillion(raw?: string) {
   const value = Number.parseFloat(raw || "0")
   return Number.isFinite(value) ? value * 1_000_000 : 0
+}
+
+function hasGMPricing(modelPricing: OpenRouterModel["pricing"]) {
+  return (
+    gmPricePerMillion(modelPricing.prompt) > 0 ||
+    gmPricePerMillion(modelPricing.completion) > 0
+  )
 }

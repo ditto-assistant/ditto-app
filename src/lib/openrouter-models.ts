@@ -53,11 +53,13 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
     isDateTagged: false,
     isDisabled: false,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
+    attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
     costPerMillionInputTokens: openRouterPricePerMillion(model.pricing.prompt),
     costPerMillionOutputTokens: openRouterPricePerMillion(
       model.pricing.completion
     ),
+    hasCatalogPricing: model.free || hasOpenRouterPricing(model.pricing),
     maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
     recommended: model.recommended,
@@ -95,6 +97,13 @@ function supportsToolCalling(model: OpenRouterModel) {
 function openRouterPricePerMillion(raw?: string) {
   const value = Number.parseFloat(raw || "0")
   return Number.isFinite(value) ? value * 1_000_000 : 0
+}
+
+function hasOpenRouterPricing(modelPricing: OpenRouterModel["pricing"]) {
+  return (
+    openRouterPricePerMillion(modelPricing.prompt) > 0 ||
+    openRouterPricePerMillion(modelPricing.completion) > 0
+  )
 }
 
 function formatMillionTokenPrice(raw?: string) {

@@ -26,7 +26,9 @@ describe("provider model helpers", () => {
     expect(model.characterClass).toBe("anthropic")
     expect(model.supportsTools).toBe(true)
     expect(model.attachableImageCount).toBe(5)
+    expect(model.attachableFileCount).toBe(5)
     expect(model.maxReasoningLevel).toBe(3)
+    expect(model.hasCatalogPricing).toBe(false)
   })
 
   it("strips provider prefixes from native provider model names", () => {
@@ -46,6 +48,29 @@ describe("provider model helpers", () => {
 
     expect(model.displayName).toBe("GPT-5.5")
     expect(model.modelFamilyDisplayName).toBe("GPT-5.5")
+  })
+
+  it("marks direct provider pricing as present when the catalog supplies prices", () => {
+    const model = providerModelToLLMModel(
+      {
+        id: "openai/gpt-5.4",
+        canonicalSlug: "gpt-5.4",
+        name: "GPT 5.4",
+        inputModalities: ["text"],
+        supportedParameters: ["tools"],
+        pricing: {
+          prompt: "0.0000025",
+          completion: "0.000015",
+        },
+        free: false,
+        recommended: false,
+      },
+      "openai"
+    )
+
+    expect(model.hasCatalogPricing).toBe(true)
+    expect(model.costPerMillionInputTokens).toBe(2.5)
+    expect(model.costPerMillionOutputTokens).toBe(15)
   })
 
   it("treats Chutes provider catalog models as TEE-backed ZDR", () => {

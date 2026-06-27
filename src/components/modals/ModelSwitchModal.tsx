@@ -596,7 +596,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
             <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
               <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
                 <Loader2 class="h-3 w-3 animate-spin" />
-                <span>Loading full catalog for search</span>
+                <span>Loading more models for search</span>
               </div>
             </Show>
           </div>
@@ -640,7 +640,17 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   when={pickerSections().length > 0}
                   fallback={
                     <div class="flex items-center justify-center py-12 px-6 text-center text-sm text-muted-foreground">
-                      No matching models.
+                      <Show
+                        when={!isLoadingPromptModels()}
+                        fallback={
+                          <span class="inline-flex items-center gap-2">
+                            <Loader2 class="h-4 w-4 animate-spin" />
+                            Loading models...
+                          </span>
+                        }
+                      >
+                        No matching models.
+                      </Show>
                     </div>
                   }
                 >
@@ -799,13 +809,21 @@ function sourceLabelForModel(model: LLMModel) {
 }
 
 function modelCostLabel(model: LLMModel) {
-  if (
-    model.costPerMillionInputTokens === 0 &&
-    model.costPerMillionOutputTokens === 0
-  ) {
-    return "Free"
-  }
+  if (isExplicitlyFreeModel(model)) return "Free"
+  if (!hasPositiveModelPricing(model)) return ""
   return `${pricePerMillionLabel(model.costPerMillionInputTokens)}/M in · ${pricePerMillionLabel(model.costPerMillionOutputTokens)}/M out`
+}
+
+function hasPositiveModelPricing(model: LLMModel) {
+  return (
+    model.hasCatalogPricing === true ||
+    model.costPerMillionInputTokens > 0 ||
+    model.costPerMillionOutputTokens > 0
+  )
+}
+
+function isExplicitlyFreeModel(model: LLMModel) {
+  return model.modelFlavor === "Free"
 }
 
 function pricePerMillionLabel(value: number) {
@@ -1058,7 +1076,9 @@ function FamilyRow(props: FamilyRowProps) {
                   </span>
                 )}
               </For>
-              <span class="tabular-nums">{modelCostLabel(displayModel())}</span>
+              <Show when={modelCostLabel(displayModel())}>
+                {(costLabel) => <span class="tabular-nums">{costLabel()}</span>}
+              </Show>
             </div>
 
             <Show

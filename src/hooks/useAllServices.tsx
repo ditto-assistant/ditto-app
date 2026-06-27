@@ -199,9 +199,37 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         return openRouterModelsQuery
     }
   }
+  const hasLoadedAnyPromptModels = createMemo(() => {
+    if (onlyOpenRouter) {
+      return (activeCatalogQuery().data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      )
+    }
+    return (
+      (modelsQuery.data?.pages ?? []).some(
+        (page) => (page.items ?? []).length > 0
+      ) ||
+      (openRouterModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      ) ||
+      (gmModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      ) ||
+      (openAIModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      ) ||
+      (anthropicModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      ) ||
+      (chutesModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      )
+    )
+  })
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
   const isLoadingPromptModels = createMemo(() => {
+    if (hasLoadedAnyPromptModels()) return false
     if (onlyOpenRouter) {
       const query = activeCatalogQuery()
       return (
@@ -212,23 +240,12 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     }
     return (
       (modelsQuery.isLoading && !modelsQuery.data) ||
-      (openRouterModelsQuery.isLoading && !openRouterModelsQuery.data) ||
-      (isCatalogEnabled("gm") &&
-        gmModelsQuery.isLoading &&
-        !gmModelsQuery.data) ||
-      (isCatalogEnabled("openai") &&
-        openAIModelsQuery.isLoading &&
-        !openAIModelsQuery.data) ||
-      (isCatalogEnabled("anthropic") &&
-        anthropicModelsQuery.isLoading &&
-        !anthropicModelsQuery.data) ||
-      (isCatalogEnabled("chutes") &&
-        chutesModelsQuery.isLoading &&
-        !chutesModelsQuery.data)
+      (openRouterModelsQuery.isLoading && !openRouterModelsQuery.data)
     )
   })
 
   const isErrorPromptModels = createMemo(() => {
+    if (hasLoadedAnyPromptModels()) return false
     if (onlyOpenRouter) {
       const query = activeCatalogQuery()
       return (
@@ -239,19 +256,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     }
     return (
       (modelsQuery.isError && !modelsQuery.data) ||
-      (openRouterModelsQuery.isError && !openRouterModelsQuery.data) ||
-      (isCatalogEnabled("gm") &&
-        gmModelsQuery.isError &&
-        !gmModelsQuery.data) ||
-      (isCatalogEnabled("openai") &&
-        openAIModelsQuery.isError &&
-        !openAIModelsQuery.data) ||
-      (isCatalogEnabled("anthropic") &&
-        anthropicModelsQuery.isError &&
-        !anthropicModelsQuery.data) ||
-      (isCatalogEnabled("chutes") &&
-        chutesModelsQuery.isError &&
-        !chutesModelsQuery.data)
+      (openRouterModelsQuery.isError && !openRouterModelsQuery.data)
     )
   })
 
@@ -315,7 +320,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     if (isCatalogEnabled("chutes") && chutesModelsQuery.hasNextPage) {
       tasks.push(chutesModelsQuery.fetchNextPage())
     }
-    await Promise.all(tasks)
+    await Promise.allSettled(tasks)
   }
 
   const fallbackPromptModels = createMemo(() => {
@@ -701,10 +706,7 @@ function sortFilterOptions(
 }
 
 function isFreeModel(model: LLMModel) {
-  return (
-    model.costPerMillionInputTokens === 0 &&
-    model.costPerMillionOutputTokens === 0
-  )
+  return model.modelFlavor === "Free"
 }
 
 function providerLabel(provider: string) {

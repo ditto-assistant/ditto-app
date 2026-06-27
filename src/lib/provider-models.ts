@@ -39,11 +39,13 @@ export function providerModelToLLMModel(
     isDateTagged: false,
     isDisabled: false,
     attachableImageCount: model.inputModalities?.includes("image") ? 5 : 0,
+    attachableFileCount: model.inputModalities?.includes("file") ? 5 : 0,
     attachableAudioFiles: model.inputModalities?.includes("audio") ? 5 : 0,
     costPerMillionInputTokens: providerPricePerMillion(model.pricing.prompt),
     costPerMillionOutputTokens: providerPricePerMillion(
       model.pricing.completion
     ),
+    hasCatalogPricing: hasProviderPricing(model.pricing),
     maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
     zeroDataRetentionSupported:
       provider === "chutes" ? true : model.zeroDataRetentionSupported,
@@ -73,4 +75,11 @@ function supportsReasoning(model: OpenRouterModel) {
 function providerPricePerMillion(raw?: string) {
   const value = Number.parseFloat(raw || "0")
   return Number.isFinite(value) ? value * 1_000_000 : 0
+}
+
+function hasProviderPricing(modelPricing: OpenRouterModel["pricing"]) {
+  return (
+    providerPricePerMillion(modelPricing.prompt) > 0 ||
+    providerPricePerMillion(modelPricing.completion) > 0
+  )
 }

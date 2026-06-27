@@ -137,7 +137,10 @@ function SettingsSection(props: {
 function priceLabel(model: LLMModel) {
   const inCost = model.costPerMillionInputTokens
   const outCost = model.costPerMillionOutputTokens
-  if (inCost === 0 && outCost === 0) return "Free"
+  if (model.modelFlavor === "Free") return "Free"
+  if (model.hasCatalogPricing !== true && inCost === 0 && outCost === 0) {
+    return ""
+  }
   const fmt = (n: number) =>
     n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(n >= 10 ? 0 : 2)}`
   return `${fmt(inCost)}/M in · ${fmt(outCost)}/M out`

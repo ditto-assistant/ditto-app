@@ -27,7 +27,6 @@ import {
   onCleanup,
   onMount,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -385,25 +384,80 @@ export default function SendMessage(props: SendMessageProps) {
   })
   // Fusion mode takes over the model button label when active with a selection.
   const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
+  const selectedModelIsTEE = createMemo(() => {
+    const model = currentModelDetails()
+    if (!model) return false
+    return (
+      model.catalogProvider === "chutes" ||
+      (model.catalogProvider === "gm" &&
+        model.modelFlavor === "Confidential") ||
+      /\bTEE\b/i.test(
+        [
+          model.name,
+          model.displayName,
+          model.modelFamilyDisplayName,
+          model.modelFlavor,
+        ].join(" ")
+      )
+    )
+  })
   const supportsImageInput = createMemo(
-    () => (currentModelDetails()?.attachableImageCount ?? 0) > 0
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableImageCount ?? 0) > 0
+  )
+  const supportsFileInput = createMemo(
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableFileCount ?? 0) > 0
   )
   const supportsAudioInput = createMemo(
-    () => (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+  )
+  const teeAttachmentDisabledReason = createMemo(() =>
+    selectedModelIsTEE()
+      ? `${currentModelLabel()} runs in a TEE and only supports text input`
+      : ""
   )
   const imageInputDisabledReason = createMemo(() => {
     if (isUploading()) return "Uploading files..."
     if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsImageInput()) {
       return `${currentModelLabel()} does not support image input`
+    }
+    return ""
+  })
+  const fileInputDisabledReason = createMemo(() => {
+    if (isUploading()) return "Uploading files..."
+    if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (!supportsFileInput()) {
+      return `${currentModelLabel()} does not support file input`
     }
     return ""
   })
   const audioInputDisabledReason = createMemo(() => {
     if (isUploading()) return "Uploading files..."
     if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsAudioInput()) {
       return `${currentModelLabel()} does not support audio input`
+    }
+    return ""
+  })
+  const mediaInputDisabledReason = createMemo(() => {
+    if (isUploading()) return "Uploading files..."
+    if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (
+      !supportsImageInput() &&
+      !supportsFileInput() &&
+      !supportsAudioInput()
+    ) {
+      return `${currentModelLabel()} does not support attachments`
     }
     return ""
   })
@@ -415,6 +469,12 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const rejectUnsupportedAudioInput = () => {
     const reason = audioInputDisabledReason()
+    if (!reason) return false
+    toast.error(reason)
+    return true
+  }
+  const rejectUnsupportedFileInput = () => {
+    const reason = fileInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
     return true
@@ -1630,6 +1690,7 @@ export default function SendMessage(props: SendMessageProps) {
     const audioFiles: File[] = []
     const unsupportedFiles: File[] = []
     let unsupportedImageCount = 0
+    let unsupportedDocumentCount = 0
     let unsupportedAudioCount = 0
 
     Array.from(files).forEach((file) => {
@@ -1644,6 +1705,10 @@ export default function SendMessage(props: SendMessageProps) {
           unsupportedImageCount += 1
         }
       } else if (isPDFFile(file) || isMarkdownFile(file)) {
+        if (!supportsFileInput()) {
+          unsupportedDocumentCount += 1
+          return
+        }
         documentFiles.push(file)
       } else if (isAudioFile(file)) {
         if (supportsAudioInput()) {
@@ -1676,6 +1741,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (unsupportedAudioCount > 0) {
       toast.error(`${currentModelLabel()} does not support audio input`)
     }
+    if (unsupportedDocumentCount > 0) {
+      toast.error(`${currentModelLabel()} does not support file input`)
+    }
 
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
@@ -1693,6 +1761,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleDocumentClick = () => {
     if (isSimulator) return gate()
+    if (rejectUnsupportedFileInput()) return
     document.getElementById("pdf-upload")?.click()
   }
 
@@ -2181,7 +2250,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          disabled={isUploading()}
+                          disabled={!!mediaInputDisabledReason()}
                           aria-label="Add media"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -2221,6 +2290,7 @@ export default function SendMessage(props: SendMessageProps) {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={handleDocumentClick}
+                          disabled={!!fileInputDisabledReason()}
                           onPointerDown={vibrateLight}
                           class="h-12"
                         >
@@ -2481,6 +2551,7 @@ export default function SendMessage(props: SendMessageProps) {
                 multiple
                 accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
                 style={{ display: "none" }}
+                disabled={!!fileInputDisabledReason()}
                 onInput={handleDocumentUpload}
                 aria-label="Upload document"
               />
@@ -2592,13 +2663,11 @@ export default function SendMessage(props: SendMessageProps) {
       </div>
 
       {/* Model switch modal */}
-      <Suspense>
-        <ModelSwitchModal
-          isOpen={isModelSwitchOpen()}
-          onClose={() => setIsModelSwitchOpen(false)}
-          returnFocusTo={modelSwitchReturnFocusTo()}
-        />
-      </Suspense>
+      <ModelSwitchModal
+        isOpen={isModelSwitchOpen()}
+        onClose={() => setIsModelSwitchOpen(false)}
+        returnFocusTo={modelSwitchReturnFocusTo()}
+      />
     </div>
   )
 }
