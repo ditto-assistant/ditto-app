@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { type AgentArtifact, AgentArtifactSchema } from "@/api/agentArtifacts"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
@@ -142,6 +143,11 @@ export interface DeleteHippiusStorageObjectOptions {
   key: string
 }
 
+export interface AdoptHippiusStorageObjectOptions {
+  bucketID?: string
+  key: string
+}
+
 export interface PatchHippiusStorageInput {
   id?: string
   bucketID?: string
@@ -189,6 +195,9 @@ export const hippiusStorageObjectDeleteUrl =
 
 export const hippiusStorageObjectPresignUrl = (userId: string) =>
   `${hippiusStorageUrl(userId)}/objects/presign`
+
+export const hippiusStorageObjectAdoptUrl = (userId: string) =>
+  `${hippiusStorageUrl(userId)}/objects/adopt`
 
 function normalizeHippiusStorageBody(input: HippiusStorageSettingsInput) {
   const body: Record<string, unknown> = {
@@ -284,6 +293,17 @@ export function deleteHippiusStorageObject(
 ): Promise<Result<void>> {
   return fetchDittoAPI(hippiusStorageObjectDeleteUrl(options), z.void(), {
     method: "DELETE",
+  })
+}
+
+export function adoptHippiusStorageObject(
+  options: AdoptHippiusStorageObjectOptions
+): Promise<Result<AgentArtifact>> {
+  const body: Record<string, unknown> = { key: options.key }
+  if (options.bucketID) body.bucketID = options.bucketID
+  return fetchDittoAPI(hippiusStorageObjectAdoptUrl, AgentArtifactSchema, {
+    method: "POST",
+    body,
   })
 }
 

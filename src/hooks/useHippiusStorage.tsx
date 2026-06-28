@@ -1,5 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
+  adoptHippiusStorageObject,
+  type AdoptHippiusStorageObjectOptions,
   deleteHippiusStorage,
   deleteHippiusStorageObject,
   type DeleteHippiusStorageObjectOptions,
@@ -21,6 +23,7 @@ import {
   type ReadHippiusStorageObjectOptions,
   testHippiusStorage,
 } from "@/api/hippiusStorage"
+import type { AgentArtifact } from "@/api/agentArtifacts"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import type { Accessor } from "solid-js"
@@ -124,6 +127,23 @@ export function useDeleteHippiusStorageObject() {
       })
     },
   }))
+}
+
+export function useAdoptHippiusStorageObject() {
+  const queryClient = useQueryClient()
+
+  return useMutation<AgentArtifact, Error, AdoptHippiusStorageObjectOptions>(
+    () => ({
+      mutationFn: async (input) => {
+        const result = await adoptHippiusStorageObject(input)
+        if (result.err) throw result.err
+        return result.ok
+      },
+      onSuccess: () => {
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+      },
+    })
+  )
 }
 
 export function useTestHippiusStorage() {

@@ -66,6 +66,7 @@ import {
   type AgentArtifact,
   type AgentArtifactAttachment,
   type AgentArtifactListResult,
+  type AgentArtifactReadResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
   listAgentArtifactsPage,
@@ -138,11 +139,10 @@ import {
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import {
+  useAdoptHippiusStorageObject,
   useDeleteHippiusStorageObject,
   useHippiusStorage,
   useHippiusStorageObjects,
-  usePresignHippiusStorageObject,
-  useReadHippiusStorageObject,
 } from "@/hooks/useHippiusStorage"
 import {
   clearArtifactViewerRequest,
@@ -2920,10 +2920,6 @@ const hippiusObjectArtifactType = (item: HippiusStorageObject) => {
   }
 }
 
-const hippiusObjectNeedsContent = (item: HippiusStorageObject) =>
-  hippiusObjectPreviewKind(item) === "text" ||
-  hippiusObjectPreviewKind(item) === "html"
-
 const hippiusObjectToArtifact = (
   bucket: HippiusStorageBucket,
   item: HippiusStorageObject,
@@ -3195,6 +3191,7 @@ const HippiusBucketObjectTree: Component<
 const HippiusBucketArtifactViewer: Component<{
   bucket: HippiusStorageBucket
   artifact: AgentArtifact | null
+  read: AgentArtifactReadResult | null
   content: string
   loading: boolean
   error: Error | null
@@ -3204,145 +3201,347 @@ const HippiusBucketArtifactViewer: Component<{
   onDelete: () => void
   onCancelDelete: () => void
   onRetry: () => void
-}> = (props) => (
-  <section class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
-    <Show
-      keyed
-      when={props.artifact}
-      fallback={
-        <div class="flex h-full flex-col items-center justify-start gap-3 p-10 pt-32 text-center">
-          <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
-            <SplitSquareHorizontal class="h-7 w-7" />
-          </div>
-          <p class="text-sm font-semibold">Pick a file to preview</p>
-          <p class="max-w-xs text-xs leading-5 text-muted-foreground">
-            Select a file from {hippiusBucketLabel(props.bucket)}.
-          </p>
-        </div>
+}> = (props) => {
+  const updateContent = useUpdateAgentArtifactContent()
+  const publishShare = usePublishAgentArtifactShare()
+  const unpublishShare = useUnpublishAgentArtifactShare()
+  const shareQuery = useAgentArtifactShare(
+    () => props.artifact?.agentId ?? "",
+    () => props.artifact?.id ?? null,
+    () => !!props.artifact && canPublishArtifact(props.artifact)
+  )
+  const [draftContent, setDraftContent] = createSignal("")
+  const [loadedSignature, setLoadedSignature] = createSignal("")
+  const savedContent = () => props.read?.content ?? props.content
+  const currentRevision = () =>
+    props.read?.revision ?? props.artifact?.revision ?? 0
+
+  createEffect(() => {
+    const artifact = props.artifact
+    if (!artifact) {
+      setDraftContent("")
+      setLoadedSignature("")
+      return
+    }
+    const signature = `${artifact.id}:${currentRevision()}:${savedContent().length}`
+    if (signature !== loadedSignature() && !updateContent.isPending) {
+      setDraftContent(savedContent())
+      setLoadedSignature(signature)
+    }
+  })
+
+  const isDirty = () =>
+    !!props.artifact?.editable && draftContent() !== savedContent()
+  const isSaving = () => updateContent.isPending
+  const openURL = () =>
+    props.artifact
+      ? getArtifactOpenURL(props.artifact, props.read?.attachment)
+      : ""
+  const share = () => {
+    const state = shareQuery.data
+    if (!state || state.artifactId !== props.artifact?.id) return null
+    return state
+  }
+  const shareBusy = () => publishShare.isPending || unpublishShare.isPending
+
+  const artifactDownloadName = (artifact: AgentArtifact) =>
+    artifact.originalFilename || artifact.path || artifact.title || "artifact"
+
+  const save = async () => {
+    const artifact = props.artifact
+    if (!artifact || !artifact.editable || !isDirty() || isSaving()) return
+    if (props.read?.truncated) {
+      toast.error("Cannot save a truncated file")
+      return
+    }
+    try {
+      const updated = await updateContent.mutateAsync({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+        content: draftContent(),
+        baseRevision: currentRevision(),
+      })
+      setLoadedSignature(
+        `${updated.id}:${updated.revision}:${draftContent().length}`
+      )
+    } catch (error) {
+      console.error("Failed to save Hippius artifact:", error)
+    }
+  }
+
+  const downloadMarkdown = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([draftContent()], { type: "text/markdown;charset=utf-8" }),
+      filenameWithExtension(artifactDownloadName(artifact), "md")
+    )
+    track("artifacts", {
+      action: "download_hippius_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const downloadPdf = async (artifact: AgentArtifact) => {
+    try {
+      const blob = await markdownToPdfBlob(
+        draftContent(),
+        artifact.title || artifact.path
+      )
+      downloadBlob(
+        blob,
+        filenameWithExtension(artifactDownloadName(artifact), "pdf")
+      )
+      track("artifacts", {
+        action: "download_hippius_pdf",
+        type: artifact.artifactType,
+      })
+    } catch (error) {
+      console.error("Failed to download Hippius artifact PDF:", error)
+      toast.error("Failed to download PDF")
+    }
+  }
+
+  const copyLink = async (url: string) => {
+    if (!url) return
+    if (await copyTextToClipboard(url)) {
+      toast.success("Link copied")
+    } else {
+      toast.error("Failed to copy link")
+    }
+  }
+
+  const publishAs = async (visibility: ShareVisibility) => {
+    const artifact = props.artifact
+    if (!artifact) return null
+    try {
+      const state = await publishShare.mutateAsync({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+        visibility,
+      })
+      if (visibility === "public" && state.publicUrl) {
+        await copyLink(state.publicUrl)
+      } else if (visibility === "friends") {
+        toast.success("Shared with all friends")
+      } else {
+        toast.success("Published")
       }
-    >
-      {(artifact) => {
-        const ArtifactIcon = getArtifactIcon(artifact)
-        return (
-          <>
-            <div class="flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4">
-              <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
-                <ArtifactIcon class="hidden h-4 w-4 text-primary md:block" />
-                <div class="hidden min-w-0 flex-1 md:block">
-                  <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5 text-foreground">
-                    {artifact.title || artifact.path}
-                  </h3>
-                  <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
-                    {artifact.path}
-                  </p>
+      return state
+    } catch (error) {
+      console.error("Failed to publish Hippius artifact:", error)
+      toast.error(getErrorMessage(error))
+      return null
+    }
+  }
+
+  const unpublish = async () => {
+    const artifact = props.artifact
+    if (!artifact) return
+    try {
+      await unpublishShare.mutateAsync({
+        agentId: artifact.agentId,
+        artifactId: artifact.id,
+      })
+      toast.success("Public link turned off")
+    } catch (error) {
+      console.error("Failed to unpublish Hippius artifact:", error)
+      toast.error(getErrorMessage(error))
+    }
+  }
+
+  return (
+    <section class="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background">
+      <Show
+        keyed
+        when={props.artifact}
+        fallback={
+          <div class="flex h-full flex-col items-center justify-start gap-3 p-10 pt-32 text-center">
+            <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
+              <SplitSquareHorizontal class="h-7 w-7" />
+            </div>
+            <p class="text-sm font-semibold">Pick a file to preview</p>
+            <p class="max-w-xs text-xs leading-5 text-muted-foreground">
+              Select a file from {hippiusBucketLabel(props.bucket)}.
+            </p>
+          </div>
+        }
+      >
+        {(artifact) => {
+          const ArtifactIcon = getArtifactIcon(artifact)
+          return (
+            <>
+              <div class="flex shrink-0 border-b border-border/70 px-3 py-0 md:h-[52px] md:items-center md:px-4">
+                <div class="flex min-w-0 flex-1 items-center gap-2 text-[11px] leading-4 text-muted-foreground">
+                  <ArtifactIcon class="hidden h-4 w-4 text-primary md:block" />
+                  <div class="hidden min-w-0 flex-1 md:block">
+                    <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5 text-foreground">
+                      {artifact.title || artifact.path}
+                    </h3>
+                    <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
+                      {artifact.path}
+                    </p>
+                  </div>
+                  <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
+                    {getArtifactKindLabel(artifact)}
+                  </span>
                 </div>
-                <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
-                  {getArtifactKindLabel(artifact)}
-                </span>
-              </div>
-              <Show when={getArtifactOpenURL(artifact)}>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
-                  onClick={props.onOpen}
-                  aria-label="Open"
-                >
-                  <ExternalLink class="h-4 w-4 text-primary" />
-                  <span class="hidden md:inline">Open</span>
-                </Button>
-              </Show>
-              <ArtifactHeaderAction
-                label={props.confirmDelete ? "Confirm delete" : "Delete file"}
-                variant={props.confirmDelete ? "destructive" : "ghost"}
-                onClick={props.onDelete}
-                disabled={props.deleting}
-              >
-                <Show
-                  when={props.deleting}
-                  fallback={
-                    <Trash2
-                      class={cn(
-                        "h-4 w-4",
-                        !props.confirmDelete && "text-destructive"
-                      )}
-                    />
-                  }
-                >
-                  <Loader2 class="h-4 w-4 animate-spin" />
+                <Show when={artifact.editable}>
+                  <Button
+                    size="sm"
+                    variant={isDirty() ? "default" : "ghost"}
+                    class="hidden h-8 min-w-0 px-2 text-xs md:inline-flex md:h-7"
+                    onClick={() => void save()}
+                    disabled={!isDirty() || isSaving() || props.loading}
+                  >
+                    <Show
+                      when={!isSaving()}
+                      fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                    >
+                      <Check class="h-4 w-4" />
+                    </Show>
+                    <span class="hidden md:inline">
+                      {isDirty() ? "Save" : "Saved"}
+                    </span>
+                  </Button>
                 </Show>
-              </ArtifactHeaderAction>
-              <Show when={props.confirmDelete && !props.deleting}>
+                <Show
+                  when={canDownloadMarkdownArtifact(artifact, draftContent())}
+                >
+                  <ArtifactHeaderAction
+                    label="Download markdown"
+                    onClick={() => downloadMarkdown(artifact)}
+                  >
+                    <Download class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                  <ArtifactHeaderAction
+                    label="Download PDF"
+                    onClick={() => void downloadPdf(artifact)}
+                  >
+                    <FileText class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show when={canPublishArtifact(artifact)}>
+                  <div class="relative hidden md:block">
+                    <ShareVisibilityControl
+                      canPublish={canPublishArtifact(artifact)}
+                      busy={shareBusy()}
+                      published={share()?.published ?? false}
+                      visibility={share()?.visibility ?? ""}
+                      publicUrl={share()?.publicUrl ?? ""}
+                      shareId={share()?.shareId ?? ""}
+                      onPublish={publishAs}
+                      onUnpublish={unpublish}
+                      onCopyLink={(url) => void copyLink(url)}
+                    />
+                  </div>
+                </Show>
+                <Show when={openURL()}>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    class="hidden h-8 min-w-0 px-1 text-xs md:inline-flex md:h-7 md:shrink-0 md:px-2"
+                    onClick={props.onOpen}
+                    aria-label="Open"
+                  >
+                    <ExternalLink class="h-4 w-4 text-primary" />
+                    <span class="hidden md:inline">Open</span>
+                  </Button>
+                </Show>
                 <ArtifactHeaderAction
-                  label="Cancel delete"
-                  onClick={props.onCancelDelete}
+                  label={props.confirmDelete ? "Confirm delete" : "Delete file"}
+                  variant={props.confirmDelete ? "destructive" : "ghost"}
+                  onClick={props.onDelete}
+                  disabled={props.deleting}
                 >
-                  <X class="h-4 w-4" />
+                  <Show
+                    when={props.deleting}
+                    fallback={
+                      <Trash2
+                        class={cn(
+                          "h-4 w-4",
+                          !props.confirmDelete && "text-destructive"
+                        )}
+                      />
+                    }
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
                 </ArtifactHeaderAction>
-              </Show>
-              <Show when={props.loading}>
-                <span class="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground">
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                </span>
-              </Show>
-            </div>
-            <div class="min-h-0 flex-1 overflow-hidden">
-              <Switch>
-                <Match when={props.error}>
-                  <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
-                    <AlertCircle class="h-8 w-8 text-destructive" />
-                    <div>
-                      <p class="text-sm font-medium">Content did not load</p>
-                      <p class="mt-1 max-w-sm text-xs text-muted-foreground">
-                        Ditto could not read this Hippius bucket file.
-                      </p>
+                <Show when={props.confirmDelete && !props.deleting}>
+                  <ArtifactHeaderAction
+                    label="Cancel delete"
+                    onClick={props.onCancelDelete}
+                  >
+                    <X class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show when={props.loading}>
+                  <span class="ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground">
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </span>
+                </Show>
+              </div>
+              <div class="min-h-0 flex-1 overflow-hidden">
+                <Switch>
+                  <Match when={props.error}>
+                    <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+                      <AlertCircle class="h-8 w-8 text-destructive" />
+                      <div>
+                        <p class="text-sm font-medium">Content did not load</p>
+                        <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+                          Ditto could not read this Hippius bucket file.
+                        </p>
+                      </div>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={props.onRetry}
+                      >
+                        <RefreshCw class="h-4 w-4" />
+                        Try again
+                      </Button>
                     </div>
-                    <Button size="sm" variant="outline" onClick={props.onRetry}>
-                      <RefreshCw class="h-4 w-4" />
-                      Try again
-                    </Button>
-                  </div>
-                </Match>
-                <Match
-                  when={
-                    props.loading &&
-                    (!getArtifactOpenURL(artifact) ||
-                      isHtmlArtifact(artifact) ||
-                      (canReadArtifactContent(artifact, props.content) &&
-                        !props.content))
-                  }
-                >
-                  <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
-                    <Loader2 class="h-5 w-5 animate-spin" />
-                    Loading artifact content
-                  </div>
-                </Match>
-                <Match when={true}>
-                  <ArtifactBody
-                    artifact={artifact}
-                    readLoading={props.loading}
-                    readError={props.error}
-                    viewMode="preview"
-                    content={props.content}
-                    attachment={undefined}
-                    setContent={() => {}}
-                    onSave={() => {}}
-                    editorRestoreToken={0}
-                    imageHydrationToken={0}
-                    editorFocusToken={0}
-                    canEdit={false}
-                    twoPane
-                    readerMode={false}
-                  />
-                </Match>
-              </Switch>
-            </div>
-          </>
-        )
-      }}
-    </Show>
-  </section>
-)
+                  </Match>
+                  <Match
+                    when={
+                      props.loading &&
+                      (!openURL() ||
+                        isHtmlArtifact(artifact) ||
+                        (canReadArtifactContent(artifact, draftContent()) &&
+                          !draftContent()))
+                    }
+                  >
+                    <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+                      <Loader2 class="h-5 w-5 animate-spin" />
+                      Loading artifact content
+                    </div>
+                  </Match>
+                  <Match when={true}>
+                    <ArtifactBody
+                      artifact={artifact}
+                      readLoading={props.loading}
+                      readError={props.error}
+                      viewMode={artifact.editable ? "edit" : "preview"}
+                      content={draftContent()}
+                      attachment={props.read?.attachment}
+                      setContent={setDraftContent}
+                      onSave={save}
+                      editorRestoreToken={0}
+                      imageHydrationToken={0}
+                      editorFocusToken={0}
+                      canEdit={artifact.editable}
+                      twoPane
+                      readerMode={false}
+                    />
+                  </Match>
+                </Switch>
+              </div>
+            </>
+          )
+        }}
+      </Show>
+    </section>
+  )
+}
 
 const HippiusBucketWorkspace: Component<{
   bucket: HippiusStorageBucket
@@ -3359,6 +3558,8 @@ const HippiusBucketWorkspace: Component<{
   const [selectedObjectContent, setSelectedObjectContent] = createSignal("")
   const [selectedObjectRead, setSelectedObjectRead] =
     createSignal<HippiusStorageObjectRead | null>(null)
+  const [selectedAdoptedArtifact, setSelectedAdoptedArtifact] =
+    createSignal<AgentArtifact | null>(null)
   const [selectedObjectLoading, setSelectedObjectLoading] = createSignal(false)
   const [selectedObjectError, setSelectedObjectError] =
     createSignal<Error | null>(null)
@@ -3366,9 +3567,16 @@ const HippiusBucketWorkspace: Component<{
     Record<string, boolean>
   >({})
   const [confirmDeleteObjectKey, setConfirmDeleteObjectKey] = createSignal("")
-  const presignObjectMutation = usePresignHippiusStorageObject()
-  const readObjectMutation = useReadHippiusStorageObject()
+  const adoptObjectMutation = useAdoptHippiusStorageObject()
   const deleteObjectMutation = useDeleteHippiusStorageObject()
+  const deleteArtifactMutation = useDeleteAgentArtifact()
+  const adoptedArtifactAgentId = () => selectedAdoptedArtifact()?.agentId ?? ""
+  const adoptedArtifactId = () => selectedAdoptedArtifact()?.id ?? null
+  const adoptedReadQuery = useAgentArtifactRead(
+    adoptedArtifactAgentId,
+    adoptedArtifactId,
+    () => !!selectedAdoptedArtifact()
+  )
   const bucketBrowserEnabled = () => !!props.bucket.enabled
   const bucketObjectsQuery = useHippiusStorageObjects(
     bucketPrefix,
@@ -3416,6 +3624,12 @@ const HippiusBucketWorkspace: Component<{
     )
   })
   const selectedArtifact = createMemo(() => {
+    const read = adoptedReadQuery.data
+    if (read && read.artifact.id === selectedAdoptedArtifact()?.id) {
+      return read.artifact
+    }
+    const adopted = selectedAdoptedArtifact()
+    if (adopted) return adopted
     const item = selectedObject()
     if (!item) return null
     return hippiusObjectToArtifact(props.bucket, item, {
@@ -3423,6 +3637,25 @@ const HippiusBucketWorkspace: Component<{
       content: selectedObjectContent(),
       read: selectedObjectRead(),
     })
+  })
+  const selectedRead = createMemo(() => {
+    const read = adoptedReadQuery.data
+    if (read && read.artifact.id === selectedAdoptedArtifact()?.id) return read
+    return null
+  })
+  const selectedContent = createMemo(
+    () => selectedRead()?.content ?? selectedObjectContent()
+  )
+  const selectedLoading = createMemo(
+    () =>
+      selectedObjectLoading() ||
+      adoptedReadQuery.isLoading ||
+      adoptedReadQuery.isPending
+  )
+  const selectedError = createMemo(() => {
+    const readError =
+      adoptedReadQuery.error instanceof Error ? adoptedReadQuery.error : null
+    return selectedObjectError() ?? readError
   })
 
   let loadSequence = 0
@@ -3433,6 +3666,7 @@ const HippiusBucketWorkspace: Component<{
     setSelectedObjectURL("")
     setSelectedObjectContent("")
     setSelectedObjectRead(null)
+    setSelectedAdoptedArtifact(null)
     setSelectedObjectLoading(false)
     setSelectedObjectError(null)
     setConfirmDeleteObjectKey("")
@@ -3455,26 +3689,17 @@ const HippiusBucketWorkspace: Component<{
     setSelectedObjectLoading(true)
     setSelectedObjectError(null)
     try {
-      const result = hippiusObjectNeedsContent(item)
-        ? await readObjectMutation.mutateAsync({
-            key: item.key,
-            bucketID: props.bucket.id,
-          })
-        : await presignObjectMutation.mutateAsync({
-            key: item.key,
-            bucketID: props.bucket.id,
-          })
+      const artifact = await adoptObjectMutation.mutateAsync({
+        key: item.key,
+        bucketID: props.bucket.id,
+      })
       if (requestID === loadSequence) {
-        setSelectedObjectURL(result.downloadURL)
-        if ("content" in result) {
-          setSelectedObjectContent(result.content)
-          setSelectedObjectRead(result)
-        } else {
-          setSelectedObjectContent("")
-          setSelectedObjectRead(null)
-        }
+        setSelectedAdoptedArtifact(artifact)
+        setSelectedObjectURL(getArtifactOpenURL(artifact))
+        setSelectedObjectContent(artifact.content ?? "")
+        setSelectedObjectRead(null)
       }
-      return result.downloadURL
+      return getArtifactOpenURL(artifact)
     } catch (error) {
       const nextError =
         error instanceof Error ? error : new Error("Failed to load file")
@@ -3483,6 +3708,7 @@ const HippiusBucketWorkspace: Component<{
         setSelectedObjectURL("")
         setSelectedObjectContent("")
         setSelectedObjectRead(null)
+        setSelectedAdoptedArtifact(null)
       }
       console.error("Failed to preview Hippius file:", nextError)
       return ""
@@ -3492,6 +3718,33 @@ const HippiusBucketWorkspace: Component<{
       }
     }
   }
+
+  createEffect(() => {
+    const read = selectedRead()
+    if (!read) return
+    const artifact = read.artifact
+    const openURL =
+      getArtifactOpenURL(artifact) || getAttachmentOpenURL(read.attachment)
+    batch(() => {
+      const current = selectedAdoptedArtifact()
+      if (
+        current?.id === artifact.id &&
+        (current.revision !== artifact.revision ||
+          current.downloadURL !== artifact.downloadURL ||
+          current.fileURL !== artifact.fileURL ||
+          current.previewURL !== artifact.previewURL ||
+          current.totalLines !== artifact.totalLines)
+      ) {
+        setSelectedAdoptedArtifact(artifact)
+      }
+      if (selectedObjectContent() !== read.content) {
+        setSelectedObjectContent(read.content)
+      }
+      if (openURL && selectedObjectURL() !== openURL) {
+        setSelectedObjectURL(openURL)
+      }
+    })
+  })
 
   const selectBucketObject = (item: HippiusStorageObject) => {
     if (item.kind === "folder") {
@@ -3508,6 +3761,7 @@ const HippiusBucketWorkspace: Component<{
         setSelectedObjectURL("")
         setSelectedObjectContent("")
         setSelectedObjectRead(null)
+        setSelectedAdoptedArtifact(null)
         setSelectedObjectError(null)
       }
     })
@@ -3517,7 +3771,12 @@ const HippiusBucketWorkspace: Component<{
   const openSelectedObject = async () => {
     const item = selectedObject()
     if (!item?.key) return
-    const downloadURL = selectedObjectURL() || (await loadSelectedObject(item))
+    const artifact = selectedArtifact()
+    const downloadURL =
+      (artifact ? getArtifactOpenURL(artifact) : "") ||
+      getAttachmentOpenURL(selectedRead()?.attachment) ||
+      selectedObjectURL() ||
+      (await loadSelectedObject(item))
     if (!downloadURL) {
       toast.error("Failed to open Hippius file")
       return
@@ -3528,16 +3787,29 @@ const HippiusBucketWorkspace: Component<{
 
   const deleteSelectedObject = async () => {
     const item = selectedObject()
-    if (!item?.key || deleteObjectMutation.isPending) return
+    if (
+      !item?.key ||
+      deleteObjectMutation.isPending ||
+      deleteArtifactMutation.isPending
+    )
+      return
     if (confirmDeleteObjectKey() !== item.key) {
       setConfirmDeleteObjectKey(item.key)
       return
     }
     try {
-      await deleteObjectMutation.mutateAsync({
-        key: item.key,
-        bucketID: props.bucket.id,
-      })
+      const artifact = selectedAdoptedArtifact()
+      if (artifact) {
+        await deleteArtifactMutation.mutateAsync({
+          agentId: artifact.agentId,
+          artifactId: artifact.id,
+        })
+      } else {
+        await deleteObjectMutation.mutateAsync({
+          key: item.key,
+          bucketID: props.bucket.id,
+        })
+      }
       toast.success("Deleted file from Hippius bucket")
       track("artifacts", { action: "delete_hippius_file" })
       resetSelectedObject()
@@ -3734,10 +4006,13 @@ const HippiusBucketWorkspace: Component<{
         <HippiusBucketArtifactViewer
           bucket={props.bucket}
           artifact={selectedArtifact()}
-          content={selectedObjectContent()}
-          loading={selectedObjectLoading()}
-          error={selectedObjectError()}
-          deleting={deleteObjectMutation.isPending}
+          read={selectedRead()}
+          content={selectedContent()}
+          loading={selectedLoading()}
+          error={selectedError()}
+          deleting={
+            deleteObjectMutation.isPending || deleteArtifactMutation.isPending
+          }
           confirmDelete={confirmDeleteObjectKey() === selectedObjectKey()}
           onOpen={openSelectedObject}
           onDelete={deleteSelectedObject}
