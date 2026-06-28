@@ -49,6 +49,9 @@ export function useGitHubToolPreferences(): {
       readLinks: t?.readLinks ?? true,
       githubTools: t?.githubTools ?? true,
       githubReadOnly: t?.githubReadOnly ?? false,
+      // Preserve the code-mode preference: the backend stores `tools` wholesale,
+      // so omitting it here would clear it when GitHub settings change.
+      ...(t?.codeMode !== undefined ? { codeMode: t.codeMode } : {}),
       ...patch,
     }
   }

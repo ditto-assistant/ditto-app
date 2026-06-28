@@ -24,6 +24,11 @@ const ToolPreferencesSchema = z.object({
   // no default so parsing is shape-preserving (doesn't inject phantom fields);
   // the effective default lives in useGitHubToolPreferences (?? false).
   githubReadOnly: z.boolean().optional(),
+  // Forces the chat agent into Code Mode (the model writes JS that calls tools
+  // as sandboxed bindings instead of receiving every tool's schema). Optional:
+  // undefined means "never set" → the backend auto-switches above a tool-count
+  // threshold; true forces it on, false pins direct tools. Default off in the UI.
+  codeMode: z.boolean().optional(),
 })
 
 // Define the memory preferences schema

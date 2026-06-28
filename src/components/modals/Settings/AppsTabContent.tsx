@@ -46,6 +46,7 @@ import {
   useGitHubStatus,
 } from "@/hooks/useGitHub"
 import { useGitHubToolPreferences } from "@/hooks/useGitHubToolPreferences"
+import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import {
   useAcceptAppInvite,
@@ -483,9 +484,49 @@ const AppsTabContent: Component = () => {
           </Show>
         </CardContent>
       </Card>
+      {/* Code Mode */}
+      <CodeModeSection />
       {/* GitHub */}
       <GitHubSection />
     </div>
+  )
+}
+
+// Number of connected tools above which the backend auto-enables Code Mode.
+// Mirrors `codeModeToolThreshold` in the backend (pkg/api/v2/chatv2.go); keep in
+// sync if that changes.
+const CODE_MODE_AUTO_THRESHOLD = 40
+
+const CodeModeSection: Component = () => {
+  const codeMode = useCodeModePreference()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="text-base">Code Mode</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div class="rounded-lg border p-3">
+          <div class="flex items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="text-sm font-medium">Use Code Mode for tools</div>
+              <p class="text-xs text-muted-foreground">
+                Have the agent discover and call tools by writing code in a
+                sandbox instead of receiving every tool's schema. Scales to many
+                connected tools and apps. When off, Ditto turns this on
+                automatically once you have more than {CODE_MODE_AUTO_THRESHOLD}{" "}
+                connected tools.
+              </p>
+            </div>
+            <Switch
+              checked={codeMode.codeMode()}
+              onChange={(v) => codeMode.setCodeMode(v)}
+              disabled={codeMode.isPending()}
+              aria-label="Use Code Mode for tools"
+            />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
   )
 }
 
