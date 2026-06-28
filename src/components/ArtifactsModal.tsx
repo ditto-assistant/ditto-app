@@ -2839,6 +2839,9 @@ const hippiusObjectArtifactID = (
   item: HippiusStorageObject
 ) => `hippius:${bucket.id}:${item.key}`
 
+const isLooseHippiusBucketObject = (item: HippiusStorageObject | null) =>
+  !!item?.key && !item.key.startsWith("ditto/")
+
 const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
   item.lastModified instanceof Date &&
   !Number.isNaN(item.lastModified.getTime())
@@ -3244,6 +3247,7 @@ const HippiusBucketArtifactViewer: Component<{
   loading: boolean
   error: Error | null
   ensuringArtifact: boolean
+  showOpenAction: boolean
   deleting: boolean
   confirmDelete: boolean
   onOpen: () => void
@@ -3570,7 +3574,7 @@ const HippiusBucketArtifactViewer: Component<{
                     />
                   </div>
                 </Show>
-                <Show when={openURL()}>
+                <Show when={props.showOpenAction && openURL()}>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -4268,6 +4272,7 @@ const HippiusBucketWorkspace: Component<{
           loading={selectedLoading()}
           error={selectedError()}
           ensuringArtifact={adoptObjectMutation.isPending}
+          showOpenAction={!isLooseHippiusBucketObject(selectedObject())}
           deleting={
             deleteObjectMutation.isPending || deleteArtifactMutation.isPending
           }
