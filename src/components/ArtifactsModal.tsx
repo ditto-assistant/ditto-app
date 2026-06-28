@@ -2930,6 +2930,7 @@ type HippiusObjectArtifactOptions = {
   content?: string
   read?: HippiusStorageObjectRead | null
   artifact?: AgentArtifact | null
+  ignoreItemArtifact?: boolean
   totalLines?: number
   totalBytes?: number
   contentType?: string
@@ -2938,8 +2939,12 @@ type HippiusObjectArtifactOptions = {
 const hippiusObjectDisplayOptions = (
   options: HippiusObjectArtifactOptions = {}
 ): HippiusObjectArtifactOptions => {
-  const { artifact: _artifact, ...displayOptions } = options
-  return displayOptions
+  const {
+    artifact: _artifact,
+    ignoreItemArtifact: _ignore,
+    ...displayOptions
+  } = options
+  return { ...displayOptions, ignoreItemArtifact: true }
 }
 
 const hippiusObjectToArtifact = (
@@ -2948,7 +2953,10 @@ const hippiusObjectToArtifact = (
   options: HippiusObjectArtifactOptions = {}
 ): AgentArtifact => {
   const updatedAt = hippiusObjectUpdatedAt(item)
-  const baseArtifact = options.artifact ?? item.artifact ?? null
+  const baseArtifact =
+    options.artifact ??
+    (options.ignoreItemArtifact ? null : item.artifact) ??
+    null
   const content =
     options.content ?? options.read?.content ?? baseArtifact?.content ?? ""
   const downloadURL =
