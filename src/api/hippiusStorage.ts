@@ -64,6 +64,7 @@ export const HippiusStorageObjectSchema = z.object({
   contentType: z.string().optional().default(""),
   contentBytes: z.number().optional().default(0),
   totalLines: z.number().optional().default(0),
+  artifact: AgentArtifactSchema.optional().nullable(),
 })
 
 export const HippiusStorageObjectListSchema = z.object({

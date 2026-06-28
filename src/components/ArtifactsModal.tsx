@@ -2948,7 +2948,7 @@ const hippiusObjectToArtifact = (
   options: HippiusObjectArtifactOptions = {}
 ): AgentArtifact => {
   const updatedAt = hippiusObjectUpdatedAt(item)
-  const baseArtifact = options.artifact ?? null
+  const baseArtifact = options.artifact ?? item.artifact ?? null
   const content =
     options.content ?? options.read?.content ?? baseArtifact?.content ?? ""
   const downloadURL =
@@ -3976,15 +3976,16 @@ const HippiusBucketWorkspace: Component<{
       if (!sameObject) {
         const cached = objectArtifactOptions()[item.key] ?? {}
         setSelectedObjectKey(item.key)
+        const nativeArtifact = cached.artifact ?? item.artifact ?? null
         setSelectedObjectURL(
           cached.downloadURL ||
-            (cached.artifact ? getArtifactOpenURL(cached.artifact) : "")
+            (nativeArtifact ? getArtifactOpenURL(nativeArtifact) : "")
         )
         setSelectedObjectContent(
-          cached.content ?? cached.artifact?.content ?? ""
+          cached.content ?? nativeArtifact?.content ?? ""
         )
         setSelectedObjectRead(cached.read ?? null)
-        setSelectedAdoptedArtifact(cached.artifact ?? null)
+        setSelectedAdoptedArtifact(nativeArtifact)
         setSelectedObjectError(null)
       }
     })
@@ -4272,7 +4273,11 @@ const HippiusBucketWorkspace: Component<{
           loading={selectedLoading()}
           error={selectedError()}
           ensuringArtifact={adoptObjectMutation.isPending}
-          showOpenAction={!isLooseHippiusBucketObject(selectedObject())}
+          showOpenAction={
+            !isLooseHippiusBucketObject(selectedObject()) ||
+            !!selectedObject()?.artifact ||
+            !!selectedAdoptedArtifact()
+          }
           deleting={
             deleteObjectMutation.isPending || deleteArtifactMutation.isPending
           }
