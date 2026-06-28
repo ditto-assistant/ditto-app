@@ -3259,16 +3259,24 @@ const HippiusBucketArtifactViewer: Component<{
   )
   const [draftContent, setDraftContent] = createSignal("")
   const [loadedSignature, setLoadedSignature] = createSignal("")
+  const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
     props.read?.revision ?? props.artifact?.revision ?? 0
+  let viewedArtifactId = ""
 
   createEffect(() => {
     const artifact = props.artifact
     if (!artifact) {
       setDraftContent("")
       setLoadedSignature("")
+      setViewMode("preview")
+      viewedArtifactId = ""
       return
+    }
+    if (artifact.id !== viewedArtifactId) {
+      viewedArtifactId = artifact.id
+      setViewMode("preview")
     }
     const signature = `${artifact.id}:${currentRevision()}:${savedContent().length}`
     if (signature !== loadedSignature() && !updateContent.isPending) {
@@ -3278,8 +3286,14 @@ const HippiusBucketArtifactViewer: Component<{
   })
 
   const isDirty = () =>
-    !!props.artifact?.editable && draftContent() !== savedContent()
+    viewMode() === "edit" &&
+    !!props.artifact?.editable &&
+    draftContent() !== savedContent()
   const isSaving = () => updateContent.isPending
+  const canEdit = () =>
+    !!props.artifact?.editable &&
+    !props.read?.truncated &&
+    canReadArtifactContent(props.artifact, draftContent())
   const openURL = () =>
     props.artifact
       ? getArtifactOpenURL(props.artifact, props.read?.attachment)
@@ -3296,7 +3310,14 @@ const HippiusBucketArtifactViewer: Component<{
 
   const save = async () => {
     const artifact = props.artifact
-    if (!artifact || !artifact.editable || !isDirty() || isSaving()) return
+    if (
+      !artifact ||
+      !artifact.editable ||
+      viewMode() !== "edit" ||
+      !isDirty() ||
+      isSaving()
+    )
+      return
     if (props.read?.truncated) {
       toast.error("Cannot save a truncated file")
       return
@@ -3443,7 +3464,7 @@ const HippiusBucketArtifactViewer: Component<{
                     {getArtifactKindLabel(artifact())}
                   </span>
                 </div>
-                <Show when={artifact().editable}>
+                <Show when={artifact().editable && viewMode() === "edit"}>
                   <Button
                     size="sm"
                     variant={isDirty() ? "default" : "ghost"}
@@ -3461,6 +3482,17 @@ const HippiusBucketArtifactViewer: Component<{
                       {isDirty() ? "Save" : "Saved"}
                     </span>
                   </Button>
+                </Show>
+                <Show when={canEdit()}>
+                  <ArtifactHeaderAction
+                    label={viewMode() === "edit" ? "Preview" : "Edit"}
+                    onClick={() =>
+                      setViewMode(viewMode() === "edit" ? "preview" : "edit")
+                    }
+                    disabled={props.loading && !draftContent()}
+                  >
+                    <PencilLine class="h-4 w-4" />
+                  </ArtifactHeaderAction>
                 </Show>
                 <Show
                   when={canDownloadMarkdownArtifact(artifact(), draftContent())}
@@ -3591,7 +3623,7 @@ const HippiusBucketArtifactViewer: Component<{
                       artifact={artifact()}
                       readLoading={props.loading && !draftContent()}
                       readError={props.error}
-                      viewMode={artifact().editable ? "edit" : "preview"}
+                      viewMode={viewMode()}
                       content={draftContent()}
                       attachment={props.read?.attachment}
                       setContent={setDraftContent}
@@ -3599,7 +3631,7 @@ const HippiusBucketArtifactViewer: Component<{
                       editorRestoreToken={0}
                       imageHydrationToken={0}
                       editorFocusToken={0}
-                      canEdit={artifact().editable}
+                      canEdit={canEdit() && viewMode() === "edit"}
                       twoPane
                       readerMode={false}
                     />
