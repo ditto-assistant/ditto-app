@@ -3208,7 +3208,8 @@ const HippiusBucketArtifactViewer: Component<{
   const shareQuery = useAgentArtifactShare(
     () => props.artifact?.agentId ?? "",
     () => props.artifact?.id ?? null,
-    () => !!props.artifact && canPublishArtifact(props.artifact)
+    () =>
+      !!props.artifact && !props.loading && canPublishArtifact(props.artifact)
   )
   const [draftContent, setDraftContent] = createSignal("")
   const [loadedSignature, setLoadedSignature] = createSignal("")
@@ -3311,7 +3312,7 @@ const HippiusBucketArtifactViewer: Component<{
 
   const publishAs = async (visibility: ShareVisibility) => {
     const artifact = props.artifact
-    if (!artifact) return null
+    if (!artifact || props.loading) return null
     try {
       const state = await publishShare.mutateAsync({
         agentId: artifact.agentId,
@@ -3354,15 +3355,25 @@ const HippiusBucketArtifactViewer: Component<{
         keyed
         when={props.artifact}
         fallback={
-          <div class="flex h-full flex-col items-center justify-start gap-3 p-10 pt-32 text-center">
-            <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
-              <SplitSquareHorizontal class="h-7 w-7" />
+          <Show
+            when={props.loading}
+            fallback={
+              <div class="flex h-full flex-col items-center justify-start gap-3 p-10 pt-32 text-center">
+                <div class="flex h-14 w-14 items-center justify-center rounded-lg border border-border bg-muted/20 text-muted-foreground">
+                  <SplitSquareHorizontal class="h-7 w-7" />
+                </div>
+                <p class="text-sm font-semibold">Pick a file to preview</p>
+                <p class="max-w-xs text-xs leading-5 text-muted-foreground">
+                  Select a file from {hippiusBucketLabel(props.bucket)}.
+                </p>
+              </div>
+            }
+          >
+            <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+              <Loader2 class="h-5 w-5 animate-spin" />
+              Loading artifact content
             </div>
-            <p class="text-sm font-semibold">Pick a file to preview</p>
-            <p class="max-w-xs text-xs leading-5 text-muted-foreground">
-              Select a file from {hippiusBucketLabel(props.bucket)}.
-            </p>
-          </div>
+          </Show>
         }
       >
         {(artifact) => {
@@ -3419,11 +3430,13 @@ const HippiusBucketArtifactViewer: Component<{
                     <FileText class="h-4 w-4" />
                   </ArtifactHeaderAction>
                 </Show>
-                <Show when={canPublishArtifact(artifact)}>
+                <Show when={!props.loading && canPublishArtifact(artifact)}>
                   <div class="relative hidden md:block">
                     <ShareVisibilityControl
-                      canPublish={canPublishArtifact(artifact)}
-                      busy={shareBusy()}
+                      canPublish={
+                        !props.loading && canPublishArtifact(artifact)
+                      }
+                      busy={shareBusy() || props.loading}
                       published={share()?.published ?? false}
                       visibility={share()?.visibility ?? ""}
                       publicUrl={share()?.publicUrl ?? ""}
@@ -3630,13 +3643,7 @@ const HippiusBucketWorkspace: Component<{
     }
     const adopted = selectedAdoptedArtifact()
     if (adopted) return adopted
-    const item = selectedObject()
-    if (!item) return null
-    return hippiusObjectToArtifact(props.bucket, item, {
-      downloadURL: selectedObjectURL(),
-      content: selectedObjectContent(),
-      read: selectedObjectRead(),
-    })
+    return null
   })
   const selectedRead = createMemo(() => {
     const read = adoptedReadQuery.data
@@ -3726,17 +3733,6 @@ const HippiusBucketWorkspace: Component<{
     const openURL =
       getArtifactOpenURL(artifact) || getAttachmentOpenURL(read.attachment)
     batch(() => {
-      const current = selectedAdoptedArtifact()
-      if (
-        current?.id === artifact.id &&
-        (current.revision !== artifact.revision ||
-          current.downloadURL !== artifact.downloadURL ||
-          current.fileURL !== artifact.fileURL ||
-          current.previewURL !== artifact.previewURL ||
-          current.totalLines !== artifact.totalLines)
-      ) {
-        setSelectedAdoptedArtifact(artifact)
-      }
       if (selectedObjectContent() !== read.content) {
         setSelectedObjectContent(read.content)
       }
