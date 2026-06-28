@@ -3301,10 +3301,15 @@ const HippiusBucketArtifactViewer: Component<{
     }
   })
 
+  const shouldAutoEditArtifact = (artifact: AgentArtifact) =>
+    artifact.editable &&
+    !isGeneratedPdfArtifact(artifact) &&
+    !isHtmlArtifact(artifact) &&
+    !isHtmlWrappedArtifact(artifact, draftContent())
+  const activeViewMode = (artifact: AgentArtifact): ViewMode =>
+    shouldAutoEditArtifact(artifact) ? "edit" : viewMode()
   const isDirty = () =>
-    viewMode() === "edit" &&
-    !!actionArtifact()?.editable &&
-    draftContent() !== savedContent()
+    !!actionArtifact()?.editable && draftContent() !== savedContent()
   const isSaving = () => updateContent.isPending
   const canStartEdit = () =>
     !!props.artifact &&
@@ -3326,16 +3331,9 @@ const HippiusBucketArtifactViewer: Component<{
   const artifactDownloadName = (artifact: AgentArtifact) =>
     artifact.originalFilename || artifact.path || artifact.title || "artifact"
 
-  const save = async () => {
+  const save = async (options?: { auto?: boolean }) => {
     const artifact = actionArtifact() ?? (await props.onEnsureArtifact())
-    if (
-      !artifact ||
-      !artifact.editable ||
-      viewMode() !== "edit" ||
-      !isDirty() ||
-      isSaving()
-    )
-      return
+    if (!artifact || !artifact.editable || !isDirty() || isSaving()) return
     if (props.read?.truncated) {
       toast.error("Cannot save a truncated file")
       return
@@ -3346,6 +3344,7 @@ const HippiusBucketArtifactViewer: Component<{
         artifactId: artifact.id,
         content: draftContent(),
         baseRevision: currentRevision(),
+        silent: options?.auto,
       })
       props.onSaved(updated, draftContent())
       setLoadedSignature(
@@ -3370,6 +3369,60 @@ const HippiusBucketArtifactViewer: Component<{
     }
     setViewMode("edit")
   }
+
+  const flushAutosave = () => {
+    if (!isDirty() || isSaving() || props.loading || props.read?.truncated)
+      return
+    void save({ auto: true })
+  }
+
+  createEffect(() => {
+    if (
+      !isDirty() ||
+      isSaving() ||
+      props.loading ||
+      props.read?.truncated ||
+      !actionArtifact()?.editable
+    ) {
+      return
+    }
+
+    let cancelIdleSave = () => {}
+    const timeout = window.setTimeout(() => {
+      cancelIdleSave = scheduleIdleTask(() => {
+        void save({ auto: true })
+      })
+    }, artifactAutosaveDelayMs)
+
+    onCleanup(() => {
+      window.clearTimeout(timeout)
+      cancelIdleSave()
+    })
+  })
+
+  createEffect(() => {
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return
+    }
+
+    const handleBeforeUnload = () => flushAutosave()
+    const handlePageHide = () => flushAutosave()
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        flushAutosave()
+      }
+    }
+
+    window.addEventListener("beforeunload", handleBeforeUnload)
+    window.addEventListener("pagehide", handlePageHide)
+    document.addEventListener("visibilitychange", handleVisibilityChange)
+
+    onCleanup(() => {
+      window.removeEventListener("beforeunload", handleBeforeUnload)
+      window.removeEventListener("pagehide", handlePageHide)
+      document.removeEventListener("visibilitychange", handleVisibilityChange)
+    })
+  })
 
   const downloadMarkdown = (artifact: AgentArtifact) => {
     downloadBlob(
@@ -3497,12 +3550,12 @@ const HippiusBucketArtifactViewer: Component<{
                     {getArtifactKindLabel(artifact())}
                   </span>
                 </div>
-                <Show when={canEdit() && viewMode() === "edit"}>
+                <Show when={canEdit() && isDirty()}>
                   <Button
                     size="sm"
                     variant={isDirty() ? "default" : "ghost"}
                     class="hidden h-8 min-w-0 px-2 text-xs md:inline-flex md:h-7"
-                    onClick={() => void save()}
+                    onClick={() => void save({ auto: false })}
                     disabled={!isDirty() || isSaving() || props.loading}
                   >
                     <Show
@@ -3516,7 +3569,13 @@ const HippiusBucketArtifactViewer: Component<{
                     </span>
                   </Button>
                 </Show>
-                <Show when={canStartEdit()}>
+                <Show
+                  when={
+                    canStartEdit() &&
+                    artifact() &&
+                    !shouldAutoEditArtifact(artifact())
+                  }
+                >
                   <ArtifactHeaderAction
                     label={viewMode() === "edit" ? "Preview" : "Edit"}
                     onClick={() => void toggleEditMode()}
@@ -3660,15 +3719,17 @@ const HippiusBucketArtifactViewer: Component<{
                       artifact={artifact()}
                       readLoading={props.loading && !draftContent()}
                       readError={props.error}
-                      viewMode={viewMode()}
+                      viewMode={activeViewMode(artifact())}
                       content={draftContent()}
                       attachment={props.read?.attachment}
                       setContent={setDraftContent}
-                      onSave={save}
+                      onSave={() => save({ auto: false })}
                       editorRestoreToken={0}
                       imageHydrationToken={0}
                       editorFocusToken={0}
-                      canEdit={canEdit() && viewMode() === "edit"}
+                      canEdit={
+                        canEdit() && activeViewMode(artifact()) === "edit"
+                      }
                       twoPane
                       readerMode={false}
                     />
@@ -3719,7 +3780,16 @@ const HippiusBucketWorkspace: Component<{
   const adoptedReadQuery = useAgentArtifactRead(
     adoptedArtifactAgentId,
     adoptedArtifactId,
-    () => !!selectedAdoptedArtifact() && !!selectedObjectRead()?.truncated
+    () => {
+      const artifact = selectedAdoptedArtifact()
+      if (!artifact) return false
+      return (
+        canReadArtifactContent(artifact, artifact.content) ||
+        isImageArtifact(artifact) ||
+        artifact.artifactType === "attachment" ||
+        isAudioArtifact(artifact)
+      )
+    }
   )
   const bucketBrowserEnabled = () => !!props.bucket.enabled
   const bucketObjectsQuery = useHippiusStorageObjects(
@@ -3758,14 +3828,19 @@ const HippiusBucketWorkspace: Component<{
     const key = selectedObjectKey()
     if (!key) return null
     const selectedItem = selectedObjectItem()
-    if (selectedItem?.kind === "file" && selectedItem.key === key) {
-      return selectedItem
-    }
-    return (
-      bucketObjectItems().find(
-        (item) => item.kind === "file" && item.key === key
-      ) ?? null
+    const listedItem = bucketObjectItems().find(
+      (item) => item.kind === "file" && item.key === key
     )
+    if (selectedItem?.kind === "file" && selectedItem.key === key) {
+      return listedItem
+        ? {
+            ...selectedItem,
+            ...listedItem,
+            artifact: selectedItem.artifact ?? listedItem.artifact ?? null,
+          }
+        : selectedItem
+    }
+    return listedItem ?? null
   })
   const mergeObjectArtifactOptions = (
     key: string,
@@ -3785,17 +3860,27 @@ const HippiusBucketWorkspace: Component<{
   const selectedListingArtifact = createMemo(() => {
     const item = selectedObject()
     if (!item) return null
-    const displayOptions = hippiusObjectDisplayOptions(
+    return hippiusObjectToArtifact(
+      props.bucket,
+      item,
       objectArtifactOptions()[item.key] ?? {}
     )
-    return hippiusObjectToArtifact(props.bucket, item, displayOptions)
+  })
+  const selectedNativeArtifact = createMemo(() => {
+    const key = selectedObjectKey()
+    return (
+      selectedAdoptedArtifact() ??
+      (key ? objectArtifactOptions()[key]?.artifact : null) ??
+      selectedObject()?.artifact ??
+      null
+    )
   })
   const selectedArtifact = createMemo(() => {
     return selectedListingArtifact()
   })
   const selectedRead = createMemo(() => {
     const read = adoptedReadQuery.data
-    if (read && read.artifact.id === selectedAdoptedArtifact()?.id) return read
+    if (read && read.artifact.id === selectedNativeArtifact()?.id) return read
     return null
   })
   const selectedContent = createMemo(
@@ -3804,8 +3889,8 @@ const HippiusBucketWorkspace: Component<{
   const selectedLoading = createMemo(
     () =>
       selectedObjectLoading() ||
-      (!!selectedAdoptedArtifact() &&
-        !!selectedObjectRead()?.truncated &&
+      (!!selectedNativeArtifact() &&
+        !selectedRead() &&
         (adoptedReadQuery.isLoading || adoptedReadQuery.isPending))
   )
   const selectedError = createMemo(() => {
@@ -3970,13 +4055,28 @@ const HippiusBucketWorkspace: Component<{
     }
     if (!item.key) return
     const sameObject = item.key === selectedObjectKey()
+    let nativeArtifact: AgentArtifact | null =
+      objectArtifactOptions()[item.key]?.artifact ??
+      item.artifact ??
+      (sameObject ? selectedAdoptedArtifact() : null)
     batch(() => {
       setConfirmDeleteObjectKey("")
       setSelectedObjectItem(item)
       if (!sameObject) {
         const cached = objectArtifactOptions()[item.key] ?? {}
         setSelectedObjectKey(item.key)
-        const nativeArtifact = cached.artifact ?? item.artifact ?? null
+        nativeArtifact = cached.artifact ?? item.artifact ?? nativeArtifact
+        if (nativeArtifact) {
+          mergeObjectArtifactOptions(item.key, {
+            artifact: nativeArtifact,
+            content: nativeArtifact.content || cached.content,
+            totalLines: nativeArtifact.totalLines || cached.totalLines,
+            totalBytes: nativeArtifact.sizeBytes || cached.totalBytes,
+            contentType: nativeArtifact.contentType || cached.contentType,
+            downloadURL:
+              getArtifactOpenURL(nativeArtifact) || cached.downloadURL,
+          })
+        }
         setSelectedObjectURL(
           cached.downloadURL ||
             (nativeArtifact ? getArtifactOpenURL(nativeArtifact) : "")
@@ -3989,7 +4089,9 @@ const HippiusBucketWorkspace: Component<{
         setSelectedObjectError(null)
       }
     })
-    void loadSelectedObject(item)
+    if (!nativeArtifact) {
+      void loadSelectedObject(item)
+    }
   }
 
   const openSelectedObject = async () => {
