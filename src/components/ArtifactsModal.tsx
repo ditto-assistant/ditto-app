@@ -3860,10 +3860,13 @@ const HippiusBucketWorkspace: Component<{
   const selectedListingArtifact = createMemo(() => {
     const item = selectedObject()
     if (!item) return null
+    // Keep the visible bucket document identity stable. Lazy adoption attaches a
+    // native artifact for actions/read/write, but swapping the rendered artifact
+    // from the synthetic bucket item to the adopted UUID resets the viewer.
     return hippiusObjectToArtifact(
       props.bucket,
       item,
-      objectArtifactOptions()[item.key] ?? {}
+      hippiusObjectDisplayOptions(objectArtifactOptions()[item.key] ?? {})
     )
   })
   const selectedNativeArtifact = createMemo(() => {
