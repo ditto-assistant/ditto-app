@@ -3190,14 +3190,18 @@ const HippiusBucketFolderChildren: Component<
     () => props.bucket.id,
     () => props.bucketBrowserEnabled
   )
-  const childItems = createMemo(() =>
-    childObjectsQuery.isLoading || childObjectsQuery.isPending
-      ? null
-      : organizeHippiusBucketItemsByPrefix(
-          childObjectsQuery.data?.items ?? [],
-          props.prefix
-        )
-  )
+  const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
+    if (childObjectsQuery.data) {
+      return organizeHippiusBucketItemsByPrefix(
+        childObjectsQuery.data.items,
+        props.prefix
+      )
+    }
+    if (childObjectsQuery.isLoading || childObjectsQuery.isPending) {
+      return previous ?? null
+    }
+    return []
+  }, null)
   const visibleChildItems = createMemo(() => {
     const query = props.searchQuery.trim().toLowerCase()
     const items = childItems() ?? []
@@ -3214,7 +3218,12 @@ const HippiusBucketFolderChildren: Component<
 
   return (
     <Switch>
-      <Match when={childObjectsQuery.isLoading || childObjectsQuery.isPending}>
+      <Match
+        when={
+          !childItems() &&
+          (childObjectsQuery.isLoading || childObjectsQuery.isPending)
+        }
+      >
         <div
           class="flex items-center gap-2 py-2 text-xs text-muted-foreground"
           style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
@@ -3223,7 +3232,7 @@ const HippiusBucketFolderChildren: Component<
           Loading folder
         </div>
       </Match>
-      <Match when={childObjectsQuery.isError}>
+      <Match when={!childItems() && childObjectsQuery.isError}>
         <button
           type="button"
           class="flex items-center gap-2 rounded-md py-2 text-left text-xs text-destructive hover:bg-muted/50"
@@ -3234,7 +3243,7 @@ const HippiusBucketFolderChildren: Component<
           Folder did not load
         </button>
       </Match>
-      <Match when={visibleChildItems().length === 0}>
+      <Match when={!!childItems() && visibleChildItems().length === 0}>
         <div
           class="py-2 text-xs text-muted-foreground"
           style={{ "padding-left": `${1.5 + depth() * 0.75}rem` }}
@@ -3895,16 +3904,19 @@ const HippiusBucketWorkspace: Component<{
     () => props.bucket.id,
     bucketBrowserEnabled
   )
-  const bucketObjectList = createMemo(() =>
-    bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending
-      ? null
-      : (bucketObjectsQuery.data ?? null)
-  )
-  const bucketObjectItems = createMemo(() =>
-    organizeHippiusBucketItemsByPrefix(
-      bucketObjectList()?.items ?? [],
-      bucketPrefix()
-    )
+  const bucketObjectList = createMemo(() => bucketObjectsQuery.data ?? null)
+  const bucketObjectItems = createMemo<HippiusStorageObject[] | null>(
+    (previous) => {
+      const list = bucketObjectList()
+      if (list) {
+        return organizeHippiusBucketItemsByPrefix(list.items, bucketPrefix())
+      }
+      if (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending) {
+        return previous ?? null
+      }
+      return []
+    },
+    null
   )
   const bucketBreadcrumbs = createMemo(() => {
     const normalized = bucketPrefix().replace(/\/+$/, "")
@@ -3917,7 +3929,7 @@ const HippiusBucketWorkspace: Component<{
   })
   const visibleObjects = createMemo(() => {
     const query = props.searchQuery.trim().toLowerCase()
-    const items = bucketObjectItems()
+    const items = bucketObjectItems() ?? []
     if (!query) return items
     return items.filter((item) => {
       const path = item.kind === "folder" ? item.prefix : item.key
@@ -3931,7 +3943,7 @@ const HippiusBucketWorkspace: Component<{
     const key = selectedObjectKey()
     if (!key) return null
     const selectedItem = selectedObjectItem()
-    const listedItem = bucketObjectItems().find(
+    const listedItem = (bucketObjectItems() ?? []).find(
       (item) => item.kind === "file" && item.key === key
     )
     if (selectedItem?.kind === "file" && selectedItem.key === key) {
@@ -4299,8 +4311,8 @@ const HippiusBucketWorkspace: Component<{
   createEffect(() => {
     if (
       !bucketBrowserEnabled() ||
-      bucketObjectsQuery.isLoading ||
-      bucketObjectsQuery.isPending
+      (!bucketObjectItems() &&
+        (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending))
     )
       return
     const items = visibleObjects()
@@ -4409,12 +4421,13 @@ const HippiusBucketWorkspace: Component<{
             </Match>
             <Match
               when={
-                bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending
+                !bucketObjectItems() &&
+                (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending)
               }
             >
               <ArtifactListSkeleton />
             </Match>
-            <Match when={bucketObjectsQuery.isError}>
+            <Match when={!bucketObjectItems() && bucketObjectsQuery.isError}>
               <div class="flex h-full flex-col items-center justify-center px-6 text-center">
                 <AlertCircle class="h-10 w-10 text-destructive" />
                 <p class="mt-3 text-sm font-medium">
@@ -4431,7 +4444,9 @@ const HippiusBucketWorkspace: Component<{
                 </Button>
               </div>
             </Match>
-            <Match when={visibleObjects().length === 0}>
+            <Match
+              when={!!bucketObjectItems() && visibleObjects().length === 0}
+            >
               <div class="flex h-full flex-col items-center justify-center px-6 text-center">
                 <FolderOpen class="h-10 w-10 text-muted-foreground/50" />
                 <p class="mt-3 text-sm font-medium">
