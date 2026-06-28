@@ -2839,9 +2839,6 @@ const hippiusObjectArtifactID = (
   item: HippiusStorageObject
 ) => `hippius:${bucket.id}:${item.key}`
 
-const isHippiusObjectPlaceholderArtifact = (artifact: AgentArtifact) =>
-  artifact.id.startsWith("hippius:")
-
 const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
   item.lastModified instanceof Date &&
   !Number.isNaN(item.lastModified.getTime())
@@ -2933,6 +2930,13 @@ type HippiusObjectArtifactOptions = {
   totalLines?: number
   totalBytes?: number
   contentType?: string
+}
+
+const hippiusObjectDisplayOptions = (
+  options: HippiusObjectArtifactOptions = {}
+): HippiusObjectArtifactOptions => {
+  const { artifact: _artifact, ...displayOptions } = options
+  return displayOptions
 }
 
 const hippiusObjectToArtifact = (
@@ -3165,7 +3169,9 @@ const HippiusBucketObjectTree: Component<
   const artifactOptionsForItem = (
     item: HippiusStorageObject
   ): HippiusObjectArtifactOptions => {
-    const cached = props.objectArtifactOptions[item.key] ?? {}
+    const cached = hippiusObjectDisplayOptions(
+      props.objectArtifactOptions[item.key] ?? {}
+    )
     if (item.key !== props.selectedObjectKey) return cached
     return {
       ...cached,
@@ -3232,37 +3238,43 @@ const HippiusBucketObjectTree: Component<
 const HippiusBucketArtifactViewer: Component<{
   bucket: HippiusStorageBucket
   artifact: AgentArtifact | null
+  nativeArtifact: AgentArtifact | null
   read: AgentArtifactReadResult | null
   content: string
   loading: boolean
   error: Error | null
+  ensuringArtifact: boolean
   deleting: boolean
   confirmDelete: boolean
   onOpen: () => void
   onDelete: () => void
   onCancelDelete: () => void
   onRetry: () => void
+  onEnsureArtifact: () => Promise<AgentArtifact | null>
   onSaved: (artifact: AgentArtifact, content: string) => void
 }> = (props) => {
   const updateContent = useUpdateAgentArtifactContent()
   const publishShare = usePublishAgentArtifactShare()
   const unpublishShare = useUnpublishAgentArtifactShare()
+  const actionArtifact = () => props.nativeArtifact
   const shareQuery = useAgentArtifactShare(
-    () => props.artifact?.agentId ?? "",
-    () => props.artifact?.id ?? null,
+    () => actionArtifact()?.agentId ?? "",
+    () => actionArtifact()?.id ?? null,
     () =>
-      !!props.artifact &&
+      !!actionArtifact() &&
       !props.loading &&
       !props.error &&
-      !isHippiusObjectPlaceholderArtifact(props.artifact) &&
-      canPublishArtifact(props.artifact)
+      canPublishArtifact(actionArtifact()!)
   )
   const [draftContent, setDraftContent] = createSignal("")
   const [loadedSignature, setLoadedSignature] = createSignal("")
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
-    props.read?.revision ?? props.artifact?.revision ?? 0
+    props.read?.revision ??
+    actionArtifact()?.revision ??
+    props.artifact?.revision ??
+    0
   let viewedArtifactId = ""
 
   createEffect(() => {
@@ -3287,29 +3299,31 @@ const HippiusBucketArtifactViewer: Component<{
 
   const isDirty = () =>
     viewMode() === "edit" &&
-    !!props.artifact?.editable &&
+    !!actionArtifact()?.editable &&
     draftContent() !== savedContent()
   const isSaving = () => updateContent.isPending
-  const canEdit = () =>
-    !!props.artifact?.editable &&
+  const canStartEdit = () =>
+    !!props.artifact &&
     !props.read?.truncated &&
     canReadArtifactContent(props.artifact, draftContent())
+  const canEdit = () => canStartEdit() && !!actionArtifact()?.editable
   const openURL = () =>
     props.artifact
       ? getArtifactOpenURL(props.artifact, props.read?.attachment)
       : ""
   const share = () => {
     const state = shareQuery.data
-    if (!state || state.artifactId !== props.artifact?.id) return null
+    if (!state || state.artifactId !== actionArtifact()?.id) return null
     return state
   }
-  const shareBusy = () => publishShare.isPending || unpublishShare.isPending
+  const shareBusy = () =>
+    publishShare.isPending || unpublishShare.isPending || props.ensuringArtifact
 
   const artifactDownloadName = (artifact: AgentArtifact) =>
     artifact.originalFilename || artifact.path || artifact.title || "artifact"
 
   const save = async () => {
-    const artifact = props.artifact
+    const artifact = actionArtifact() ?? (await props.onEnsureArtifact())
     if (
       !artifact ||
       !artifact.editable ||
@@ -3336,6 +3350,21 @@ const HippiusBucketArtifactViewer: Component<{
     } catch (error) {
       console.error("Failed to save Hippius artifact:", error)
     }
+  }
+
+  const toggleEditMode = async () => {
+    if (viewMode() === "edit") {
+      setViewMode("preview")
+      return
+    }
+    if (!canStartEdit() || props.loading || props.ensuringArtifact) return
+    const artifact = await props.onEnsureArtifact()
+    if (!artifact) return
+    if (!artifact.editable) {
+      toast.error("This file type is not editable")
+      return
+    }
+    setViewMode("edit")
   }
 
   const downloadMarkdown = (artifact: AgentArtifact) => {
@@ -3379,7 +3408,7 @@ const HippiusBucketArtifactViewer: Component<{
   }
 
   const publishAs = async (visibility: ShareVisibility) => {
-    const artifact = props.artifact
+    const artifact = actionArtifact() ?? (await props.onEnsureArtifact())
     if (!artifact || props.loading) return null
     try {
       const state = await publishShare.mutateAsync({
@@ -3403,7 +3432,7 @@ const HippiusBucketArtifactViewer: Component<{
   }
 
   const unpublish = async () => {
-    const artifact = props.artifact
+    const artifact = actionArtifact()
     if (!artifact) return
     try {
       await unpublishShare.mutateAsync({
@@ -3464,7 +3493,7 @@ const HippiusBucketArtifactViewer: Component<{
                     {getArtifactKindLabel(artifact())}
                   </span>
                 </div>
-                <Show when={artifact().editable && viewMode() === "edit"}>
+                <Show when={canEdit() && viewMode() === "edit"}>
                   <Button
                     size="sm"
                     variant={isDirty() ? "default" : "ghost"}
@@ -3483,15 +3512,21 @@ const HippiusBucketArtifactViewer: Component<{
                     </span>
                   </Button>
                 </Show>
-                <Show when={canEdit()}>
+                <Show when={canStartEdit()}>
                   <ArtifactHeaderAction
                     label={viewMode() === "edit" ? "Preview" : "Edit"}
-                    onClick={() =>
-                      setViewMode(viewMode() === "edit" ? "preview" : "edit")
+                    onClick={() => void toggleEditMode()}
+                    disabled={
+                      (props.loading && !draftContent()) ||
+                      props.ensuringArtifact
                     }
-                    disabled={props.loading && !draftContent()}
                   >
-                    <PencilLine class="h-4 w-4" />
+                    <Show
+                      when={!props.ensuringArtifact}
+                      fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                    >
+                      <PencilLine class="h-4 w-4" />
+                    </Show>
                   </ArtifactHeaderAction>
                 </Show>
                 <Show
@@ -3514,7 +3549,6 @@ const HippiusBucketArtifactViewer: Component<{
                   when={
                     !props.loading &&
                     !props.error &&
-                    !isHippiusObjectPlaceholderArtifact(artifact()) &&
                     canPublishArtifact(artifact())
                   }
                 >
@@ -3523,7 +3557,6 @@ const HippiusBucketArtifactViewer: Component<{
                       canPublish={
                         !props.loading &&
                         !props.error &&
-                        !isHippiusObjectPlaceholderArtifact(artifact()) &&
                         canPublishArtifact(artifact())
                       }
                       busy={shareBusy() || props.loading}
@@ -3748,19 +3781,12 @@ const HippiusBucketWorkspace: Component<{
   const selectedListingArtifact = createMemo(() => {
     const item = selectedObject()
     if (!item) return null
-    return hippiusObjectToArtifact(
-      props.bucket,
-      item,
+    const displayOptions = hippiusObjectDisplayOptions(
       objectArtifactOptions()[item.key] ?? {}
     )
+    return hippiusObjectToArtifact(props.bucket, item, displayOptions)
   })
   const selectedArtifact = createMemo(() => {
-    const read = adoptedReadQuery.data
-    if (read && read.artifact.id === selectedAdoptedArtifact()?.id) {
-      return read.artifact
-    }
-    const adopted = selectedAdoptedArtifact()
-    if (adopted) return adopted
     return selectedListingArtifact()
   })
   const selectedRead = createMemo(() => {
@@ -3815,49 +3841,68 @@ const HippiusBucketWorkspace: Component<{
     setSelectedObjectLoading(true)
     setSelectedObjectError(null)
     let readFailed: Error | null = null
-    let adoptFailed: Error | null = null
     try {
-      const readPromise = readObjectMutation
-        .mutateAsync({
-          key: item.key,
-          bucketID: props.bucket.id,
-          startLine: 1,
-          endLine: 1_000_000,
-        })
-        .then((read) => {
-          if (requestID !== loadSequence) return ""
-          mergeObjectArtifactOptions(item.key, {
-            read,
-            downloadURL: read.downloadURL,
-            content: read.content,
-            totalLines: read.totalLines,
-            totalBytes: read.totalBytes,
-            contentType: read.contentType,
-          })
-          batch(() => {
-            setSelectedObjectRead(read)
-            setSelectedObjectURL(read.downloadURL)
-            setSelectedObjectContent(read.content ?? "")
-          })
-          return read.downloadURL
-        })
-        .catch((error) => {
-          readFailed =
-            error instanceof Error ? error : new Error("Failed to read file")
-          console.error("Failed to read Hippius file:", readFailed)
-          return ""
-        })
+      const read = await readObjectMutation.mutateAsync({
+        key: item.key,
+        bucketID: props.bucket.id,
+        startLine: 1,
+        endLine: 1_000_000,
+      })
+      if (requestID !== loadSequence) return ""
+      mergeObjectArtifactOptions(item.key, {
+        read,
+        downloadURL: read.downloadURL,
+        content: read.content,
+        totalLines: read.totalLines,
+        totalBytes: read.totalBytes,
+        contentType: read.contentType,
+      })
+      batch(() => {
+        setSelectedObjectRead(read)
+        setSelectedObjectURL(read.downloadURL)
+        setSelectedObjectContent(read.content ?? "")
+      })
+      return read.downloadURL || selectedObjectURL()
+    } catch (error) {
+      readFailed =
+        error instanceof Error ? error : new Error("Failed to read file")
+      console.error("Failed to read Hippius file:", readFailed)
+      if (requestID === loadSequence) {
+        setSelectedObjectError(readFailed)
+        setSelectedObjectURL("")
+        setSelectedObjectContent("")
+        setSelectedObjectRead(null)
+      }
+      return ""
+    } finally {
+      if (requestID === loadSequence) {
+        setSelectedObjectLoading(false)
+      }
+    }
+  }
 
-      const adoptPromise = adoptObjectMutation
+  let adoptPromise: Promise<AgentArtifact | null> | null = null
+  const ensureSelectedAdoptedArtifact =
+    async (): Promise<AgentArtifact | null> => {
+      const existing = selectedAdoptedArtifact()
+      if (existing) return existing
+      if (adoptPromise) return adoptPromise
+      const item = selectedObject()
+      if (!item?.key) return null
+      const itemKey = item.key
+      const requestID = loadSequence
+      adoptPromise = adoptObjectMutation
         .mutateAsync({
-          key: item.key,
+          key: itemKey,
           bucketID: props.bucket.id,
         })
         .then((artifact) => {
-          if (requestID !== loadSequence) return ""
+          if (requestID !== loadSequence || selectedObjectKey() !== itemKey) {
+            return null
+          }
           const openURL = getArtifactOpenURL(artifact)
-          const cached = objectArtifactOptions()[item.key] ?? {}
-          mergeObjectArtifactOptions(item.key, {
+          const cached = objectArtifactOptions()[itemKey] ?? {}
+          mergeObjectArtifactOptions(itemKey, {
             artifact,
             downloadURL: openURL || cached.downloadURL,
             content: artifact.content || cached.content,
@@ -3874,34 +3919,20 @@ const HippiusBucketWorkspace: Component<{
               setSelectedObjectContent(artifact.content || cached.content || "")
             }
           })
-          return openURL || cached.downloadURL || ""
+          return artifact
         })
         .catch((error) => {
-          adoptFailed =
+          const adoptError =
             error instanceof Error ? error : new Error("Failed to adopt file")
-          console.error("Failed to adopt Hippius file:", adoptFailed)
-          return ""
+          console.error("Failed to adopt Hippius file:", adoptError)
+          toast.error(getErrorMessage(adoptError))
+          return null
         })
-
-      const [readURL, adoptedURL] = await Promise.all([
-        readPromise,
-        adoptPromise,
-      ])
-      const resolvedURL = readURL || adoptedURL || selectedObjectURL()
-      if (requestID === loadSequence && readFailed && adoptFailed) {
-        setSelectedObjectError(readFailed)
-        setSelectedObjectURL("")
-        setSelectedObjectContent("")
-        setSelectedObjectRead(null)
-        setSelectedAdoptedArtifact(null)
-      }
-      return resolvedURL
-    } finally {
-      if (requestID === loadSequence) {
-        setSelectedObjectLoading(false)
-      }
+        .finally(() => {
+          adoptPromise = null
+        })
+      return adoptPromise
     }
-  }
 
   createEffect(() => {
     const read = selectedRead()
@@ -4231,10 +4262,12 @@ const HippiusBucketWorkspace: Component<{
         <HippiusBucketArtifactViewer
           bucket={props.bucket}
           artifact={selectedArtifact()}
+          nativeArtifact={selectedAdoptedArtifact()}
           read={selectedRead()}
           content={selectedContent()}
           loading={selectedLoading()}
           error={selectedError()}
+          ensuringArtifact={adoptObjectMutation.isPending}
           deleting={
             deleteObjectMutation.isPending || deleteArtifactMutation.isPending
           }
@@ -4243,6 +4276,7 @@ const HippiusBucketWorkspace: Component<{
           onDelete={deleteSelectedObject}
           onCancelDelete={() => setConfirmDeleteObjectKey("")}
           onRetry={() => void loadSelectedObject()}
+          onEnsureArtifact={ensureSelectedAdoptedArtifact}
           onSaved={handleObjectSaved}
         />
       </div>
