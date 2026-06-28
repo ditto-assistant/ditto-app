@@ -2842,6 +2842,93 @@ const hippiusObjectArtifactID = (
 const isLooseHippiusBucketObject = (item: HippiusStorageObject | null) =>
   !!item?.key && !item.key.startsWith("ditto/")
 
+const normalizeHippiusFolderPrefix = (prefix: string) => {
+  const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
+  return trimmed ? `${trimmed}/` : ""
+}
+
+const hippiusFolderItem = (
+  prefix: string,
+  source?: HippiusStorageObject
+): HippiusStorageObject => {
+  const normalizedPrefix = normalizeHippiusFolderPrefix(prefix)
+  const folderName = normalizedPrefix
+    .slice(0, -1)
+    .split("/")
+    .filter(Boolean)
+    .at(-1)
+  return {
+    kind: "folder",
+    name: source?.name || folderName || normalizedPrefix,
+    key: "",
+    prefix: normalizedPrefix,
+    size: 0,
+    etag: "",
+    contentType: "",
+    contentBytes: 0,
+    totalLines: 0,
+    artifact: null,
+  }
+}
+
+const hippiusObjectKeyForGrouping = (key: string) =>
+  key.trim().replace(/^\/+/, "")
+
+export const organizeHippiusBucketItemsByPrefix = (
+  items: HippiusStorageObject[],
+  prefix = ""
+): HippiusStorageObject[] => {
+  const normalizedPrefix = normalizeHippiusFolderPrefix(prefix)
+  const folders = new Map<string, HippiusStorageObject>()
+  const files: HippiusStorageObject[] = []
+  const seenFiles = new Set<string>()
+
+  const addFolder = (folderPrefix: string, source?: HippiusStorageObject) => {
+    const normalizedFolderPrefix = normalizeHippiusFolderPrefix(folderPrefix)
+    if (!normalizedFolderPrefix || normalizedFolderPrefix === normalizedPrefix)
+      return
+    if (!folders.has(normalizedFolderPrefix)) {
+      folders.set(
+        normalizedFolderPrefix,
+        hippiusFolderItem(normalizedFolderPrefix, source)
+      )
+    }
+  }
+
+  for (const item of items) {
+    if (item.kind === "folder") {
+      const folderPrefix = normalizeHippiusFolderPrefix(item.prefix)
+      const remainder = folderPrefix.startsWith(normalizedPrefix)
+        ? folderPrefix.slice(normalizedPrefix.length)
+        : folderPrefix
+      const nextSegment = remainder.split("/").filter(Boolean)[0]
+      if (nextSegment) addFolder(`${normalizedPrefix}${nextSegment}/`, item)
+      continue
+    }
+
+    const key = hippiusObjectKeyForGrouping(item.key)
+    if (!key || seenFiles.has(key)) continue
+    const remainder = key.startsWith(normalizedPrefix)
+      ? key.slice(normalizedPrefix.length)
+      : key
+    const nextSlash = remainder.indexOf("/")
+    if (nextSlash >= 0) {
+      const nextSegment = remainder.slice(0, nextSlash)
+      if (nextSegment) addFolder(`${normalizedPrefix}${nextSegment}/`)
+      continue
+    }
+    seenFiles.add(key)
+    files.push(item)
+  }
+
+  return [
+    ...[...folders.values()].sort((a, b) =>
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+    ),
+    ...files,
+  ]
+}
+
 const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
   item.lastModified instanceof Date &&
   !Number.isNaN(item.lastModified.getTime())
@@ -3106,7 +3193,10 @@ const HippiusBucketFolderChildren: Component<
   const childItems = createMemo(() =>
     childObjectsQuery.isLoading || childObjectsQuery.isPending
       ? null
-      : (childObjectsQuery.data?.items ?? [])
+      : organizeHippiusBucketItemsByPrefix(
+          childObjectsQuery.data?.items ?? [],
+          props.prefix
+        )
   )
   const visibleChildItems = createMemo(() => {
     const query = props.searchQuery.trim().toLowerCase()
@@ -3810,7 +3900,12 @@ const HippiusBucketWorkspace: Component<{
       ? null
       : (bucketObjectsQuery.data ?? null)
   )
-  const bucketObjectItems = createMemo(() => bucketObjectList()?.items ?? [])
+  const bucketObjectItems = createMemo(() =>
+    organizeHippiusBucketItemsByPrefix(
+      bucketObjectList()?.items ?? [],
+      bucketPrefix()
+    )
+  )
   const bucketBreadcrumbs = createMemo(() => {
     const normalized = bucketPrefix().replace(/\/+$/, "")
     if (!normalized) return []

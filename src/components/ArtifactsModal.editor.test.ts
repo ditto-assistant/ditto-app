@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import type { HippiusStorageObject } from "@/api/hippiusStorage"
 import {
   artifactPathExistsForAgent,
   buildArtifactTree,
@@ -8,6 +9,7 @@ import {
   groupArtifactsByProject,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
+  organizeHippiusBucketItemsByPrefix,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
   shouldUseFlatArtifactList,
@@ -54,6 +56,23 @@ const loadIntoDom = (markdown: string) => {
 
 const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
+
+const hippiusObject = (
+  key: string,
+  overrides: Partial<HippiusStorageObject> = {}
+): HippiusStorageObject => ({
+  kind: "file",
+  name: key.split("/").filter(Boolean).at(-1) || key,
+  key,
+  prefix: "",
+  size: 0,
+  etag: "",
+  contentType: "",
+  contentBytes: 0,
+  totalLines: 0,
+  artifact: null,
+  ...overrides,
+})
 
 describe("nextImageEditVersionsForSelection", () => {
   it("preserves versions while a selected image edit is still refetching", () => {
@@ -382,6 +401,51 @@ describe("artifact list layout", () => {
 
   it("keeps Bookmarks in the grouped tree layout", () => {
     expect(shouldUseFlatArtifactList("bookmark")).toBe(false)
+  })
+})
+
+describe("organizeHippiusBucketItemsByPrefix", () => {
+  it("groups flat root bucket keys into native folder rows", () => {
+    const organized = organizeHippiusBucketItemsByPrefix([
+      hippiusObject("reports/2026/summary.md"),
+      hippiusObject("testFile.txt"),
+      hippiusObject("photos/cat.png"),
+    ])
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "photos", path: "photos/" },
+      { kind: "folder", name: "reports", path: "reports/" },
+      { kind: "file", name: "testFile.txt", path: "testFile.txt" },
+    ])
+  })
+
+  it("keeps only immediate files visible for an expanded bucket folder", () => {
+    const organized = organizeHippiusBucketItemsByPrefix(
+      [
+        hippiusObject("reports/2026/summary.md"),
+        hippiusObject("reports/readme.md"),
+        hippiusObject("reports/archive/raw.csv"),
+      ],
+      "reports/"
+    )
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "2026", path: "reports/2026/" },
+      { kind: "folder", name: "archive", path: "reports/archive/" },
+      { kind: "file", name: "readme.md", path: "reports/readme.md" },
+    ])
   })
 })
 
