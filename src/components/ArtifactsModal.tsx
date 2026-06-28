@@ -143,6 +143,8 @@ import {
   useDeleteHippiusStorageObject,
   useHippiusStorage,
   useHippiusStorageObjects,
+  useReadHippiusStorageObject,
+  useWarmHippiusStorageObjectMetadata,
 } from "@/hooks/useHippiusStorage"
 import {
   clearArtifactViewerRequest,
@@ -3240,6 +3242,7 @@ const HippiusBucketArtifactViewer: Component<{
   onDelete: () => void
   onCancelDelete: () => void
   onRetry: () => void
+  onSaved: (artifact: AgentArtifact, content: string) => void
 }> = (props) => {
   const updateContent = useUpdateAgentArtifactContent()
   const publishShare = usePublishAgentArtifactShare()
@@ -3305,6 +3308,7 @@ const HippiusBucketArtifactViewer: Component<{
         content: draftContent(),
         baseRevision: currentRevision(),
       })
+      props.onSaved(updated, draftContent())
       setLoadedSignature(
         `${updated.id}:${updated.revision}:${draftContent().length}`
       )
@@ -3585,7 +3589,7 @@ const HippiusBucketArtifactViewer: Component<{
                   <Match when={true}>
                     <ArtifactBody
                       artifact={artifact()}
-                      readLoading={props.loading}
+                      readLoading={props.loading && !draftContent()}
                       readError={props.error}
                       viewMode={artifact().editable ? "edit" : "preview"}
                       content={draftContent()}
@@ -3638,6 +3642,7 @@ const HippiusBucketWorkspace: Component<{
   >({})
   const [confirmDeleteObjectKey, setConfirmDeleteObjectKey] = createSignal("")
   const adoptObjectMutation = useAdoptHippiusStorageObject()
+  const readObjectMutation = useReadHippiusStorageObject()
   const deleteObjectMutation = useDeleteHippiusStorageObject()
   const deleteArtifactMutation = useDeleteAgentArtifact()
   const adoptedArtifactAgentId = () => selectedAdoptedArtifact()?.agentId ?? ""
@@ -3645,7 +3650,7 @@ const HippiusBucketWorkspace: Component<{
   const adoptedReadQuery = useAgentArtifactRead(
     adoptedArtifactAgentId,
     adoptedArtifactId,
-    () => !!selectedAdoptedArtifact()
+    () => !!selectedAdoptedArtifact() && !!selectedObjectRead()?.truncated
   )
   const bucketBrowserEnabled = () => !!props.bucket.enabled
   const bucketObjectsQuery = useHippiusStorageObjects(
@@ -3738,6 +3743,7 @@ const HippiusBucketWorkspace: Component<{
     () =>
       selectedObjectLoading() ||
       (!!selectedAdoptedArtifact() &&
+        !!selectedObjectRead()?.truncated &&
         (adoptedReadQuery.isLoading || adoptedReadQuery.isPending))
   )
   const selectedError = createMemo(() => {
@@ -3776,41 +3782,88 @@ const HippiusBucketWorkspace: Component<{
     const requestID = ++loadSequence
     setSelectedObjectLoading(true)
     setSelectedObjectError(null)
+    let readFailed: Error | null = null
+    let adoptFailed: Error | null = null
     try {
-      const artifact = await adoptObjectMutation.mutateAsync({
-        key: item.key,
-        bucketID: props.bucket.id,
-      })
-      const openURL = getArtifactOpenURL(artifact)
-      const cached = objectArtifactOptions()[item.key] ?? {}
-      const content = artifact.content || cached.content || ""
-      mergeObjectArtifactOptions(item.key, {
-        artifact,
-        downloadURL: openURL || cached.downloadURL,
-        content: artifact.content || undefined,
-        totalLines: artifact.totalLines || cached.totalLines,
-        totalBytes: artifact.sizeBytes || cached.totalBytes,
-        contentType: artifact.contentType || cached.contentType,
-      })
-      if (requestID === loadSequence) {
-        setSelectedAdoptedArtifact(artifact)
-        setSelectedObjectURL(openURL || cached.downloadURL || "")
-        setSelectedObjectContent(content)
-        setSelectedObjectRead(null)
-      }
-      return openURL || cached.downloadURL || ""
-    } catch (error) {
-      const nextError =
-        error instanceof Error ? error : new Error("Failed to load file")
-      if (requestID === loadSequence) {
-        setSelectedObjectError(nextError)
+      const readPromise = readObjectMutation
+        .mutateAsync({
+          key: item.key,
+          bucketID: props.bucket.id,
+          startLine: 1,
+          endLine: 1_000_000,
+        })
+        .then((read) => {
+          if (requestID !== loadSequence) return ""
+          mergeObjectArtifactOptions(item.key, {
+            read,
+            downloadURL: read.downloadURL,
+            content: read.content,
+            totalLines: read.totalLines,
+            totalBytes: read.totalBytes,
+            contentType: read.contentType,
+          })
+          batch(() => {
+            setSelectedObjectRead(read)
+            setSelectedObjectURL(read.downloadURL)
+            setSelectedObjectContent(read.content ?? "")
+          })
+          return read.downloadURL
+        })
+        .catch((error) => {
+          readFailed =
+            error instanceof Error ? error : new Error("Failed to read file")
+          console.error("Failed to read Hippius file:", readFailed)
+          return ""
+        })
+
+      const adoptPromise = adoptObjectMutation
+        .mutateAsync({
+          key: item.key,
+          bucketID: props.bucket.id,
+        })
+        .then((artifact) => {
+          if (requestID !== loadSequence) return ""
+          const openURL = getArtifactOpenURL(artifact)
+          const cached = objectArtifactOptions()[item.key] ?? {}
+          mergeObjectArtifactOptions(item.key, {
+            artifact,
+            downloadURL: openURL || cached.downloadURL,
+            content: artifact.content || cached.content,
+            totalLines: artifact.totalLines || cached.totalLines,
+            totalBytes: artifact.sizeBytes || cached.totalBytes,
+            contentType: artifact.contentType || cached.contentType,
+          })
+          batch(() => {
+            setSelectedAdoptedArtifact(artifact)
+            if (!selectedObjectURL()) {
+              setSelectedObjectURL(openURL || cached.downloadURL || "")
+            }
+            if (!selectedObjectContent()) {
+              setSelectedObjectContent(artifact.content || cached.content || "")
+            }
+          })
+          return openURL || cached.downloadURL || ""
+        })
+        .catch((error) => {
+          adoptFailed =
+            error instanceof Error ? error : new Error("Failed to adopt file")
+          console.error("Failed to adopt Hippius file:", adoptFailed)
+          return ""
+        })
+
+      const [readURL, adoptedURL] = await Promise.all([
+        readPromise,
+        adoptPromise,
+      ])
+      const resolvedURL = readURL || adoptedURL || selectedObjectURL()
+      if (requestID === loadSequence && readFailed && adoptFailed) {
+        setSelectedObjectError(readFailed)
         setSelectedObjectURL("")
         setSelectedObjectContent("")
         setSelectedObjectRead(null)
         setSelectedAdoptedArtifact(null)
       }
-      console.error("Failed to preview Hippius file:", nextError)
-      return ""
+      return resolvedURL
     } finally {
       if (requestID === loadSequence) {
         setSelectedObjectLoading(false)
@@ -3925,6 +3978,37 @@ const HippiusBucketWorkspace: Component<{
       console.error("Failed to delete Hippius file:", error)
       toast.error(getErrorMessage(error))
     }
+  }
+
+  const handleObjectSaved = (artifact: AgentArtifact, content: string) => {
+    const key = selectedObjectKey()
+    if (!key) return
+    const totalLines = content
+      ? content.replace(/\r\n/g, "\n").split("\n").length
+      : 0
+    mergeObjectArtifactOptions(key, {
+      artifact,
+      content,
+      totalLines,
+      totalBytes: new TextEncoder().encode(content).length,
+      contentType: artifact.contentType,
+      downloadURL: getArtifactOpenURL(artifact) || selectedObjectURL(),
+    })
+    batch(() => {
+      setSelectedAdoptedArtifact(artifact)
+      setSelectedObjectContent(content)
+      setSelectedObjectRead((current) =>
+        current
+          ? {
+              ...current,
+              content,
+              totalLines,
+              totalBytes: new TextEncoder().encode(content).length,
+              truncated: false,
+            }
+          : current
+      )
+    })
   }
 
   let lastBucketID = ""
@@ -4127,6 +4211,7 @@ const HippiusBucketWorkspace: Component<{
           onDelete={deleteSelectedObject}
           onCancelDelete={() => setConfirmDeleteObjectKey("")}
           onRetry={() => void loadSelectedObject()}
+          onSaved={handleObjectSaved}
         />
       </div>
     </section>
@@ -8726,6 +8811,7 @@ const ArtifactsModal: Component = () => {
       ? []
       : (hippiusStatusQuery.data?.buckets ?? [])
   )
+  useWarmHippiusStorageObjectMetadata(hippiusBuckets)
   const selectedHippiusBucket = createMemo(() => {
     const selectedID = selectedHippiusBucketID()
     if (!selectedID) return null

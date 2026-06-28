@@ -63,7 +63,10 @@ import {
 } from "@/hooks/useConversationHistory"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
 import { useThreads } from "@/hooks/useThreads"
-import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import {
+  useHippiusStorage,
+  useWarmHippiusStorageObjectMetadata,
+} from "@/hooks/useHippiusStorage"
 import {
   expandFrozenMessage,
   messageHeightFreezes,
@@ -556,6 +559,7 @@ const FilesSurface: Component<{
       ? []
       : (hippiusStatusQuery.data?.buckets ?? [])
   )
+  useWarmHippiusStorageObjectMetadata(hippiusBuckets)
   const selectedHippiusBucket = createMemo(() => {
     const selectedID = selectedHippiusBucketID()
     if (!selectedID) return null
