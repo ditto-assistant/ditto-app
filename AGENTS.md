@@ -10,6 +10,20 @@
 - Format check: `bun run format:check` (oxfmt --check)
 - Create release notes: Use the `/release-notes` slash command
 
+## PR Preview Backend Pinning
+
+Firebase PR previews read the backend alias from the PR title. Add a bracketed
+marker to choose the backend compiled into the staging build:
+
+- `[backend:prod]` or `[backend=prod]`
+- `[backend:staging]`
+- `[backend:staging-1]` through `[backend:staging-8]`
+
+If the PR title has no backend marker, the preview defaults to `prod`. Invalid
+markers fail the preview build. Pinned builds make the Dev settings tab
+read-only; unpinned local/staging builds keep the Dev tab backend selector
+unlocked.
+
 ## Project Structure
 
 - **src/api/**: API client code and external service integrations

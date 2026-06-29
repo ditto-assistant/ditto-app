@@ -21,6 +21,9 @@ serve:
 build-dev:
 	bun run build:dev
 
+build-staging backend="prod":
+	bun run build:staging:backend {{backend}}
+
 # build and serve the development version
 bs: build-dev serve
 bss:

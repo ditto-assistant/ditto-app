@@ -105,6 +105,7 @@ export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
 
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
+const BUILD_BACKEND_ALIAS = import.meta.env.VITE_DITTO_BACKEND_ALIAS
 const DEFAULT_STAGING_API_BASE_URL =
   DEV_API_BASE_OPTIONS.find((option) => option.id === "staging-4")?.url ??
   DEV_API_BASE_OPTIONS[0].url
@@ -123,16 +124,42 @@ API_BASE_ALIASES.set("default", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("staging", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("production", "https://api.heyditto.ai")
 
-export function isDevAPIBaseSelectionEnabled(mode = MODE) {
-  return mode === "development" || mode === "staging"
+export function getBuildAPIBaseURL(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  const normalized = normalizeDevAPIBaseURL(buildBackendAlias)
+  if (!normalized) return null
+  if (mode === "production" && normalized !== "https://api.heyditto.ai") {
+    return null
+  }
+  return normalized
+}
+
+export function isBuildAPIBasePinned(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  return getBuildAPIBaseURL(mode, buildBackendAlias) !== null
+}
+
+export function isDevAPIBaseSelectionEnabled(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  return !isBuildAPIBasePinned(mode, buildBackendAlias)
 }
 
 export function getDefaultAPIBaseURL(
   mode = MODE,
   isViteDevServer = IS_VITE_DEV_SERVER,
   envAPIBaseURL = import.meta.env.VITE_DITTO_API_BASE,
-  allowEnvAPIBaseOverride = import.meta.env.VITE_ALLOW_DITTO_API_BASE_OVERRIDE
+  allowEnvAPIBaseOverride = import.meta.env.VITE_ALLOW_DITTO_API_BASE_OVERRIDE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
 ) {
+  const buildAPIBaseURL = getBuildAPIBaseURL(mode, buildBackendAlias)
+  if (buildAPIBaseURL) return buildAPIBaseURL
+
   const configuredDefault =
     mode !== "production" && allowEnvAPIBaseOverride === "true"
       ? normalizeDevAPIBaseURL(envAPIBaseURL)
@@ -145,11 +172,11 @@ export function getDefaultAPIBaseURL(
     case "development":
       return isViteDevServer
         ? "http://localhost:3400"
-        : DEFAULT_STAGING_API_BASE_URL
+        : "https://api.heyditto.ai"
     case "production":
       return "https://api.heyditto.ai"
     case "staging":
-      return DEFAULT_STAGING_API_BASE_URL
+      return "https://api.heyditto.ai"
     default:
       return "https://api.heyditto.ai"
   }
@@ -215,6 +242,9 @@ export function getConfiguredDevAPIBaseURL() {
 }
 
 export function setConfiguredDevAPIBaseURL(url: string) {
+  if (!isDevAPIBaseSelectionEnabled()) {
+    throw new Error("This Ditto build is pinned to its backend")
+  }
   const normalized = normalizeDevAPIBaseURL(url)
   if (!normalized) {
     throw new Error("Unsupported Ditto API backend")
