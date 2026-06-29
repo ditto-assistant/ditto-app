@@ -9581,14 +9581,14 @@ const ArtifactTreeList: Component<{
               return (
                 <div>
                   <div
-                    class="group/folder flex w-full select-none items-center gap-1 rounded-md text-sm font-medium text-foreground transition-colors hover:bg-muted/50"
+                    class="group/folder flex w-full select-none items-center gap-1 text-sm font-medium text-foreground"
                     style={{
                       "padding-left": `${0.5 + depth() * 0.75}rem`,
                     }}
                   >
                     <button
                       type="button"
-                      class="flex min-w-0 flex-1 items-center gap-2 rounded-md py-2 pr-2 text-left"
+                      class="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-left transition-colors hover:bg-primary/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       aria-expanded={expanded()}
                       onClick={() => props.onToggle(folder.id)}
                     >
@@ -9697,8 +9697,8 @@ const SavedItemListItem: Component<{
       class={cn(
         "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
         props.selected
-          ? "border-border bg-muted/45 shadow-sm"
-          : "border-transparent hover:border-border hover:bg-muted/40"
+          ? "border-primary/35 bg-primary/5 shadow-sm"
+          : "border-transparent hover:border-primary/25 hover:bg-primary/5"
       )}
       style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
     >
