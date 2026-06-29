@@ -1,5 +1,5 @@
 import { ArrowLeft } from "lucide-solid"
-import { Component, createMemo, For, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -177,13 +177,19 @@ function toSpec(f: FormState): AutomationWriteSpec {
 const selectClass =
   "h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm"
 
-// Tools an automation can call (mirrors pkg/services/automationexec/tools.go).
+// Built-in tools an automation can call (mirrors automationexec/tools.go). The
+// user's Google Workspace tools and connected MCP servers (GitHub, etc.) are
+// ALSO available at run time — add their tool names in the "Other tools" box to
+// restrict to / auto-approve them.
 const AUTOMATION_TOOLS: { name: string; label: string }[] = [
   { name: "search_memories", label: "Search memories" },
   { name: "search_subjects", label: "Search subjects" },
   { name: "fetch_memories", label: "Fetch memories" },
   { name: "save_memory", label: "Save memory" },
   { name: "save_artifact", label: "Save artifact" },
+  { name: "search_web", label: "Search the web" },
+  { name: "read_links", label: "Read web pages" },
+  { name: "execute_agent_job", label: "Run a Ditto Code agent task" },
 ]
 
 // IANA timezone list for the timezone dropdown. Falls back to a short common
@@ -212,34 +218,51 @@ function timezoneOptions(): string[] {
 
 const TIMEZONES = timezoneOptions()
 
-// ToolMultiSelect renders the automation tool catalog as checkboxes, storing the
-// selection as a comma-separated string (matching the WriteSpec shape).
+const parseCsv = (v: string) =>
+  v
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+// ToolMultiSelect renders the built-in tool catalog as checkboxes plus a free
+// text box for arbitrary tool names (Google Workspace / MCP server tools like
+// github__create_issue), storing the union as a comma-separated string.
 const ToolMultiSelect: Component<{
   value: string
   onChange: (v: string) => void
 }> = (props) => {
-  const selected = () =>
-    new Set(
-      props.value
-        .split(",")
-        .map((s) => s.trim())
-        .filter(Boolean)
-    )
+  const builtinNames = new Set(AUTOMATION_TOOLS.map((t) => t.name))
+  const checkedBuiltins = () =>
+    new Set(parseCsv(props.value).filter((n) => builtinNames.has(n)))
+  const [extraText, setExtraText] = createSignal(
+    parseCsv(props.value)
+      .filter((n) => !builtinNames.has(n))
+      .join(", ")
+  )
+
+  const emit = (builtins: string[], extraStr: string) =>
+    props.onChange([...builtins, ...parseCsv(extraStr)].join(", "))
+
   const toggle = (name: string) => {
-    const s = selected()
+    const s = checkedBuiltins()
     if (s.has(name)) s.delete(name)
     else s.add(name)
-    props.onChange([...s].join(", "))
+    emit([...s], extraText())
   }
+  const onExtra = (text: string) => {
+    setExtraText(text)
+    emit([...checkedBuiltins()], text)
+  }
+
   return (
-    <div class="flex flex-col gap-1.5 rounded-md border border-input p-2.5">
+    <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
       <For each={AUTOMATION_TOOLS}>
         {(t) => (
           <label class="flex cursor-pointer items-center gap-2 text-sm">
             <input
               type="checkbox"
               class="h-4 w-4 rounded border-input accent-primary"
-              checked={selected().has(t.name)}
+              checked={checkedBuiltins().has(t.name)}
               onChange={() => toggle(t.name)}
             />
             <span>{t.label}</span>
@@ -247,6 +270,11 @@ const ToolMultiSelect: Component<{
           </label>
         )}
       </For>
+      <Input
+        placeholder="Other tools (e.g. github__create_issue, gmail__send_message)"
+        value={extraText()}
+        onInput={(e) => onExtra(e.currentTarget.value)}
+      />
     </div>
   )
 }
@@ -456,6 +484,12 @@ export const AutomationForm: Component<{
       </Section>
 
       <Section title="Tools">
+        <p class="text-xs text-muted-foreground">
+          Automations have the same tools you do in chat — memory, web search,
+          your Google Workspace, your connected MCP servers (GitHub, etc.), and
+          Ditto Code agent tasks. Leave "Allowed tools" empty to grant all of
+          them; select some to restrict.
+        </p>
         <Field label="Allowed tools" hint="none selected = all available">
           <ToolMultiSelect
             value={f.allowedTools}
@@ -464,7 +498,7 @@ export const AutomationForm: Component<{
         </Field>
         <Field
           label="Auto-approved tools"
-          hint="destructive/outbound tools allowed to run without asking each time"
+          hint="destructive/outbound tools (delete, send, deploy, run agent task) allowed to run automatically without asking each time"
         >
           <ToolMultiSelect
             value={f.autoApproveTools}
