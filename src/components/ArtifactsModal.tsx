@@ -3379,6 +3379,7 @@ const HippiusBucketArtifactViewer: Component<{
   )
   const [draftContent, setDraftContent] = createSignal("")
   const [loadedSignature, setLoadedSignature] = createSignal("")
+  const [showBodyLoading, setShowBodyLoading] = createSignal(false)
   const [viewMode, setViewMode] = createSignal<ViewMode>("preview")
   const savedContent = () => props.read?.content ?? props.content
   const currentRevision = () =>
@@ -3400,12 +3401,29 @@ const HippiusBucketArtifactViewer: Component<{
     if (artifact.id !== viewedArtifactId) {
       viewedArtifactId = artifact.id
       setViewMode("preview")
+      if (props.loading && savedContent() === "" && draftContent() !== "") {
+        setLoadedSignature(`${artifact.id}:${currentRevision()}:pending`)
+        return
+      }
     }
     const signature = `${artifact.id}:${currentRevision()}:${savedContent().length}`
     if (signature !== loadedSignature() && !updateContent.isPending) {
       setDraftContent(savedContent())
       setLoadedSignature(signature)
     }
+  })
+
+  createEffect(() => {
+    if (!props.loading) {
+      setShowBodyLoading(false)
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setShowBodyLoading(true)
+    }, 180)
+
+    onCleanup(() => window.clearTimeout(timeout))
   })
 
   const shouldAutoEditArtifact = (artifact: AgentArtifact) =>
@@ -3434,6 +3452,7 @@ const HippiusBucketArtifactViewer: Component<{
   }
   const shareBusy = () =>
     publishShare.isPending || unpublishShare.isPending || props.ensuringArtifact
+  const bodyLoading = () => props.loading && showBodyLoading()
 
   const artifactDownloadName = (artifact: AgentArtifact) =>
     artifact.originalFilename || artifact.path || artifact.title || "artifact"
@@ -3809,7 +3828,7 @@ const HippiusBucketArtifactViewer: Component<{
                   </Match>
                   <Match
                     when={
-                      props.loading &&
+                      bodyLoading() &&
                       (!openURL() ||
                         isHtmlArtifact(artifact()) ||
                         (canReadArtifactContent(artifact(), draftContent()) &&
@@ -3824,7 +3843,7 @@ const HippiusBucketArtifactViewer: Component<{
                   <Match when={true}>
                     <ArtifactBody
                       artifact={artifact()}
-                      readLoading={props.loading && !draftContent()}
+                      readLoading={bodyLoading() && !draftContent()}
                       readError={props.error}
                       viewMode={activeViewMode(artifact())}
                       content={draftContent()}
