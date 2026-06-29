@@ -21,7 +21,6 @@ import {
 } from "lucide-solid"
 import { JSX } from "solid-js"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { isDevAPIBaseSelectionEnabled } from "@/lib/apiBase"
 
 export interface SettingsNavItem {
   id: SettingsSurfaceTab
@@ -167,16 +166,12 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Luggage size={16} />,
     aliases: ["export", "backup"],
   },
-  ...(isDevAPIBaseSelectionEnabled()
-    ? [
-        {
-          id: "dev" as const,
-          label: "Dev",
-          icon: <FlaskConical size={16} />,
-          aliases: ["development", "debug", "api base", "staging"],
-        },
-      ]
-    : []),
+  {
+    id: "dev",
+    label: "Dev",
+    icon: <FlaskConical size={16} />,
+    aliases: ["development", "debug", "api base", "staging"],
+  },
   {
     id: "about",
     label: "About",
