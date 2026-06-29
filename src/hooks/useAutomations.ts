@@ -36,7 +36,10 @@ export function useAutomationsList() {
     queryKey: ["automations"],
     url: (userId) => `/api/v2/users/${userId}/automations`,
     schema: AutomationListResponseSchema,
+    // Serve cached data instantly on (re)navigation; refresh in the background.
+    staleTime: 15_000,
     refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
   })
 }
 

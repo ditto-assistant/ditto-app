@@ -176,6 +176,90 @@ function toSpec(f: FormState): AutomationWriteSpec {
 const selectClass =
   "h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm"
 
+// Tools an automation can call (mirrors pkg/services/automationexec/tools.go).
+const AUTOMATION_TOOLS: { name: string; label: string }[] = [
+  { name: "search_memories", label: "Search memories" },
+  { name: "search_subjects", label: "Search subjects" },
+  { name: "fetch_memories", label: "Fetch memories" },
+  { name: "save_memory", label: "Save memory" },
+  { name: "save_artifact", label: "Save artifact" },
+]
+
+// Common cron presets for the schedule dropdown; "" = custom expression.
+const CRON_PRESETS: { label: string; value: string }[] = [
+  { label: "Every day at 9:00 AM", value: "0 9 * * *" },
+  { label: "Every day at 8:00 AM", value: "0 8 * * *" },
+  { label: "Every weekday at 9:00 AM", value: "0 9 * * 1-5" },
+  { label: "Every Monday at 9:00 AM", value: "0 9 * * 1" },
+  { label: "Every hour", value: "@hourly" },
+  { label: "First of the month at 9:00 AM", value: "0 9 1 * *" },
+]
+
+// IANA timezone list for the timezone dropdown. Falls back to a short common
+// set on engines without Intl.supportedValuesOf.
+function timezoneOptions(): string[] {
+  try {
+    const fn = (
+      Intl as unknown as { supportedValuesOf?: (k: string) => string[] }
+    ).supportedValuesOf
+    if (fn) return fn("timeZone")
+  } catch {
+    // fall through
+  }
+  return [
+    "UTC",
+    "America/New_York",
+    "America/Chicago",
+    "America/Denver",
+    "America/Los_Angeles",
+    "Europe/London",
+    "Europe/Paris",
+    "Asia/Tokyo",
+    "Australia/Sydney",
+  ]
+}
+
+const TIMEZONES = timezoneOptions()
+
+// ToolMultiSelect renders the automation tool catalog as checkboxes, storing the
+// selection as a comma-separated string (matching the WriteSpec shape).
+const ToolMultiSelect: Component<{
+  value: string
+  onChange: (v: string) => void
+}> = (props) => {
+  const selected = () =>
+    new Set(
+      props.value
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean)
+    )
+  const toggle = (name: string) => {
+    const s = selected()
+    if (s.has(name)) s.delete(name)
+    else s.add(name)
+    props.onChange([...s].join(", "))
+  }
+  return (
+    <div class="flex flex-col gap-1.5 rounded-md border border-input p-2.5">
+      <For each={AUTOMATION_TOOLS}>
+        {(t) => (
+          <label class="flex cursor-pointer items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              class="h-4 w-4 rounded border-input accent-primary"
+              checked={selected().has(t.name)}
+              onChange={() => toggle(t.name)}
+            />
+            <span>{t.label}</span>
+            <span class="text-xs text-muted-foreground">{t.name}</span>
+          </label>
+        )}
+      </For>
+    </div>
+  )
+}
+
 /**
  * AutomationForm creates a new automation or edits an existing one (full config
  * + controls). Create mode (no `automation` prop) offers quick-start templates
@@ -290,6 +374,23 @@ export const AutomationForm: Component<{
           </select>
         </Field>
         <Show when={f.triggerType === "cron"}>
+          <Field label="Schedule">
+            <select
+              class={selectClass}
+              value={
+                CRON_PRESETS.find((p) => p.value === f.cronExpr)?.value ?? ""
+              }
+              onChange={(e) => {
+                const v = e.currentTarget.value
+                if (v) set("cronExpr", v)
+              }}
+            >
+              <For each={CRON_PRESETS}>
+                {(p) => <option value={p.value}>{p.label}</option>}
+              </For>
+              <option value="">Custom…</option>
+            </select>
+          </Field>
           <Field label="Cron expression" hint="e.g. 0 9 * * *  or  @daily">
             <Input
               value={f.cronExpr}
@@ -306,11 +407,19 @@ export const AutomationForm: Component<{
             />
           </Field>
         </Show>
-        <Field label="Timezone" hint="IANA, e.g. America/New_York">
-          <Input
+        <Field label="Timezone">
+          <select
+            class={selectClass}
             value={f.timezone}
-            onInput={(e) => set("timezone", e.currentTarget.value)}
-          />
+            onChange={(e) => set("timezone", e.currentTarget.value)}
+          >
+            <Show when={!TIMEZONES.includes(f.timezone)}>
+              <option value={f.timezone}>{f.timezone}</option>
+            </Show>
+            <For each={TIMEZONES}>
+              {(tz) => <option value={tz}>{tz}</option>}
+            </For>
+          </select>
         </Field>
       </Section>
 
@@ -358,22 +467,19 @@ export const AutomationForm: Component<{
       </Section>
 
       <Section title="Tools">
-        <Field
-          label="Allowed tools"
-          hint="comma-separated; blank = all available"
-        >
-          <Input
+        <Field label="Allowed tools" hint="none selected = all available">
+          <ToolMultiSelect
             value={f.allowedTools}
-            onInput={(e) => set("allowedTools", e.currentTarget.value)}
+            onChange={(v) => set("allowedTools", v)}
           />
         </Field>
         <Field
           label="Auto-approved tools"
-          hint="destructive/outbound tools allowed to run without asking"
+          hint="destructive/outbound tools allowed to run without asking each time"
         >
-          <Input
+          <ToolMultiSelect
             value={f.autoApproveTools}
-            onInput={(e) => set("autoApproveTools", e.currentTarget.value)}
+            onChange={(v) => set("autoApproveTools", v)}
           />
         </Field>
       </Section>
