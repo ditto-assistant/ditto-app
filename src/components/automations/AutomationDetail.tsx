@@ -79,6 +79,12 @@ export const AutomationDetail: Component<{
         x.maxRuns ? `${x.runCount} / ${x.maxRuns}` : `${x.runCount} (no cap)`,
       ],
       [
+        "Avg cost / run",
+        x.runCount > 0 && x.spentMillicents > 0
+          ? fmtCost(x.spentMillicents / x.runCount)
+          : undefined,
+      ],
+      [
         "Failure auto-pause",
         x.disableOnFailureCount
           ? `after ${x.disableOnFailureCount} (current streak ${x.consecutiveFailures})`

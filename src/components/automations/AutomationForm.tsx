@@ -10,6 +10,7 @@ import {
   useCreateAutomation,
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
+import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import { CronBuilder } from "./CronBuilder"
 
 // millicents <-> dollars (100_000 millicents = $1).
@@ -475,10 +476,15 @@ export const AutomationForm: Component<{
             />
           </Field>
         </Show>
-        <Field label="Model" hint="blank = default">
-          <Input
+        <Field
+          label="Model"
+          hint="the model that runs the agentic loop; default is a fast, low-cost model"
+        >
+          <ModelPicker
             value={f.model}
-            onInput={(e) => set("model", e.currentTarget.value)}
+            onSelect={(m) => set("model", m)}
+            toolsOnly
+            defaultLabel="Default (fast model)"
           />
         </Field>
       </Section>

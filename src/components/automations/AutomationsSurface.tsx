@@ -64,6 +64,8 @@ const AutomationsSurface: Component = () => {
       parts.push(`${fmtCost(a.spentMillicents)} spent`)
     if (a.maxRuns > 0) parts.push(`${a.runCount} / ${a.maxRuns} runs`)
     else if (a.runCount > 0) parts.push(`${a.runCount} runs`)
+    if (a.runCount > 0 && a.spentMillicents > 0)
+      parts.push(`~${fmtCost(a.spentMillicents / a.runCount)}/run`)
     if (a.expiresAt)
       parts.push(`expires ${new Date(a.expiresAt).toLocaleDateString()}`)
     return parts.join(" · ")
