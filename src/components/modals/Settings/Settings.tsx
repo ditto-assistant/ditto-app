@@ -461,6 +461,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "passport"}>
               {content.tabContent("passport")}
             </Match>
+            <Match when={settingsSurfaceTab() === "connections"}>
+              {content.tabContent("connections")}
+            </Match>
             <Match
               when={settingsSurfaceTab() === "dev" && isDevSettingsTabVisible()}
             >
