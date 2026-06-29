@@ -13,6 +13,7 @@ import {
   rejectAutomationAction,
   resumeAutomation,
   runAutomationNow,
+  updateAutomation,
 } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -81,6 +82,24 @@ export function useCreateAutomation() {
       toast.success("Automation created")
     },
     onError: (e) => toast.error(e.message || "Failed to create automation"),
+  }))
+}
+
+export function useUpdateAutomation() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    Automation,
+    Error,
+    { id: string; spec: AutomationWriteSpec }
+  >(() => ({
+    mutationFn: async ({ id, spec }) =>
+      unwrap(await updateAutomation(user()!.uid, id, spec)),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      toast.success("Automation updated")
+    },
+    onError: (e) => toast.error(e.message || "Failed to update automation"),
   }))
 }
 

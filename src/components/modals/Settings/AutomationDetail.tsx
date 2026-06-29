@@ -2,11 +2,12 @@ import {
   ArrowLeft,
   ChevronRight,
   Pause,
+  Pencil,
   Play,
   Play as Run,
   Trash2,
 } from "lucide-solid"
-import { Component, For, Show } from "solid-js"
+import { Component, createSignal, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
@@ -15,6 +16,7 @@ import {
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
+import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 
 /**
@@ -34,6 +36,7 @@ export const AutomationDetail: Component<{
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
+  const [editing, setEditing] = createSignal(false)
 
   const schedule = () =>
     a().triggerType === "once"
@@ -96,127 +99,142 @@ export const AutomationDetail: Component<{
   }
 
   return (
-    <div class="flex flex-col gap-4">
-      <button
-        type="button"
-        class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        onClick={props.onBack}
-      >
-        <ArrowLeft size={14} /> Back to automations
-      </button>
+    <Show
+      when={!editing()}
+      fallback={
+        <AutomationForm automation={a()} onDone={() => setEditing(false)} />
+      }
+    >
+      <div class="flex flex-col gap-4">
+        <button
+          type="button"
+          class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          onClick={props.onBack}
+        >
+          <ArrowLeft size={14} /> Back to automations
+        </button>
 
-      <div class="flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2">
-            <h3 class="truncate text-lg font-semibold">{a().name}</h3>
-            <Show when={!a().enabled}>
-              <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                paused
-              </span>
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h3 class="truncate text-lg font-semibold">{a().name}</h3>
+              <Show when={!a().enabled}>
+                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                  paused
+                </span>
+              </Show>
+            </div>
+            <Show when={a().description}>
+              <p class="text-sm text-muted-foreground">{a().description}</p>
             </Show>
           </div>
-          <Show when={a().description}>
-            <p class="text-sm text-muted-foreground">{a().description}</p>
-          </Show>
-        </div>
-        <div class="flex shrink-0 gap-1">
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Run now"
-            onClick={() => runNow.mutate(a().id)}
-          >
-            <Run size={15} />
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            title={a().enabled ? "Pause" : "Resume"}
-            onClick={() =>
-              setEnabled.mutate({ id: a().id, enabled: !a().enabled })
-            }
-          >
-            <Show when={a().enabled} fallback={<Play size={15} />}>
-              <Pause size={15} />
-            </Show>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            title="Delete"
-            onClick={() => {
-              if (confirm(`Delete automation "${a().name}"?`)) {
-                del.mutate(a().id)
-                props.onDeleted()
+          <div class="flex shrink-0 gap-1">
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Edit"
+              onClick={() => setEditing(true)}
+            >
+              <Pencil size={15} />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Run now"
+              onClick={() => runNow.mutate(a().id)}
+            >
+              <Run size={15} />
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              title={a().enabled ? "Pause" : "Resume"}
+              onClick={() =>
+                setEnabled.mutate({ id: a().id, enabled: !a().enabled })
               }
-            }}
-          >
-            <Trash2 size={15} class="text-destructive" />
-          </Button>
+            >
+              <Show when={a().enabled} fallback={<Play size={15} />}>
+                <Pause size={15} />
+              </Show>
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              title="Delete"
+              onClick={() => {
+                if (confirm(`Delete automation "${a().name}"?`)) {
+                  del.mutate(a().id)
+                  props.onDeleted()
+                }
+              }}
+            >
+              <Trash2 size={15} class="text-destructive" />
+            </Button>
+          </div>
         </div>
-      </div>
 
-      {/* Goal / script body */}
-      <Show when={a().executionMode === "agentic" ? a().goal : a().script}>
-        <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
-          {a().executionMode === "agentic" ? a().goal : a().script}
-        </pre>
-      </Show>
+        {/* Goal / script body */}
+        <Show when={a().executionMode === "agentic" ? a().goal : a().script}>
+          <pre class="max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
+            {a().executionMode === "agentic" ? a().goal : a().script}
+          </pre>
+        </Show>
 
-      {/* Full configuration */}
-      <section>
-        <h4 class="mb-1 text-sm font-medium">Configuration</h4>
-        <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-          <For each={rows()}>
-            {([k, v]) => (
-              <>
-                <dt class="text-muted-foreground">{k}</dt>
-                <dd class="min-w-0 break-words">{v}</dd>
-              </>
-            )}
-          </For>
-        </dl>
-      </section>
-
-      {/* Run history */}
-      <section>
-        <h4 class="mb-1 text-sm font-medium">Run history</h4>
-        <Show
-          when={(runs.data?.runs ?? []).length > 0}
-          fallback={<p class="text-xs text-muted-foreground">No runs yet.</p>}
-        >
-          <div class="flex flex-col gap-1">
-            <For each={runs.data?.runs ?? []}>
-              {(r) => (
-                <button
-                  type="button"
-                  class="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-left hover:bg-accent"
-                  onClick={() => props.onSelectRun(r.id)}
-                >
-                  <div class="flex min-w-0 items-center gap-2">
-                    <StatusBadge status={r.status} />
-                    <span class="truncate text-xs text-muted-foreground">
-                      {r.trigger} · {fmtDateTime(r.createdAt)}
-                      <Show when={r.pendingActionsCount > 0}>
-                        {" · "}
-                        <span class="text-amber-600 dark:text-amber-400">
-                          {r.pendingActionsCount} awaiting approval
-                        </span>
-                      </Show>
-                    </span>
-                  </div>
-                  <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                    <span class="tabular-nums">
-                      {fmtCost(r.costMillicents)}
-                    </span>
-                    <ChevronRight size={14} />
-                  </div>
-                </button>
+        {/* Full configuration */}
+        <section>
+          <h4 class="mb-1 text-sm font-medium">Configuration</h4>
+          <dl class="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+            <For each={rows()}>
+              {([k, v]) => (
+                <>
+                  <dt class="text-muted-foreground">{k}</dt>
+                  <dd class="min-w-0 break-words">{v}</dd>
+                </>
               )}
             </For>
-          </div>
-        </Show>
-      </section>
-    </div>
+          </dl>
+        </section>
+
+        {/* Run history */}
+        <section>
+          <h4 class="mb-1 text-sm font-medium">Run history</h4>
+          <Show
+            when={(runs.data?.runs ?? []).length > 0}
+            fallback={<p class="text-xs text-muted-foreground">No runs yet.</p>}
+          >
+            <div class="flex flex-col gap-1">
+              <For each={runs.data?.runs ?? []}>
+                {(r) => (
+                  <button
+                    type="button"
+                    class="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-left hover:bg-accent"
+                    onClick={() => props.onSelectRun(r.id)}
+                  >
+                    <div class="flex min-w-0 items-center gap-2">
+                      <StatusBadge status={r.status} />
+                      <span class="truncate text-xs text-muted-foreground">
+                        {r.trigger} · {fmtDateTime(r.createdAt)}
+                        <Show when={r.pendingActionsCount > 0}>
+                          {" · "}
+                          <span class="text-amber-600 dark:text-amber-400">
+                            {r.pendingActionsCount} awaiting approval
+                          </span>
+                        </Show>
+                      </span>
+                    </div>
+                    <div class="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                      <span class="tabular-nums">
+                        {fmtCost(r.costMillicents)}
+                      </span>
+                      <ChevronRight size={14} />
+                    </div>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </section>
+      </div>
+    </Show>
   )
 }
