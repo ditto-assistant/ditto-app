@@ -97,12 +97,14 @@ import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
+  ALLOWED_AUDIO_TYPES,
+  ALLOWED_DOCUMENT_TYPES,
+  ALLOWED_IMAGE_TYPES,
   cn,
-  isAudioFile,
-  isImageFile,
   isMarkdownFile,
-  isPDFFile,
+  validateFile,
   validateFileSizeCallback,
+  validateTotalUploadSize,
 } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
@@ -725,6 +727,16 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    // Check total upload size before starting
+    const allFiles = [
+      ...fileArrays.images.filter((f): f is File => f instanceof File),
+      ...fileArrays.documents,
+      ...fileArrays.audios,
+    ]
+    if (!validateTotalUploadSize(allFiles)) {
+      throw new Error("Total upload size exceeds limit")
+    }
+
     // Check for duplicate filenames upfront (before any uploads)
     const seen = new Set<string>()
     for (const doc of fileArrays.documents) {
@@ -1320,8 +1332,10 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
+    // Validate file size and MIME type before adding
+    const validFiles = Array.from(files).filter((f) =>
+      validateFile(f, ALLOWED_IMAGE_TYPES, "image")
+    )
     if (validFiles.length > 0) {
       track("compose", { action: "attach", context: "image" })
       setImages((prev) => [...prev, ...validFiles])
@@ -1334,8 +1348,14 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
+    // Validate file size and MIME type before adding. Markdown is a
+    // supported document type (advertised by the input's accept list) but
+    // isn't in ALLOWED_DOCUMENT_TYPES, so size-check it directly.
+    const validFiles = Array.from(files).filter((f) =>
+      isMarkdownFile(f)
+        ? validateFileSizeCallback(f)
+        : validateFile(f, ALLOWED_DOCUMENT_TYPES, "PDF document")
+    )
     if (validFiles.length > 0) {
       track("compose", { action: "attach", context: "document" })
       setDocuments((prev) => [...prev, ...validFiles])
@@ -1352,8 +1372,10 @@ export default function SendMessage(props: SendMessageProps) {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
+    // Validate file size and MIME type before adding
+    const validFiles = Array.from(files).filter((f) =>
+      validateFile(f, ALLOWED_AUDIO_TYPES, "audio")
+    )
     if (validFiles.length > 0) {
       track("compose", { action: "attach", context: "audio" })
       setAudios((prev) => [...prev, ...validFiles])
@@ -1611,15 +1633,18 @@ export default function SendMessage(props: SendMessageProps) {
         return // Skip files that are too large
       }
 
-      if (isImageFile(file)) {
+      if (validateFile(file, ALLOWED_IMAGE_TYPES, "image", false)) {
         if (supportsImageInput()) {
           imageFiles.push(file)
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+      } else if (
+        isMarkdownFile(file) ||
+        validateFile(file, ALLOWED_DOCUMENT_TYPES, "PDF document", false)
+      ) {
         documentFiles.push(file)
-      } else if (isAudioFile(file)) {
+      } else if (validateFile(file, ALLOWED_AUDIO_TYPES, "audio", false)) {
         if (supportsAudioInput()) {
           audioFiles.push(file)
         } else {
