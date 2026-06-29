@@ -10,6 +10,7 @@ import {
   useCreateAutomation,
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
+import { CronBuilder } from "./CronBuilder"
 
 // millicents <-> dollars (100_000 millicents = $1).
 const mcToDollars = (mc: number) => (mc ? mc / 100_000 : 0)
@@ -183,16 +184,6 @@ const AUTOMATION_TOOLS: { name: string; label: string }[] = [
   { name: "fetch_memories", label: "Fetch memories" },
   { name: "save_memory", label: "Save memory" },
   { name: "save_artifact", label: "Save artifact" },
-]
-
-// Common cron presets for the schedule dropdown; "" = custom expression.
-const CRON_PRESETS: { label: string; value: string }[] = [
-  { label: "Every day at 9:00 AM", value: "0 9 * * *" },
-  { label: "Every day at 8:00 AM", value: "0 8 * * *" },
-  { label: "Every weekday at 9:00 AM", value: "0 9 * * 1-5" },
-  { label: "Every Monday at 9:00 AM", value: "0 9 * * 1" },
-  { label: "Every hour", value: "@hourly" },
-  { label: "First of the month at 9:00 AM", value: "0 9 1 * *" },
 ]
 
 // IANA timezone list for the timezone dropdown. Falls back to a short common
@@ -375,28 +366,26 @@ export const AutomationForm: Component<{
         </Field>
         <Show when={f.triggerType === "cron"}>
           <Field label="Schedule">
-            <select
-              class={selectClass}
-              value={
-                CRON_PRESETS.find((p) => p.value === f.cronExpr)?.value ?? ""
-              }
-              onChange={(e) => {
-                const v = e.currentTarget.value
-                if (v) set("cronExpr", v)
-              }}
-            >
-              <For each={CRON_PRESETS}>
-                {(p) => <option value={p.value}>{p.label}</option>}
-              </For>
-              <option value="">Custom…</option>
-            </select>
-          </Field>
-          <Field label="Cron expression" hint="e.g. 0 9 * * *  or  @daily">
-            <Input
+            <CronBuilder
               value={f.cronExpr}
-              onInput={(e) => set("cronExpr", e.currentTarget.value)}
+              onChange={(c) => set("cronExpr", c)}
             />
           </Field>
+          <details class="rounded-md border border-border px-3 py-2">
+            <summary class="cursor-pointer text-sm text-muted-foreground">
+              Advanced: cron expression
+            </summary>
+            <div class="mt-2 flex flex-col gap-1">
+              <Input
+                value={f.cronExpr}
+                onInput={(e) => set("cronExpr", e.currentTarget.value)}
+              />
+              <span class="text-xs text-muted-foreground">
+                Optional override — e.g. 0 9 * * * or @daily. Set the builder
+                above to "Custom" to edit freely here.
+              </span>
+            </div>
+          </details>
         </Show>
         <Show when={f.triggerType === "once"}>
           <Field label="Run at">
