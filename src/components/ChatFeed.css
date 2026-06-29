@@ -417,7 +417,14 @@ body.kb-open .messages-container.home-surface-active .new-chat-content {
 
 .main-surface-shell[data-main-surface="files"] {
   --files-browser-pane-width: clamp(360px, 26vw, 440px);
+  --files-surface-canvas: var(--background);
   position: relative;
+  isolation: isolate;
+  background: var(--files-surface-canvas);
+}
+
+.dark .main-surface-shell[data-main-surface="files"] {
+  --files-surface-canvas: rgb(1 2 7);
 }
 
 .main-surface-shell[data-main-surface="files"]:has(
@@ -556,6 +563,7 @@ body.platform-native .settings-apps-content {
   overflow: visible;
   position: relative;
   z-index: 1;
+  background: var(--files-surface-canvas);
 }
 
 .main-surface-shell[data-main-surface="agent-tasks"] .main-surface-body {
@@ -568,6 +576,13 @@ body.platform-native .settings-apps-content {
   .files-surface-artifacts-workspace
   > .flex {
   overflow: visible;
+  background: var(--files-surface-canvas);
+}
+
+.main-surface-shell[data-main-surface="files"]
+  .files-surface-artifacts-workspace
+  :where(.artifact-browser-layout, .artifact-file-column) {
+  background: var(--files-surface-canvas);
 }
 
 .main-surface-shell[data-main-surface="files"] .files-surface-browser-pane {
@@ -576,7 +591,7 @@ body.platform-native .settings-apps-content {
   flex-basis: var(--files-browser-pane-width);
   position: relative;
   z-index: 1;
-  background: var(--background);
+  background: var(--files-surface-canvas);
   border-right-width: 0 !important;
 }
 
@@ -585,11 +600,18 @@ body.platform-native .settings-apps-content {
   margin-top: -52px;
   height: calc(100% + 52px);
   z-index: 3;
+  background: var(--files-surface-canvas);
+}
+
+.main-surface-shell[data-main-surface="files"]
+  .files-surface-viewer-pane
+  .bg-background {
+  background: var(--files-surface-canvas);
 }
 
 @media (max-width: 767px) {
   .main-surface-shell[data-main-surface="files"] {
-    background: var(--background);
+    background: var(--files-surface-canvas);
   }
 
   .main-surface-header {
