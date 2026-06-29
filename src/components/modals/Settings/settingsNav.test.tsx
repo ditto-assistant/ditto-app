@@ -12,6 +12,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
+    expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
   })
 })
 
@@ -30,6 +31,7 @@ describe("settingsNavItems", () => {
     const ids = settingsNavItems().map((item) => item.id)
     expect(ids).toContain("apps")
     expect(ids).toContain("developer")
+    expect(ids).toContain("storage")
     expect(ids).toContain("dev")
   })
 })

@@ -161,6 +161,7 @@ export const UserSchema = z.object({
   perplexityKey: BYOKKeyStatusSchema.optional(),
   jinaKey: BYOKKeyStatusSchema.optional(),
   firecrawlKey: BYOKKeyStatusSchema.optional(),
+  hippiusStorage: BYOKKeyStatusSchema.optional(),
   preferences: UserPreferencesSchema,
 })
 

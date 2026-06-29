@@ -64,6 +64,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   let resizeHandleRef!: HTMLDivElement
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let chatContentRef!: HTMLElement
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let agentTasksContainerRef: HTMLDivElement | undefined
 
   const [frozenChatWidth, setFrozenChatWidth] = createSignal<number | null>(

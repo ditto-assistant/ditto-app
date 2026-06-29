@@ -27,6 +27,7 @@ import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModa
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
+import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
 import UsageTabContent from "@/components/modals/Settings/UsageTabContent"
 import VoiceSettingsContent from "@/components/modals/Settings/VoiceSettingsContent"
 // Settings Components
@@ -43,6 +44,9 @@ import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
 import { settingsNavItems } from "./settingsNav"
+
+const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
+const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
 
 function ShowDesktopSettingsSidebar(props: {
   when: boolean
@@ -170,6 +174,8 @@ function useSettingsContent() {
         return <MemoryControlsModal />
       case "voice":
         return <VoiceSettingsContent />
+      case "storage":
+        return <StorageTabContent />
       case "mcp":
         return mcpTabContent
       case "developer":
@@ -235,6 +241,43 @@ export function SettingsSurfaceContent(props: {
     content.handleTabChange(tabId)
   }
 
+  const focusSettingsTab = (tabId: string) => {
+    queueMicrotask(() => document.getElementById(settingsTabId(tabId))?.focus())
+  }
+
+  const handleTabListKeyDown = (event: KeyboardEvent) => {
+    const items = settingsNavItems()
+    const currentIndex = items.findIndex(
+      (item) => item.id === settingsSurfaceTab()
+    )
+    if (currentIndex < 0) return
+
+    let nextIndex: number | null = null
+    switch (event.key) {
+      case "ArrowDown":
+      case "ArrowRight":
+        nextIndex = (currentIndex + 1) % items.length
+        break
+      case "ArrowUp":
+      case "ArrowLeft":
+        nextIndex = (currentIndex - 1 + items.length) % items.length
+        break
+      case "Home":
+        nextIndex = 0
+        break
+      case "End":
+        nextIndex = items.length - 1
+        break
+      default:
+        return
+    }
+
+    event.preventDefault()
+    const nextTab = items[nextIndex]
+    selectTab(nextTab.id)
+    focusSettingsTab(nextTab.id)
+  }
+
   return (
     <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
       <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
@@ -243,12 +286,22 @@ export function SettingsSurfaceContent(props: {
             Settings
           </p>
         </div>
-        <nav class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto">
+        <nav
+          class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
+          role="tablist"
+          aria-label="Settings sections"
+          onKeyDown={handleTabListKeyDown}
+        >
           <For each={settingsNavItems()}>
             {(item) => (
               <button
+                id={settingsTabId(item.id)}
                 type="button"
+                role="tab"
                 onClick={() => selectTab(item.id)}
+                aria-selected={settingsSurfaceTab() === item.id}
+                aria-controls={SETTINGS_SURFACE_PANEL_ID}
+                tabIndex={settingsSurfaceTab() === item.id ? 0 : -1}
                 class={cn(
                   "flex h-10 w-full items-center gap-2 rounded-md px-3 text-left text-sm font-medium transition-colors",
                   settingsSurfaceTab() === item.id
@@ -256,9 +309,6 @@ export function SettingsSurfaceContent(props: {
                     : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
                   item.customClass === "danger" && "text-destructive"
                 )}
-                aria-current={
-                  settingsSurfaceTab() === item.id ? "page" : undefined
-                }
               >
                 <span class="shrink-0">{item.icon}</span>
                 <span class="truncate">{item.label}</span>
@@ -269,9 +319,12 @@ export function SettingsSurfaceContent(props: {
       </ShowDesktopSettingsSidebar>
       <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
         <div
+          id={SETTINGS_SURFACE_PANEL_ID}
           ref={(element) => {
             settingsScrollRef = element
           }}
+          role="tabpanel"
+          aria-labelledby={settingsTabId(settingsSurfaceTab())}
           class="settings-surface-scroll min-h-0 flex-1 overflow-auto"
         >
           <Switch fallback={content.tabContent("general")}>
@@ -310,6 +363,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "voice"}>
               {content.tabContent("voice")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "storage"}>
+              {content.tabContent("storage")}
             </Match>
             <Match when={settingsSurfaceTab() === "mcp"}>
               {content.tabContent("mcp")}

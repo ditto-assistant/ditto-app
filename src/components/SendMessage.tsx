@@ -708,6 +708,7 @@ export default function SendMessage(props: SendMessageProps) {
     images: Array<string | File>
     documents: File[]
     audios: File[]
+    sessionId?: string | null
   }) => {
     const totalFiles =
       fileArrays.images.length +
@@ -791,7 +792,9 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Create all upload promises for concurrent execution
       const imagePromises = fileArrays.images.map((img, index) =>
-        runTrackedUpload(img, `Image ${index + 1}`, () => uploadImage(img))
+        runTrackedUpload(img, `Image ${index + 1}`, () =>
+          uploadImage(img, { sessionId: fileArrays.sessionId })
+        )
       )
 
       const docPromises = fileArrays.documents.map((doc, index) =>
@@ -946,6 +949,7 @@ export default function SendMessage(props: SendMessageProps) {
             images: images(),
             documents: documents(),
             audios: audios(),
+            sessionId: targetThreadId ?? "main",
           })
 
         if (submitCancelled) {

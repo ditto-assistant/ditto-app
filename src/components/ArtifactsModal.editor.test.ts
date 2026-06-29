@@ -1,16 +1,30 @@
 import { describe, expect, it } from "vitest"
-import type { AgentArtifact } from "@/api/agentArtifacts"
+import type {
+  AgentArtifact,
+  AgentArtifactReadResult,
+} from "@/api/agentArtifacts"
+import type {
+  HippiusStorageObject,
+  HippiusStorageObjectRead,
+} from "@/api/hippiusStorage"
 import {
   artifactPathExistsForAgent,
   buildArtifactTree,
+  canBeginHippiusPublish,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  hippiusBucketItemsForRender,
+  hippiusBucketViewerRead,
+  loadedQueryDataOrNull,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
+  organizeHippiusBucketItemsByPrefix,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
+  shouldShowHippiusObjectOpenAction,
   shouldUseFlatArtifactList,
+  shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
 
 const artifact = (
@@ -54,6 +68,149 @@ const loadIntoDom = (markdown: string) => {
 
 const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
+
+const hippiusObject = (
+  key: string,
+  overrides: Partial<HippiusStorageObject> = {}
+): HippiusStorageObject => ({
+  kind: "file",
+  name: key.split("/").filter(Boolean).at(-1) || key,
+  key,
+  prefix: "",
+  size: 0,
+  etag: "",
+  contentType: "",
+  contentBytes: 0,
+  totalLines: 0,
+  artifact: null,
+  ...overrides,
+})
+
+const hippiusFolder = (
+  prefix: string,
+  overrides: Partial<HippiusStorageObject> = {}
+): HippiusStorageObject => ({
+  kind: "folder",
+  name: prefix.replace(/\/+$/, "").split("/").filter(Boolean).at(-1) || prefix,
+  key: "",
+  prefix,
+  size: 0,
+  etag: "",
+  contentType: "",
+  contentBytes: 0,
+  totalLines: 0,
+  artifact: null,
+  ...overrides,
+})
+
+const hippiusRead = (
+  overrides: Partial<HippiusStorageObjectRead> = {}
+): HippiusStorageObjectRead => ({
+  bucketID: "bucket-1",
+  key: "docs/readme.md",
+  name: "readme.md",
+  contentType: "text/markdown",
+  modelReadable: true,
+  startLine: 1,
+  endLine: 1,
+  totalLines: 1,
+  totalBytes: 10,
+  truncated: false,
+  maxDisplayLineBytes: 0,
+  content: "preview",
+  downloadURL: "",
+  hint: "",
+  ...overrides,
+})
+
+describe("hippiusBucketViewerRead", () => {
+  it("preserves loose bucket read truncation before native read hydration", () => {
+    const read = hippiusBucketViewerRead(null, hippiusRead({ truncated: true }))
+
+    expect(read?.content).toBe("preview")
+    expect(read?.truncated).toBe(true)
+  })
+
+  it("prefers the native artifact read once it is available", () => {
+    const nativeRead = {
+      content: "full native content",
+      truncated: false,
+    } as AgentArtifactReadResult
+
+    expect(
+      hippiusBucketViewerRead(nativeRead, hippiusRead({ truncated: true }))
+    ).toBe(nativeRead)
+  })
+})
+
+describe("loose Hippius bucket file actions", () => {
+  it("does not read query data while a Hippius bucket query is loading", () => {
+    const loadingQuery = {
+      isLoading: true,
+      isPending: false,
+      get data(): string {
+        throw new Error("data read should suspend")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(loadingQuery)).toBeNull()
+  })
+
+  it("does not read query data while a Hippius bucket query is pending", () => {
+    const pendingQuery = {
+      isLoading: false,
+      isPending: true,
+      get data(): string {
+        throw new Error("data read should suspend")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(pendingQuery)).toBeNull()
+  })
+
+  it("keeps Open hidden for loose bucket objects", () => {
+    expect(
+      shouldShowHippiusObjectOpenAction(hippiusObject("docs/readme.md"))
+    ).toBe(false)
+    expect(
+      shouldShowHippiusObjectOpenAction(
+        hippiusObject("ditto/artifacts/readme.md")
+      )
+    ).toBe(true)
+    expect(shouldShowHippiusObjectOpenAction(null)).toBe(false)
+  })
+
+  it("does not abort publish after adoption starts native read loading", () => {
+    expect(
+      canBeginHippiusPublish({ loading: true, hasNativeArtifact: false })
+    ).toBe(false)
+    expect(
+      canBeginHippiusPublish({ loading: true, hasNativeArtifact: true })
+    ).toBe(true)
+    expect(
+      canBeginHippiusPublish({ loading: false, hasNativeArtifact: false })
+    ).toBe(true)
+  })
+
+  it("does not blank the viewer while native read hydrates over a bucket read", () => {
+    expect(
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: true,
+        hasNativeRead: false,
+        hasBucketRead: true,
+        nativeReadLoading: true,
+      })
+    ).toBe(false)
+    expect(
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: true,
+        hasNativeRead: false,
+        hasBucketRead: false,
+        nativeReadLoading: true,
+      })
+    ).toBe(true)
+  })
+})
 
 describe("nextImageEditVersionsForSelection", () => {
   it("preserves versions while a selected image edit is still refetching", () => {
@@ -382,6 +539,127 @@ describe("artifact list layout", () => {
 
   it("keeps Bookmarks in the grouped tree layout", () => {
     expect(shouldUseFlatArtifactList("bookmark")).toBe(false)
+  })
+})
+
+describe("organizeHippiusBucketItemsByPrefix", () => {
+  it("groups flat root bucket keys into native folder rows", () => {
+    const organized = organizeHippiusBucketItemsByPrefix([
+      hippiusObject("reports/2026/summary.md"),
+      hippiusObject("testFile.txt"),
+      hippiusObject("photos/cat.png"),
+    ])
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "photos", path: "photos/" },
+      { kind: "folder", name: "reports", path: "reports/" },
+      { kind: "file", name: "testFile.txt", path: "testFile.txt" },
+    ])
+  })
+
+  it("keeps only immediate files visible for an expanded bucket folder", () => {
+    const organized = organizeHippiusBucketItemsByPrefix(
+      [
+        hippiusObject("reports/2026/summary.md"),
+        hippiusObject("reports/readme.md"),
+        hippiusObject("reports/archive/raw.csv"),
+      ],
+      "reports/"
+    )
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "2026", path: "reports/2026/" },
+      { kind: "folder", name: "archive", path: "reports/archive/" },
+      { kind: "file", name: "readme.md", path: "reports/readme.md" },
+    ])
+  })
+
+  it("keeps loose root files when backend also returns native folder rows", () => {
+    const organized = organizeHippiusBucketItemsByPrefix([
+      hippiusFolder("reports/"),
+      hippiusFolder("photos/"),
+      hippiusObject("loose-note.md"),
+    ])
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "photos", path: "photos/" },
+      { kind: "folder", name: "reports", path: "reports/" },
+      { kind: "file", name: "loose-note.md", path: "loose-note.md" },
+    ])
+  })
+})
+
+describe("hippiusBucketItemsForRender", () => {
+  it("keeps cached empty bucket data from rendering the empty state while refetching", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: true },
+      null
+    )
+
+    expect(items).toBeNull()
+  })
+
+  it("renders the empty state after an empty bucket fetch settles", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: false },
+      null
+    )
+
+    expect(items).toEqual([])
+  })
+
+  it("renders loose bucket files returned by a settled fetch", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [hippiusObject("loose-note.md")],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: false },
+      null
+    )
+
+    expect(items?.map((item) => item.name)).toEqual(["loose-note.md"])
   })
 })
 

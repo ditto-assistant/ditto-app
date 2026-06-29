@@ -89,6 +89,7 @@ export type SettingsSurfaceTab =
   | "models"
   | "memory"
   | "voice"
+  | "storage"
   | "mcp"
   | "developer"
   | "import"
@@ -113,6 +114,7 @@ export const normalizeSettingsSurfaceTab = (
     case "models":
     case "memory":
     case "voice":
+    case "storage":
     case "mcp":
     case "developer":
     case "import":
@@ -130,6 +132,9 @@ export const normalizeSettingsSurfaceTab = (
     case "api-keys":
     case "billing":
       return "usage"
+    case "hippius":
+    case "private-storage":
+      return "storage"
     default:
       return null
   }
