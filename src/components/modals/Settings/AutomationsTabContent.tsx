@@ -26,6 +26,24 @@ const AutomationsTabContent: Component = () => {
       ? `Once${a.runAt ? ` at ${new Date(a.runAt).toLocaleString()}` : ""}`
       : `${a.cronExpr} (${a.timezone})`
 
+  const fmtCost = (mc: number) => `$${(mc / 100_000).toFixed(2)}`
+
+  // Compact usage line: budget spend and run count against their caps.
+  const usage = (a: Automation): string => {
+    const parts: string[] = []
+    if (a.budgetMillicents > 0)
+      parts.push(
+        `${fmtCost(a.spentMillicents)} / ${fmtCost(a.budgetMillicents)} budget`
+      )
+    else if (a.spentMillicents > 0)
+      parts.push(`${fmtCost(a.spentMillicents)} spent`)
+    if (a.maxRuns > 0) parts.push(`${a.runCount} / ${a.maxRuns} runs`)
+    else if (a.runCount > 0) parts.push(`${a.runCount} runs`)
+    if (a.expiresAt)
+      parts.push(`expires ${new Date(a.expiresAt).toLocaleDateString()}`)
+    return parts.join(" · ")
+  }
+
   return (
     <div class="flex flex-col gap-4">
       <div>
@@ -85,6 +103,11 @@ const AutomationsTabContent: Component = () => {
                           {a.lastRunStatus}
                         </Show>
                       </p>
+                      <Show when={usage(a)}>
+                        <p class="mt-0.5 text-xs text-muted-foreground">
+                          {usage(a)}
+                        </p>
+                      </Show>
                     </div>
                     <div class="flex shrink-0 gap-1">
                       <Button

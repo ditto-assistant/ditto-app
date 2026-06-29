@@ -30,6 +30,21 @@ export const AutomationSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
   maxCostMillicents: z.number().default(0),
+  // Per-run limits.
+  timeoutSeconds: z.number().default(180),
+  maxToolCalls: z.number().default(64),
+  maxTurns: z.number().default(8),
+  // Lifetime budget / run-cap / failure controls + tracking.
+  budgetMillicents: z.number().default(0),
+  spentMillicents: z.number().default(0),
+  maxRuns: z.number().default(0),
+  runCount: z.number().default(0),
+  consecutiveFailures: z.number().default(0),
+  disableOnFailureCount: z.number().default(0),
+  // Validity window + overlap policy.
+  startAt: z.string().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
+  concurrencyPolicy: z.enum(["skip", "allow"]).default("skip"),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
@@ -128,6 +143,18 @@ export interface AutomationWriteSpec {
   allowedTools?: string[]
   autoApproveTools?: string[]
   maxCostMillicents?: number
+  // Per-run limits (0 = system default).
+  timeoutSeconds?: number
+  maxToolCalls?: number
+  maxTurns?: number
+  // Lifetime budget / run-cap / failure controls (0 = unlimited / disabled).
+  budgetMillicents?: number
+  maxRuns?: number
+  disableOnFailureCount?: number
+  // Validity window + overlap policy.
+  startAt?: string | null
+  expiresAt?: string | null
+  concurrencyPolicy?: "skip" | "allow"
 }
 
 const base = (userId: string) =>

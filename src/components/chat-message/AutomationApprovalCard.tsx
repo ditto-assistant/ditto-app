@@ -25,6 +25,15 @@ export const AutomationWriteSpecSchema = z.object({
   allowedTools: z.array(z.string()).optional(),
   autoApproveTools: z.array(z.string()).optional(),
   maxCostMillicents: z.number().optional(),
+  timeoutSeconds: z.number().optional(),
+  maxToolCalls: z.number().optional(),
+  maxTurns: z.number().optional(),
+  budgetMillicents: z.number().optional(),
+  maxRuns: z.number().optional(),
+  disableOnFailureCount: z.number().optional(),
+  startAt: z.string().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
+  concurrencyPolicy: z.enum(["skip", "allow"]).optional(),
 })
 
 export const AutomationApprovalProposalSchema = z.object({
@@ -57,6 +66,27 @@ export const AutomationApprovalCard: Component<{
 
   const spec = () => props.proposal.spec
   const implications = createMemo(() => props.proposal.implications ?? [])
+
+  const fmtCost = (mc: number) => `$${(mc / 100_000).toFixed(2)}`
+  const fmtDate = (s: string) => new Date(s).toLocaleString()
+
+  // Human-readable summary of the non-default lifecycle / budget / limit controls.
+  const controlLines = createMemo(() => {
+    const s = spec()
+    const lines: string[] = []
+    if (s.budgetMillicents)
+      lines.push(`Lifetime budget ${fmtCost(s.budgetMillicents)}`)
+    if (s.maxCostMillicents)
+      lines.push(`Per-run cap ${fmtCost(s.maxCostMillicents)}`)
+    if (s.maxRuns) lines.push(`Stops after ${s.maxRuns} runs`)
+    if (s.disableOnFailureCount)
+      lines.push(`Pauses after ${s.disableOnFailureCount} consecutive failures`)
+    if (s.startAt) lines.push(`Starts ${fmtDate(s.startAt)}`)
+    if (s.expiresAt) lines.push(`Expires ${fmtDate(s.expiresAt)}`)
+    if (s.concurrencyPolicy === "allow") lines.push("Allows overlapping runs")
+    if (s.timeoutSeconds) lines.push(`Timeout ${s.timeoutSeconds}s`)
+    return lines
+  })
 
   const onApply = async () => {
     setState("applying")
@@ -96,6 +126,12 @@ export const AutomationApprovalCard: Component<{
             <p class="mt-2 text-xs text-muted-foreground">
               Tools: {(spec().allowedTools ?? []).join(", ")}
             </p>
+          </Show>
+
+          <Show when={controlLines().length > 0}>
+            <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+              <For each={controlLines()}>{(line) => <li>{line}</li>}</For>
+            </ul>
           </Show>
 
           {/* Implications warning: destructive/outbound tools pre-authorized
