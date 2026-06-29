@@ -3190,6 +3190,7 @@ const HippiusBucketFolderChildren: Component<
     () => props.bucket.id,
     () => props.bucketBrowserEnabled
   )
+  const [showChildLoading, setShowChildLoading] = createSignal(false)
   const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
     if (childObjectsQuery.data) {
       return organizeHippiusBucketItemsByPrefix(
@@ -3216,11 +3217,28 @@ const HippiusBucketFolderChildren: Component<
   })
   const depth = () => props.depth ?? 0
 
+  createEffect(() => {
+    if (
+      childItems() ||
+      (!childObjectsQuery.isLoading && !childObjectsQuery.isPending)
+    ) {
+      setShowChildLoading(false)
+      return
+    }
+
+    const timeout = window.setTimeout(() => {
+      setShowChildLoading(true)
+    }, 180)
+
+    onCleanup(() => window.clearTimeout(timeout))
+  })
+
   return (
     <Switch>
       <Match
         when={
           !childItems() &&
+          showChildLoading() &&
           (childObjectsQuery.isLoading || childObjectsQuery.isPending)
         }
       >
