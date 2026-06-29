@@ -61,6 +61,8 @@ import {
 } from "@/hooks/useAppStore"
 import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
+import { atLimit, RESOURCE_APP, usageLabel } from "@/api/entitlements"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -1183,6 +1185,21 @@ const MyAppsSection: Component = () => {
     apps.isLoading ? [] : (apps.data?.apps ?? [])
   )
 
+  // App entitlement (DB-configured tier limit). Used to show "X of Y" and
+  // pre-disable Create at the cap; the backend still enforces (402). On free
+  // (t0) the app limit is 0, so Create is disabled with an upgrade hint.
+  const entitlements = useEntitlements()
+  // Guard the .data read with isLoading||isPending: an unguarded read while the
+  // query is pending suspends the nearest boundary (app-wide AppSkeleton) — the
+  // documented #1 regression class. Returns undefined until resolved (badge hides).
+  const appUsage = createMemo(() =>
+    entitlements.isLoading || entitlements.isPending
+      ? undefined
+      : usageFor(entitlements.data, RESOURCE_APP)
+  )
+  const appsAtLimit = createMemo(() => atLimit(appUsage()))
+  const appUsageLabel = createMemo(() => usageLabel(appUsage()))
+
   const [expandedAppId, setExpandedAppId] = createSignal("")
   const [newAppName, setNewAppName] = createSignal("")
 
@@ -1232,15 +1249,29 @@ const MyAppsSection: Component = () => {
           placeholder="New app name"
           value={newAppName()}
           onInput={(e) => setNewAppName(e.currentTarget.value)}
+          disabled={createApp.isPending || appsAtLimit()}
         />
         <Button
-          disabled={createApp.isPending || newAppName().trim() === ""}
+          disabled={
+            createApp.isPending || newAppName().trim() === "" || appsAtLimit()
+          }
           onClick={onCreateApp}
+          title={
+            appsAtLimit()
+              ? "You've reached your app limit for this plan"
+              : undefined
+          }
         >
           <Plus class="mr-1.5 h-4 w-4" />
           {createApp.isPending ? "Creating…" : "Create app"}
         </Button>
       </div>
+      <Show when={appUsageLabel()}>
+        <p class="text-xs text-muted-foreground">
+          {appUsageLabel()} apps used
+          <Show when={appsAtLimit()}> — upgrade your plan to create more.</Show>
+        </p>
+      </Show>
 
       <Show
         when={list().length > 0}

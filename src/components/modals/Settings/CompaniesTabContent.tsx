@@ -1,15 +1,18 @@
 import {
+  Building2,
   Check,
   ChevronDown,
   ChevronRight,
   Copy,
   Link2,
+  Lock,
   Pencil,
   Plus,
   Trash2,
   X,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
@@ -38,11 +41,13 @@ import {
   useDeleteCompanyDomain,
   useJoinCompanyByDomain,
   useMyCompanyInvitations,
+  usePromoteCompanyToTeam,
   useRemoveCompanyMember,
   useRespondToCompanyInvitation,
   useRevokeCompanyInvite,
   useRevokeCompanyInviteLink,
   useUpdateCompany,
+  useUpdateCompanyMember,
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
 import {
@@ -53,11 +58,19 @@ import {
 import GraphManagementCard from "./GraphManagementCard"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { useUser } from "@/hooks/useUser"
+import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
+import { atLimit, RESOURCE_COMPANY, usageLabel } from "@/api/entitlements"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
+import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
 import { getErrorMessage } from "@/types/errors"
 import UpgradeHandleSection from "./UpgradeHandleSection"
 
-const HERO_TIER = 3
+// Jump to Settings → Usage (checkout/subscribe) from an upgrade prompt. We're
+// already inside the Settings surface, so this just switches the active tab.
+function goToUsage() {
+  setSettingsSurfaceTab("usage")
+  requestSettings()
+}
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
 function CompanyPanel(props: { company: Company }) {
@@ -67,6 +80,7 @@ function CompanyPanel(props: { company: Company }) {
   const invites = useCompanyInvites(companyId)
   const addMember = useAddCompanyMember(companyId)
   const removeMember = useRemoveCompanyMember(companyId)
+  const updateMember = useUpdateCompanyMember(companyId)
   const revokeInvite = useRevokeCompanyInvite(companyId)
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
@@ -79,6 +93,30 @@ function CompanyPanel(props: { company: Company }) {
   const provisionGraph = useProvisionCompanyGraph()
   const isManager = () =>
     props.company.role === "owner" || props.company.role === "admin"
+  // A team company (kind='company') has the full team surface — members, invites,
+  // domains. A 'personal' company is the single-user dev-org shell: those actions
+  // 402 server-side (requireTeamCompany), so the UI hides them and offers in-place
+  // promotion instead.
+  const isTeam = () => props.company.kind === "company"
+  const user = useUser()
+  const tierName = useCompanyTierName()
+  const promote = usePromoteCompanyToTeam(companyId)
+  // Promotion consumes a team-company slot, so it needs the company-creating plan
+  // tier. Gate the action; below the tier we show the upgrade-your-plan note.
+  const canPromote = () =>
+    !user.isLoading &&
+    !user.isPending &&
+    effectivePlanTier(user.data) >= COMPANY_TIER
+  const doPromote = async () => {
+    try {
+      await promote.mutateAsync()
+      toast.success(
+        `${props.company.name} is now a team company — invite away!`
+      )
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
   const [newGraphName, setNewGraphName] = createSignal("")
   const graphList = () =>
     companyGraphs.isLoading || companyGraphs.isPending
@@ -105,10 +143,13 @@ function CompanyPanel(props: { company: Company }) {
   }
 
   const subscriberCount = () =>
-    metrics.isLoading ? 0 : (metrics.data?.currentSubscribers ?? 0)
+    metrics.isLoading || metrics.isPending
+      ? 0
+      : (metrics.data?.currentSubscribers ?? 0)
   // Last ~14 cumulative points for a compact sparkline.
   const sparkline = () => {
-    const series = metrics.isLoading ? [] : (metrics.data?.series ?? [])
+    const series =
+      metrics.isLoading || metrics.isPending ? [] : (metrics.data?.series ?? [])
     return series.slice(-14)
   }
   const sparkMax = createMemo(() =>
@@ -171,13 +212,13 @@ function CompanyPanel(props: { company: Company }) {
   // which otherwise show up as confusing duplicates). Pending invites render in
   // their own section below.
   const memberList = (): CompanyMember[] =>
-    members.isLoading
+    members.isLoading || members.isPending
       ? []
       : (members.data?.members ?? []).filter((m) => m.status !== "removed")
   const domainList = (): CompanyDomain[] =>
-    domains.isLoading ? [] : (domains.data?.domains ?? [])
+    domains.isLoading || domains.isPending ? [] : (domains.data?.domains ?? [])
   const inviteList = (): CompanyInvite[] =>
-    invites.isLoading ? [] : (invites.data?.invites ?? [])
+    invites.isLoading || invites.isPending ? [] : (invites.data?.invites ?? [])
 
   const copy = (text: string) => {
     copyTextToClipboard(text).then((ok) =>
@@ -198,7 +239,9 @@ function CompanyPanel(props: { company: Company }) {
   const [linkExpiry, setLinkExpiry] = createSignal("0") // days; "0" = never
 
   const linkList = (): CompanyInviteLink[] =>
-    inviteLinks.isLoading ? [] : (inviteLinks.data?.links ?? [])
+    inviteLinks.isLoading || inviteLinks.isPending
+      ? []
+      : (inviteLinks.data?.links ?? [])
 
   // parseList splits a free-text field on commas/whitespace/newlines into trimmed,
   // non-empty tokens (used for the domain + email allowlists).
@@ -468,7 +511,7 @@ function CompanyPanel(props: { company: Company }) {
       <div class="space-y-2">
         <h4 class="text-sm font-medium">Members</h4>
         <Show
-          when={!members.isLoading}
+          when={!members.isLoading && !members.isPending}
           fallback={<p class="text-xs text-muted-foreground">Loading…</p>}
         >
           <For
@@ -486,38 +529,113 @@ function CompanyPanel(props: { company: Company }) {
                       @{m.handle}
                     </span>
                   </Show>
-                  <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                    {m.role}
-                  </span>
                   <Show when={m.status !== "active"}>
                     <span class="ml-1 text-xs text-amber-600">
                       ({m.status})
                     </span>
                   </Show>
                 </span>
-                <Show when={isManager() && m.role !== "owner"}>
-                  <button
-                    type="button"
-                    class="text-muted-foreground hover:text-destructive"
-                    aria-label={`Remove ${m.email || m.userUid}`}
-                    onClick={async () => {
-                      try {
-                        await removeMember.mutateAsync(m.id)
-                      } catch (err) {
-                        toast.error(getErrorMessage(err))
-                      }
-                    }}
+                <div class="flex shrink-0 items-center gap-2">
+                  {/* Managers can change a non-owner member's role; the owner's
+                      role is fixed (transfer ownership is a separate flow). */}
+                  <Show
+                    when={isManager() && m.role !== "owner"}
+                    fallback={
+                      <span class="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                        {m.role}
+                      </span>
+                    }
                   >
-                    <Trash2 size={14} />
-                  </button>
-                </Show>
+                    <select
+                      class="h-7 rounded-md border border-input bg-background px-1.5 text-xs"
+                      value={m.role}
+                      aria-label={`Role for ${m.name || m.handle || m.userUid}`}
+                      onChange={async (e) => {
+                        const role = e.currentTarget.value
+                        if (role === m.role) return
+                        try {
+                          await updateMember.mutateAsync({
+                            memberId: m.id,
+                            role,
+                          })
+                          toast.success(`Role updated to ${role}`)
+                        } catch (err) {
+                          toast.error(getErrorMessage(err))
+                        }
+                      }}
+                    >
+                      <option value="viewer">Viewer</option>
+                      <option value="member">Member</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </Show>
+                  <Show when={isManager() && m.role !== "owner"}>
+                    <button
+                      type="button"
+                      class="text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove ${m.email || m.userUid}`}
+                      onClick={async () => {
+                        try {
+                          await removeMember.mutateAsync(m.id)
+                        } catch (err) {
+                          toast.error(getErrorMessage(err))
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </Show>
+                </div>
               </div>
             )}
           </For>
         </Show>
+        {/* Personal company: team features are gated server-side. Show why and
+            offer in-place promotion (keeps handle, graph, memories) instead of an
+            invite form that would only 402. */}
+        <Show when={isManager() && !isTeam()}>
+          <div class="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+            <div class="flex items-start gap-2">
+              <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <div class="flex-1 space-y-1">
+                <p class="text-sm font-medium">Invite teammates</p>
+                <p class="text-xs text-muted-foreground">
+                  {props.company.name} is a personal company — just you. Upgrade
+                  it to a team company to invite members, allow email domains,
+                  and share invite links. Your handle, graph, and memories stay
+                  exactly as they are.
+                </p>
+                <Show
+                  when={canPromote()}
+                  fallback={
+                    <button
+                      type="button"
+                      onClick={goToUsage}
+                      class="mt-1 flex items-center gap-1 text-xs text-amber-600 hover:underline dark:text-amber-500"
+                    >
+                      <Lock size={12} /> Upgrade to the {tierName()} plan to
+                      invite teammates
+                    </button>
+                  }
+                >
+                  <Button
+                    size="sm"
+                    class="mt-2"
+                    disabled={promote.isPending}
+                    onClick={doPromote}
+                  >
+                    {promote.isPending
+                      ? "Upgrading…"
+                      : "Upgrade to invite teammates"}
+                  </Button>
+                </Show>
+              </div>
+            </div>
+          </div>
+        </Show>
         {/* Inviting members is a manager-only action (the backend also enforces
             requireCompanyManager). */}
-        <Show when={isManager()}>
+        <Show when={isManager() && isTeam()}>
           <div class="flex flex-wrap items-end gap-2">
             <div class="flex-1 space-y-1">
               <Label for={`email-${companyId()}`}>Invite by email</Label>
@@ -681,8 +799,9 @@ function CompanyPanel(props: { company: Company }) {
         </Show>
       </div>
 
-      {/* Shareable invite links — manager-only (backend also enforces it). */}
-      <Show when={isManager()}>
+      {/* Shareable invite links — manager-only, team companies only (backend also
+          enforces requireTeamCompany). */}
+      <Show when={isManager() && isTeam()}>
         <div class="space-y-2">
           <h4 class="text-sm font-medium">Invite links</h4>
           <p class="text-xs text-muted-foreground">
@@ -840,8 +959,9 @@ function CompanyPanel(props: { company: Company }) {
         </div>
       </Show>
 
-      {/* Domain join — manager-only. */}
-      <Show when={isManager()}>
+      {/* Domain join — manager-only, team companies only (backend also enforces
+          requireTeamCompany). */}
+      <Show when={isManager() && isTeam()}>
         <div class="space-y-2">
           <h4 class="text-sm font-medium">Allowed email domains</h4>
           <p class="text-xs text-muted-foreground">
@@ -906,6 +1026,7 @@ export default function CompaniesTabContent() {
   const [name, setName] = createSignal("")
   const [expandedId, setExpandedId] = createSignal("")
   const user = useUser()
+  const tierName = useCompanyTierName()
 
   // Deep-link: Settings → Developer (and other surfaces) link here with
   // ?company=<companyId> to focus a specific company. On arrival we expand and
@@ -932,7 +1053,9 @@ export default function CompaniesTabContent() {
   const invitations = useMyCompanyInvitations()
   const respondInvite = useRespondToCompanyInvitation()
   const invitationList = () =>
-    invitations.isLoading ? [] : (invitations.data?.invitations ?? [])
+    invitations.isLoading || invitations.isPending
+      ? []
+      : (invitations.data?.invitations ?? [])
 
   // Domain-allowlist join discovery: companies the user's verified email domain
   // is allowed to join (e.g. "You can join @omniaura"). Exclude companies they're
@@ -940,9 +1063,10 @@ export default function CompaniesTabContent() {
   const joinOptions = useCompanyJoinOptions()
   const joinByDomain = useJoinCompanyByDomain()
   const joinableList = () => {
-    const opts = joinOptions.isLoading
-      ? []
-      : (joinOptions.data?.companies ?? [])
+    const opts =
+      joinOptions.isLoading || joinOptions.isPending
+        ? []
+        : (joinOptions.data?.companies ?? [])
     const mine = new Set(companyList().map((c) => c.id))
     return opts.filter((c) => !mine.has(c.id))
   }
@@ -959,7 +1083,7 @@ export default function CompaniesTabContent() {
   // handle takes priority (it supersedes the personal handle in @-resolution).
   // Surface that priority order so they can rehandle themselves if they want.
   const myHandle = () =>
-    user.isLoading
+    user.isLoading || user.isPending
       ? ""
       : (
           user.data?.handle?.trim() ||
@@ -973,7 +1097,9 @@ export default function CompaniesTabContent() {
     // auto-created personal dev-org shell (kind='personal') IS the handle's own
     // org, so it shouldn't trip the "company handle takes priority" note.
     const owned = (
-      companies.isLoading ? [] : (companies.data?.companies ?? [])
+      companies.isLoading || companies.isPending
+        ? []
+        : (companies.data?.companies ?? [])
     ).some((c) => c.kind === "company" && c.slug.toLowerCase() === h)
     return owned ? myHandle() : ""
   }
@@ -992,7 +1118,9 @@ export default function CompaniesTabContent() {
   }
 
   const companyList = (): Company[] =>
-    companies.isLoading ? [] : (companies.data?.companies ?? [])
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? [])
   // Split into companies you manage (owner/admin) vs ones you're just a member of.
   const managedCompanies = (): Company[] =>
     companyList().filter((c) => c.role === "owner" || c.role === "admin")
@@ -1003,9 +1131,24 @@ export default function CompaniesTabContent() {
   // personal dev-org, kind='personal', doesn't count). Backend enforces; the FE
   // mirrors it so we don't show a form that will just 402/409.
   const isHero = () =>
-    !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
+    !user.isLoading &&
+    !user.isPending &&
+    effectivePlanTier(user.data) >= COMPANY_TIER
   const hasCompany = () => companyList().some((c) => c.kind === "company")
   const canCreate = () => isHero() && !hasCompany()
+
+  // Company entitlement (DB-configured tier limit). Used for the "X of Y" hint
+  // and to mirror the at-cap state; the backend still enforces (402/409). Guard
+  // the .data read with isLoading||isPending so a pending query doesn't suspend
+  // the app-wide boundary (the documented #1 regression class).
+  const entitlements = useEntitlements()
+  const companyUsage = createMemo(() =>
+    entitlements.isLoading || entitlements.isPending
+      ? undefined
+      : usageFor(entitlements.data, RESOURCE_COMPANY)
+  )
+  const companiesAtLimit = createMemo(() => atLimit(companyUsage()))
+  const companyUsageLabel = createMemo(() => usageLabel(companyUsage()))
 
   const create = async () => {
     const n = name().trim()
@@ -1040,6 +1183,11 @@ export default function CompaniesTabContent() {
         </Show>
         <span class="font-medium">{c.name}</span>
         <span class="text-xs text-muted-foreground">@{c.slug}</span>
+        <Show when={c.kind === "personal"}>
+          <span class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
+            Personal
+          </span>
+        </Show>
         <Show when={c.role}>
           <span class="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
             {c.role}
@@ -1157,9 +1305,22 @@ export default function CompaniesTabContent() {
           <p class="text-sm text-muted-foreground">
             <Show
               when={isHero()}
-              fallback={<>Creating a company is available on the Hero plan.</>}
+              fallback={
+                <button
+                  type="button"
+                  onClick={goToUsage}
+                  class="text-amber-600 hover:underline dark:text-amber-500"
+                >
+                  Creating a team company is available on the {tierName()} plan
+                  — upgrade
+                </button>
+              }
             >
-              You can have one company for now.
+              You can have one team company for now.
+              <Show when={companyUsageLabel()}>
+                {" "}
+                ({companyUsageLabel()} team companies)
+              </Show>
             </Show>
           </p>
         }
@@ -1172,13 +1333,31 @@ export default function CompaniesTabContent() {
               value={name()}
               placeholder="Acme Inc"
               onInput={(e) => setName(e.currentTarget.value)}
+              disabled={createCompany.isPending || companiesAtLimit()}
             />
           </div>
-          <Button disabled={createCompany.isPending} onClick={create}>
+          <Button
+            disabled={createCompany.isPending || companiesAtLimit()}
+            onClick={create}
+            title={
+              companiesAtLimit()
+                ? "You've reached your company limit for this plan"
+                : undefined
+            }
+          >
             <Plus size={16} class="mr-1" />
             Create
           </Button>
         </div>
+        <Show when={companyUsageLabel()}>
+          <p class="text-xs text-muted-foreground">
+            {companyUsageLabel()} team companies
+            <Show when={companiesAtLimit()}>
+              {" "}
+              — upgrade your plan to create more.
+            </Show>
+          </p>
+        </Show>
       </Show>
 
       <Show

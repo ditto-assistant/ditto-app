@@ -3,6 +3,12 @@ import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { AppResponse } from "@/api/appStore"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
+import {
+  atLimit,
+  RESOURCE_DEDICATED_GRAPH,
+  usageLabel,
+} from "@/api/entitlements"
 import { useCreateDedicatedGraph, useGraphs } from "@/hooks/useAppStore"
 import GraphManagementCard from "./GraphManagementCard"
 import IncomingGraphTransfers from "./IncomingGraphTransfers"
@@ -48,6 +54,20 @@ const DedicatedGraphsSection: Component = () => {
     return out
   })
 
+  // Personal dedicated-graph entitlement (DB-configured tier limit). Used to show
+  // "X of Y" and pre-disable Create at the cap; the backend still enforces (402).
+  const entitlements = useEntitlements()
+  // Guard the .data read with isLoading||isPending: an unguarded read while the
+  // query is pending suspends the nearest boundary (app-wide AppSkeleton) — the
+  // documented #1 regression class. Returns undefined until resolved (badge hides).
+  const graphUsage = createMemo(() =>
+    entitlements.isLoading || entitlements.isPending
+      ? undefined
+      : usageFor(entitlements.data, RESOURCE_DEDICATED_GRAPH)
+  )
+  const graphsAtLimit = createMemo(() => atLimit(graphUsage()))
+  const graphUsageLabel = createMemo(() => usageLabel(graphUsage()))
+
   const onCreate = (e: Event) => {
     e.preventDefault()
     const n = name().trim()
@@ -78,16 +98,30 @@ const DedicatedGraphsSection: Component = () => {
           placeholder="Graph name (e.g. feedback-triager)"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
-          disabled={createGraph.isPending}
+          disabled={createGraph.isPending || graphsAtLimit()}
         />
         <Button
           type="submit"
-          disabled={createGraph.isPending || !name().trim()}
+          disabled={createGraph.isPending || !name().trim() || graphsAtLimit()}
+          title={
+            graphsAtLimit()
+              ? "You've reached your graph limit for this plan"
+              : undefined
+          }
         >
           <Plus class="h-4 w-4" />
           Create
         </Button>
       </form>
+      <Show when={graphUsageLabel()}>
+        <p class="text-xs text-muted-foreground">
+          {graphUsageLabel()} graphs used
+          <Show when={graphsAtLimit()}>
+            {" "}
+            — upgrade your plan to create more.
+          </Show>
+        </p>
+      </Show>
 
       <Show
         when={graphs().length > 0}

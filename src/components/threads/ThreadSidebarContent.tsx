@@ -10,6 +10,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -42,6 +43,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   } = useThreads()
   const { streamingAssistant } = useConversationHistory()
   const modal = useModal()
+  // Hide pin/archive actions when the active graph is read-only (Viewer role or
+  // subscribed KG). Reuses the same guarded accessor that drives the chat-footer
+  // read-only banner in HomeScreen — defaults to writable while loading.
+  const isGraphWritable = useSelectedKgWritable()
   const navigationLocked = createMemo(() => !!streamingAssistant())
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
   const newAgentTitle = () =>
@@ -258,6 +263,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 }
                 compact={props.compact}
                 disabled={isSwitchDisabled(session.id)}
+                readOnly={!isGraphWritable()}
                 onSwitch={() => handleSwitch(session.id)}
                 onTogglePinned={() => handleTogglePinned(session)}
                 onArchive={() => handleArchive(session)}
@@ -302,6 +308,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   variant="external"
                   compact={props.compact}
                   disabled={isSwitchDisabled(session.id)}
+                  readOnly={!isGraphWritable()}
                   onSwitch={() => handleSwitch(session.id)}
                   onTogglePinned={() => handleTogglePinned(session)}
                   onArchive={() => handleArchive(session)}
