@@ -3345,11 +3345,28 @@ const HippiusBucketObjectTree: Component<
   )
 }
 
+export type HippiusBucketViewerRead = Pick<
+  AgentArtifactReadResult,
+  "content" | "revision" | "truncated" | "attachment"
+>
+
+export const hippiusBucketViewerRead = (
+  nativeRead: AgentArtifactReadResult | null | undefined,
+  bucketRead: HippiusStorageObjectRead | null | undefined
+): Partial<HippiusBucketViewerRead> | null => {
+  if (nativeRead) return nativeRead
+  if (!bucketRead) return null
+  return {
+    content: bucketRead.content,
+    truncated: bucketRead.truncated,
+  }
+}
+
 const HippiusBucketArtifactViewer: Component<{
   bucket: HippiusStorageBucket
   artifact: AgentArtifact | null
   nativeArtifact: AgentArtifact | null
-  read: AgentArtifactReadResult | null
+  read: Partial<HippiusBucketViewerRead> | null
   content: string
   loading: boolean
   error: Error | null
@@ -4020,6 +4037,10 @@ const HippiusBucketWorkspace: Component<{
     if (read && read.artifact.id === selectedNativeArtifact()?.id) return read
     return null
   })
+  const selectedViewerRead =
+    createMemo<Partial<HippiusBucketViewerRead> | null>(() =>
+      hippiusBucketViewerRead(selectedRead(), selectedObjectRead())
+    )
   const selectedContent = createMemo(
     () => selectedRead()?.content ?? selectedObjectContent()
   )
@@ -4510,7 +4531,7 @@ const HippiusBucketWorkspace: Component<{
           bucket={props.bucket}
           artifact={selectedArtifact()}
           nativeArtifact={selectedAdoptedArtifact()}
-          read={selectedRead()}
+          read={selectedViewerRead()}
           content={selectedContent()}
           loading={selectedLoading()}
           error={selectedError()}

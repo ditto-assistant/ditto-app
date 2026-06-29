@@ -1,12 +1,19 @@
 import { describe, expect, it } from "vitest"
-import type { AgentArtifact } from "@/api/agentArtifacts"
-import type { HippiusStorageObject } from "@/api/hippiusStorage"
+import type {
+  AgentArtifact,
+  AgentArtifactReadResult,
+} from "@/api/agentArtifacts"
+import type {
+  HippiusStorageObject,
+  HippiusStorageObjectRead,
+} from "@/api/hippiusStorage"
 import {
   artifactPathExistsForAgent,
   buildArtifactTree,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  hippiusBucketViewerRead,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
@@ -72,6 +79,46 @@ const hippiusObject = (
   totalLines: 0,
   artifact: null,
   ...overrides,
+})
+
+const hippiusRead = (
+  overrides: Partial<HippiusStorageObjectRead> = {}
+): HippiusStorageObjectRead => ({
+  bucketID: "bucket-1",
+  key: "docs/readme.md",
+  name: "readme.md",
+  contentType: "text/markdown",
+  modelReadable: true,
+  startLine: 1,
+  endLine: 1,
+  totalLines: 1,
+  totalBytes: 10,
+  truncated: false,
+  maxDisplayLineBytes: 0,
+  content: "preview",
+  downloadURL: "",
+  hint: "",
+  ...overrides,
+})
+
+describe("hippiusBucketViewerRead", () => {
+  it("preserves loose bucket read truncation before native read hydration", () => {
+    const read = hippiusBucketViewerRead(null, hippiusRead({ truncated: true }))
+
+    expect(read?.content).toBe("preview")
+    expect(read?.truncated).toBe(true)
+  })
+
+  it("prefers the native artifact read once it is available", () => {
+    const nativeRead = {
+      content: "full native content",
+      truncated: false,
+    } as AgentArtifactReadResult
+
+    expect(
+      hippiusBucketViewerRead(nativeRead, hippiusRead({ truncated: true }))
+    ).toBe(nativeRead)
+  })
 })
 
 describe("nextImageEditVersionsForSelection", () => {
