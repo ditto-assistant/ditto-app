@@ -584,6 +584,15 @@ const getArtifactOpenURL = (
   attachment?.previewURL ||
   ""
 
+const safeExternalOpenURL = (value: string) => {
+  try {
+    const url = new URL(value, window.location.origin)
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
 const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
 
@@ -2800,6 +2809,11 @@ const hippiusObjectExtension = (item: HippiusStorageObject) => {
   return lastDot > 0 ? filename.slice(lastDot) : ""
 }
 
+const isHippiusObjectHtmlFile = (item: HippiusStorageObject) => {
+  const ext = hippiusObjectExtension(item)
+  return ext === ".html" || ext === ".htm"
+}
+
 const hippiusObjectPreviewKind = (
   item: HippiusStorageObject
 ): HippiusBucketPreviewKind => {
@@ -2828,7 +2842,7 @@ const hippiusObjectPreviewKind = (
       return "audio"
     case ".htm":
     case ".html":
-      return "html"
+      return "text"
     default:
       return hippiusTextFileExtensions.has(ext) ? "text" : "file"
   }
@@ -2839,8 +2853,28 @@ const hippiusObjectArtifactID = (
   item: HippiusStorageObject
 ) => `hippius:${bucket.id}:${item.key}`
 
-const isLooseHippiusBucketObject = (item: HippiusStorageObject | null) =>
+export const isLooseHippiusBucketObject = (item: HippiusStorageObject | null) =>
   !!item?.key && !item.key.startsWith("ditto/")
+
+export const shouldShowHippiusObjectOpenAction = (
+  item: HippiusStorageObject | null
+) => !!item && !isLooseHippiusBucketObject(item)
+
+export const shouldWaitForHippiusNativeRead = (options: {
+  hasNativeArtifact: boolean
+  hasNativeRead: boolean
+  hasBucketRead: boolean
+  nativeReadLoading: boolean
+}) =>
+  options.hasNativeArtifact &&
+  !options.hasNativeRead &&
+  !options.hasBucketRead &&
+  options.nativeReadLoading
+
+export const canBeginHippiusPublish = (options: {
+  loading: boolean
+  hasNativeArtifact: boolean
+}) => !options.loading || options.hasNativeArtifact
 
 const normalizeHippiusFolderPrefix = (prefix: string) => {
   const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
@@ -2936,6 +2970,7 @@ const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
     : ""
 
 const hippiusObjectFileType = (item: HippiusStorageObject) => {
+  if (isHippiusObjectHtmlFile(item)) return "text"
   const ext = hippiusObjectExtension(item).replace(/^\./, "").toLowerCase()
   switch (hippiusObjectPreviewKind(item)) {
     case "html":
@@ -2959,6 +2994,7 @@ const hippiusObjectContentType = (
   item: HippiusStorageObject,
   read?: HippiusStorageObjectRead | null
 ) => {
+  if (isHippiusObjectHtmlFile(item)) return "text/plain"
   if (read?.contentType) return read.contentType
   if (item.contentType) return item.contentType
   const ext = hippiusObjectExtension(item)
@@ -3101,6 +3137,7 @@ const hippiusObjectToArtifact = (
       hippiusBucketName: hippiusBucketLabel(bucket),
       hippiusObjectKey: item.key,
       hippiusObjectETag: item.etag,
+      htmlPreviewDisabled: isHippiusObjectHtmlFile(item) || undefined,
     },
     revision: baseArtifact?.revision ?? 0,
     editable: baseArtifact?.editable ?? false,
@@ -3626,8 +3663,17 @@ const HippiusBucketArtifactViewer: Component<{
   }
 
   const publishAs = async (visibility: ShareVisibility) => {
-    const artifact = actionArtifact() ?? (await props.onEnsureArtifact())
-    if (!artifact || props.loading) return null
+    const existingArtifact = actionArtifact()
+    if (
+      !canBeginHippiusPublish({
+        loading: props.loading,
+        hasNativeArtifact: !!existingArtifact,
+      })
+    ) {
+      return null
+    }
+    const artifact = existingArtifact ?? (await props.onEnsureArtifact())
+    if (!artifact) return null
     try {
       const state = await publishShare.mutateAsync({
         agentId: artifact.agentId,
@@ -4065,9 +4111,13 @@ const HippiusBucketWorkspace: Component<{
   const selectedLoading = createMemo(
     () =>
       selectedObjectLoading() ||
-      (!!selectedNativeArtifact() &&
-        !selectedRead() &&
-        (adoptedReadQuery.isLoading || adoptedReadQuery.isPending))
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: !!selectedNativeArtifact(),
+        hasNativeRead: !!selectedRead(),
+        hasBucketRead: !!selectedObjectRead(),
+        nativeReadLoading:
+          adoptedReadQuery.isLoading || adoptedReadQuery.isPending,
+      })
   )
   const selectedError = createMemo(() => {
     const readError =
@@ -4283,7 +4333,12 @@ const HippiusBucketWorkspace: Component<{
       toast.error("Failed to open Hippius file")
       return
     }
-    window.open(downloadURL, "_blank", "noopener,noreferrer")
+    const safeURL = safeExternalOpenURL(downloadURL)
+    if (!safeURL) {
+      toast.error("Blocked unsafe Hippius file URL")
+      return
+    }
+    window.open(safeURL, "_blank", "noopener,noreferrer")
     track("artifacts", { action: "open_hippius_file" })
   }
 
@@ -4554,11 +4609,7 @@ const HippiusBucketWorkspace: Component<{
           loading={selectedLoading()}
           error={selectedError()}
           ensuringArtifact={adoptObjectMutation.isPending}
-          showOpenAction={
-            !isLooseHippiusBucketObject(selectedObject()) ||
-            !!selectedObject()?.artifact ||
-            !!selectedAdoptedArtifact()
-          }
+          showOpenAction={shouldShowHippiusObjectOpenAction(selectedObject())}
           deleting={
             deleteObjectMutation.isPending || deleteArtifactMutation.isPending
           }
@@ -10061,12 +10112,17 @@ const ArtifactBody: Component<{
   readerMode?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
-  const displayKind = createMemo(() =>
-    artifactDisplayKind(props.artifact, {
+  const displayKind = createMemo(() => {
+    const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
       content: props.content,
     })
-  )
+    const metadata = props.artifact.metadata as Record<string, unknown> | null
+    if (kind === "html" && metadata?.htmlPreviewDisabled === true) {
+      return "markdown"
+    }
+    return kind
+  })
   const previewURL = () =>
     getArtifactPreviewURL(props.artifact, props.attachment)
   const openURL = () => getArtifactOpenURL(props.artifact, props.attachment)

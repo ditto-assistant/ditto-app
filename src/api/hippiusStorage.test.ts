@@ -7,11 +7,16 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 
 import {
+  adoptHippiusStorageObject,
   getHippiusStorage,
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
   HippiusStorageObjectListSchema,
+  HippiusStorageObjectReadSchema,
+  HippiusStorageObjectURLSchema,
   HippiusStorageStatusSchema,
+  HippiusStorageTestResponseSchema,
+  hippiusStorageObjectAdoptUrl,
   hippiusStorageObjectPresignUrl,
   hippiusStorageObjectsUrl,
   hippiusStorageTestUrl,
@@ -91,10 +96,60 @@ describe("HippiusStorageObjectListSchema", () => {
     })
 
     expect(result.items[0].prefix).toBe("docs/reports/")
+    expect(result.items[0].key).toBe("")
     expect(result.items[1].lastModified).toBeInstanceOf(Date)
+    expect(result.items[1].prefix).toBe("")
     expect(result.items[1].contentType).toBe("text/markdown")
     expect(result.items[1].contentBytes).toBe(42)
     expect(result.items[1].totalLines).toBe(3)
+  })
+
+  it("rejects malformed object entries", () => {
+    expect(() =>
+      HippiusStorageObjectListSchema.parse({
+        bucket: "private-bucket",
+        prefix: "docs/",
+        isTruncated: false,
+        items: [{ kind: "file", name: "missing-key.md" }],
+      })
+    ).toThrow()
+
+    expect(() =>
+      HippiusStorageObjectListSchema.parse({
+        bucket: "private-bucket",
+        prefix: "docs/",
+        isTruncated: false,
+        items: [{ kind: "folder", name: "missing-prefix" }],
+      })
+    ).toThrow()
+  })
+})
+
+describe("Hippius storage response schemas", () => {
+  it("rejects malformed status and URL payloads", () => {
+    expect(() => HippiusStorageStatusSchema.parse({ enabled: false })).toThrow()
+    expect(() =>
+      HippiusStorageObjectURLSchema.parse({
+        downloadURL: "not-a-url",
+        expiration: "2026-06-27T20:30:12Z",
+      })
+    ).toThrow()
+    expect(() =>
+      HippiusStorageObjectReadSchema.parse({
+        key: "docs/readme.md",
+        name: "readme.md",
+        modelReadable: true,
+        totalBytes: 10,
+        truncated: false,
+        downloadURL: "javascript:alert(1)",
+      })
+    ).toThrow()
+  })
+
+  it("accepts failed connection tests as a valid response", () => {
+    expect(HippiusStorageTestResponseSchema.parse({ ok: false })).toEqual({
+      ok: false,
+    })
   })
 })
 
@@ -133,6 +188,26 @@ describe("Hippius storage API", () => {
       hippiusStorageUrl,
       HippiusStorageStatusSchema
     )
+  })
+
+  it("returns API errors from critical storage calls", async () => {
+    const getError = new Error("status failed")
+    mockFetchDittoAPI.mockResolvedValueOnce({ err: getError })
+    await expect(getHippiusStorage()).resolves.toEqual({ err: getError })
+
+    const saveError = new Error("save failed")
+    mockFetchDittoAPI.mockResolvedValueOnce({ err: saveError })
+    await expect(
+      putHippiusStorage({
+        accessKeyID: "hip_abc",
+        secretAccessKey: "secret",
+        bucket: "ditto-bucket",
+      })
+    ).resolves.toEqual({ err: saveError })
+
+    const testError = new Error("test failed")
+    mockFetchDittoAPI.mockResolvedValueOnce({ err: testError })
+    await expect(testHippiusStorage()).resolves.toEqual({ err: testError })
   })
 
   it("normalizes defaults when saving storage settings", async () => {
@@ -202,7 +277,7 @@ describe("Hippius storage API", () => {
   it("tests a stored bucket by ID", async () => {
     mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: true } })
 
-    await testHippiusStorage({ id: "bucket-1" })
+    await testHippiusStorage({ kind: "stored", id: "bucket-1" })
 
     expect(mockFetchDittoAPI).toHaveBeenCalledWith(
       hippiusStorageTestUrl,
@@ -214,18 +289,32 @@ describe("Hippius storage API", () => {
     )
   })
 
+  it("returns a failed stored bucket test response", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: false } })
+
+    const result = await testHippiusStorage({
+      kind: "stored",
+      id: "bucket-1",
+    })
+
+    expect(result).toEqual({ ok: { ok: false } })
+  })
+
   it("tests an edited stored bucket draft", async () => {
     mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: true } })
 
     await testHippiusStorage({
-      id: "bucket-1",
-      accessKeyID: "",
-      secretAccessKey: "",
-      bucket: " edited-bucket ",
-      endpoint: " https://eu-central-1.hippius.com ",
-      region: " eu-central-1 ",
-      enabled: true,
-      default: false,
+      kind: "draft",
+      settings: {
+        id: "bucket-1",
+        accessKeyID: "",
+        secretAccessKey: "",
+        bucket: " edited-bucket ",
+        endpoint: " https://eu-central-1.hippius.com ",
+        region: " eu-central-1 ",
+        enabled: true,
+        default: false,
+      },
     })
 
     expect(mockFetchDittoAPI).toHaveBeenCalledWith(
@@ -264,6 +353,24 @@ describe("Hippius storage API", () => {
       "/api/v2/users/user-123/storage/hippius/objects?prefix=docs%2F"
     )
     expect(schema).toBe(HippiusStorageObjectListSchema)
+  })
+
+  it("adopts bucket objects with an explicit bucket ID", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: {} })
+
+    await adoptHippiusStorageObject({
+      bucketID: "bucket-1",
+      key: "docs/readme.md",
+    })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledWith(
+      hippiusStorageObjectAdoptUrl,
+      expect.any(Object),
+      {
+        method: "POST",
+        body: { key: "docs/readme.md", bucketID: "bucket-1" },
+      }
+    )
   })
 
   it("requests a presigned URL for a bucket object", async () => {

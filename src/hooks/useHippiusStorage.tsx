@@ -28,17 +28,19 @@ import {
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { type Accessor, createEffect } from "solid-js"
+import { type Accessor, createEffect, onCleanup } from "solid-js"
 
 export const HIPPIUS_STORAGE_QUERY_BASE_KEY = "hippiusStorage"
 export const HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY = "hippiusStorageObjects"
 export const hippiusStorageQueryKey = (userId: string | undefined) =>
   [HIPPIUS_STORAGE_QUERY_BASE_KEY, userId] as const
+export const hippiusStorageObjectsBaseQueryKey = (bucketID = "", prefix = "") =>
+  [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY, bucketID, prefix] as const
 export const hippiusStorageObjectsQueryKey = (
   userId: string | undefined,
   bucketID = "",
   prefix = ""
-) => [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY, bucketID, prefix, userId] as const
+) => [...hippiusStorageObjectsBaseQueryKey(bucketID, prefix), userId] as const
 
 export function useHippiusStorage() {
   return useDittoQuery({
@@ -59,9 +61,6 @@ function useStoreHippiusStorageStatus() {
       queryClient.setQueryData(hippiusStorageQueryKey(userId), status)
       queryClient.invalidateQueries({ queryKey: ["user", userId] })
     }
-    queryClient.invalidateQueries({
-      queryKey: [HIPPIUS_STORAGE_QUERY_BASE_KEY],
-    })
     queryClient.invalidateQueries({
       queryKey: [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY],
     })
@@ -87,18 +86,16 @@ export function useSaveHippiusStorage() {
 export function useToggleHippiusStorage() {
   const storeStatus = useStoreHippiusStorageStatus()
 
-  return useMutation<
-    HippiusStorageStatus,
-    Error,
-    boolean | PatchHippiusStorageInput
-  >(() => ({
-    mutationFn: async (input) => {
-      const result = await patchHippiusStorage(input)
-      if (result.err) throw result.err
-      return result.ok
-    },
-    onSuccess: storeStatus,
-  }))
+  return useMutation<HippiusStorageStatus, Error, PatchHippiusStorageInput>(
+    () => ({
+      mutationFn: async (input) => {
+        const result = await patchHippiusStorage(input)
+        if (result.err) throw result.err
+        return result.ok
+      },
+      onSuccess: storeStatus,
+    })
+  )
 }
 
 export function useDeleteHippiusStorage() {
@@ -163,11 +160,7 @@ export function useHippiusStorageObjects(
   enabled: Accessor<boolean>
 ) {
   return useDittoQuery({
-    queryKey: () => [
-      HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY,
-      bucketID(),
-      prefix(),
-    ],
+    queryKey: () => hippiusStorageObjectsBaseQueryKey(bucketID(), prefix()),
     url: (userId) =>
       hippiusStorageObjectsUrl({
         bucketID: bucketID(),
@@ -187,12 +180,21 @@ export function useWarmHippiusStorageObjectMetadata(
   const queryClient = useQueryClient()
   const warmedKeys = new Set<string>()
 
+  onCleanup(() => warmedKeys.clear())
+
   createEffect(() => {
     const userId = authUser()?.uid
     if (!userId) return
     for (const bucket of buckets()) {
       if (!bucket.enabled || !bucket.id) continue
-      const cacheKey = `${userId}\u0000${bucket.id}`
+      const configVersion = [
+        bucket.updatedAt?.toISOString() ?? "",
+        bucket.bucket,
+        bucket.endpoint,
+        bucket.region,
+        bucket.keyHint ?? "",
+      ].join("\u0000")
+      const cacheKey = `${userId}\u0000${bucket.id}\u0000${configVersion}`
       if (warmedKeys.has(cacheKey)) continue
       warmedKeys.add(cacheKey)
       void queryClient.prefetchQuery({

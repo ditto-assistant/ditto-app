@@ -10,6 +10,7 @@ import type {
 import {
   artifactPathExistsForAgent,
   buildArtifactTree,
+  canBeginHippiusPublish,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
@@ -19,7 +20,9 @@ import {
   organizeHippiusBucketItemsByPrefix,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
+  shouldShowHippiusObjectOpenAction,
   shouldUseFlatArtifactList,
+  shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
 
 const artifact = (
@@ -118,6 +121,51 @@ describe("hippiusBucketViewerRead", () => {
     expect(
       hippiusBucketViewerRead(nativeRead, hippiusRead({ truncated: true }))
     ).toBe(nativeRead)
+  })
+})
+
+describe("loose Hippius bucket file actions", () => {
+  it("keeps Open hidden for loose bucket objects", () => {
+    expect(
+      shouldShowHippiusObjectOpenAction(hippiusObject("docs/readme.md"))
+    ).toBe(false)
+    expect(
+      shouldShowHippiusObjectOpenAction(
+        hippiusObject("ditto/artifacts/readme.md")
+      )
+    ).toBe(true)
+    expect(shouldShowHippiusObjectOpenAction(null)).toBe(false)
+  })
+
+  it("does not abort publish after adoption starts native read loading", () => {
+    expect(
+      canBeginHippiusPublish({ loading: true, hasNativeArtifact: false })
+    ).toBe(false)
+    expect(
+      canBeginHippiusPublish({ loading: true, hasNativeArtifact: true })
+    ).toBe(true)
+    expect(
+      canBeginHippiusPublish({ loading: false, hasNativeArtifact: false })
+    ).toBe(true)
+  })
+
+  it("does not blank the viewer while native read hydrates over a bucket read", () => {
+    expect(
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: true,
+        hasNativeRead: false,
+        hasBucketRead: true,
+        nativeReadLoading: true,
+      })
+    ).toBe(false)
+    expect(
+      shouldWaitForHippiusNativeRead({
+        hasNativeArtifact: true,
+        hasNativeRead: false,
+        hasBucketRead: false,
+        nativeReadLoading: true,
+      })
+    ).toBe(true)
   })
 })
 

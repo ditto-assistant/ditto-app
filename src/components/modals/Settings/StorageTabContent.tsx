@@ -48,6 +48,31 @@ import { cn } from "@/lib/utils"
 const HIPPIUS_TOKEN_DOCS_URL =
   "https://docs.hippius.com/use/s3-token-management"
 
+const storageFieldIds = {
+  accessKeyID: "hippius-storage-access-key-id",
+  secretAccessKey: "hippius-storage-secret-access-key",
+  bucket: "hippius-storage-bucket",
+  endpoint: "hippius-storage-endpoint",
+  region: "hippius-storage-region",
+} as const
+
+type StorageFieldName = keyof typeof storageFieldIds
+type StorageFieldErrors = Partial<Record<StorageFieldName, string>>
+
+const storageFieldDescriptionId = (inputId: string) => `${inputId}-description`
+const storageFieldErrorId = (inputId: string) => `${inputId}-error`
+const storageFieldDescribedBy = (
+  inputId: string,
+  hasDescription: boolean,
+  hasError: boolean
+) =>
+  [
+    hasDescription ? storageFieldDescriptionId(inputId) : "",
+    hasError ? storageFieldErrorId(inputId) : "",
+  ]
+    .filter(Boolean)
+    .join(" ") || undefined
+
 function formatDateTime(value?: Date): string {
   if (!value) return "Never"
   const date = new Date(value)
@@ -65,16 +90,32 @@ function formatDateTime(value?: Date): string {
 
 const StorageField: Component<{
   label: string
+  inputId: string
   description?: string
+  error?: string
   children: JSX.Element
 }> = (props) => (
-  <label class="block">
+  <label class="block" for={props.inputId}>
     <span class="text-sm font-medium">{props.label}</span>
     <div class="mt-2">{props.children}</div>
     <Show when={props.description}>
       {(description) => (
-        <span class="mt-1 block text-xs leading-5 text-muted-foreground">
+        <span
+          id={storageFieldDescriptionId(props.inputId)}
+          class="mt-1 block text-xs leading-5 text-muted-foreground"
+        >
           {description()}
+        </span>
+      )}
+    </Show>
+    <Show when={props.error}>
+      {(error) => (
+        <span
+          id={storageFieldErrorId(props.inputId)}
+          role="alert"
+          class="mt-1 block text-xs leading-5 text-destructive"
+        >
+          {error()}
         </span>
       )}
     </Show>
@@ -113,6 +154,10 @@ const BucketConnectionRow: Component<{
           onClick={props.onSelect}
           disabled={props.editing}
           title={props.bucket.bucket}
+          aria-pressed={props.selected}
+          aria-label={`Edit Hippius bucket ${props.bucket.bucket}${
+            props.selected ? ", selected" : ""
+          }`}
         >
           <div class="flex min-w-0 flex-wrap items-center gap-2">
             <span class="truncate font-mono text-xs font-semibold">
@@ -201,6 +246,11 @@ const StorageTabContent: Component = () => {
   const [isAdding, setIsAdding] = createSignal(false)
   const [editingBucketID, setEditingBucketID] = createSignal("")
   const [selectedBucketID, setSelectedBucketID] = createSignal("")
+  const [fieldErrors, setFieldErrors] = createSignal<StorageFieldErrors>({})
+
+  let accessKeyIDInputRef: HTMLInputElement | undefined
+  let addBucketButtonRef: HTMLButtonElement | undefined
+  let lastFormTriggerElement: HTMLElement | undefined
 
   const status = createMemo(() =>
     statusQuery.isLoading || statusQuery.isPending
@@ -224,6 +274,14 @@ const StorageTabContent: Component = () => {
   )
   const isEditing = createMemo(() => !!editingBucket())
   const formOpen = createMemo(() => isAdding() || isEditing())
+  const accessKeyDescription = createMemo(() =>
+    isEditing() ? "Leave both key fields blank to keep the stored token." : ""
+  )
+  const secretKeyDescription = createMemo(() =>
+    isEditing()
+      ? "Enter a new key pair only when rotating the token. Saving a new pair replaces the stored token."
+      : "The secret is encrypted by Ditto and never shown again."
+  )
   const bucketDefaultSelected = (bucket: HippiusStorageBucket) => {
     const editing = editingBucket()
     if (!editing || !isDirty()) return bucket.default
@@ -232,20 +290,30 @@ const StorageTabContent: Component = () => {
     return bucket.default
   }
 
+  const selectedFallbackBucketID = createMemo(
+    () => defaultBucket()?.id ?? firstBucket()?.id ?? ""
+  )
+
   createEffect(() => {
     const buckets = storageBuckets()
     if (!buckets.length) {
-      setSelectedBucketID("")
+      if (selectedBucketID()) setSelectedBucketID("")
       return
     }
-    if (
-      selectedBucketID() &&
-      buckets.some((bucket) => bucket.id === selectedBucketID())
-    ) {
+    const currentID = selectedBucketID()
+    if (currentID && buckets.some((bucket) => bucket.id === currentID)) {
       return
     }
-    setSelectedBucketID(defaultBucket()?.id ?? buckets[0]?.id ?? "")
+    const nextID = selectedFallbackBucketID()
+    if (currentID !== nextID) setSelectedBucketID(nextID)
   })
+
+  const draftStatusSignature = (nextStatus: HippiusStorageStatus | null) =>
+    (nextStatus?.buckets ?? [])
+      .map((bucket) => `${bucket.id}:${bucket.default ? "1" : "0"}`)
+      .join("|")
+
+  let lastDraftStatusSignature = ""
 
   const applyStatusToDraft = (nextStatus: HippiusStorageStatus | null) => {
     setAccessKeyID("")
@@ -255,14 +323,52 @@ const StorageTabContent: Component = () => {
     setRegion(HIPPIUS_STORAGE_DEFAULT_REGION)
     setEnabled(true)
     setMakeDefault(!(nextStatus?.buckets?.length ?? 0))
+    setFieldErrors({})
+    lastDraftStatusSignature = draftStatusSignature(nextStatus)
   }
 
   createEffect(() => {
     const nextStatus = status()
     if (isDirty() || editingBucketID() || isAdding()) return
+    const nextSignature = draftStatusSignature(nextStatus)
+    if (nextSignature === lastDraftStatusSignature) return
     applyStatusToDraft(nextStatus)
   })
 
+  const clearFieldError = (field: StorageFieldName) => {
+    setFieldErrors((current) => {
+      if (!current[field]) return current
+      const next = { ...current }
+      delete next[field]
+      return next
+    })
+  }
+  const clearCredentialErrors = () => {
+    clearFieldError("accessKeyID")
+    clearFieldError("secretAccessKey")
+  }
+  const focusField = (field: StorageFieldName) => {
+    queueMicrotask(() => {
+      if (field === "accessKeyID") accessKeyIDInputRef?.focus()
+      else document.getElementById(storageFieldIds[field])?.focus()
+    })
+  }
+  const firstErrorField = (errors: StorageFieldErrors) =>
+    (
+      [
+        "accessKeyID",
+        "secretAccessKey",
+        "bucket",
+        "endpoint",
+        "region",
+      ] as const
+    ).find((field) => !!errors[field])
+  const applyFieldErrors = (errors: StorageFieldErrors, message: string) => {
+    setFieldErrors(errors)
+    const firstField = firstErrorField(errors)
+    if (firstField) focusField(firstField)
+    toast.error(message)
+  }
   const markDirty = () => setIsDirty(true)
   const isBusy = () =>
     saveMutation.isPending ||
@@ -301,31 +407,80 @@ const StorageTabContent: Component = () => {
   })
 
   const draftTestInput = (): HippiusStorageTestInput | undefined => {
-    if (formOpen()) return draftInput()
+    if (formOpen()) {
+      const editing = editingBucket()
+      if (editing && !draftHasAnyCredentials()) {
+        return { kind: "stored", id: editing.id }
+      }
+      return { kind: "draft", settings: draftInput() }
+    }
     const bucketToTest = selectedBucket() ?? defaultBucket()
-    return bucketToTest ? { id: bucketToTest.id } : undefined
+    return bucketToTest ? { kind: "stored", id: bucketToTest.id } : undefined
   }
 
-  const handleSave = async (event: SubmitEvent) => {
-    event.preventDefault()
+  const validateDraftForSave = () => {
+    const errors: StorageFieldErrors = {}
     if (!bucket().trim()) {
-      toast.error("Bucket is required")
-      return
+      errors.bucket = "Bucket is required"
     }
     if (isEditing() && draftHasAnyCredentials() && !draftHasCredentialPair()) {
-      toast.error(
+      if (!accessKeyID().trim()) {
+        errors.accessKeyID = "Access key ID is required when rotating a token"
+      }
+      if (!secretAccessKey().trim()) {
+        errors.secretAccessKey =
+          "Secret access key is required when rotating a token"
+      }
+      applyFieldErrors(
+        errors,
         "Enter both access key ID and secret access key, or leave both blank"
       )
-      return
+      return false
     }
     if (!isEditing() && !draftHasCredentialPair()) {
-      toast.error("Access key ID and secret access key are required")
-      return
+      if (!accessKeyID().trim()) {
+        errors.accessKeyID = "Access key ID is required"
+      }
+      if (!secretAccessKey().trim()) {
+        errors.secretAccessKey = "Secret access key is required"
+      }
     }
+    if (Object.keys(errors).length) {
+      applyFieldErrors(errors, "Fix the highlighted fields before saving")
+      return false
+    }
+    setFieldErrors({})
+    return true
+  }
 
+  const validateDraftForTest = () => {
+    if (!formOpen()) return true
+    const errors: StorageFieldErrors = {}
+    if (!bucket().trim()) {
+      errors.bucket = "Bucket is required"
+    }
+    if (!isEditing() || draftHasAnyCredentials()) {
+      if (!accessKeyID().trim()) {
+        errors.accessKeyID = "Access key ID is required for a test"
+      }
+      if (!secretAccessKey().trim()) {
+        errors.secretAccessKey = "Secret access key is required for a test"
+      }
+    }
+    if (Object.keys(errors).length) {
+      applyFieldErrors(errors, "Enter credentials and bucket first")
+      return false
+    }
+    setFieldErrors({})
+    return true
+  }
+
+  const performSave = async (
+    input: HippiusStorageSettingsInput,
+    wasEditing: boolean
+  ) => {
     try {
-      const nextStatus = await saveMutation.mutateAsync(draftInput())
-      const wasEditing = isEditing()
+      const nextStatus = await saveMutation.mutateAsync(input)
       setIsAdding(false)
       setEditingBucketID("")
       setIsDirty(false)
@@ -340,11 +495,34 @@ const StorageTabContent: Component = () => {
     }
   }
 
+  const handleSave = async (event: SubmitEvent) => {
+    event.preventDefault()
+    if (!validateDraftForSave()) return
+
+    const input = draftInput()
+    const wasEditing = isEditing()
+    if (wasEditing && draftHasCredentialPair()) {
+      showConfirmationDialog({
+        title: "Replace stored Hippius token?",
+        content:
+          "Saving this key pair replaces the encrypted Sub Token for this bucket. Ditto will use the new token for future access.",
+        confirmLabel: "Replace token",
+        cancelLabel: "Cancel",
+        variant: "destructive",
+        onConfirm: () => performSave(input, wasEditing),
+      })
+      return
+    }
+
+    await performSave(input, wasEditing)
+  }
+
   const handleTest = async () => {
     if (!canTest()) {
       toast.error("Enter credentials and bucket first")
       return
     }
+    if (!validateDraftForTest()) return
 
     try {
       await testMutation.mutateAsync(draftTestInput())
@@ -394,7 +572,7 @@ const StorageTabContent: Component = () => {
 
   const handleTestBucket = async (bucketID: string) => {
     try {
-      await testMutation.mutateAsync({ id: bucketID })
+      await testMutation.mutateAsync({ kind: "stored", id: bucketID })
       toast.success("Hippius connection verified")
     } catch (error) {
       toast.error(
@@ -448,6 +626,10 @@ const StorageTabContent: Component = () => {
   }
 
   const handleEditBucket = (bucketConfig: HippiusStorageBucket) => {
+    lastFormTriggerElement =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : undefined
     setIsAdding(false)
     setSelectedBucketID(bucketConfig.id)
     setEditingBucketID(bucketConfig.id)
@@ -459,13 +641,20 @@ const StorageTabContent: Component = () => {
     setEnabled(bucketConfig.enabled)
     setMakeDefault(bucketConfig.default)
     setIsDirty(false)
+    setFieldErrors({})
+    queueMicrotask(() => accessKeyIDInputRef?.focus())
   }
 
   const handleStartAdd = () => {
+    lastFormTriggerElement =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : addBucketButtonRef
     setEditingBucketID("")
     setIsDirty(false)
     applyStatusToDraft(status())
     setIsAdding(true)
+    queueMicrotask(() => accessKeyIDInputRef?.focus())
   }
 
   const handleCancelDraft = () => {
@@ -473,6 +662,10 @@ const StorageTabContent: Component = () => {
     setEditingBucketID("")
     setIsDirty(false)
     applyStatusToDraft(status())
+    queueMicrotask(() => {
+      ;(lastFormTriggerElement ?? addBucketButtonRef)?.focus()
+      lastFormTriggerElement = undefined
+    })
   }
 
   return (
@@ -500,7 +693,10 @@ const StorageTabContent: Component = () => {
           </div>
         </Match>
         <Match when={statusQuery.isError}>
-          <div class="rounded-lg border bg-card/80 p-6 text-sm text-muted-foreground">
+          <div
+            role="alert"
+            class="rounded-lg border bg-card/80 p-6 text-sm text-muted-foreground"
+          >
             <p>Couldn't load storage settings.</p>
             <Button
               type="button"
@@ -539,7 +735,11 @@ const StorageTabContent: Component = () => {
                 <Show
                   when={storageBuckets().length > 0}
                   fallback={
-                    <div class="mt-4 rounded-md border bg-background/70 p-4 text-sm text-muted-foreground">
+                    <div
+                      role="status"
+                      aria-live="polite"
+                      class="mt-4 rounded-md border bg-background/70 p-4 text-sm text-muted-foreground"
+                    >
                       No Hippius buckets connected.
                     </div>
                   }
@@ -571,10 +771,14 @@ const StorageTabContent: Component = () => {
               <form
                 class="rounded-lg border bg-card/80 p-4 shadow-sm"
                 onSubmit={handleSave}
+                aria-labelledby="hippius-storage-form-title"
               >
                 <div class="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-start sm:justify-between">
                   <div>
-                    <h3 class="text-base font-semibold">
+                    <h3
+                      id="hippius-storage-form-title"
+                      class="text-base font-semibold"
+                    >
                       <Show when={isEditing()} fallback="Add Hippius S3 bucket">
                         Edit Hippius S3 bucket
                       </Show>
@@ -607,6 +811,9 @@ const StorageTabContent: Component = () => {
                   fallback={
                     <div class="pt-4">
                       <Button
+                        ref={(element) => {
+                          addBucketButtonRef = element
+                        }}
                         type="button"
                         size="sm"
                         onClick={handleStartAdd}
@@ -618,17 +825,23 @@ const StorageTabContent: Component = () => {
                     </div>
                   }
                 >
-                  <div class="grid gap-4 pt-4 sm:grid-cols-2">
+                  <div
+                    class="grid gap-4 pt-4 sm:grid-cols-2"
+                    role="region"
+                    aria-labelledby="hippius-storage-form-title"
+                  >
                     <StorageField
                       label="Access Key ID"
-                      description={
-                        isEditing()
-                          ? "Leave both key fields blank to keep the stored token."
-                          : undefined
-                      }
+                      inputId={storageFieldIds.accessKeyID}
+                      description={accessKeyDescription()}
+                      error={fieldErrors().accessKeyID}
                     >
                       <Input
-                        type="text"
+                        ref={(element) => {
+                          accessKeyIDInputRef = element
+                        }}
+                        id={storageFieldIds.accessKeyID}
+                        type="password"
                         autocomplete="off"
                         autocapitalize="off"
                         autocorrect="off"
@@ -637,8 +850,15 @@ const StorageTabContent: Component = () => {
                         data-lpignore="true"
                         value={accessKeyID()}
                         placeholder={isEditing() ? "Stored token" : "hip_..."}
+                        aria-invalid={!!fieldErrors().accessKeyID || undefined}
+                        aria-describedby={storageFieldDescribedBy(
+                          storageFieldIds.accessKeyID,
+                          !!accessKeyDescription(),
+                          !!fieldErrors().accessKeyID
+                        )}
                         onInput={(event) => {
                           markDirty()
+                          clearCredentialErrors()
                           setAccessKeyID(event.currentTarget.value)
                         }}
                       />
@@ -646,13 +866,12 @@ const StorageTabContent: Component = () => {
 
                     <StorageField
                       label="Secret Access Key"
-                      description={
-                        isEditing()
-                          ? "Enter a new key pair only when rotating the token."
-                          : "The secret is encrypted by Ditto and never shown again."
-                      }
+                      inputId={storageFieldIds.secretAccessKey}
+                      description={secretKeyDescription()}
+                      error={fieldErrors().secretAccessKey}
                     >
                       <Input
+                        id={storageFieldIds.secretAccessKey}
                         type="password"
                         autocomplete="off"
                         autocapitalize="off"
@@ -662,15 +881,29 @@ const StorageTabContent: Component = () => {
                         data-lpignore="true"
                         value={secretAccessKey()}
                         placeholder="Paste secret access key"
+                        aria-invalid={
+                          !!fieldErrors().secretAccessKey || undefined
+                        }
+                        aria-describedby={storageFieldDescribedBy(
+                          storageFieldIds.secretAccessKey,
+                          !!secretKeyDescription(),
+                          !!fieldErrors().secretAccessKey
+                        )}
                         onInput={(event) => {
                           markDirty()
+                          clearCredentialErrors()
                           setSecretAccessKey(event.currentTarget.value)
                         }}
                       />
                     </StorageField>
 
-                    <StorageField label="Bucket">
+                    <StorageField
+                      label="Bucket"
+                      inputId={storageFieldIds.bucket}
+                      error={fieldErrors().bucket}
+                    >
                       <Input
+                        id={storageFieldIds.bucket}
                         type="text"
                         autocomplete="off"
                         autocapitalize="off"
@@ -678,15 +911,26 @@ const StorageTabContent: Component = () => {
                         spellcheck={false}
                         value={bucket()}
                         placeholder="my-private-ditto-bucket"
+                        aria-invalid={!!fieldErrors().bucket || undefined}
+                        aria-describedby={storageFieldDescribedBy(
+                          storageFieldIds.bucket,
+                          false,
+                          !!fieldErrors().bucket
+                        )}
                         onInput={(event) => {
                           markDirty()
+                          clearFieldError("bucket")
                           setBucket(event.currentTarget.value)
                         }}
                       />
                     </StorageField>
 
-                    <StorageField label="Endpoint">
+                    <StorageField
+                      label="Endpoint"
+                      inputId={storageFieldIds.endpoint}
+                    >
                       <Input
+                        id={storageFieldIds.endpoint}
                         type="url"
                         autocomplete="off"
                         autocapitalize="off"
@@ -701,8 +945,12 @@ const StorageTabContent: Component = () => {
                       />
                     </StorageField>
 
-                    <StorageField label="Region">
+                    <StorageField
+                      label="Region"
+                      inputId={storageFieldIds.region}
+                    >
                       <Input
+                        id={storageFieldIds.region}
                         type="text"
                         autocomplete="off"
                         autocapitalize="off"
@@ -746,7 +994,7 @@ const StorageTabContent: Component = () => {
                         variant="outline"
                         size="sm"
                         onClick={handleTest}
-                        disabled={isBusy() || !canTest()}
+                        disabled={isBusy()}
                       >
                         <Show
                           when={!testMutation.isPending}
@@ -769,11 +1017,7 @@ const StorageTabContent: Component = () => {
                           Cancel Edit
                         </Show>
                       </Button>
-                      <Button
-                        type="submit"
-                        size="sm"
-                        disabled={isBusy() || !draftCanSave()}
-                      >
+                      <Button type="submit" size="sm" disabled={isBusy()}>
                         <Show
                           when={!saveMutation.isPending}
                           fallback={<Loader2 class="h-4 w-4 animate-spin" />}

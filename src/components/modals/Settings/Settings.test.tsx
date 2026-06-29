@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SettingsSurfaceContent } from "./Settings"
@@ -42,6 +42,7 @@ vi.mock("lucide-solid", () => {
     Settings: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
+    Terminal: Icon,
     UserCheck: Icon,
     UserCircle: Icon,
     Users: Icon,
@@ -230,6 +231,31 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Storage settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  it("exposes desktop settings navigation as a keyboardable tablist", () => {
+    render(() => <SettingsSurfaceContent />)
+
+    const tablist = screen.getByRole("tablist", {
+      name: "Settings sections",
+    })
+    const accountTab = screen.getByRole("tab", { name: "Account" })
+    const preferencesTab = screen.getByRole("tab", { name: "Personalize" })
+
+    expect(accountTab).toHaveAttribute("aria-selected", "true")
+    expect(accountTab).toHaveAttribute(
+      "aria-controls",
+      "settings-surface-panel"
+    )
+    expect(screen.getByRole("tabpanel")).toHaveAttribute(
+      "aria-labelledby",
+      "settings-tab-general"
+    )
+
+    fireEvent.keyDown(tablist, { key: "ArrowDown" })
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
+    expect(preferencesTab).toHaveAttribute("tabindex", "-1")
   })
 
   it("guards nested scroll regions rendered by the active settings tab", () => {

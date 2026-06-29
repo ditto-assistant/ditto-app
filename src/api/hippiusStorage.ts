@@ -6,6 +6,21 @@ import { Result } from "@/types/common"
 export const HIPPIUS_STORAGE_DEFAULT_ENDPOINT = "https://s3.hippius.com"
 export const HIPPIUS_STORAGE_DEFAULT_REGION = "decentralized"
 
+const HttpURLStringSchema = z
+  .string()
+  .url()
+  .refine(
+    (value) => {
+      try {
+        const protocol = new URL(value).protocol
+        return protocol === "https:" || protocol === "http:"
+      } catch {
+        return false
+      }
+    },
+    { message: "Expected HTTP or HTTPS URL" }
+  )
+
 export const HippiusStorageBucketSchema = z.object({
   id: z.string(),
   name: z.string().optional(),
@@ -53,11 +68,8 @@ export const HippiusStorageTestResponseSchema = z.object({
   ok: z.boolean(),
 })
 
-export const HippiusStorageObjectSchema = z.object({
-  kind: z.enum(["folder", "file"]),
+const HippiusStorageObjectBaseSchema = z.object({
   name: z.string(),
-  key: z.string().optional().default(""),
-  prefix: z.string().optional().default(""),
   size: z.number().optional().default(0),
   etag: z.string().optional().default(""),
   lastModified: z.coerce.date().optional(),
@@ -66,6 +78,23 @@ export const HippiusStorageObjectSchema = z.object({
   totalLines: z.number().optional().default(0),
   artifact: AgentArtifactSchema.optional().nullable(),
 })
+
+const HippiusStorageFolderObjectSchema = HippiusStorageObjectBaseSchema.extend({
+  kind: z.literal("folder"),
+  key: z.string().optional().default(""),
+  prefix: z.string(),
+})
+
+const HippiusStorageFileObjectSchema = HippiusStorageObjectBaseSchema.extend({
+  kind: z.literal("file"),
+  key: z.string(),
+  prefix: z.string().optional().default(""),
+})
+
+export const HippiusStorageObjectSchema = z.discriminatedUnion("kind", [
+  HippiusStorageFolderObjectSchema,
+  HippiusStorageFileObjectSchema,
+])
 
 export const HippiusStorageObjectListSchema = z.object({
   bucketID: z.string().optional().default(""),
@@ -82,7 +111,7 @@ export const HippiusStorageTestInputSchema = z.object({
 })
 
 export const HippiusStorageObjectURLSchema = z.object({
-  downloadURL: z.string(),
+  downloadURL: HttpURLStringSchema,
   expiration: z.coerce.date(),
 })
 
@@ -99,7 +128,7 @@ export const HippiusStorageObjectReadSchema = z.object({
   truncated: z.boolean(),
   maxDisplayLineBytes: z.number().optional().default(0),
   content: z.string().optional().default(""),
-  downloadURL: z.string().optional().default(""),
+  downloadURL: HttpURLStringSchema.optional().default(""),
   hint: z.string().optional().default(""),
 })
 
@@ -109,8 +138,13 @@ export type HippiusStorageSettingsInput = z.infer<
   typeof HippiusStorageSettingsInputSchema
 >
 export type HippiusStorageTestInput =
-  | HippiusStorageSettingsInput
-  | z.infer<typeof HippiusStorageTestInputSchema>
+  | {
+      kind: "draft"
+      settings: HippiusStorageSettingsInput
+    }
+  | ({
+      kind: "stored"
+    } & z.infer<typeof HippiusStorageTestInputSchema>)
 export type HippiusStorageTestResponse = z.infer<
   typeof HippiusStorageTestResponseSchema
 >
@@ -145,7 +179,7 @@ export interface DeleteHippiusStorageObjectOptions {
 }
 
 export interface AdoptHippiusStorageObjectOptions {
-  bucketID?: string
+  bucketID: string
   key: string
 }
 
@@ -216,6 +250,15 @@ function normalizeHippiusStorageBody(input: HippiusStorageSettingsInput) {
   return body
 }
 
+function normalizeHippiusStorageStoredTestBody(
+  input: z.infer<typeof HippiusStorageTestInputSchema>
+) {
+  const body: Record<string, unknown> = {}
+  if (input.id) body.id = input.id
+  if (input.bucketID) body.bucketID = input.bucketID
+  return body
+}
+
 export function getHippiusStorage(): Promise<Result<HippiusStorageStatus>> {
   return fetchDittoAPI(hippiusStorageUrl, HippiusStorageStatusSchema)
 }
@@ -230,12 +273,11 @@ export function putHippiusStorage(
 }
 
 export function patchHippiusStorage(
-  input: boolean | PatchHippiusStorageInput
+  input: PatchHippiusStorageInput
 ): Promise<Result<HippiusStorageStatus>> {
-  const body = typeof input === "boolean" ? { enabled: input } : input
   return fetchDittoAPI(hippiusStorageUrl, HippiusStorageStatusSchema, {
     method: "PATCH",
-    body,
+    body: input,
   })
 }
 
@@ -263,9 +305,9 @@ export function testHippiusStorage(
     {
       method: "POST",
       body: input
-        ? "accessKeyID" in input
-          ? normalizeHippiusStorageBody(input)
-          : input
+        ? input.kind === "draft"
+          ? normalizeHippiusStorageBody(input.settings)
+          : normalizeHippiusStorageStoredTestBody(input)
         : undefined,
     }
   )
@@ -300,8 +342,10 @@ export function deleteHippiusStorageObject(
 export function adoptHippiusStorageObject(
   options: AdoptHippiusStorageObjectOptions
 ): Promise<Result<AgentArtifact>> {
-  const body: Record<string, unknown> = { key: options.key }
-  if (options.bucketID) body.bucketID = options.bucketID
+  const body: Record<string, unknown> = {
+    key: options.key,
+    bucketID: options.bucketID,
+  }
   return fetchDittoAPI(hippiusStorageObjectAdoptUrl, AgentArtifactSchema, {
     method: "POST",
     body,
