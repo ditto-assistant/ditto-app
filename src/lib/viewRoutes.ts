@@ -78,6 +78,13 @@ export function parsePathToView(pathname: string): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
+    case "automations":
+      return {
+        surface: "automations",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
     default:
       // "" (root) and any unrecognized path resolve to the home surface.
       return {
@@ -109,6 +116,8 @@ export function buildViewPath(args: {
       return `/memories/${args.memoriesTab}`
     case "agent-tasks":
       return "/agents"
+    case "automations":
+      return "/automations"
     case "new-chat":
     default:
       return "/"
