@@ -89,6 +89,7 @@ import type {
   ShareVisibility,
 } from "@/api/artifactShares"
 import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
+import ArtifactMobileActionsMenu from "@/components/artifacts/ArtifactMobileActionsMenu"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -155,10 +156,10 @@ import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
 import { setArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
-  downloadBlob,
   filenameWithExtension,
   markdownToPdfBlob,
 } from "@/lib/artifactDownloads"
+import { saveBlob } from "@/lib/saveFile"
 import { downloadProjectAsZip } from "@/lib/projectZip"
 import {
   artifactActionCapabilities,
@@ -3315,8 +3316,6 @@ export const ArtifactsWorkspace: Component<{
   const isSidebarContext = () => props.context === "sidebar"
   const usesSinglePaneFlow = () =>
     isSidebarContext() || isReaderMode() || !isWideViewport()
-  const usesMobilePublishedCopyAction = () =>
-    !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
 
   createEffect(() => {
@@ -4201,11 +4200,13 @@ export const ArtifactsWorkspace: Component<{
     messages: { success?: string; failure?: string } = {}
   ) => {
     if (!value) return
-    try {
-      await navigator.clipboard.writeText(value)
+    // copyTextToClipboard is the durable cross-platform path: the raw
+    // navigator.clipboard API is frequently missing/permission-gated inside the
+    // native iOS/Android WebView, so this falls back to the Capacitor plugin
+    // and a legacy execCommand path.
+    if (await copyTextToClipboard(value)) {
       toast.success(messages.success ?? `${label} copied`)
-    } catch (error) {
-      console.error("Failed to copy artifact value:", error)
+    } else {
       toast.error(messages.failure ?? `Failed to copy ${label.toLowerCase()}`)
     }
   }
@@ -4213,11 +4214,19 @@ export const ArtifactsWorkspace: Component<{
   const artifactDownloadName = (artifact: AgentArtifact) =>
     artifact.originalFilename || artifact.path || artifact.title || "artifact"
 
-  const handleDownloadMarkdown = (artifact: AgentArtifact) => {
-    downloadBlob(
+  const handleDownloadMarkdown = async (artifact: AgentArtifact) => {
+    const result = await saveBlob(
       new Blob([draftContent()], { type: "text/markdown;charset=utf-8" }),
       filenameWithExtension(artifactDownloadName(artifact), "md")
     )
+    if (!result.ok) {
+      toast.error(
+        result.reason === "unavailable"
+          ? "Update the app to download files"
+          : "Failed to download Markdown"
+      )
+      return
+    }
     track("artifacts", {
       action: "download_markdown",
       type: artifact.artifactType,
@@ -4231,10 +4240,18 @@ export const ArtifactsWorkspace: Component<{
         artifact.title || artifact.path,
         { resolveImageURL: loadArtifactImageURL }
       )
-      downloadBlob(
+      const result = await saveBlob(
         blob,
         filenameWithExtension(artifactDownloadName(artifact), "pdf")
       )
+      if (!result.ok) {
+        toast.error(
+          result.reason === "unavailable"
+            ? "Update the app to download files"
+            : "Failed to download PDF"
+        )
+        return
+      }
       track("artifacts", {
         action: "download_pdf",
         type: artifact.artifactType,
@@ -6137,7 +6154,6 @@ ${instruction}`
                                     }
                                     publicUrl={selectedPublicUrl()}
                                     shareId={selectedShare()?.shareId ?? ""}
-                                    copyOnTrigger={usesMobilePublishedCopyAction()}
                                     class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
                                     onPublish={(visibility) =>
                                       publishArtifactAs(artifact, visibility)
@@ -6514,7 +6530,7 @@ ${instruction}`
                                   type="button"
                                   class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
                                   onClick={() => {
-                                    handleDownloadMarkdown(artifact)
+                                    void handleDownloadMarkdown(artifact)
                                     setDownloadMenuArtifactId(null)
                                   }}
                                 >
@@ -6584,6 +6600,9 @@ ${instruction}`
                             when={target()}
                             fallback={
                               <>
+                                {/* Desktop: dedicated share button + copy link.
+                                    Mobile folds these into the consolidated
+                                    "⋯" menu below. */}
                                 <ShareVisibilityControl
                                   canPublish={canPublishArtifact(artifact)}
                                   busy={shareIsBusy()}
@@ -6591,9 +6610,8 @@ ${instruction}`
                                   visibility={selectedShare()?.visibility ?? ""}
                                   publicUrl={selectedPublicUrl()}
                                   shareId={selectedShare()?.shareId ?? ""}
-                                  copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
-                                    "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
+                                    "hidden h-8 min-w-0 shrink-0 px-1.5 text-xs md:inline-flex md:h-7 md:px-2",
                                     !canPublishArtifact(artifact) &&
                                       "opacity-45"
                                   )}
@@ -6622,6 +6640,49 @@ ${instruction}`
                                     </Button>
                                   )}
                                 </Show>
+                                <ArtifactMobileActionsMenu
+                                  class="md:hidden"
+                                  canPublish={canPublishArtifact(artifact)}
+                                  busy={shareIsBusy()}
+                                  published={!!selectedShare()?.published}
+                                  visibility={selectedShare()?.visibility ?? ""}
+                                  publicUrl={selectedPublicUrl()}
+                                  shareId={selectedShare()?.shareId ?? ""}
+                                  onPublish={(visibility) =>
+                                    publishArtifactAs(artifact, visibility)
+                                  }
+                                  onUnpublish={() =>
+                                    unpublishArtifact(artifact)
+                                  }
+                                  onCopyLink={(url) =>
+                                    void handleCopy(url, "Public link")
+                                  }
+                                  canCopyMarkdown={canCopyArtifactValue(
+                                    artifact,
+                                    draftContent()
+                                  )}
+                                  onCopyMarkdown={() =>
+                                    void handleCopy(draftContent(), "Markdown")
+                                  }
+                                  canDownload={canDownloadMarkdownArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
+                                  downloadDisabled={
+                                    readQuery.isLoading || selectedIsTruncated()
+                                  }
+                                  onDownloadMarkdown={() =>
+                                    void handleDownloadMarkdown(artifact)
+                                  }
+                                  onDownloadPdf={() =>
+                                    void handleDownloadPdf(artifact)
+                                  }
+                                  canDelete={canDeleteArtifactFile(artifact)}
+                                  deleteDisabled={deleteArtifact.isPending}
+                                  onDelete={() =>
+                                    setDeleteDialogArtifact(artifact)
+                                  }
+                                />
                               </>
                             }
                           >
@@ -6760,67 +6821,9 @@ ${instruction}`
                           </Show>
                         )
                       })()}
-                      <Show
-                        when={canDownloadMarkdownArtifact(
-                          artifact,
-                          draftContent()
-                        )}
-                      >
-                        <div class="relative md:hidden">
-                          <Tooltip>
-                            <TooltipTrigger asChild>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                class="h-8 min-w-0 shrink-0 px-1.5 text-xs"
-                                disabled={
-                                  readQuery.isLoading || selectedIsTruncated()
-                                }
-                                aria-label="Download file"
-                                aria-expanded={
-                                  downloadMenuArtifactId() === artifact.id
-                                }
-                                onClick={() => {
-                                  setDownloadMenuArtifactId((current) =>
-                                    current === artifact.id ? null : artifact.id
-                                  )
-                                }}
-                              >
-                                <Download class="h-4 w-4 text-primary" />
-                              </Button>
-                            </TooltipTrigger>
-                            <TooltipContent side="bottom">
-                              Download file
-                            </TooltipContent>
-                          </Tooltip>
-                          <Show when={downloadMenuArtifactId() === artifact.id}>
-                            <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  handleDownloadMarkdown(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
-                              >
-                                <FileText class="h-4 w-4 text-muted-foreground" />
-                                <span>Markdown</span>
-                              </button>
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  void handleDownloadPdf(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
-                              >
-                                <File class="h-4 w-4 text-muted-foreground" />
-                                <span>PDF</span>
-                              </button>
-                            </div>
-                          </Show>
-                        </div>
-                      </Show>
+                      {/* Mobile downloads now live in the consolidated
+                          ArtifactMobileActionsMenu rendered with the share
+                          control above. */}
                       {handlePromptPopover(artifact)}
                       <Show
                         when={
@@ -6876,59 +6879,6 @@ ${instruction}`
                             <X class="h-4 w-4" />
                           </ArtifactHeaderAction>
                         </Show>
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            as={Button}
-                            size="sm"
-                            variant="ghost"
-                            class="h-8 min-w-0 shrink-0 px-1.5 text-xs md:hidden"
-                            aria-label="More file actions"
-                          >
-                            <MoreHorizontal class="h-4 w-4 text-primary" />
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent class="w-44" align="end">
-                            <Show
-                              when={canCopyArtifactValue(
-                                artifact,
-                                draftContent()
-                              )}
-                            >
-                              <DropdownMenuItem
-                                disabled={
-                                  readQuery.isLoading && !draftContent()
-                                }
-                                onSelect={() =>
-                                  handleCopy(draftContent(), "Markdown")
-                                }
-                              >
-                                <Copy class="h-4 w-4" />
-                                Copy markdown
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={selectedShare()?.published}>
-                              <DropdownMenuItem
-                                onSelect={() =>
-                                  void unpublishArtifact(artifact)
-                                }
-                              >
-                                <Globe class="h-4 w-4 text-emerald-500" />
-                                Unpublish
-                              </DropdownMenuItem>
-                            </Show>
-                            <Show when={canDeleteArtifactFile(artifact)}>
-                              <DropdownMenuItem
-                                variant="destructive"
-                                disabled={deleteArtifact.isPending}
-                                onSelect={() =>
-                                  setDeleteDialogArtifact(artifact)
-                                }
-                              >
-                                <Trash2 class="h-4 w-4" />
-                                Delete
-                              </DropdownMenuItem>
-                            </Show>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
                       </Show>
                       <Show when={props.onOpenWorkspace && isReaderMode()}>
                         <ArtifactHeaderAction

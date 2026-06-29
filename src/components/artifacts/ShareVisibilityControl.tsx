@@ -1,4 +1,12 @@
-import { Globe, Link2, Loader2, UserPlus, Users } from "lucide-solid"
+import {
+  Check,
+  Globe,
+  Link2,
+  Loader2,
+  Lock,
+  UserPlus,
+  Users,
+} from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type {
   AgentArtifactShareState,
@@ -36,11 +44,6 @@ export interface ShareVisibilityControlProps {
   visibility: string
   publicUrl: string
   shareId: string
-  /**
-   * Mobile behavior: when published, tapping the trigger copies the public
-   * link instead of opening the visibility menu (matches the old toggle).
-   */
-  copyOnTrigger?: boolean
   class?: string
   onPublish: (
     visibility: ShareVisibility
@@ -55,6 +58,10 @@ const modeLabel = (props: ShareVisibilityControlProps) => {
   if (props.visibility === "shared") return "Specific"
   return "Public"
 }
+
+/** A published share with empty/"public" visibility is public. */
+const isPublicMode = (props: ShareVisibilityControlProps) =>
+  props.published && (props.visibility === "" || props.visibility === "public")
 
 function ModeIcon(props: ShareVisibilityControlProps) {
   const iconClass = () =>
@@ -71,7 +78,7 @@ function ModeIcon(props: ShareVisibilityControlProps) {
   )
 }
 
-function ShareAccessDialog(props: {
+export function ShareAccessDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
   shareId: string
@@ -235,61 +242,62 @@ export function ShareVisibilityControl(props: ShareVisibilityControlProps) {
 
   return (
     <>
-      <Show
-        when={!(props.copyOnTrigger && props.published && props.publicUrl)}
-        fallback={
-          <Button
-            size="sm"
-            variant="outline"
-            class={triggerClass()}
-            disabled={!props.canPublish || props.busy}
-            onClick={() => props.onCopyLink(props.publicUrl)}
-            aria-label="Copy public link"
-          >
-            {triggerContent()}
-          </Button>
-        }
-      >
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            as={Button}
-            size="sm"
-            variant={props.published ? "outline" : "ghost"}
-            class={triggerClass()}
-            disabled={!props.canPublish || props.busy}
-            aria-label={
-              props.published
-                ? `Sharing: ${modeLabel(props)}. Change visibility`
-                : "Publish"
-            }
-          >
-            {triggerContent()}
-          </DropdownMenuTrigger>
-          <DropdownMenuContent>
-            <DropdownMenuItem onSelect={() => void publishAs("public")}>
-              <Globe class="h-4 w-4" />
-              Public
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void publishAs("friends")}>
-              <Users class="h-4 w-4" />
-              All friends
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => void publishAs("shared")}>
-              <UserPlus class="h-4 w-4" />
-              Specific friends…
-            </DropdownMenuItem>
-            <Show when={props.published}>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                variant="destructive"
-                onSelect={() => void props.onUnpublish()}
-              >
-                Unpublish
-              </DropdownMenuItem>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          as={Button}
+          size="sm"
+          variant={props.published ? "outline" : "ghost"}
+          class={triggerClass()}
+          disabled={!props.canPublish || props.busy}
+          aria-label={
+            props.published
+              ? `Sharing: ${modeLabel(props)}. Change visibility`
+              : "Publish"
+          }
+        >
+          {triggerContent()}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <DropdownMenuItem onSelect={() => void publishAs("public")}>
+            <Globe class="h-4 w-4" />
+            Public
+            <Show when={isPublicMode(props)}>
+              <Check class="ml-auto h-4 w-4" />
             </Show>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </Show>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void publishAs("friends")}>
+            <Users class="h-4 w-4" />
+            All friends
+            <Show when={props.published && props.visibility === "friends"}>
+              <Check class="ml-auto h-4 w-4" />
+            </Show>
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => void publishAs("shared")}>
+            <UserPlus class="h-4 w-4" />
+            Specific friends…
+            <Show when={props.published && props.visibility === "shared"}>
+              <Check class="ml-auto h-4 w-4" />
+            </Show>
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          {/* Private (unpublish) is always available so users can take a share
+              back offline directly from the menu. Tinted amber to set it apart
+              from the publish options; selecting it when already private is a
+              no-op. */}
+          <DropdownMenuItem
+            class="text-amber-600 focus:text-amber-600 dark:text-amber-500 dark:focus:text-amber-500"
+            onSelect={() => {
+              if (props.published) void props.onUnpublish()
+            }}
+          >
+            <Lock class="h-4 w-4" />
+            Private
+            <Show when={!props.published}>
+              <Check class="ml-auto h-4 w-4" />
+            </Show>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ShareAccessDialog
         open={accessDialogOpen()}
         onOpenChange={setAccessDialogOpen}
