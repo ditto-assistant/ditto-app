@@ -132,6 +132,7 @@ const BucketConnectionRow: Component<{
   onSelect: () => void
   onTest: () => void
   onToggle: (enabled: boolean) => void
+  onDefaultToggle: (defaultSelected: boolean) => void
   onEdit: () => void
   onRemove: () => void
 }> = (props) => {
@@ -183,6 +184,18 @@ const BucketConnectionRow: Component<{
           disabled={cardControlsDisabled()}
           aria-label={`Enable ${props.bucket.bucket}`}
         />
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
+        <div class="flex items-center gap-2">
+          <Switch
+            checked={props.defaultSelected}
+            onChange={props.onDefaultToggle}
+            disabled={cardControlsDisabled()}
+            aria-label={`Default for new files for ${props.bucket.bucket}`}
+          />
+          <span>Default for new files</span>
+        </div>
       </div>
 
       <div class="mt-3 flex flex-wrap gap-2">
@@ -555,10 +568,12 @@ const StorageTabContent: Component = () => {
       variant: "destructive",
       onConfirm: async () => {
         try {
-          const nextStatus = await deleteMutation.mutateAsync(undefined)
+          await deleteMutation.mutateAsync(undefined)
           setIsAdding(false)
           setEditingBucketID("")
           setIsDirty(false)
+          const result = await statusQuery.refetch()
+          const nextStatus = result.data ?? null
           applyStatusToDraft(nextStatus)
           toast.success("Hippius buckets removed")
         } catch (error) {
@@ -598,6 +613,25 @@ const StorageTabContent: Component = () => {
     }
   }
 
+  const handleDefaultBucket = async (bucketID: string, checked: boolean) => {
+    try {
+      const nextStatus = await toggleMutation.mutateAsync({
+        id: bucketID,
+        default: checked,
+      })
+      applyStatusToDraft(nextStatus)
+      toast.success(
+        checked
+          ? "Hippius bucket set as default"
+          : "New files will use Ditto-managed storage"
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to update storage"
+      )
+    }
+  }
+
   const handleRemoveBucket = (bucket: HippiusStorageBucket) => {
     showConfirmationDialog({
       title: "Remove Hippius bucket?",
@@ -608,12 +642,14 @@ const StorageTabContent: Component = () => {
       variant: "destructive",
       onConfirm: async () => {
         try {
-          const nextStatus = await deleteMutation.mutateAsync(bucket.id)
+          await deleteMutation.mutateAsync(bucket.id)
           setIsAdding(false)
           if (editingBucketID() === bucket.id) {
             setEditingBucketID("")
             setIsDirty(false)
           }
+          const result = await statusQuery.refetch()
+          const nextStatus = result.data ?? null
           applyStatusToDraft(nextStatus)
           toast.success("Hippius bucket removed")
         } catch (error) {
@@ -718,7 +754,7 @@ const StorageTabContent: Component = () => {
                     <ShieldCheck class="h-4 w-4 text-primary" />
                     Current buckets
                   </div>
-                  <Show when={storageBuckets().length > 1}>
+                  <Show when={storageBuckets().length > 0}>
                     <Button
                       type="button"
                       variant="ghost"
@@ -758,6 +794,9 @@ const StorageTabContent: Component = () => {
                           onTest={() => handleTestBucket(item.id)}
                           onToggle={(checked) =>
                             handleToggleBucket(item.id, checked)
+                          }
+                          onDefaultToggle={(checked) =>
+                            handleDefaultBucket(item.id, checked)
                           }
                           onEdit={() => handleEditBucket(item)}
                           onRemove={() => handleRemoveBucket(item)}

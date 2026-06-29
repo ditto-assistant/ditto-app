@@ -2876,6 +2876,17 @@ export const canBeginHippiusPublish = (options: {
   hasNativeArtifact: boolean
 }) => !options.loading || options.hasNativeArtifact
 
+export type LoadableQueryData<T> = {
+  isLoading: boolean
+  isPending: boolean
+  data?: T
+}
+
+export const loadedQueryDataOrNull = <T,>(
+  query: LoadableQueryData<T>
+): T | null =>
+  query.isLoading || query.isPending ? null : (query.data ?? null)
+
 const normalizeHippiusFolderPrefix = (prefix: string) => {
   const trimmed = prefix.trim().replace(/^\/+/, "").replace(/\/+$/, "")
   return trimmed ? `${trimmed}/` : ""
@@ -3229,11 +3240,9 @@ const HippiusBucketFolderChildren: Component<
   )
   const [showChildLoading, setShowChildLoading] = createSignal(false)
   const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
-    if (childObjectsQuery.data) {
-      return organizeHippiusBucketItemsByPrefix(
-        childObjectsQuery.data.items,
-        props.prefix
-      )
+    const list = loadedQueryDataOrNull(childObjectsQuery)
+    if (list) {
+      return organizeHippiusBucketItemsByPrefix(list.items, props.prefix)
     }
     if (childObjectsQuery.isLoading || childObjectsQuery.isPending) {
       return previous ?? null
@@ -3518,7 +3527,7 @@ const HippiusBucketArtifactViewer: Component<{
       ? getArtifactOpenURL(props.artifact, props.read?.attachment)
       : ""
   const share = () => {
-    const state = shareQuery.data
+    const state = loadedQueryDataOrNull(shareQuery)
     if (!state || state.artifactId !== actionArtifact()?.id) return null
     return state
   }
@@ -4004,7 +4013,9 @@ const HippiusBucketWorkspace: Component<{
     () => props.bucket.id,
     bucketBrowserEnabled
   )
-  const bucketObjectList = createMemo(() => bucketObjectsQuery.data ?? null)
+  const bucketObjectList = createMemo(() =>
+    loadedQueryDataOrNull(bucketObjectsQuery)
+  )
   const bucketObjectItems = createMemo<HippiusStorageObject[] | null>(
     (previous) => {
       const list = bucketObjectList()
@@ -4097,7 +4108,7 @@ const HippiusBucketWorkspace: Component<{
     return selectedListingArtifact()
   })
   const selectedRead = createMemo(() => {
-    const read = adoptedReadQuery.data
+    const read = loadedQueryDataOrNull(adoptedReadQuery)
     if (read && read.artifact.id === selectedNativeArtifact()?.id) return read
     return null
   })
@@ -4591,7 +4602,8 @@ const HippiusBucketWorkspace: Component<{
               />
               <Show when={bucketObjectList()?.isTruncated}>
                 <div class="border-t border-border px-2 py-3 text-xs text-muted-foreground">
-                  Showing the first 500 items in this folder.
+                  Showing the first {bucketObjectItems()?.length ?? 0} items in
+                  this folder.
                 </div>
               </Show>
             </Match>
@@ -4901,9 +4913,10 @@ export const ArtifactsWorkspace: Component<{
     enabled: () => filter() === "projects" && !isHippiusWorkspace(),
   })
   const projectGroups = createMemo<ProjectGroup[]>(() => {
-    if (projectsQuery.isPending) return []
+    const projects = loadedQueryDataOrNull(projectsQuery)
+    if (!projects) return []
     const namespaceByAgent = isAllConversationsList()
-    return (projectsQuery.data ?? []).map((project) => {
+    return projects.map((project) => {
       const groupAgentId = namespaceByAgent
         ? normalizeArtifactAgentId(project.agentId)
         : undefined
@@ -4978,10 +4991,11 @@ export const ArtifactsWorkspace: Component<{
     }
     return null
   }
-  const loadedArtifacts = createMemo(() =>
-    artifactsQuery.isPending
-      ? []
-      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+  const loadedArtifacts = createMemo(
+    () =>
+      loadedQueryDataOrNull(artifactsQuery)?.pages.flatMap(
+        (page) => page.items
+      ) ?? []
   )
   const selectedArtifactFromList = createMemo(() => {
     const artifacts = loadedArtifacts()
@@ -5013,8 +5027,7 @@ export const ArtifactsWorkspace: Component<{
     { allAgentIds: allArtifactAgentIds }
   )
   const selectedRead = () => {
-    if (readQuery.isPending) return null
-    const read = readQuery.data
+    const read = loadedQueryDataOrNull(readQuery)
     if (read?.artifact.id !== selectedArtifactId()) return null
     return read
   }
@@ -7209,13 +7222,13 @@ ${instruction}`
   }
 
   const currentHandle = createMemo<string>((previous) => {
-    const user = userQuery.isLoading ? undefined : userQuery.data
+    const user =
+      userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
     if (!user) return previous ?? ""
     return user.handle.trim()
   })
   const selectedShare = () => {
-    if (shareQuery.isLoading || shareQuery.isPending) return null
-    const share = shareQuery.data
+    const share = loadedQueryDataOrNull(shareQuery)
     const artifactId = selectedArtifactId()
     if (!share || !artifactId || share.artifactId !== artifactId) return null
     return share

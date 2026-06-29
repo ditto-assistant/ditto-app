@@ -15,6 +15,7 @@ import {
   editableElementToMarkdown,
   groupArtifactsByProject,
   hippiusBucketViewerRead,
+  loadedQueryDataOrNull,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
@@ -84,6 +85,23 @@ const hippiusObject = (
   ...overrides,
 })
 
+const hippiusFolder = (
+  prefix: string,
+  overrides: Partial<HippiusStorageObject> = {}
+): HippiusStorageObject => ({
+  kind: "folder",
+  name: prefix.replace(/\/+$/, "").split("/").filter(Boolean).at(-1) || prefix,
+  key: "",
+  prefix,
+  size: 0,
+  etag: "",
+  contentType: "",
+  contentBytes: 0,
+  totalLines: 0,
+  artifact: null,
+  ...overrides,
+})
+
 const hippiusRead = (
   overrides: Partial<HippiusStorageObjectRead> = {}
 ): HippiusStorageObjectRead => ({
@@ -125,6 +143,30 @@ describe("hippiusBucketViewerRead", () => {
 })
 
 describe("loose Hippius bucket file actions", () => {
+  it("does not read query data while a Hippius bucket query is loading", () => {
+    const loadingQuery = {
+      isLoading: true,
+      isPending: false,
+      get data(): string {
+        throw new Error("data read should suspend")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(loadingQuery)).toBeNull()
+  })
+
+  it("does not read query data while a Hippius bucket query is pending", () => {
+    const pendingQuery = {
+      isLoading: false,
+      isPending: true,
+      get data(): string {
+        throw new Error("data read should suspend")
+      },
+    }
+
+    expect(loadedQueryDataOrNull(pendingQuery)).toBeNull()
+  })
+
   it("keeps Open hidden for loose bucket objects", () => {
     expect(
       shouldShowHippiusObjectOpenAction(hippiusObject("docs/readme.md"))
@@ -540,6 +582,26 @@ describe("organizeHippiusBucketItemsByPrefix", () => {
       { kind: "folder", name: "2026", path: "reports/2026/" },
       { kind: "folder", name: "archive", path: "reports/archive/" },
       { kind: "file", name: "readme.md", path: "reports/readme.md" },
+    ])
+  })
+
+  it("keeps loose root files when backend also returns native folder rows", () => {
+    const organized = organizeHippiusBucketItemsByPrefix([
+      hippiusFolder("reports/"),
+      hippiusFolder("photos/"),
+      hippiusObject("loose-note.md"),
+    ])
+
+    expect(
+      organized.map((item) => ({
+        kind: item.kind,
+        name: item.name,
+        path: item.kind === "folder" ? item.prefix : item.key,
+      }))
+    ).toEqual([
+      { kind: "folder", name: "photos", path: "photos/" },
+      { kind: "folder", name: "reports", path: "reports/" },
+      { kind: "file", name: "loose-note.md", path: "loose-note.md" },
     ])
   })
 })

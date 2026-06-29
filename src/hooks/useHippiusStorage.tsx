@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import {
   adoptHippiusStorageObject,
   type AdoptHippiusStorageObjectOptions,
@@ -6,9 +6,7 @@ import {
   deleteHippiusStorageObject,
   type DeleteHippiusStorageObjectOptions,
   type HippiusStorageBucket,
-  HippiusStorageObjectListSchema,
   type HippiusStorageObjectRead,
-  hippiusStorageObjectsUrl,
   type HippiusStorageObjectURL,
   type HippiusStorageSettingsInput,
   HippiusStorageStatus,
@@ -16,7 +14,7 @@ import {
   type HippiusStorageTestInput,
   type HippiusStorageTestResponse,
   hippiusStorageUrl,
-  listHippiusStorageObjects,
+  listAllHippiusStorageObjects,
   patchHippiusStorage,
   type PatchHippiusStorageInput,
   presignHippiusStorageObject,
@@ -99,15 +97,28 @@ export function useToggleHippiusStorage() {
 }
 
 export function useDeleteHippiusStorage() {
-  const storeStatus = useStoreHippiusStorageStatus()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
 
-  return useMutation<HippiusStorageStatus, Error, string | undefined>(() => ({
+  return useMutation<void, Error, string | undefined>(() => ({
     mutationFn: async (bucketID) => {
       const result = await deleteHippiusStorage(bucketID)
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: storeStatus,
+    onSuccess: () => {
+      const userId = user()?.uid
+      if (userId) {
+        queryClient.invalidateQueries({
+          queryKey: hippiusStorageQueryKey(userId),
+        })
+        queryClient.invalidateQueries({ queryKey: ["user", userId] })
+      }
+      queryClient.invalidateQueries({
+        queryKey: [HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY],
+      })
+      queryClient.invalidateQueries({ queryKey: ["keyStorage"] })
+    },
   }))
 }
 
@@ -159,17 +170,30 @@ export function useHippiusStorageObjects(
   bucketID: Accessor<string>,
   enabled: Accessor<boolean>
 ) {
-  return useDittoQuery({
-    queryKey: () => hippiusStorageObjectsBaseQueryKey(bucketID(), prefix()),
-    url: (userId) =>
-      hippiusStorageObjectsUrl({
-        bucketID: bucketID(),
-        prefix: prefix(),
-        limit: 500,
-      })(userId),
-    schema: HippiusStorageObjectListSchema,
-    staleTime: 15 * 1000,
-    enabled,
+  const { user: authUser } = useAuth()
+
+  return useQuery(() => {
+    const userId = authUser()?.uid
+    const currentBucketID = bucketID()
+    const currentPrefix = prefix()
+    return {
+      queryKey: hippiusStorageObjectsQueryKey(
+        userId,
+        currentBucketID,
+        currentPrefix
+      ),
+      queryFn: async () => {
+        const result = await listAllHippiusStorageObjects({
+          bucketID: currentBucketID,
+          prefix: currentPrefix,
+          limit: 500,
+        })
+        if (result.err) throw result.err
+        return result.ok
+      },
+      staleTime: 15 * 1000,
+      enabled: !!userId && enabled(),
+    }
   })
 }
 
@@ -200,7 +224,7 @@ export function useWarmHippiusStorageObjectMetadata(
       void queryClient.prefetchQuery({
         queryKey: hippiusStorageObjectsQueryKey(userId, bucket.id, ""),
         queryFn: async () => {
-          const result = await listHippiusStorageObjects({
+          const result = await listAllHippiusStorageObjects({
             bucketID: bucket.id,
             limit: 500,
           })

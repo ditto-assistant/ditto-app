@@ -155,8 +155,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
-  const userAvatarSource = createMemo(
-    () => userQuery.data?.avatarURL || authUser()?.photoURL
+  const userAvatarSource = createMemo(() =>
+    userQuery.isLoading || userQuery.isPending
+      ? authUser()?.photoURL
+      : userQuery.data?.avatarURL || authUser()?.photoURL
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0

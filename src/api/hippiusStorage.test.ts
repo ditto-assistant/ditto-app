@@ -8,6 +8,7 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 
 import {
   adoptHippiusStorageObject,
+  deleteHippiusStorage,
   getHippiusStorage,
   HIPPIUS_STORAGE_DEFAULT_ENDPOINT,
   HIPPIUS_STORAGE_DEFAULT_REGION,
@@ -21,6 +22,7 @@ import {
   hippiusStorageObjectsUrl,
   hippiusStorageTestUrl,
   hippiusStorageUrl,
+  listAllHippiusStorageObjects,
   listHippiusStorageObjects,
   patchHippiusStorage,
   presignHippiusStorageObject,
@@ -259,6 +261,18 @@ describe("Hippius storage API", () => {
     )
   })
 
+  it("deletes a stored bucket with the no-content schema", async () => {
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: undefined })
+
+    await deleteHippiusStorage("bucket-1")
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledTimes(1)
+    const [url, schema, options] = mockFetchDittoAPI.mock.calls[0]
+    expect(typeof url).toBe("function")
+    expect(schema.safeParse(undefined).success).toBe(true)
+    expect(options).toEqual({ method: "DELETE" })
+  })
+
   it("tests the stored configuration when no draft is provided", async () => {
     mockFetchDittoAPI.mockResolvedValueOnce({ ok: { ok: true } })
 
@@ -353,6 +367,51 @@ describe("Hippius storage API", () => {
       "/api/v2/users/user-123/storage/hippius/objects?prefix=docs%2F"
     )
     expect(schema).toBe(HippiusStorageObjectListSchema)
+  })
+
+  it("follows object list cursors so later loose bucket files are shown", async () => {
+    mockFetchDittoAPI
+      .mockResolvedValueOnce({
+        ok: {
+          bucketID: "bucket-1",
+          bucket: "private-bucket",
+          prefix: "",
+          items: [],
+          nextCursor: "page-2",
+          isTruncated: true,
+        },
+      })
+      .mockResolvedValueOnce({
+        ok: {
+          bucketID: "bucket-1",
+          bucket: "private-bucket",
+          prefix: "",
+          items: [
+            {
+              kind: "file",
+              name: "loose-note.md",
+              key: "loose-note.md",
+              size: 64,
+            },
+          ],
+          nextCursor: "",
+          isTruncated: false,
+        },
+      })
+
+    const result = await listAllHippiusStorageObjects({
+      bucketID: "bucket-1",
+      limit: 500,
+    })
+
+    expect(result.ok?.items.map((item) => item.name)).toEqual(["loose-note.md"])
+    expect(mockFetchDittoAPI).toHaveBeenCalledTimes(2)
+    expect(mockFetchDittoAPI.mock.calls[0][0]("user-123")).toBe(
+      "/api/v2/users/user-123/storage/hippius/objects?bucketID=bucket-1&limit=500"
+    )
+    expect(mockFetchDittoAPI.mock.calls[1][0]("user-123")).toBe(
+      "/api/v2/users/user-123/storage/hippius/objects?bucketID=bucket-1&cursor=page-2&limit=500"
+    )
   })
 
   it("adopts bucket objects with an explicit bucket ID", async () => {

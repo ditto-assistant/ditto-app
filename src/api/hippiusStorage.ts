@@ -281,15 +281,13 @@ export function patchHippiusStorage(
   })
 }
 
-export function deleteHippiusStorage(
-  bucketID?: string
-): Promise<Result<HippiusStorageStatus>> {
+export function deleteHippiusStorage(bucketID?: string): Promise<Result<void>> {
   return fetchDittoAPI(
     bucketID
       ? (userId) =>
           `${hippiusStorageUrl(userId)}?bucketID=${encodeURIComponent(bucketID)}`
       : hippiusStorageUrl,
-    HippiusStorageStatusSchema,
+    z.void(),
     {
       method: "DELETE",
     }
@@ -320,6 +318,59 @@ export function listHippiusStorageObjects(
     hippiusStorageObjectsUrl(options),
     HippiusStorageObjectListSchema
   )
+}
+
+export async function listAllHippiusStorageObjects(
+  options: ListHippiusStorageObjectsOptions = {}
+): Promise<Result<HippiusStorageObjectList>> {
+  const limit = options.limit ?? 500
+  const items: HippiusStorageObject[] = []
+  let cursor = options.cursor ?? ""
+  let pageCount = 0
+  let latestPage: HippiusStorageObjectList | null = null
+  const seenCursors = new Set<string>()
+
+  while (pageCount < 20) {
+    const result = await listHippiusStorageObjects({
+      ...options,
+      limit,
+      cursor,
+    })
+    if (result.err) return result
+    const page = result.ok
+    latestPage = page
+    items.push(...page.items)
+    pageCount += 1
+
+    const nextCursor = page.nextCursor.trim()
+    const repeatedCursor = seenCursors.has(nextCursor)
+    if (!page.isTruncated || !nextCursor || repeatedCursor) {
+      return {
+        ok: {
+          ...page,
+          items,
+          nextCursor,
+          isTruncated: page.isTruncated && !!nextCursor && !repeatedCursor,
+        },
+      }
+    }
+    seenCursors.add(nextCursor)
+    cursor = nextCursor
+  }
+
+  return {
+    ok: {
+      ...(latestPage ?? {
+        bucketID: "",
+        bucket: "",
+        prefix: options.prefix ?? "",
+        nextCursor: "",
+        isTruncated: false,
+      }),
+      items,
+      isTruncated: true,
+    },
+  }
 }
 
 export function readHippiusStorageObject(

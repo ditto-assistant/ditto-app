@@ -545,6 +545,12 @@ const simulatorKeyStorage = [
   },
 ]
 
+const simulatorHippiusStorageStatus = {
+  configured: false,
+  enabled: false,
+  buckets: [],
+}
+
 const simulatorOpenRouterModels = [
   {
     id: "openai/gpt-5.4-mini",
@@ -1521,6 +1527,95 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { keys: simulatorKeyStorage },
+    }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects\/read(?:\?|$)/.test(
+      path
+    )
+  ) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const key = params.get("key") ?? "simulator.txt"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        bucketID: params.get("bucketID") ?? "",
+        key,
+        name: key.split("/").pop() || key,
+        contentType: "text/plain; charset=utf-8",
+        modelReadable: true,
+        startLine: 1,
+        endLine: 1,
+        totalLines: 1,
+        totalBytes: 0,
+        truncated: false,
+        maxDisplayLineBytes: 0,
+        content: "",
+        hint: "",
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects\/presign$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        downloadURL: "https://example.invalid/simulator-hippius-object",
+        expiration: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects\/adopt$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { ...simulatorArtifacts[0], id: "sim-hippius-adopted" },
+    }
+  }
+
+  if (
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects(?:\?|$)/.test(path)
+  ) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        bucketID: params.get("bucketID") ?? "",
+        bucket: "simulator-hippius-bucket",
+        prefix: params.get("prefix") ?? "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/test$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/storage\/hippius(?:\?|$)/.test(path)) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorHippiusStorageStatus,
     }
   }
 
