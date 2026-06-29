@@ -295,6 +295,9 @@ export const AutomationForm: Component<{
   const create = useCreateAutomation()
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
+  // The model picker fetches the full model catalog, so keep it collapsed until
+  // the user actually wants to change the model — the form renders instantly.
+  const [showModelPicker, setShowModelPicker] = createSignal(false)
 
   // Client-side validation mirrors the backend's required-field rules so the
   // user gets immediate feedback instead of a deferred 400.
@@ -480,12 +483,34 @@ export const AutomationForm: Component<{
           label="Model"
           hint="the model that runs the agentic loop; default is a fast, low-cost model"
         >
-          <ModelPicker
-            value={f.model}
-            onSelect={(m) => set("model", m)}
-            toolsOnly
-            defaultLabel="Default (fast model)"
-          />
+          <Show
+            when={showModelPicker()}
+            fallback={
+              <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
+                <span class="truncate font-mono text-sm text-foreground">
+                  {f.model || "Default (fast model)"}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowModelPicker(true)}
+                >
+                  Change
+                </Button>
+              </div>
+            }
+          >
+            <ModelPicker
+              value={f.model}
+              onSelect={(m) => {
+                set("model", m)
+                setShowModelPicker(false)
+              }}
+              toolsOnly
+              defaultLabel="Default (fast model)"
+            />
+          </Show>
         </Field>
       </Section>
 

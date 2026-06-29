@@ -43,11 +43,21 @@ const AutomationsSurface: Component = () => {
     () => !creating() && !selectedId() && !selectedRunId()
   )
 
-  // Resolve the selected automation reactively from the live list so it stays
-  // current across refetches (pause/run-now/outcome updates).
-  const selected = createMemo(
-    () => query.data?.automations.find((x) => x.id === selectedId()) ?? null
-  )
+  // Resolve the selected automation from the live list, but hold the last known
+  // value across refetch blips so the open detail/edit view never unmounts (and
+  // loses in-progress edits) just because a background list refetch briefly has
+  // no matching row.
+  let lastSelected: Automation | null = null
+  const selected = createMemo(() => {
+    const id = selectedId()
+    if (!id) {
+      lastSelected = null
+      return null
+    }
+    const found = query.data?.automations.find((x) => x.id === id)
+    if (found) lastSelected = found
+    return lastSelected
+  })
 
   const schedule = (a: Automation) =>
     a.triggerType === "once"
