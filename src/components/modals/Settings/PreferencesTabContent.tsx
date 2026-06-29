@@ -346,7 +346,11 @@ const customPaletteFields: {
 }[] = [
   { key: "--background", label: "Background", fallback: "#f7f2e6" },
   { key: "--foreground", label: "Text", fallback: "#2a2118" },
+  { key: "--card", label: "Card", fallback: "#fbf7ec" },
   { key: "--primary", label: "Primary", fallback: "#925e18" },
+  { key: "--primary-foreground", label: "Primary text", fallback: "#f7f2e6" },
+  { key: "--secondary", label: "Secondary", fallback: "#ece3cf" },
+  { key: "--muted", label: "Muted", fallback: "#eae0c9" },
   { key: "--accent", label: "Accent", fallback: "#e8dcc0" },
   { key: "--border", label: "Border", fallback: "#cbb892" },
 ]
