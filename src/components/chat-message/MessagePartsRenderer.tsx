@@ -145,6 +145,8 @@ const TOOL_META: Record<
   set_layout_density: settingsToolMeta("Density"),
   set_corner_radius: settingsToolMeta("Corner radius"),
   set_chat_font: settingsToolMeta("Chat font"),
+  set_custom_theme: settingsToolMeta("Custom theme"),
+  set_theme_color: settingsToolMeta("Theme color"),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
