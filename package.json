@@ -56,8 +56,10 @@
   "dependencies": {
     "@capacitor-firebase/authentication": "^8.2.0",
     "@capacitor/android": "^8.4.1",
+    "@capacitor/camera": "^8.0.0",
     "@capacitor/clipboard": "^8.0.0",
     "@capacitor/core": "^8.4.1",
+    "@capacitor/filesystem": "^8.0.0",
     "@capacitor/ios": "^8.4.1",
     "@codemirror/lang-html": "^6.4.11",
     "@codemirror/state": "^6.6.0",

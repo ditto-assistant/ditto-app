@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount } from "solid-js"
+import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
@@ -18,6 +19,10 @@ import {
   requestSettings,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { CameraCaptureError } from "@/lib/cameraErrors"
+import { captureNativeCameraPhoto } from "@/lib/nativeCameraCapture"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativePlatform } from "@/lib/platform"
 import { prefetchModals } from "@/lib/prefetchModals"
 import { getUpdateState } from "@/lib/updateService"
 
@@ -33,6 +38,8 @@ export default function HomeScreen() {
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
+  const [isCapturingNativeCamera, setIsCapturingNativeCamera] =
+    createSignal(false)
   let imageCaptureHandlerRef: ((imageDataURL: string) => void) | null = null
 
   // Prefetch lazy-loaded modal chunks after app is interactive
@@ -149,7 +156,47 @@ export default function HomeScreen() {
     aiDataConsent.isLoading() ||
     !aiDataConsent.hasAccepted()
 
+  const handleNativeCameraOpen = async () => {
+    if (isCapturingNativeCamera()) return
+
+    setIsCapturingNativeCamera(true)
+    try {
+      const imageDataURL = await captureNativeCameraPhoto()
+      if (imageDataURL) handleCaptureImage(imageDataURL)
+    } catch (error) {
+      if (error instanceof CameraCaptureError) {
+        const toastOptions = error.info.canOpenSettings
+          ? {
+              action: {
+                label: "Open Settings",
+                onClick: () => {
+                  void openNativeAppSettings()
+                },
+              },
+              duration: 10_000,
+            }
+          : undefined
+        toast.error(error.info.title, {
+          description: error.info.message,
+          ...toastOptions,
+        })
+      } else {
+        console.error("Native camera capture failed:", error)
+        toast.error("Camera Error", {
+          description: "Failed to access camera. Please try again.",
+        })
+      }
+    } finally {
+      setIsCapturingNativeCamera(false)
+    }
+  }
+
   const handleCameraOpen = () => {
+    if (isNativePlatform()) {
+      void handleNativeCameraOpen()
+      return
+    }
+
     setIsCameraOpen(true)
   }
 

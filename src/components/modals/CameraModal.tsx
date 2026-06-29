@@ -8,8 +8,11 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
+import { type CameraErrorInfo, classifyCameraError } from "@/lib/cameraErrors"
 import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativePlatform } from "@/lib/platform"
 
 interface CameraModalProps {
   isOpen: boolean
@@ -42,9 +45,10 @@ export default function CameraModal(props: CameraModalProps) {
   const [facingMode, setFacingMode] = createSignal<"user" | "environment">(
     getStoredFacing()
   )
-  const [error, setError] = createSignal<string | null>(null)
+  const [error, setError] = createSignal<CameraErrorInfo | null>(null)
   const [zoomLevel, setZoomLevel] = createSignal(1)
   const [showZoomIndicator, setShowZoomIndicator] = createSignal(false)
+  const isNativeApp = isNativePlatform()
 
   let videoRef: HTMLVideoElement | undefined
   let canvasRef: HTMLCanvasElement | undefined
@@ -132,19 +136,7 @@ export default function CameraModal(props: CameraModalProps) {
     } catch (err) {
       console.error("Error accessing the camera: ", err)
 
-      if (err instanceof Error) {
-        if (err.name === "NotAllowedError") {
-          setError("Camera access denied. Please grant camera permissions.")
-        } else if (err.name === "NotFoundError") {
-          setError("No camera found on this device.")
-        } else if (err.name === "NotReadableError") {
-          setError("Camera is in use by another application.")
-        } else {
-          setError("Failed to access camera. Please try again.")
-        }
-      } else {
-        setError("Failed to access camera. Please try again.")
-      }
+      setError(classifyCameraError(err, { isNative: isNativeApp }))
     }
   }
 
@@ -259,6 +251,11 @@ export default function CameraModal(props: CameraModalProps) {
     props.onClose()
   }
 
+  const handleOpenSettings = () => {
+    triggerHaptic(HapticPattern.Light)
+    void openNativeAppSettings()
+  }
+
   return (
     <Show when={props.isOpen}>
       <Portal mount={document.getElementById("modal-root") ?? document.body}>
@@ -317,17 +314,25 @@ export default function CameraModal(props: CameraModalProps) {
               <div class="flex flex-col items-center gap-4 max-w-sm text-center">
                 <AlertCircle class="h-16 w-16 text-destructive" />
                 <p class="text-[var(--overlay-foreground)] text-lg font-semibold">
-                  Camera Error
+                  {error()?.title ?? "Camera Error"}
                 </p>
                 <p class="text-[var(--overlay-foreground)] text-sm opacity-80">
-                  {error()}
+                  {error()?.message}
                 </p>
+                <Show when={error()?.canOpenSettings}>
+                  <button
+                    onClick={handleOpenSettings}
+                    class="mt-2 min-h-11 px-6 py-2 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+                  >
+                    Open Settings
+                  </button>
+                </Show>
                 <button
                   onClick={() => {
                     triggerHaptic(HapticPattern.Light)
                     handleClose()
                   }}
-                  class="mt-2 px-6 py-2 rounded-full bg-primary/20 text-[var(--overlay-foreground)] hover:bg-primary/30 transition-colors"
+                  class="mt-2 min-h-11 px-6 py-2 rounded-full bg-primary/20 text-[var(--overlay-foreground)] hover:bg-primary/30 transition-colors"
                 >
                   Close
                 </button>
