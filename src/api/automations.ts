@@ -141,6 +141,9 @@ export const AutomationToolsResponseSchema = z.object({
     .array(AutomationToolSchema)
     .nullable()
     .transform((v) => v ?? []),
+  // The model an agentic run uses when the automation pins none (shown in the
+  // UI with its price for cost transparency).
+  defaultModel: z.string().default(""),
 })
 
 // WriteSpec is the create/update body (mirrors automations.WriteSpec).

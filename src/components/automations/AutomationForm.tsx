@@ -15,7 +15,11 @@ import {
   useCreateAutomation,
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
-import { ModelPicker } from "@/components/model-preferences/ModelPicker"
+import {
+  ModelPicker,
+  priceLabel,
+} from "@/components/model-preferences/ModelPicker"
+import { useModelsSync } from "@/hooks/useModelsSync"
 import { CronBuilder } from "./CronBuilder"
 
 // millicents <-> dollars (100_000 millicents = $1).
@@ -377,6 +381,17 @@ export const AutomationForm: Component<{
   const toolCatalog = createMemo<AutomationTool[]>(
     () => toolsQuery.data?.tools ?? []
   )
+  // The exact model an agentic run uses when none is pinned — surfaced (with its
+  // price) so the cost is transparent instead of hidden behind "fast model".
+  const defaultModelId = createMemo(() => toolsQuery.data?.defaultModel ?? "")
+  const models = useModelsSync()
+  // The model that will actually run: the pinned one, else the backend default.
+  const effectiveModel = createMemo(() =>
+    models.allModels().find((m) => m.name === (f.model || defaultModelId()))
+  )
+  const defaultLabel = createMemo(() =>
+    defaultModelId() ? `Default — ${defaultModelId()}` : "Default (fast model)"
+  )
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
   const [showModelPicker, setShowModelPicker] = createSignal(false)
@@ -562,15 +577,33 @@ export const AutomationForm: Component<{
         </Show>
         <Field
           label="Model"
-          hint="the model that runs the agentic loop; default is a fast, low-cost model"
+          hint="the model that runs the agentic loop; leave as default to use the model shown"
         >
           <Show
             when={showModelPicker()}
             fallback={
               <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
-                <span class="truncate font-mono text-sm text-foreground">
-                  {f.model || "Default (fast model)"}
-                </span>
+                <div class="min-w-0">
+                  <div class="truncate font-mono text-sm text-foreground">
+                    {f.model || defaultLabel()}
+                  </div>
+                  <Show
+                    when={effectiveModel()}
+                    fallback={
+                      <Show when={!f.model && defaultModelId()}>
+                        <div class="text-xs text-muted-foreground">
+                          default model
+                        </div>
+                      </Show>
+                    }
+                  >
+                    {(m) => (
+                      <div class="text-xs text-muted-foreground">
+                        {priceLabel(m())}
+                      </div>
+                    )}
+                  </Show>
+                </div>
                 <Button
                   type="button"
                   variant="outline"
@@ -589,7 +622,7 @@ export const AutomationForm: Component<{
                 setShowModelPicker(false)
               }}
               toolsOnly
-              defaultLabel="Default (fast model)"
+              defaultLabel={defaultLabel()}
             />
           </Show>
         </Field>

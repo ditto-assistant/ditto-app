@@ -12,6 +12,7 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationRuns,
+  useAutomationTools,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
@@ -36,7 +37,17 @@ export const AutomationDetail: Component<{
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
+  const tools = useAutomationTools()
   const [editing, setEditing] = createSignal(false)
+
+  // The exact model a run uses: the pinned one, else the backend default —
+  // shown explicitly rather than the opaque "default" for cost transparency.
+  const modelLabel = () => {
+    const x = a()
+    if (x.model) return x.model
+    const def = tools.data?.defaultModel
+    return def ? `${def} (default)` : "default"
+  }
 
   const schedule = () =>
     a().triggerType === "once"
@@ -49,7 +60,7 @@ export const AutomationDetail: Component<{
     const out: Array<[string, string | undefined]> = [
       ["Schedule", schedule()],
       ["Mode", x.executionMode],
-      ["Model", x.model || "default"],
+      ["Model", modelLabel()],
       ["Next run", x.enabled ? fmtDateTime(x.nextRunAt) : "paused"],
       [
         "Last run",
