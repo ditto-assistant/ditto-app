@@ -1,12 +1,17 @@
 import { ArrowLeft } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import type { Automation, AutomationWriteSpec } from "@/api/automations"
+import type {
+  Automation,
+  AutomationTool,
+  AutomationWriteSpec,
+} from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
+  useAutomationTools,
   useCreateAutomation,
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
@@ -179,20 +184,33 @@ const selectClass =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
 
-// Built-in tools an automation can call (mirrors automationexec/tools.go). The
-// user's Google Workspace tools and connected MCP servers (GitHub, etc.) are
-// ALSO available at run time — add their tool names in the "Other tools" box to
-// restrict to / auto-approve them.
-const AUTOMATION_TOOLS: { name: string; label: string }[] = [
-  { name: "search_memories", label: "Search memories" },
-  { name: "search_subjects", label: "Search subjects" },
-  { name: "fetch_memories", label: "Fetch memories" },
-  { name: "save_memory", label: "Save memory" },
-  { name: "save_artifact", label: "Save artifact" },
-  { name: "search_web", label: "Search the web" },
-  { name: "read_links", label: "Read web pages" },
-  { name: "execute_agent_job", label: "Run a Ditto Code agent task" },
+// FALLBACK_TOOLS is the built-in catalog (mirrors automationexec/tools.go) shown
+// while the live /automation-tools catalog loads. The live catalog adds the
+// user's settings (set_*), Google Workspace, and connected MCP server tools.
+const FALLBACK_TOOLS: AutomationTool[] = [
+  { name: "search_memories", label: "Search memories", group: "built-in" },
+  { name: "search_subjects", label: "Search subjects", group: "built-in" },
+  { name: "fetch_memories", label: "Fetch memories", group: "built-in" },
+  { name: "save_memory", label: "Save memory", group: "built-in" },
+  { name: "save_artifact", label: "Save artifact", group: "built-in" },
+  { name: "search_web", label: "Search the web", group: "built-in" },
+  { name: "read_links", label: "Read web pages", group: "built-in" },
+  {
+    name: "execute_agent_job",
+    label: "Run a Ditto Code agent task",
+    group: "built-in",
+  },
 ]
+
+// Display order + friendly headers for the tool groups returned by the backend.
+const TOOL_GROUP_ORDER = ["built-in", "settings", "google", "mcp", "other"]
+const TOOL_GROUP_LABELS: Record<string, string> = {
+  "built-in": "Memory & web",
+  settings: "App settings",
+  google: "Google Workspace",
+  mcp: "Connected MCP servers",
+  other: "Other",
+}
 
 // IANA timezone list for the timezone dropdown. Falls back to a short common
 // set on engines without Intl.supportedValuesOf.
@@ -226,57 +244,115 @@ const parseCsv = (v: string) =>
     .map((s) => s.trim())
     .filter(Boolean)
 
-// ToolMultiSelect renders the built-in tool catalog as checkboxes plus a free
-// text box for arbitrary tool names (Google Workspace / MCP server tools like
-// github__create_issue), storing the union as a comma-separated string.
+// ToolMultiSelect renders EVERY tool the user's automations can use — built-ins
+// plus their connected settings / Google / MCP tools, fetched from
+// /automation-tools — as grouped checkboxes (no free-text, since users won't
+// know exact tool name strings). The selection is stored as a comma-separated
+// string. A search box filters long catalogs. `catalog` is hoisted to the parent
+// form so both ToolMultiSelects share one fetch.
 const ToolMultiSelect: Component<{
   value: string
   onChange: (v: string) => void
+  catalog: AutomationTool[]
+  loading?: boolean
 }> = (props) => {
-  const builtinNames = new Set(AUTOMATION_TOOLS.map((t) => t.name))
-  const checkedBuiltins = () =>
-    new Set(parseCsv(props.value).filter((n) => builtinNames.has(n)))
-  const [extraText, setExtraText] = createSignal(
-    parseCsv(props.value)
-      .filter((n) => !builtinNames.has(n))
-      .join(", ")
-  )
+  const [query, setQuery] = createSignal("")
 
-  const emit = (builtins: string[], extraStr: string) =>
-    props.onChange([...builtins, ...parseCsv(extraStr)].join(", "))
+  const selected = () => new Set(parseCsv(props.value))
+
+  // Catalog plus any currently-selected names not in it (e.g. a tool from an
+  // integration the user has since disconnected) so selections are never
+  // silently dropped on edit.
+  const allTools = createMemo<AutomationTool[]>(() => {
+    const base = props.catalog.length ? props.catalog : FALLBACK_TOOLS
+    const known = new Set(base.map((t) => t.name))
+    const extras: AutomationTool[] = parseCsv(props.value)
+      .filter((n) => !known.has(n))
+      .map((n) => ({ name: n, label: n, group: "other" }))
+    return [...base, ...extras]
+  })
+
+  // Group → tools, filtered by the search query, in TOOL_GROUP_ORDER.
+  const groups = createMemo(() => {
+    const q = query().trim().toLowerCase()
+    const byGroup = new Map<string, AutomationTool[]>()
+    for (const t of allTools()) {
+      if (
+        q &&
+        !t.label.toLowerCase().includes(q) &&
+        !t.name.toLowerCase().includes(q)
+      )
+        continue
+      const g = TOOL_GROUP_LABELS[t.group] ? t.group : "other"
+      const arr = byGroup.get(g) ?? []
+      arr.push(t)
+      byGroup.set(g, arr)
+    }
+    const ordered: { group: string; label: string; tools: AutomationTool[] }[] =
+      []
+    for (const g of TOOL_GROUP_ORDER) {
+      const tools = byGroup.get(g)
+      if (tools?.length)
+        ordered.push({ group: g, label: TOOL_GROUP_LABELS[g], tools })
+    }
+    return ordered
+  })
 
   const toggle = (name: string) => {
-    const s = checkedBuiltins()
+    const s = selected()
     if (s.has(name)) s.delete(name)
     else s.add(name)
-    emit([...s], extraText())
-  }
-  const onExtra = (text: string) => {
-    setExtraText(text)
-    emit([...checkedBuiltins()], text)
+    // Preserve catalog order for a stable, readable value string.
+    const order = new Map(allTools().map((t, i) => [t.name, i]))
+    props.onChange(
+      [...s]
+        .sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
+        .join(", ")
+    )
   }
 
   return (
     <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
-      <For each={AUTOMATION_TOOLS}>
-        {(t) => (
-          <label class="flex cursor-pointer items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              class="h-4 w-4 rounded border-input accent-primary"
-              checked={checkedBuiltins().has(t.name)}
-              onChange={() => toggle(t.name)}
-            />
-            <span>{t.label}</span>
-            <span class="text-xs text-muted-foreground">{t.name}</span>
-          </label>
-        )}
-      </For>
       <Input
-        placeholder="Other tools (e.g. github__create_issue, gmail__send_message)"
-        value={extraText()}
-        onInput={(e) => onExtra(e.currentTarget.value)}
+        placeholder="Filter tools…"
+        value={query()}
+        onInput={(e) => setQuery(e.currentTarget.value)}
       />
+      <Show when={props.loading}>
+        <p class="text-xs text-muted-foreground">Loading your tools…</p>
+      </Show>
+      <div class="flex max-h-72 flex-col gap-3 overflow-y-auto">
+        <For each={groups()}>
+          {(grp) => (
+            <div class="flex flex-col gap-1.5">
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {grp.label}
+              </p>
+              <For each={grp.tools}>
+                {(t) => (
+                  <label class="flex cursor-pointer items-center gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      class="h-4 w-4 rounded border-input accent-primary"
+                      checked={selected().has(t.name)}
+                      onChange={() => toggle(t.name)}
+                    />
+                    <span>{t.label}</span>
+                    <span class="truncate text-xs text-muted-foreground">
+                      {t.name}
+                    </span>
+                  </label>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
+        <Show when={groups().length === 0}>
+          <p class="text-xs text-muted-foreground">
+            No tools match your filter.
+          </p>
+        </Show>
+      </div>
     </div>
   )
 }
@@ -296,6 +372,11 @@ export const AutomationForm: Component<{
   const create = useCreateAutomation()
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
+  // One shared fetch of the user's full tool catalog for both ToolMultiSelects.
+  const toolsQuery = useAutomationTools()
+  const toolCatalog = createMemo<AutomationTool[]>(
+    () => toolsQuery.data?.tools ?? []
+  )
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
   const [showModelPicker, setShowModelPicker] = createSignal(false)
@@ -525,6 +606,8 @@ export const AutomationForm: Component<{
           <ToolMultiSelect
             value={f.allowedTools}
             onChange={(v) => set("allowedTools", v)}
+            catalog={toolCatalog()}
+            loading={toolsQuery.isLoading}
           />
         </Field>
         <Field
@@ -534,6 +617,8 @@ export const AutomationForm: Component<{
           <ToolMultiSelect
             value={f.autoApproveTools}
             onChange={(v) => set("autoApproveTools", v)}
+            catalog={toolCatalog()}
+            loading={toolsQuery.isLoading}
           />
         </Field>
       </Section>

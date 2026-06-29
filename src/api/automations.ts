@@ -127,6 +127,22 @@ export const AutomationRunDetailSchema = z.object({
 })
 export type AutomationRunDetail = z.infer<typeof AutomationRunDetailSchema>
 
+// AutomationTool is one entry in the available-tools catalog for a user
+// (built-ins + their connected settings / Google / MCP tools).
+export const AutomationToolSchema = z.object({
+  name: z.string(),
+  label: z.string(),
+  group: z.string(),
+})
+export type AutomationTool = z.infer<typeof AutomationToolSchema>
+
+export const AutomationToolsResponseSchema = z.object({
+  tools: z
+    .array(AutomationToolSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
 // WriteSpec is the create/update body (mirrors automations.WriteSpec).
 export interface AutomationWriteSpec {
   name: string
@@ -281,3 +297,15 @@ export function rejectAutomationAction(
     { method: "POST" }
   )
 }
+
+export function listAutomationTools(
+  userId: string
+): Promise<Result<AutomationToolsResponse>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/automation-tools`,
+    AutomationToolsResponseSchema
+  )
+}
+export type AutomationToolsResponse = z.infer<
+  typeof AutomationToolsResponseSchema
+>

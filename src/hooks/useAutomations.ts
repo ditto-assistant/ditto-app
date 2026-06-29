@@ -6,6 +6,7 @@ import {
   AutomationListResponseSchema,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
+  AutomationToolsResponseSchema,
   type AutomationWriteSpec,
   createAutomation,
   deleteAutomation,
@@ -43,6 +44,22 @@ export function useAutomationsList() {
   })
 }
 
+/**
+ * The full catalog of tools this user's automations can use — built-ins plus
+ * their connected settings / Google / MCP tools — so the form can present every
+ * tool as a checkbox instead of free-text. Cached aggressively (the catalog
+ * changes only when the user connects/disconnects an integration).
+ */
+export function useAutomationTools() {
+  return useDittoQuery({
+    queryKey: ["automation-tools"],
+    url: (userId) => `/api/v2/users/${userId}/automation-tools`,
+    schema: AutomationToolsResponseSchema,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
 /** Run history for one automation, polling while a run is in flight. */
 export function useAutomationRuns(automationId: () => string | undefined) {
   return useDittoQuery({
@@ -64,7 +81,7 @@ export function useAutomationRuns(automationId: () => string | undefined) {
 export function useAutomationRunDetail(runId: () => string | undefined) {
   return useDittoQuery({
     queryKey: () => ["automation-run", runId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/automations/runs/${runId()}`,
+    url: (userId) => `/api/v2/users/${userId}/automation-runs/${runId()}`,
     schema: AutomationRunDetailSchema,
     enabled: () => !!runId(),
     refetchInterval: (q) =>
