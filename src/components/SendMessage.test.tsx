@@ -140,7 +140,8 @@ const mockQueryClient = {
 }
 
 const mockUploadImage = vi.fn(
-  async () => "https://example.com/uploaded-image.png"
+  async (_image?: unknown, _options?: unknown) =>
+    "https://example.com/uploaded-image.png"
 )
 const mockUploadFile = vi.fn(
   async (
@@ -2453,6 +2454,32 @@ describe("SendMessage", () => {
       // No files means no upload calls
       expect(mockUploadImage).not.toHaveBeenCalled()
       expect(mockUploadFile).not.toHaveBeenCalled()
+    })
+
+    it("passes the target thread id to image uploads", async () => {
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      const { container } = renderSendMessage()
+      const imageInput = container.querySelector(
+        'input[aria-label="Upload image"]'
+      ) as HTMLInputElement
+      const file = createTestFile("photo.jpg", "image/jpeg")
+
+      Object.defineProperty(imageInput, "files", {
+        value: createMockFileList([file]),
+        writable: true,
+      })
+      fireEvent.input(imageInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockUploadImage).toHaveBeenCalledWith(file, {
+        sessionId: "agent-thread-123",
+      })
     })
 
     it("continues with successful uploads and warns for failed files", async () => {
