@@ -4,6 +4,7 @@ import {
   Pause,
   Play,
   Play as Run,
+  Plus,
   Trash2,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -16,8 +17,9 @@ import {
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
 import { AutomationDetail } from "./AutomationDetail"
+import { AutomationForm } from "./AutomationForm"
 import { AutomationRunDetail } from "./AutomationRunDetail"
-import { fmtCost } from "./automationsShared"
+import { fmtCost, StatusBadge } from "./automationsShared"
 
 /**
  * AutomationsSurface is the top-level management surface for scheduled
@@ -34,6 +36,12 @@ const AutomationsSurface: Component = () => {
 
   const [selectedId, setSelectedId] = createSignal<string | null>(null)
   const [selectedRunId, setSelectedRunId] = createSignal<string | null>(null)
+  const [creating, setCreating] = createSignal(false)
+
+  // The list (master) view is showing when no sub-view is active.
+  const inList = createMemo(
+    () => !creating() && !selectedId() && !selectedRunId()
+  )
 
   // Resolve the selected automation reactively from the live list so it stays
   // current across refetches (pause/run-now/outcome updates).
@@ -68,153 +76,175 @@ const AutomationsSurface: Component = () => {
       aria-label="Automations"
       data-main-surface="automations"
     >
-      <div class="main-surface-header">
+      <div class="main-surface-header flex items-center justify-between gap-2">
         <div class="main-surface-title flex items-center gap-2.5 min-w-0">
           <CalendarClock class="h-4 w-4 shrink-0 text-primary" />
           <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
             Automations
           </h1>
         </div>
+        <Show when={inList()}>
+          <Button size="sm" onClick={() => setCreating(true)}>
+            <Plus size={15} /> New
+          </Button>
+        </Show>
       </div>
       <div class="main-surface-body">
         <Show
-          when={!selectedRunId()}
-          fallback={
-            <AutomationRunDetail
-              runId={selectedRunId() as string}
-              onBack={() => setSelectedRunId(null)}
-            />
-          }
+          when={!creating()}
+          fallback={<AutomationForm onDone={() => setCreating(false)} />}
         >
           <Show
-            when={!selected()}
+            when={!selectedRunId()}
             fallback={
-              <AutomationDetail
-                automation={selected() as Automation}
-                onBack={() => setSelectedId(null)}
-                onSelectRun={setSelectedRunId}
-                onDeleted={() => setSelectedId(null)}
+              <AutomationRunDetail
+                runId={selectedRunId() as string}
+                onBack={() => setSelectedRunId(null)}
               />
             }
           >
-            <div class="flex flex-col gap-4">
-              <div>
-                <p class="text-sm text-muted-foreground">
-                  Scheduled workflows that run on a cron schedule. Ask Ditto in
-                  chat to "run something every morning" to create one, or manage
-                  existing ones here. Destructive actions are parked for your
-                  approval unless you pre-authorized them.
-                </p>
-              </div>
+            <Show
+              when={!selected()}
+              fallback={
+                <AutomationDetail
+                  automation={selected() as Automation}
+                  onBack={() => setSelectedId(null)}
+                  onSelectRun={setSelectedRunId}
+                  onDeleted={() => setSelectedId(null)}
+                />
+              }
+            >
+              <div class="flex flex-col gap-4">
+                <div>
+                  <p class="text-sm text-muted-foreground">
+                    Scheduled workflows that run on a cron schedule. Ask Ditto
+                    in chat to "run something every morning" to create one, or
+                    manage existing ones here. Destructive actions are parked
+                    for your approval unless you pre-authorized them.
+                  </p>
+                </div>
 
-              <Show
-                when={!query.isLoading}
-                fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
-              >
                 <Show
-                  when={(query.data?.automations ?? []).length > 0}
+                  when={!query.isLoading}
                   fallback={
-                    <p class="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-                      No automations yet. Try asking Ditto: "Every morning at
-                      9am, summarize the memories I saved yesterday."
-                    </p>
+                    <p class="text-sm text-muted-foreground">Loading…</p>
                   }
                 >
-                  <div class="flex flex-col gap-2">
-                    <For each={query.data?.automations ?? []}>
-                      {(a) => (
-                        <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
-                          <button
-                            type="button"
-                            class="min-w-0 flex-1 text-left"
-                            onClick={() => setSelectedId(a.id)}
-                          >
-                            <div class="flex items-center gap-2">
-                              <CalendarClock
-                                size={15}
-                                class="text-muted-foreground"
-                              />
-                              <span class="truncate font-medium">{a.name}</span>
-                              <Show when={!a.enabled}>
-                                <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                                  paused
+                  <Show
+                    when={(query.data?.automations ?? []).length > 0}
+                    fallback={
+                      <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
+                        <CalendarClock class="h-7 w-7 text-muted-foreground" />
+                        <p class="text-sm text-muted-foreground">
+                          No automations yet. Create one here, or just ask Ditto
+                          in chat — e.g. "Every morning at 9am, summarize the
+                          memories I saved yesterday."
+                        </p>
+                        <Button onClick={() => setCreating(true)}>
+                          <Plus size={15} /> New automation
+                        </Button>
+                      </div>
+                    }
+                  >
+                    <div class="flex flex-col gap-2">
+                      <For each={query.data?.automations ?? []}>
+                        {(a) => (
+                          <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
+                            <button
+                              type="button"
+                              class="min-w-0 flex-1 text-left"
+                              onClick={() => setSelectedId(a.id)}
+                            >
+                              <div class="flex items-center gap-2">
+                                <CalendarClock
+                                  size={15}
+                                  class="text-muted-foreground"
+                                />
+                                <span class="truncate font-medium">
+                                  {a.name}
                                 </span>
+                                <Show when={!a.enabled}>
+                                  <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                                    paused
+                                  </span>
+                                </Show>
+                                <ChevronRight
+                                  size={14}
+                                  class="text-muted-foreground"
+                                />
+                              </div>
+                              <Show when={a.description}>
+                                <p class="text-sm text-muted-foreground">
+                                  {a.description}
+                                </p>
                               </Show>
-                              <ChevronRight
-                                size={14}
-                                class="text-muted-foreground"
-                              />
-                            </div>
-                            <Show when={a.description}>
-                              <p class="text-sm text-muted-foreground">
-                                {a.description}
-                              </p>
-                            </Show>
-                            <p class="mt-0.5 text-xs text-muted-foreground">
-                              {schedule(a)}
-                              <Show when={a.nextRunAt && a.enabled}>
-                                {" · next "}
-                                {new Date(
-                                  a.nextRunAt as string
-                                ).toLocaleString()}
-                              </Show>
-                              <Show when={a.lastRunStatus}>
-                                {" · last: "}
-                                {a.lastRunStatus}
-                              </Show>
-                            </p>
-                            <Show when={usage(a)}>
                               <p class="mt-0.5 text-xs text-muted-foreground">
-                                {usage(a)}
+                                {schedule(a)}
+                                <Show when={a.nextRunAt && a.enabled}>
+                                  {" · next "}
+                                  {new Date(
+                                    a.nextRunAt as string
+                                  ).toLocaleString()}
+                                </Show>
                               </p>
-                            </Show>
-                          </button>
-                          <div class="flex shrink-0 gap-1">
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              title="Run now"
-                              onClick={() => runNow.mutate(a.id)}
-                            >
-                              <Run size={15} />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              title={a.enabled ? "Pause" : "Resume"}
-                              onClick={() =>
-                                setEnabled.mutate({
-                                  id: a.id,
-                                  enabled: !a.enabled,
-                                })
-                              }
-                            >
-                              <Show
-                                when={a.enabled}
-                                fallback={<Play size={15} />}
-                              >
-                                <Pause size={15} />
+                              <Show when={a.lastRunStatus}>
+                                <div class="mt-1">
+                                  <StatusBadge status={a.lastRunStatus} />
+                                </div>
                               </Show>
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              title="Delete"
-                              onClick={() => {
-                                if (confirm(`Delete automation "${a.name}"?`))
-                                  del.mutate(a.id)
-                              }}
-                            >
-                              <Trash2 size={15} class="text-destructive" />
-                            </Button>
+                              <Show when={usage(a)}>
+                                <p class="mt-0.5 text-xs text-muted-foreground">
+                                  {usage(a)}
+                                </p>
+                              </Show>
+                            </button>
+                            <div class="flex shrink-0 gap-1">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Run now"
+                                onClick={() => runNow.mutate(a.id)}
+                              >
+                                <Run size={15} />
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title={a.enabled ? "Pause" : "Resume"}
+                                onClick={() =>
+                                  setEnabled.mutate({
+                                    id: a.id,
+                                    enabled: !a.enabled,
+                                  })
+                                }
+                              >
+                                <Show
+                                  when={a.enabled}
+                                  fallback={<Play size={15} />}
+                                >
+                                  <Pause size={15} />
+                                </Show>
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                title="Delete"
+                                onClick={() => {
+                                  if (confirm(`Delete automation "${a.name}"?`))
+                                    del.mutate(a.id)
+                                }}
+                              >
+                                <Trash2 size={15} class="text-destructive" />
+                              </Button>
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </For>
-                  </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
                 </Show>
-              </Show>
-            </div>
+              </div>
+            </Show>
           </Show>
         </Show>
       </div>

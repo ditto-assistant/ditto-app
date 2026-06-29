@@ -1,12 +1,15 @@
 import { ArrowLeft } from "lucide-solid"
-import { Component, JSX, Show } from "solid-js"
+import { Component, createMemo, For, JSX, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { useUpdateAutomation } from "@/hooks/useAutomations"
+import {
+  useCreateAutomation,
+  useUpdateAutomation,
+} from "@/hooks/useAutomations"
 
 // millicents <-> dollars (100_000 millicents = $1).
 const mcToDollars = (mc: number) => (mc ? mc / 100_000 : 0)
@@ -52,7 +55,45 @@ interface FormState {
   concurrencyPolicy: "skip" | "allow"
 }
 
-function initialState(a: Automation): FormState {
+const browserTimezone = (): string => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC"
+  } catch {
+    return "UTC"
+  }
+}
+
+// Blank defaults for create mode — a daily 9am agentic automation in the user's
+// timezone, with the system default limits.
+function blankState(): FormState {
+  return {
+    name: "",
+    description: "",
+    triggerType: "cron",
+    cronExpr: "0 9 * * *",
+    timezone: browserTimezone(),
+    runAt: "",
+    executionMode: "agentic",
+    goal: "",
+    script: "",
+    model: "",
+    allowedTools: "",
+    autoApproveTools: "",
+    timeoutSeconds: 180,
+    maxToolCalls: 64,
+    maxTurns: 8,
+    maxCostDollars: 0,
+    budgetDollars: 0,
+    maxRuns: 0,
+    disableOnFailureCount: 0,
+    startAt: "",
+    expiresAt: "",
+    concurrencyPolicy: "skip",
+  }
+}
+
+function initialState(a?: Automation): FormState {
+  if (!a) return blankState()
   return {
     name: a.name,
     description: a.description,
@@ -78,6 +119,32 @@ function initialState(a: Automation): FormState {
     concurrencyPolicy: a.concurrencyPolicy,
   }
 }
+
+// Quick-start templates shown in create mode.
+interface Template {
+  label: string
+  apply: Partial<FormState>
+}
+const TEMPLATES: Template[] = [
+  {
+    label: "Daily memory digest",
+    apply: {
+      name: "Daily memory digest",
+      description: "Summarize yesterday's memories every morning",
+      cronExpr: "0 8 * * *",
+      goal: "Search my memories from the past day, write a concise digest of the key themes and takeaways, and save it as a markdown artifact under digests/ named with today's date.",
+    },
+  },
+  {
+    label: "Weekly review",
+    apply: {
+      name: "Weekly review",
+      description: "A summary of the past week every Monday",
+      cronExpr: "0 9 * * 1",
+      goal: "Search my memories from the past week and produce a reflective weekly review: what I worked on, recurring themes, and open threads. Save it as a memory.",
+    },
+  },
+]
 
 function toSpec(f: FormState): AutomationWriteSpec {
   return {
@@ -110,21 +177,50 @@ const selectClass =
   "h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm"
 
 /**
- * AutomationForm edits an existing automation's full configuration and controls,
- * PATCHing on save. Used from AutomationDetail's Edit action. (Creation stays in
- * chat via the create_automation proposal card.)
+ * AutomationForm creates a new automation or edits an existing one (full config
+ * + controls). Create mode (no `automation` prop) offers quick-start templates
+ * and POSTs; edit mode PATCHes. Natural-language creation via chat remains; this
+ * is the structured alternative.
  */
 export const AutomationForm: Component<{
-  automation: Automation
+  automation?: Automation
   onDone: () => void
 }> = (props) => {
+  const isEdit = () => !!props.automation
   const [f, set] = createStore<FormState>(initialState(props.automation))
+  const create = useCreateAutomation()
   const update = useUpdateAutomation()
+  const pending = () => create.isPending || update.isPending
+
+  // Client-side validation mirrors the backend's required-field rules so the
+  // user gets immediate feedback instead of a deferred 400.
+  const validationError = createMemo<string | null>(() => {
+    if (!f.name.trim()) return "Name is required."
+    if (f.triggerType === "cron" && !f.cronExpr.trim())
+      return "A cron expression is required."
+    if (f.triggerType === "once" && !f.runAt) return "A run time is required."
+    if (f.executionMode === "agentic" && !f.goal.trim())
+      return "A goal is required for agentic automations."
+    if (f.executionMode === "script" && !f.script.trim())
+      return "A script is required for script automations."
+    return null
+  })
+
+  const applyTemplate = (t: Template) => {
+    for (const [k, v] of Object.entries(t.apply)) {
+      set(k as keyof FormState, v as never)
+    }
+  }
 
   const save = async (e: Event) => {
     e.preventDefault()
+    if (validationError()) return
     try {
-      await update.mutateAsync({ id: props.automation.id, spec: toSpec(f) })
+      if (props.automation) {
+        await update.mutateAsync({ id: props.automation.id, spec: toSpec(f) })
+      } else {
+        await create.mutateAsync(toSpec(f))
+      }
       props.onDone()
     } catch {
       // toast handled in the hook; keep the form open to fix input
@@ -141,7 +237,29 @@ export const AutomationForm: Component<{
         <ArrowLeft size={14} /> Cancel
       </button>
 
-      <h3 class="text-lg font-semibold">Edit automation</h3>
+      <h3 class="text-lg font-semibold">
+        {isEdit() ? "Edit automation" : "New automation"}
+      </h3>
+
+      <Show when={!isEdit()}>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-muted-foreground">
+            Start from a template:
+          </span>
+          <For each={TEMPLATES}>
+            {(t) => (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => applyTemplate(t)}
+              >
+                {t.label}
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
 
       <Section title="Basics">
         <Field label="Name">
@@ -336,9 +454,17 @@ export const AutomationForm: Component<{
         </Field>
       </Section>
 
+      <Show when={validationError()}>
+        <p class="text-sm text-destructive">{validationError()}</p>
+      </Show>
+
       <div class="flex gap-2">
-        <Button type="submit" disabled={update.isPending}>
-          {update.isPending ? "Saving…" : "Save changes"}
+        <Button type="submit" disabled={pending() || !!validationError()}>
+          {pending()
+            ? "Saving…"
+            : isEdit()
+              ? "Save changes"
+              : "Create automation"}
         </Button>
         <Button type="button" variant="outline" onClick={props.onDone}>
           Cancel
