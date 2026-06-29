@@ -78,12 +78,32 @@ function patchSatisfiedBy(
   }
   if (patch.appearance) {
     // Appearance fields include nested objects (accent, customPalette), so
-    // compare structurally. Any provided key that differs from the stored
-    // appearance means the patch is not yet satisfied.
+    // compare structurally and key-order-independently — the backend marshals
+    // map keys alphabetically while the frontend stores them in token order, so
+    // a positional JSON.stringify compare would never match for customPalette.
     const cur = (prefs.appearance ?? {}) as Record<string, unknown>
     for (const [k, v] of Object.entries(patch.appearance)) {
-      if (JSON.stringify(v) !== JSON.stringify(cur[k])) return false
+      if (!deepEqual(v, cur[k])) return false
     }
+  }
+  return true
+}
+
+/** Order-independent structural equality for plain JSON values. */
+function deepEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true
+  if (a === null || b === null) return a === b
+  if (typeof a !== "object" || typeof b !== "object") return false
+  if (Array.isArray(a) || Array.isArray(b)) {
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length)
+      return false
+    return a.every((x, i) => deepEqual(x, b[i]))
+  }
+  const ao = a as Record<string, unknown>
+  const bo = b as Record<string, unknown>
+  const keys = new Set([...Object.keys(ao), ...Object.keys(bo)])
+  for (const k of keys) {
+    if (!deepEqual(ao[k], bo[k])) return false
   }
   return true
 }
