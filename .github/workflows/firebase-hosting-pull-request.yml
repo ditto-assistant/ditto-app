@@ -37,8 +37,36 @@ jobs:
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
+        env:
+          PR_ACTION: ${{ github.event.action }}
+          PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
+          CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
+
+          if [[ "$PR_ACTION" == "edited" && -n "$PREVIOUS_PR_TITLE" ]]; then
+            parse_backend_alias() {
+              local title="$1"
+              local backend_alias="prod"
+
+              if [[ "$title" =~ \[backend[=:][[:space:]]*([A-Za-z0-9_-]+)\] ]]; then
+                backend_alias="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+              fi
+
+              printf '%s' "$backend_alias"
+            }
+
+            previous_backend_alias="$(parse_backend_alias "$PREVIOUS_PR_TITLE")"
+            current_backend_alias="$(parse_backend_alias "$CURRENT_PR_TITLE")"
+
+            if [[ "$previous_backend_alias" != "$current_backend_alias" ]]; then
+              echo "preview=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            fi
+
+            exit 0
+          fi
 
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
