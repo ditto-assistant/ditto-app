@@ -15,6 +15,8 @@ export const AgentArtifactSchema = z.object({
   fileURL: z.string().optional().default(""),
   previewURL: z.string().optional().default(""),
   storageKey: z.string().optional().default(""),
+  storageProvider: z.string().optional().default(""),
+  storageBucket: z.string().optional().default(""),
   fileID: z.string().optional().default(""),
   originalFilename: z.string().optional().default(""),
   sourcePairID: z.string().optional().default(""),

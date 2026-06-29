@@ -30,6 +30,8 @@ const artifact = (
   fileURL: "",
   previewURL: "",
   storageKey: "",
+  storageProvider: "",
+  storageBucket: "",
   fileID: "",
   originalFilename: "",
   sourcePairID: "",

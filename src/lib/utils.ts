@@ -17,6 +17,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   md: "text/markdown",
   mdown: "text/markdown",
   mp3: "audio/mpeg",
+  mp4: "video/mp4",
   oga: "audio/ogg",
   ogg: "audio/ogg",
   opus: "audio/opus",
@@ -25,8 +26,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   tif: "image/tiff",
   tiff: "image/tiff",
   wav: "audio/wav",
-  webm: "audio/webm",
+  webm: "video/webm",
   webp: "image/webp",
+  zip: "application/zip",
 }
 
 function normalizeMimeType(type: string): string {
@@ -77,6 +79,14 @@ export function isMarkdownFile(file: File): boolean {
 
 export function isAudioFile(file: File): boolean {
   return getEffectiveFileType(file).startsWith("audio/")
+}
+
+export function isVideoFile(file: File): boolean {
+  return getEffectiveFileType(file).startsWith("video/")
+}
+
+export function isZipFile(file: File): boolean {
+  return getEffectiveFileType(file) === "application/zip"
 }
 
 // File size limits

@@ -56,6 +56,8 @@ type SimulatorArtifact = {
   fileURL: string
   previewURL: string
   storageKey: string
+  storageProvider: string
+  storageBucket: string
   fileID: string
   originalFilename: string
   sourcePairID: string
@@ -153,6 +155,8 @@ const makeArtifact = (
   fileURL: "",
   previewURL: "",
   storageKey: "",
+  storageProvider: "",
+  storageBucket: "",
   fileID: "",
   originalFilename: path,
   sourcePairID: "simulator-pair-1",

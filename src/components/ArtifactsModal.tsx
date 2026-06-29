@@ -23,6 +23,7 @@ import {
   FolderOpen,
   Github,
   Globe,
+  KeyRound,
   Link2,
   ListFilter,
   Loader2,
@@ -40,6 +41,8 @@ import {
   SplitSquareHorizontal,
   Trash2,
   Undo2,
+  Upload,
+  Video,
   Volume2,
   Wand2,
   X,
@@ -82,13 +85,27 @@ import {
   type PromptV2Content,
   type ToolCallInfo,
 } from "@/api/LLM"
-import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
-import { uploadFile, uploadImage } from "@/api/userContent"
 import type {
   AgentArtifactShareState,
   ShareVisibility,
 } from "@/api/artifactShares"
+import {
+  createHippiusSubToken,
+  type DirectArtifactUploadProgress,
+  getHippiusStorageBucket,
+  type HippiusStorageBucket,
+  type HippiusStorageSyncResult,
+  type HippiusSubToken,
+  listHippiusSubTokens,
+  revokeHippiusSubToken,
+  rotateHippiusSubToken,
+  syncHippiusStorageBucket,
+  uploadDirectArtifactFile,
+  uploadFile,
+  uploadImage,
+} from "@/api/userContent"
 import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
+import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
 import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
@@ -172,6 +189,7 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
+  isVideoArtifact,
 } from "@/lib/artifactTypes"
 import {
   type ArtifactEditHistory,
@@ -252,6 +270,10 @@ type ArtifactAssistantMessage = {
   id: string
   role: "user" | "assistant"
   content: string
+}
+type DirectArtifactUploadBatchProgress = DirectArtifactUploadProgress & {
+  currentFileIndex: number
+  totalFiles: number
 }
 type UploadedArtifactAssistantDocument = {
   url: string
@@ -644,6 +666,7 @@ export const deployableArtifactProjectTarget = (
 const getArtifactIcon = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return BookmarkCheck
+  if (isVideoArtifact(artifact)) return Video
   if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
   if (artifact.fileType === "markdown") return FileText
@@ -656,6 +679,7 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "image_generation") return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
+  if (isVideoArtifact(artifact)) return "Video"
   if (isAudioArtifact(artifact)) return "Audio"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
@@ -2919,6 +2943,20 @@ export const ArtifactsWorkspace: Component<{
   const [editingArtifactPath, setEditingArtifactPath] = createSignal(false)
   const [newDocumentPromptOpen, setNewDocumentPromptOpen] = createSignal(false)
   const [newDocumentPath, setNewDocumentPath] = createSignal("new-document.md")
+  const [directUploadProgress, setDirectUploadProgress] =
+    createSignal<DirectArtifactUploadBatchProgress | null>(null)
+  const [nativeAccessOpen, setNativeAccessOpen] = createSignal(false)
+  const [nativeAccessLoading, setNativeAccessLoading] = createSignal(false)
+  const [nativeAccessBucket, setNativeAccessBucket] =
+    createSignal<HippiusStorageBucket | null>(null)
+  const [nativeAccessTokens, setNativeAccessTokens] = createSignal<
+    HippiusSubToken[]
+  >([])
+  const [nativeAccessSecret, setNativeAccessSecret] =
+    createSignal<HippiusSubToken | null>(null)
+  const [nativeSyncLoading, setNativeSyncLoading] = createSignal(false)
+  const [nativeSyncResult, setNativeSyncResult] =
+    createSignal<HippiusStorageSyncResult | null>(null)
   const [selectedPathSuggestionIndex, setSelectedPathSuggestionIndex] =
     createSignal(0)
   const [editorFocusToken, setEditorFocusToken] = createSignal(0)
@@ -2939,6 +2977,10 @@ export const ArtifactsWorkspace: Component<{
   let artifactPathInputRef: HTMLInputElement | undefined
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newDocumentPathInputRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let directFileInputRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let directFolderInputRef: HTMLInputElement | undefined
   let historyCommitTimeout: number | undefined
   let isApplyingEditHistory = false
 
@@ -3094,6 +3136,7 @@ export const ArtifactsWorkspace: Component<{
       return (
         canReadArtifactContent(artifact, artifact.content) ||
         isImageArtifact(artifact) ||
+        isVideoArtifact(artifact) ||
         artifact.artifactType === "attachment" ||
         isAudioArtifact(artifact)
       )
@@ -5223,6 +5266,244 @@ ${instruction}`
     queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
   }
 
+  const directUploadPercent = () => {
+    const progress = directUploadProgress()
+    if (!progress || progress.totalBytes <= 0) return 0
+    return Math.min(100, (progress.uploadedBytes / progress.totalBytes) * 100)
+  }
+
+  const directUploadStatusLabel = () => {
+    const progress = directUploadProgress()
+    if (!progress) return ""
+    const prefix =
+      progress.totalFiles > 1
+        ? `${progress.currentFileIndex}/${progress.totalFiles} `
+        : ""
+    const filename = progress.artifactPath || progress.filename
+    switch (progress.phase) {
+      case "starting":
+        return `${prefix}Preparing ${filename}`
+      case "resuming":
+        return `${prefix}Resuming ${filename}`
+      case "completing":
+        return `${prefix}Finishing ${filename}`
+      case "uploading":
+      default:
+        return `${prefix}Uploading ${filename}`
+    }
+  }
+
+  const newUploadBatchId = () => {
+    if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+      return crypto.randomUUID()
+    }
+    return `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  }
+
+  const expandUploadedArtifactPath = (artifact: AgentArtifact) => {
+    const parts = artifact.path.split("/").filter(Boolean).slice(0, -1)
+    if (parts.length === 0) return
+    const ownerAgentId = isAllConversationsList()
+      ? normalizeArtifactAgentId(artifact.agentId)
+      : undefined
+    setExpandedFolders((current) => {
+      const next = { ...current }
+      for (let index = 1; index <= parts.length; index += 1) {
+        next[artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)] =
+          true
+      }
+      return next
+    })
+  }
+
+  const uploadDirectArtifacts = async (files: File[]) => {
+    if (directUploadProgress()) return
+    const uploadableFiles = files.filter((file) => file.size > 0)
+    if (uploadableFiles.length === 0) {
+      if (files.length > 0) toast.error("Empty files cannot be uploaded")
+      return
+    }
+
+    const batchId = newUploadBatchId()
+    const failures: string[] = []
+    let uploadedCount = 0
+    let lastArtifact: AgentArtifact | null = null
+
+    try {
+      for (const [index, file] of uploadableFiles.entries()) {
+        try {
+          const artifact = await uploadDirectArtifactFile(file, {
+            agentId: agentId(),
+            batchId,
+            onProgress: (progress) =>
+              setDirectUploadProgress({
+                ...progress,
+                currentFileIndex: index + 1,
+                totalFiles: uploadableFiles.length,
+              }),
+          })
+          uploadedCount += 1
+          lastArtifact = artifact
+          expandUploadedArtifactPath(artifact)
+        } catch (error) {
+          console.error("Failed to upload artifact file:", error)
+          failures.push(`${file.name}: ${getErrorMessage(error)}`)
+        }
+      }
+    } finally {
+      setDirectUploadProgress(null)
+      if (directFileInputRef) directFileInputRef.value = ""
+      if (directFolderInputRef) directFolderInputRef.value = ""
+    }
+
+    if (uploadedCount > 0) {
+      setFilter(defaultArtifactWorkspaceState().filter)
+      invalidateAllArtifactQueries()
+      if (lastArtifact) {
+        setSelectedArtifactId(lastArtifact.id, lastArtifact.agentId)
+        setWorkspaceScreen("viewer")
+      }
+      toast.success(
+        uploadedCount === 1
+          ? "Uploaded 1 file"
+          : `Uploaded ${uploadedCount} files`
+      )
+    }
+    if (failures.length > 0) {
+      toast.error(
+        failures.length === 1
+          ? `Upload failed: ${failures[0]}`
+          : `${failures.length} files failed to upload`
+      )
+    }
+  }
+
+  const openDirectFilePicker = () => {
+    directFileInputRef?.click()
+  }
+
+  const openDirectFolderPicker = () => {
+    directFolderInputRef?.click()
+  }
+
+  const handleDirectUploadInputChange = (
+    event: Event & { currentTarget: HTMLInputElement }
+  ) => {
+    const files = Array.from(event.currentTarget.files ?? [])
+    if (files.length === 0) return
+    void uploadDirectArtifacts(files)
+  }
+
+  const refreshNativeAccess = async () => {
+    setNativeAccessLoading(true)
+    try {
+      const [bucket, tokens] = await Promise.all([
+        getHippiusStorageBucket(),
+        listHippiusSubTokens(),
+      ])
+      setNativeAccessBucket(bucket)
+      setNativeAccessTokens(tokens)
+    } catch (error) {
+      console.error("Failed to load Hippius native access:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setNativeAccessLoading(false)
+    }
+  }
+
+  const openNativeAccessDialog = () => {
+    setNativeAccessSecret(null)
+    setNativeSyncResult(null)
+    setNativeAccessOpen(true)
+    void refreshNativeAccess()
+  }
+
+  const nativeSyncSummary = (result: HippiusStorageSyncResult) => {
+    const parts = [
+      result.imported > 0 ? `${result.imported} imported` : "",
+      result.updated > 0 ? `${result.updated} updated` : "",
+      result.restored > 0 ? `${result.restored} restored` : "",
+      result.missingMarked > 0 ? `${result.missingMarked} missing` : "",
+      result.unsupported > 0 ? `${result.unsupported} unsupported` : "",
+      result.conflicts > 0 ? `${result.conflicts} conflicts` : "",
+    ].filter(Boolean)
+    return parts.length > 0 ? parts.join(" · ") : "No changes"
+  }
+
+  const syncNativeBucket = async () => {
+    if (nativeSyncLoading()) return
+    setNativeSyncLoading(true)
+    try {
+      const result = await syncHippiusStorageBucket({ agentId: agentId() })
+      setNativeSyncResult(result)
+      invalidateAllArtifactQueries()
+      toast.success(`Sync complete: ${nativeSyncSummary(result)}`)
+    } catch (error) {
+      console.error("Failed to sync Hippius native bucket:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setNativeSyncLoading(false)
+    }
+  }
+
+  const createNativeAccessToken = async () => {
+    setNativeAccessLoading(true)
+    try {
+      const token = await createHippiusSubToken({
+        permission: "read_write",
+        expiresInDays: 30,
+      })
+      setNativeAccessSecret(token)
+      await refreshNativeAccess()
+      toast.success("Native access token created")
+    } catch (error) {
+      console.error("Failed to create Hippius native token:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setNativeAccessLoading(false)
+    }
+  }
+
+  const revokeNativeAccessToken = async (tokenId: string) => {
+    setNativeAccessLoading(true)
+    try {
+      await revokeHippiusSubToken(tokenId)
+      await refreshNativeAccess()
+      toast.success("Native access token revoked")
+    } catch (error) {
+      console.error("Failed to revoke Hippius native token:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setNativeAccessLoading(false)
+    }
+  }
+
+  const rotateNativeAccessToken = async (tokenId: string) => {
+    setNativeAccessLoading(true)
+    try {
+      const token = await rotateHippiusSubToken(tokenId)
+      setNativeAccessSecret(token)
+      await refreshNativeAccess()
+      toast.success("Native access token rotated")
+    } catch (error) {
+      console.error("Failed to rotate Hippius native token:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setNativeAccessLoading(false)
+    }
+  }
+
+  const copyNativeAccessSecret = () => {
+    const token = nativeAccessSecret()
+    if (!token?.secretAccessKey) return
+    void navigator.clipboard.writeText(token.secretAccessKey)
+    toast.success("Secret copied")
+  }
+
+  const canCreateNativeAccessToken = () =>
+    !nativeAccessLoading() &&
+    nativeAccessBucket()?.nativeAccessEnabled !== false
+
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
@@ -5453,6 +5734,26 @@ ${instruction}`
         className
       )}
     >
+      <input
+        ref={directFileInputRef}
+        type="file"
+        multiple
+        class="hidden"
+        onChange={handleDirectUploadInputChange}
+        aria-label="Upload files"
+      />
+      <input
+        ref={(element) => {
+          directFolderInputRef = element
+          element.setAttribute("webkitdirectory", "")
+          element.setAttribute("directory", "")
+        }}
+        type="file"
+        multiple
+        class="hidden"
+        onChange={handleDirectUploadInputChange}
+        aria-label="Upload folder"
+      />
       <div class="artifact-browser-layout flex min-h-0 flex-1 overflow-hidden">
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
@@ -5489,7 +5790,7 @@ ${instruction}`
               </Show>
             </div>
 
-            <div class="mt-2 flex min-w-0 items-start">
+            <div class="mt-2 flex min-w-0 items-start gap-2">
               <div
                 class="artifact-filter-controls grid w-full min-w-0 grid-cols-5 gap-1.5"
                 aria-label="File filters"
@@ -5512,7 +5813,58 @@ ${instruction}`
                   )}
                 </For>
               </div>
+              <div class="flex shrink-0 items-center gap-1">
+                <DropdownMenu>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <DropdownMenuTrigger
+                        class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-60"
+                        disabled={!!directUploadProgress()}
+                        aria-label="Upload"
+                      >
+                        <Upload class="h-4 w-4" />
+                        <span>Upload</span>
+                      </DropdownMenuTrigger>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom">Upload</TooltipContent>
+                  </Tooltip>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem onSelect={openDirectFilePicker}>
+                      <Upload class="h-4 w-4" />
+                      Files
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={openDirectFolderPicker}>
+                      <FolderOpen class="h-4 w-4" />
+                      Folder
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem onSelect={openNativeAccessDialog}>
+                      <KeyRound class="h-4 w-4" />
+                      Native access
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              </div>
             </div>
+            <Show when={directUploadProgress()}>
+              <div class="mt-2 rounded-md border border-border bg-muted/20 px-3 py-2">
+                <div class="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+                  <Loader2 class="h-3.5 w-3.5 shrink-0 animate-spin" />
+                  <span class="min-w-0 flex-1 truncate">
+                    {directUploadStatusLabel()}
+                  </span>
+                  <span class="shrink-0 tabular-nums">
+                    {Math.round(directUploadPercent())}%
+                  </span>
+                </div>
+                <div class="mt-2 h-1.5 overflow-hidden rounded-full bg-background">
+                  <div
+                    class="h-full rounded-full bg-primary transition-[width]"
+                    style={{ width: `${directUploadPercent()}%` }}
+                  />
+                </div>
+              </div>
+            </Show>
           </div>
 
           <div
@@ -7203,6 +7555,249 @@ ${instruction}`
         </div>
       </Show>
       <Dialog
+        open={nativeAccessOpen()}
+        onOpenChange={(open) => {
+          setNativeAccessOpen(open)
+          if (!open) {
+            setNativeAccessSecret(null)
+            setNativeSyncResult(null)
+          }
+        }}
+      >
+        <DialogContent class="max-h-[90vh] max-w-2xl overflow-hidden">
+          <DialogHeader>
+            <DialogTitle>Hippius native access</DialogTitle>
+            <DialogDescription>
+              Use bucket-scoped S3 credentials for this Files bucket. Secrets
+              are shown once.
+            </DialogDescription>
+          </DialogHeader>
+          <div class="min-h-0 space-y-4 overflow-y-auto pr-1">
+            <Show
+              when={nativeAccessBucket()}
+              fallback={
+                <div class="rounded-md border border-border bg-muted/20 px-3 py-3 text-sm text-muted-foreground">
+                  <Show
+                    when={nativeAccessLoading()}
+                    fallback="Bucket details are unavailable."
+                  >
+                    Loading bucket details...
+                  </Show>
+                </div>
+              }
+            >
+              <div class="rounded-md border border-border bg-muted/20 p-3">
+                <div class="grid gap-2 text-xs sm:grid-cols-2">
+                  <div class="min-w-0">
+                    <p class="font-medium text-muted-foreground">Bucket</p>
+                    <p class="truncate font-mono text-foreground">
+                      {nativeAccessBucket()?.bucket}
+                    </p>
+                  </div>
+                  <div class="min-w-0">
+                    <p class="font-medium text-muted-foreground">Region</p>
+                    <p class="truncate font-mono text-foreground">
+                      {nativeAccessBucket()?.region}
+                    </p>
+                  </div>
+                  <div class="min-w-0 sm:col-span-2">
+                    <p class="font-medium text-muted-foreground">Endpoint</p>
+                    <p class="truncate font-mono text-foreground">
+                      {nativeAccessBucket()?.endpoint}
+                    </p>
+                  </div>
+                </div>
+                <Show
+                  when={nativeAccessBucket()?.nativeAccessEnabled === false}
+                >
+                  <p class="mt-3 rounded-md border border-border bg-background px-3 py-2 text-xs text-muted-foreground">
+                    Native token management is not configured for this
+                    workspace.
+                  </p>
+                </Show>
+              </div>
+            </Show>
+            <div class="rounded-md border border-border bg-background p-3">
+              <div class="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div class="min-w-0">
+                  <h3 class="text-sm font-semibold text-foreground">
+                    Bucket sync
+                  </h3>
+                  <Show when={nativeSyncResult()}>
+                    {(result) => (
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {nativeSyncSummary(result())}
+                      </p>
+                    )}
+                  </Show>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="shrink-0"
+                  disabled={nativeAccessLoading() || nativeSyncLoading()}
+                  onClick={() => void syncNativeBucket()}
+                >
+                  <Show
+                    when={nativeSyncLoading()}
+                    fallback={<RefreshCw class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  Sync files
+                </Button>
+              </div>
+            </div>
+            <Show when={nativeAccessSecret()}>
+              {(token) => (
+                <div class="rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-100">
+                  <div class="flex min-w-0 items-start justify-between gap-3">
+                    <div class="min-w-0">
+                      <p class="text-sm font-semibold">Secret shown once</p>
+                      <p class="mt-1 text-xs opacity-80">
+                        Store this secret now. Ditto cannot show it again after
+                        this dialog closes.
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      class="shrink-0 bg-background/70"
+                      onClick={copyNativeAccessSecret}
+                    >
+                      <Copy class="h-4 w-4" />
+                      Copy
+                    </Button>
+                  </div>
+                  <div class="mt-3 grid gap-2 text-xs">
+                    <div class="min-w-0">
+                      <p class="font-medium opacity-80">Access key ID</p>
+                      <p class="truncate rounded bg-background/80 px-2 py-1 font-mono">
+                        {token().accessKeyId}
+                      </p>
+                    </div>
+                    <div class="min-w-0">
+                      <p class="font-medium opacity-80">Secret access key</p>
+                      <p class="truncate rounded bg-background/80 px-2 py-1 font-mono">
+                        {token().secretAccessKey}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </Show>
+            <div class="space-y-2">
+              <div class="flex items-center justify-between gap-3">
+                <h3 class="text-sm font-semibold text-foreground">
+                  Native tokens
+                </h3>
+                <Show when={nativeAccessLoading()}>
+                  <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
+                </Show>
+              </div>
+              <Show
+                when={nativeAccessTokens().length > 0}
+                fallback={
+                  <div class="rounded-md border border-border bg-muted/10 px-3 py-6 text-center text-sm text-muted-foreground">
+                    No native tokens yet.
+                  </div>
+                }
+              >
+                <div class="space-y-2">
+                  <For each={nativeAccessTokens()}>
+                    {(token) => {
+                      const isActive = () => token.status === "active"
+                      return (
+                        <div class="rounded-md border border-border bg-background p-3">
+                          <div class="flex min-w-0 items-start justify-between gap-3">
+                            <div class="min-w-0 space-y-1">
+                              <div class="flex min-w-0 flex-wrap items-center gap-2">
+                                <span class="truncate font-mono text-sm font-medium">
+                                  {token.accessKeyId}
+                                </span>
+                                <span
+                                  class={cn(
+                                    "rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase",
+                                    isActive()
+                                      ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                                      : "border-border bg-muted text-muted-foreground"
+                                  )}
+                                >
+                                  {token.status}
+                                </span>
+                                <span class="rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase text-muted-foreground">
+                                  {token.permission.replace("_", " ")}
+                                </span>
+                              </div>
+                              <p class="text-xs text-muted-foreground">
+                                Expires {formatTimestamp(token.expiresAt)}
+                                <Show when={token.lastFour}>
+                                  {" "}
+                                  · Secret ends in {token.lastFour}
+                                </Show>
+                              </p>
+                            </div>
+                            <div class="flex shrink-0 items-center gap-1">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={
+                                  !isActive() || !canCreateNativeAccessToken()
+                                }
+                                onClick={() =>
+                                  void rotateNativeAccessToken(token.id)
+                                }
+                              >
+                                <RefreshCw class="h-4 w-4" />
+                                Rotate
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                disabled={
+                                  !isActive() || !canCreateNativeAccessToken()
+                                }
+                                onClick={() =>
+                                  void revokeNativeAccessToken(token.id)
+                                }
+                              >
+                                Revoke
+                              </Button>
+                            </div>
+                          </div>
+                        </div>
+                      )
+                    }}
+                  </For>
+                </div>
+              </Show>
+            </div>
+          </div>
+          <DialogFooter class="gap-2">
+            <Button
+              variant="outline"
+              disabled={nativeAccessLoading()}
+              onClick={() => void refreshNativeAccess()}
+            >
+              <RefreshCw class="h-4 w-4" />
+              Refresh
+            </Button>
+            <Button
+              disabled={!canCreateNativeAccessToken()}
+              onClick={() => void createNativeAccessToken()}
+            >
+              <Show
+                when={nativeAccessLoading()}
+                fallback={<KeyRound class="h-4 w-4" />}
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+              </Show>
+              Create token
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
         open={deleteDialogArtifact() !== null}
         onOpenChange={(open) => {
           if (!open) setDeleteDialogArtifact(null)
@@ -7952,6 +8547,57 @@ const ArtifactAudioPreview: Component<{
   )
 }
 
+const ArtifactVideoPreview: Component<{
+  url: string
+  openURL: string
+  filename: string
+}> = (props) => {
+  const [hasPlaybackError, setHasPlaybackError] = createSignal(false)
+
+  createEffect(
+    on(
+      () => props.url,
+      () => setHasPlaybackError(false)
+    )
+  )
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <div class="min-h-0 flex-1 overflow-auto bg-black">
+        <div class="flex min-h-full items-center justify-center">
+          <video
+            src={props.url}
+            controls
+            playsinline
+            preload="metadata"
+            class="max-h-[calc(100dvh-8.5rem)] w-full max-w-full bg-black md:max-h-[calc(100dvh-12rem)]"
+            onError={() => setHasPlaybackError(true)}
+          />
+        </div>
+      </div>
+      <div class="flex shrink-0 items-center justify-between gap-3 border-t border-border bg-background px-4 py-3">
+        <div class="min-w-0">
+          <p class="truncate text-sm font-medium">{props.filename}</p>
+          <Show when={hasPlaybackError()}>
+            <p class="mt-0.5 text-xs text-destructive">
+              This video could not be played inline.
+            </p>
+          </Show>
+        </div>
+        <Button
+          variant="outline"
+          onClick={() =>
+            window.open(props.openURL, "_blank", "noopener,noreferrer")
+          }
+        >
+          <ExternalLink class="h-4 w-4" />
+          Open file
+        </Button>
+      </div>
+    </div>
+  )
+}
+
 const sourceEditorTheme = EditorView.theme({
   "&": {
     backgroundColor: "hsl(var(--background))",
@@ -8021,10 +8667,15 @@ const SourceCodeEditor: Component<{
               void props.onSave()
             },
           }),
-          EditorView.updateListener.of((update) => {
-            if (!update.docChanged) return
-            props.setValue(update.state.doc.toString())
-          }),
+          EditorView.updateListener.of(
+            (update: {
+              docChanged: boolean
+              state: { doc: { toString: () => string } }
+            }) => {
+              if (!update.docChanged) return
+              props.setValue(update.state.doc.toString())
+            }
+          ),
         ],
       }),
     })
@@ -8105,6 +8756,8 @@ const ArtifactBody: Component<{
   const audioOpenURL = () =>
     getAttachmentOpenURL(props.attachment) || openURL() || audioURL()
   const audioFilename = () => props.attachment?.filename || filename()
+  const videoURL = () => previewURL() || openURL()
+  const videoOpenURL = () => openURL() || videoURL()
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
@@ -8467,6 +9120,13 @@ const ArtifactBody: Component<{
             <PdfPreview url={openURL()} filename={filename()} />
           </div>
         </div>
+      </Match>
+      <Match when={displayKind() === "video" && videoURL()}>
+        <ArtifactVideoPreview
+          url={videoURL()}
+          openURL={videoOpenURL()}
+          filename={filename()}
+        />
       </Match>
       <Match when={displayKind() === "audio" && audioURL()}>
         <ArtifactAudioPreview

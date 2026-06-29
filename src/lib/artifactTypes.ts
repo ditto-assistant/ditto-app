@@ -8,6 +8,7 @@ export type ArtifactDisplayKind =
   | "markdown"
   | "pdf"
   | "image"
+  | "video"
   | "audio"
   | "external"
   | "unknown"
@@ -17,6 +18,7 @@ export type ArtifactSourceKind =
   | "markdown"
   | "pdf"
   | "image"
+  | "video"
   | "audio"
   | "external"
   | "unknown"
@@ -42,6 +44,7 @@ export type ArtifactCapabilities = ArtifactViewerCapabilities &
   ArtifactActionCapabilities
 
 const imageFileTypes = new Set(["png", "jpg", "jpeg", "webp", "gif"])
+const videoFileTypes = new Set(["mp4", "webm"])
 const audioFileTypes = new Set([
   "aac",
   "flac",
@@ -124,6 +127,19 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
   )
 }
 
+export const isVideoArtifact = (artifact: AgentArtifact) => {
+  const contentType = artifact.contentType.toLowerCase()
+  const fileType = artifact.fileType.toLowerCase()
+  if (contentType.startsWith("audio/") || fileType.startsWith("audio/")) {
+    return false
+  }
+  return (
+    contentType.startsWith("video/") ||
+    videoFileTypes.has(fileType) ||
+    videoFileTypes.has(artifactExtension(artifact))
+  )
+}
+
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
 
@@ -178,6 +194,7 @@ export const artifactDisplayKind = (
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isImageArtifact(artifact, options.attachment)) return "image"
+  if (isVideoArtifact(artifact)) return "video"
   if (isAudioArtifact(artifact)) return "audio"
   if (isMarkdownArtifact(artifact)) return "markdown"
   if (hasArtifactOpenURL(artifact, options.attachment)) return "external"
@@ -198,6 +215,7 @@ export const artifactSourceKind = (
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
   if (isImageArtifact(artifact, options.attachment)) return "image"
+  if (isVideoArtifact(artifact)) return "video"
   if (isAudioArtifact(artifact)) return "audio"
   if (isMarkdownArtifact(artifact)) return "markdown"
   if (hasArtifactOpenURL(artifact, options.attachment)) return "external"
@@ -253,6 +271,7 @@ export const artifactActionCapabilities = (
   const markdownSource = sourceKind === "markdown"
   const textSource = markdownSource || sourceKind === "html"
   const image = displayKind === "image"
+  const video = displayKind === "video"
 
   return {
     canReadContent: textSource,
@@ -260,7 +279,7 @@ export const artifactActionCapabilities = (
     canCopy: textSource,
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
-    canPublish: textSource || image,
+    canPublish: textSource || image || video,
   }
 }
 
