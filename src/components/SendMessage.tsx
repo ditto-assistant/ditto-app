@@ -95,6 +95,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { pickNativeImages } from "@/lib/nativeImagePicker"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
@@ -1659,9 +1660,32 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handleGalleryClick = () => {
+  const handleGalleryClick = async () => {
     if (isSimulator) return gate()
     if (rejectUnsupportedImageInput()) return
+
+    // On native iOS/Android, prefer the native gallery picker. It reads photo
+    // bytes through the OS layer instead of a `content://`-backed File, which
+    // avoids the first-read decode race behind #1726. Falls back to the web
+    // file input if the plugin is unavailable (e.g. native project not synced).
+    if (isNativePlatform()) {
+      try {
+        const picked = await pickNativeImages()
+        if (picked.length === 0) return // user cancelled
+        const validFiles = picked.filter(validateFileSizeCallback)
+        if (validFiles.length > 0) {
+          track("compose", { action: "attach", context: "image" })
+          setImages((prev) => [...prev, ...validFiles])
+        }
+        return
+      } catch (err) {
+        console.warn(
+          "Native image picker unavailable, falling back to web input:",
+          err
+        )
+      }
+    }
+
     document.getElementById("image-upload")?.click()
   }
 
