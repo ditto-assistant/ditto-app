@@ -157,8 +157,9 @@ export interface AutomationWriteSpec {
   concurrencyPolicy?: "skip" | "allow"
 }
 
-const base = (userId: string) =>
-  `/api/v2/users/${encodeURIComponent(userId)}/automations`
+const userBase = (userId: string) =>
+  `/api/v2/users/${encodeURIComponent(userId)}`
+const base = (userId: string) => `${userBase(userId)}/automations`
 
 export function listAutomations(
   userId: string
@@ -254,7 +255,7 @@ export function getAutomationRun(
   runId: string
 ): Promise<Result<AutomationRunDetail>> {
   return fetchDittoAPI(
-    `${base(userId)}/runs/${encodeURIComponent(runId)}`,
+    `${userBase(userId)}/automation-runs/${encodeURIComponent(runId)}`,
     AutomationRunDetailSchema
   )
 }
@@ -264,7 +265,7 @@ export function applyAutomationAction(
   actionId: string
 ): Promise<Result<ProposedAction>> {
   return fetchDittoAPI(
-    `${base(userId)}/actions/${encodeURIComponent(actionId)}/apply`,
+    `${userBase(userId)}/automation-actions/${encodeURIComponent(actionId)}/apply`,
     ProposedActionSchema,
     { method: "POST" }
   )
@@ -275,7 +276,7 @@ export function rejectAutomationAction(
   actionId: string
 ): Promise<Result<ProposedAction>> {
   return fetchDittoAPI(
-    `${base(userId)}/actions/${encodeURIComponent(actionId)}/reject`,
+    `${userBase(userId)}/automation-actions/${encodeURIComponent(actionId)}/reject`,
     ProposedActionSchema,
     { method: "POST" }
   )
