@@ -75,6 +75,7 @@ import {
 import type {
   HippiusStorageBucket,
   HippiusStorageObject,
+  HippiusStorageObjectList,
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
@@ -3191,14 +3192,12 @@ const HippiusBucketFolderChildren: Component<
     () => props.bucketBrowserEnabled
   )
   const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
-    if (childObjectsQuery.data) {
-      return organizeHippiusBucketItemsByPrefix(
-        childObjectsQuery.data.items,
-        props.prefix
-      )
-    }
     if (childObjectsQuery.isLoading || childObjectsQuery.isPending) {
       return previous ?? null
+    }
+    const list = childObjectsQuery.data
+    if (list) {
+      return organizeHippiusBucketItemsByPrefix(list.items, props.prefix)
     }
     return []
   }, null)
@@ -3904,7 +3903,15 @@ const HippiusBucketWorkspace: Component<{
     () => props.bucket.id,
     bucketBrowserEnabled
   )
-  const bucketObjectList = createMemo(() => bucketObjectsQuery.data ?? null)
+  const bucketObjectList = createMemo<HippiusStorageObjectList | null>(
+    (previous) => {
+      if (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending) {
+        return previous ?? null
+      }
+      return bucketObjectsQuery.data ?? null
+    },
+    null
+  )
   const bucketObjectItems = createMemo<HippiusStorageObject[] | null>(
     (previous) => {
       const list = bucketObjectList()
