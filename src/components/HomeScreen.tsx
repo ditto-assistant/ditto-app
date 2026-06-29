@@ -1,16 +1,21 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { createEffect, createSignal, onMount } from "solid-js"
+import { toast } from "sonner-solid"
+import { track } from "@/lib/analytics"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
 import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
+import OnboardingOverlay from "@/components/onboarding/OnboardingOverlay"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
+import { useOnboarding } from "@/hooks/useOnboarding"
+import { useUser } from "@/hooks/useUser"
 import { useTOSCheck } from "@/hooks/useTOSCheck"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import {
@@ -30,6 +35,13 @@ export default function HomeScreen() {
   const { openWhatsNew } = useWhatsNew()
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const {
+    step,
+    messageCount,
+    advance,
+    onMessageSent: trackMessage,
+  } = useOnboarding()
+  const userQuery = useUser()
 
   // Camera modal state
   const [isCameraOpen, setIsCameraOpen] = createSignal(false)
@@ -40,6 +52,58 @@ export default function HomeScreen() {
     if (import.meta.env.VITE_SIMULATOR) return
     prefetchModals()
   })
+
+  // Phase 2: celebrate first message sent
+  createEffect(() => {
+    const count = messageCount()
+    // Guard on the exact pre-phase step (=== 1, not >= 1): advance() writes
+    // step, which this effect also tracks, so a loose >= guard would re-fire
+    // and cascade through every remaining phase on the first message.
+    if (count === 1 && step() === 1) {
+      track("onboarding", { action: "first_message_sent" })
+      toast.success("First message sent! Ditto is learning about you.", {
+        description: "Memories will appear as you chat.",
+        duration: 5000,
+      })
+      advance()
+    }
+  })
+
+  // Phase 4: power-user keyboard shortcut hint after 10 messages
+  createEffect(() => {
+    const count = messageCount()
+    if (count === 10) {
+      track("onboarding", { action: "power_user_hint" })
+      toast("Pro tip: press ? to see keyboard shortcuts", { duration: 6000 })
+    }
+  })
+
+  // Phase 5: suggest subscription for free users using credits quickly
+  createEffect(() => {
+    const count = messageCount()
+    if (count === 15) {
+      const u = userQuery.isLoading ? null : userQuery.data
+      if (!u || u.subscriptionStatus !== "free") return
+      track("onboarding", { action: "subscription_suggestion" })
+      const openSettings = modal.createOpenHandler(ModalIdEnum.settings)
+      // Billing/subscription content lives under the "usage" settings tab;
+      // select it first so users land on plans, not the persisted tab.
+      const openPlans = () => {
+        setSettingsSurfaceTab("usage")
+        openSettings()
+      }
+      toast("Your free trial is going fast!", {
+        description:
+          "Subscribe to get monthly credits and keep the conversation going.",
+        duration: 10000,
+        action: { label: "See plans", onClick: openPlans },
+      })
+    }
+  })
+
+  const handleMessageSent = () => {
+    trackMessage()
+  }
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
@@ -178,6 +242,7 @@ export default function HomeScreen() {
                     onImageCapture={(handler) => {
                       imageCaptureHandlerRef = handler
                     }}
+                    onMessageSent={handleMessageSent}
                   />
                 </div>
               }
@@ -195,6 +260,7 @@ export default function HomeScreen() {
       <OnboardingConsentDialog open={showTOS} onOpenChange={setShowTOS} />
 
       <FreeUsernamePrompt blocked={blockUsernamePrompt()} />
+      <OnboardingOverlay />
     </>
   )
 }

@@ -5,6 +5,7 @@
   "ignore": [
     "scripts/**",
     "src/components/ui/**",
+    "src/components/onboarding/**",
     "src/lib/fetch-event-source/**",
     "src/simulator/**"
   ],

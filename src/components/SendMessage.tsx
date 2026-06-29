@@ -292,6 +292,7 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 interface SendMessageProps {
   onCameraOpen: () => void
   onImageCapture: (handler: (imageDataURL: string) => void) => void
+  onMessageSent?: () => void
 }
 
 export default function SendMessage(props: SendMessageProps) {
@@ -1038,6 +1039,11 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
+          onOpen: () => {
+            // Advance onboarding only once the stream is actually accepted,
+            // so failed/blocked sends don't mis-advance the tour or counters.
+            props.onMessageSent?.()
+          },
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
