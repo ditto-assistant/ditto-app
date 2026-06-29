@@ -75,6 +75,7 @@ import {
 import type {
   HippiusStorageBucket,
   HippiusStorageObject,
+  HippiusStorageObjectList,
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
@@ -144,7 +145,6 @@ import {
   useHippiusStorage,
   useHippiusStorageObjects,
   useReadHippiusStorageObject,
-  useWarmHippiusStorageObjectMetadata,
 } from "@/hooks/useHippiusStorage"
 import {
   clearArtifactViewerRequest,
@@ -2974,6 +2974,27 @@ export const organizeHippiusBucketItemsByPrefix = (
   ]
 }
 
+export const hippiusBucketItemsForRender = (
+  list: HippiusStorageObjectList | null,
+  prefix: string,
+  queryState: {
+    isLoading: boolean
+    isPending: boolean
+    isFetching?: boolean
+  },
+  previous: HippiusStorageObject[] | null
+): HippiusStorageObject[] | null => {
+  if (list) {
+    const items = organizeHippiusBucketItemsByPrefix(list.items, prefix)
+    if (items.length > 0 || !queryState.isFetching) return items
+    return previous ?? null
+  }
+  if (queryState.isLoading || queryState.isPending) {
+    return previous ?? null
+  }
+  return []
+}
+
 const hippiusObjectUpdatedAt = (item: HippiusStorageObject) =>
   item.lastModified instanceof Date &&
   !Number.isNaN(item.lastModified.getTime())
@@ -3241,13 +3262,16 @@ const HippiusBucketFolderChildren: Component<
   const [showChildLoading, setShowChildLoading] = createSignal(false)
   const childItems = createMemo<HippiusStorageObject[] | null>((previous) => {
     const list = loadedQueryDataOrNull(childObjectsQuery)
-    if (list) {
-      return organizeHippiusBucketItemsByPrefix(list.items, props.prefix)
-    }
-    if (childObjectsQuery.isLoading || childObjectsQuery.isPending) {
-      return previous ?? null
-    }
-    return []
+    return hippiusBucketItemsForRender(
+      list,
+      props.prefix,
+      {
+        isLoading: childObjectsQuery.isLoading,
+        isPending: childObjectsQuery.isPending,
+        isFetching: childObjectsQuery.isFetching,
+      },
+      previous
+    )
   }, null)
   const visibleChildItems = createMemo(() => {
     const query = props.searchQuery.trim().toLowerCase()
@@ -4019,13 +4043,16 @@ const HippiusBucketWorkspace: Component<{
   const bucketObjectItems = createMemo<HippiusStorageObject[] | null>(
     (previous) => {
       const list = bucketObjectList()
-      if (list) {
-        return organizeHippiusBucketItemsByPrefix(list.items, bucketPrefix())
-      }
-      if (bucketObjectsQuery.isLoading || bucketObjectsQuery.isPending) {
-        return previous ?? null
-      }
-      return []
+      return hippiusBucketItemsForRender(
+        list,
+        bucketPrefix(),
+        {
+          isLoading: bucketObjectsQuery.isLoading,
+          isPending: bucketObjectsQuery.isPending,
+          isFetching: bucketObjectsQuery.isFetching,
+        },
+        previous
+      )
     },
     null
   )
@@ -9232,7 +9259,6 @@ const ArtifactsModal: Component = () => {
       ? []
       : (hippiusStatusQuery.data?.buckets ?? [])
   )
-  useWarmHippiusStorageObjectMetadata(hippiusBuckets)
   const selectedHippiusBucket = createMemo(() => {
     const selectedID = selectedHippiusBucketID()
     if (!selectedID) return null

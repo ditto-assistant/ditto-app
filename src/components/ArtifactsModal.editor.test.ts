@@ -14,6 +14,7 @@ import {
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  hippiusBucketItemsForRender,
   hippiusBucketViewerRead,
   loadedQueryDataOrNull,
   markdownToEditableHtml,
@@ -603,6 +604,62 @@ describe("organizeHippiusBucketItemsByPrefix", () => {
       { kind: "folder", name: "reports", path: "reports/" },
       { kind: "file", name: "loose-note.md", path: "loose-note.md" },
     ])
+  })
+})
+
+describe("hippiusBucketItemsForRender", () => {
+  it("keeps cached empty bucket data from rendering the empty state while refetching", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: true },
+      null
+    )
+
+    expect(items).toBeNull()
+  })
+
+  it("renders the empty state after an empty bucket fetch settles", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: false },
+      null
+    )
+
+    expect(items).toEqual([])
+  })
+
+  it("renders loose bucket files returned by a settled fetch", () => {
+    const items = hippiusBucketItemsForRender(
+      {
+        bucketID: "bucket-1",
+        bucket: "private-bucket",
+        prefix: "",
+        items: [hippiusObject("loose-note.md")],
+        nextCursor: "",
+        isTruncated: false,
+      },
+      "",
+      { isLoading: false, isPending: false, isFetching: false },
+      null
+    )
+
+    expect(items?.map((item) => item.name)).toEqual(["loose-note.md"])
   })
 })
 

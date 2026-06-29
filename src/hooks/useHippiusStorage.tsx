@@ -5,7 +5,6 @@ import {
   deleteHippiusStorage,
   deleteHippiusStorageObject,
   type DeleteHippiusStorageObjectOptions,
-  type HippiusStorageBucket,
   type HippiusStorageObjectRead,
   type HippiusStorageObjectURL,
   type HippiusStorageSettingsInput,
@@ -26,7 +25,7 @@ import {
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { type Accessor, createEffect, onCleanup } from "solid-js"
+import { type Accessor } from "solid-js"
 
 export const HIPPIUS_STORAGE_QUERY_BASE_KEY = "hippiusStorage"
 export const HIPPIUS_STORAGE_OBJECTS_QUERY_BASE_KEY = "hippiusStorageObjects"
@@ -191,48 +190,9 @@ export function useHippiusStorageObjects(
         if (result.err) throw result.err
         return result.ok
       },
-      staleTime: 15 * 1000,
+      staleTime: 0,
+      refetchOnMount: "always",
       enabled: !!userId && enabled(),
-    }
-  })
-}
-
-export function useWarmHippiusStorageObjectMetadata(
-  buckets: Accessor<readonly HippiusStorageBucket[]>
-) {
-  const { user: authUser } = useAuth()
-  const queryClient = useQueryClient()
-  const warmedKeys = new Set<string>()
-
-  onCleanup(() => warmedKeys.clear())
-
-  createEffect(() => {
-    const userId = authUser()?.uid
-    if (!userId) return
-    for (const bucket of buckets()) {
-      if (!bucket.enabled || !bucket.id) continue
-      const configVersion = [
-        bucket.updatedAt?.toISOString() ?? "",
-        bucket.bucket,
-        bucket.endpoint,
-        bucket.region,
-        bucket.keyHint ?? "",
-      ].join("\u0000")
-      const cacheKey = `${userId}\u0000${bucket.id}\u0000${configVersion}`
-      if (warmedKeys.has(cacheKey)) continue
-      warmedKeys.add(cacheKey)
-      void queryClient.prefetchQuery({
-        queryKey: hippiusStorageObjectsQueryKey(userId, bucket.id, ""),
-        queryFn: async () => {
-          const result = await listAllHippiusStorageObjects({
-            bucketID: bucket.id,
-            limit: 500,
-          })
-          if (result.err) throw result.err
-          return result.ok
-        },
-        staleTime: 15 * 1000,
-      })
     }
   })
 }
