@@ -2,7 +2,9 @@
 # https://github.com/firebase/firebase-tools
 
 name: Deploy to Firebase Hosting on PR
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 permissions:
   checks: write
   contents: read
@@ -40,7 +42,7 @@ jobs:
 
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/build-staging-backend\.ts|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
@@ -62,7 +64,32 @@ jobs:
         with:
           clean: true
       - run: bun install --frozen-lockfile
-      - run: bun run build:staging
+      - name: Resolve backend alias from PR title
+        id: backend_alias
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+
+          backend_alias="prod"
+          if [[ "$PR_TITLE" =~ \[backend[=:][[:space:]]*([A-Za-z0-9_-]+)\] ]]; then
+            backend_alias="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+          fi
+
+          case "$backend_alias" in
+            prod|production|staging|staging-[1-8])
+              ;;
+            *)
+              echo "Unsupported Ditto backend alias in PR title: $backend_alias" >&2
+              echo "Use [backend:prod], [backend:staging], or [backend:staging-1] through [backend:staging-8]." >&2
+              exit 1
+              ;;
+          esac
+
+          echo "backend_alias=$backend_alias" >> "$GITHUB_OUTPUT"
+
+      - run: bun run build:staging:backend "${{ steps.backend_alias.outputs.backend_alias }}"
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}

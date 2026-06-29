@@ -8,6 +8,7 @@
     "start": "vite",
     "build": "vite build",
     "build:staging": "vite build --mode staging",
+    "build:staging:backend": "bun scripts/build-staging-backend.ts",
     "build:dev": "vite build --mode development",
     "simulator": "VITE_SIMULATOR=true vite --mode simulator",
     "build:simulator": "VITE_SIMULATOR=true vite build --mode simulator",
