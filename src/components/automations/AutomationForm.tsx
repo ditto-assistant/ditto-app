@@ -176,7 +176,8 @@ function toSpec(f: FormState): AutomationWriteSpec {
 }
 
 const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm"
+  "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const optionClass = "bg-background text-foreground"
 
 // Built-in tools an automation can call (mirrors automationexec/tools.go). The
 // user's Google Workspace tools and connected MCP servers (GitHub, etc.) are
@@ -392,8 +393,12 @@ export const AutomationForm: Component<{
               set("triggerType", e.currentTarget.value as "cron" | "once")
             }
           >
-            <option value="cron">Recurring (cron)</option>
-            <option value="once">Once</option>
+            <option class={optionClass} value="cron">
+              Recurring (cron)
+            </option>
+            <option class={optionClass} value="once">
+              Once
+            </option>
           </select>
         </Field>
         <Show when={f.triggerType === "cron"}>
@@ -403,21 +408,6 @@ export const AutomationForm: Component<{
               onChange={(c) => set("cronExpr", c)}
             />
           </Field>
-          <details class="rounded-md border border-border px-3 py-2">
-            <summary class="cursor-pointer text-sm text-muted-foreground">
-              Advanced: cron expression
-            </summary>
-            <div class="mt-2 flex flex-col gap-1">
-              <Input
-                value={f.cronExpr}
-                onInput={(e) => set("cronExpr", e.currentTarget.value)}
-              />
-              <span class="text-xs text-muted-foreground">
-                Optional override — e.g. 0 9 * * * or @daily. Set the builder
-                above to "Custom" to edit freely here.
-              </span>
-            </div>
-          </details>
         </Show>
         <Show when={f.triggerType === "once"}>
           <Field label="Run at">
@@ -435,10 +425,16 @@ export const AutomationForm: Component<{
             onChange={(e) => set("timezone", e.currentTarget.value)}
           >
             <Show when={!TIMEZONES.includes(f.timezone)}>
-              <option value={f.timezone}>{f.timezone}</option>
+              <option class={optionClass} value={f.timezone}>
+                {f.timezone}
+              </option>
             </Show>
             <For each={TIMEZONES}>
-              {(tz) => <option value={tz}>{tz}</option>}
+              {(tz) => (
+                <option class={optionClass} value={tz}>
+                  {tz}
+                </option>
+              )}
             </For>
           </select>
         </Field>
@@ -456,8 +452,12 @@ export const AutomationForm: Component<{
               )
             }
           >
-            <option value="agentic">Agentic (natural-language goal)</option>
-            <option value="script">Script (Code Mode)</option>
+            <option class={optionClass} value="agentic">
+              Agentic (natural-language goal)
+            </option>
+            <option class={optionClass} value="script">
+              Script (Code Mode)
+            </option>
           </select>
         </Field>
         <Show when={f.executionMode === "agentic"}>
@@ -608,8 +608,12 @@ export const AutomationForm: Component<{
               )
             }
           >
-            <option value="skip">Skip while a run is active</option>
-            <option value="allow">Allow overlapping runs</option>
+            <option class={optionClass} value="skip">
+              Skip while a run is active
+            </option>
+            <option class={optionClass} value="allow">
+              Allow overlapping runs
+            </option>
           </select>
         </Field>
       </Section>

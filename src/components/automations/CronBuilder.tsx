@@ -80,9 +80,10 @@ function buildCron(b: BuilderState): string {
 }
 
 const selectClass =
-  "h-9 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm"
+  "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const inputClass =
-  "h-9 w-fit rounded-md border border-input bg-transparent px-3 text-sm shadow-sm"
+  "h-9 w-fit rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const optionClass = "bg-background text-foreground"
 
 export const CronBuilder: Component<{
   value: string
@@ -122,6 +123,13 @@ export const CronBuilder: Component<{
     else set.add(d)
     patch({ days: [...set] })
   }
+  // In custom mode the raw expression owns the value; write it straight through
+  // and record it as our own emit so the effect doesn't reparse it back into a
+  // builder frequency (which would yank the user out of custom mode mid-type).
+  const onCustomInput = (v: string) => {
+    lastEmit = v
+    props.onChange(v)
+  }
 
   return (
     <div class="flex flex-col gap-2">
@@ -130,11 +138,21 @@ export const CronBuilder: Component<{
         value={b.freq}
         onChange={(e) => patch({ freq: e.currentTarget.value as Freq })}
       >
-        <option value="hourly">Hourly</option>
-        <option value="daily">Daily</option>
-        <option value="weekly">Weekly</option>
-        <option value="monthly">Monthly</option>
-        <option value="custom">Custom…</option>
+        <option class={optionClass} value="hourly">
+          Hourly
+        </option>
+        <option class={optionClass} value="daily">
+          Daily
+        </option>
+        <option class={optionClass} value="weekly">
+          Weekly
+        </option>
+        <option class={optionClass} value="monthly">
+          Monthly
+        </option>
+        <option class={optionClass} value="custom">
+          Custom…
+        </option>
       </select>
 
       <Show when={b.freq === "hourly"}>
@@ -212,8 +230,16 @@ export const CronBuilder: Component<{
       </Show>
 
       <Show when={b.freq === "custom"}>
+        <input
+          type="text"
+          class={`${inputClass} w-full font-mono`}
+          value={props.value}
+          onInput={(e) => onCustomInput(e.currentTarget.value)}
+          placeholder="0 9 * * *  or  @daily"
+        />
         <p class="text-xs text-muted-foreground">
-          Using a custom cron expression — edit it under Advanced below.
+          A 5-field cron expression, or a shortcut like @daily / @hourly /
+          @weekly.
         </p>
       </Show>
     </div>
