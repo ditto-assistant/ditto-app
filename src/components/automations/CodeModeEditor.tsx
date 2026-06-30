@@ -1,0 +1,277 @@
+import {
+  autocompletion,
+  type Completion,
+  type CompletionContext,
+  type CompletionResult,
+} from "@codemirror/autocomplete"
+import { javascript, javascriptLanguage } from "@codemirror/lang-javascript"
+import { Compartment, EditorState } from "@codemirror/state"
+import { EditorView, keymap, placeholder } from "@codemirror/view"
+import { indentWithTab } from "@codemirror/commands"
+import { basicSetup } from "codemirror"
+import { Component, createEffect, onCleanup, onMount } from "solid-js"
+import type { AutomationTool, JSONSchema } from "@/api/automations"
+
+// JS globals that exist in the Code Mode goja sandbox (the dangerous ones —
+// fetch/Promise/setTimeout/require/process — are deleted and intentionally
+// absent from autocomplete).
+const SANDBOX_GLOBALS: Completion[] = [
+  { label: "tools", type: "namespace", detail: "tool bindings" },
+  { label: "mcp", type: "namespace", detail: "alias of tools" },
+  { label: "console", type: "namespace" },
+  { label: "JSON", type: "namespace" },
+  { label: "Math", type: "namespace" },
+  { label: "Object", type: "class" },
+  { label: "Array", type: "class" },
+  { label: "String", type: "class" },
+  { label: "Number", type: "class" },
+  { label: "Date", type: "class" },
+  { label: "return ", type: "keyword", detail: "set the run's output" },
+  { label: "const ", type: "keyword" },
+  { label: "let ", type: "keyword" },
+]
+const CONSOLE_METHODS = ["log", "info", "warn", "error", "debug"]
+const JSON_METHODS = ["stringify", "parse"]
+const MATH_METHODS = ["round", "floor", "ceil", "min", "max", "abs", "random"]
+
+// applyCall inserts `name(` and places the cursor inside the parens.
+const applyCall =
+  (name: string) =>
+  (view: EditorView, _c: Completion, from: number, to: number) => {
+    const insert = `${name}(`
+    view.dispatch({
+      changes: { from, to, insert },
+      selection: { anchor: from + insert.length },
+    })
+  }
+
+// signature renders a one-line call signature from a tool's JSON Schema.
+function signature(name: string, schema?: JSONSchema): string {
+  const props = schema?.properties
+  if (!props || !Object.keys(props).length) return `${name}()`
+  const required = new Set(schema?.required ?? [])
+  const params = Object.entries(props)
+    .map(([k, p]) => `${k}${required.has(k) ? "" : "?"}: ${schemaType(p)}`)
+    .join(", ")
+  return `${name}({ ${params} })`
+}
+function schemaType(p: JSONSchema): string {
+  const t = Array.isArray(p.type) ? p.type.join("|") : p.type
+  if (t === "array") return `${schemaType(p.items ?? {})}[]`
+  return t || "any"
+}
+
+interface ToolSplit {
+  builtins: AutomationTool[]
+  servers: Map<string, { local: string; tool: AutomationTool }[]>
+}
+function splitCatalog(catalog: AutomationTool[]): ToolSplit {
+  const builtins: AutomationTool[] = []
+  const servers = new Map<string, { local: string; tool: AutomationTool }[]>()
+  for (const t of catalog) {
+    const i = t.name.indexOf("__")
+    if (i < 0) {
+      builtins.push(t)
+      continue
+    }
+    const server = t.name.slice(0, i)
+    const local = t.name.slice(i + 2)
+    const arr = servers.get(server) ?? []
+    arr.push({ local, tool: t })
+    servers.set(server, arr)
+  }
+  return { builtins, servers }
+}
+
+function toolCompletion(local: string, t: AutomationTool): Completion {
+  return {
+    label: local,
+    type: "function",
+    detail: t.group,
+    info: () => {
+      const el = document.createElement("div")
+      el.className = "cm-tool-info"
+      const sig = document.createElement("code")
+      sig.textContent = signature(local, t.parameters)
+      el.appendChild(sig)
+      if (t.description) {
+        const d = document.createElement("div")
+        d.style.marginTop = "4px"
+        d.textContent = t.description
+        el.appendChild(d)
+      }
+      return el
+    },
+    apply: applyCall(local),
+  }
+}
+
+// codeModeCompletions is the autocomplete source: it understands `tools.<x>`,
+// `tools.<server>.<x>`, `console.`, `JSON.`, `Math.`, and top-level globals.
+function codeModeCompletions(catalog: AutomationTool[]) {
+  const { builtins, servers } = splitCatalog(catalog)
+  return (ctx: CompletionContext): CompletionResult | null => {
+    const before = ctx.matchBefore(/[\w$.]*/)
+    if (!before) return null
+    const text = before.text
+    const lastDot = text.lastIndexOf(".")
+
+    if (lastDot >= 0) {
+      const path = text.slice(0, lastDot)
+      const from = before.from + lastDot + 1
+      const options = memberOptions(path)
+      if (!options) return null
+      return { from, options, validFor: /^[\w$]*$/ }
+    }
+
+    if (!before.text && !ctx.explicit) return null
+    return { from: before.from, options: SANDBOX_GLOBALS, validFor: /^[\w$]*$/ }
+  }
+
+  function memberOptions(path: string): Completion[] | null {
+    if (path === "tools" || path === "mcp") {
+      const opts: Completion[] = builtins.map((t) => toolCompletion(t.name, t))
+      for (const server of servers.keys()) {
+        opts.push({
+          label: server,
+          type: "namespace",
+          detail: "MCP server",
+        })
+      }
+      opts.push({
+        label: "call",
+        type: "method",
+        detail: 'call("server__tool", args)',
+        apply: applyCall("call"),
+      })
+      return opts
+    }
+    const parts = path.split(".")
+    if ((parts[0] === "tools" || parts[0] === "mcp") && parts.length === 2) {
+      const entries = servers.get(parts[1])
+      if (!entries) return null
+      return entries.map((e) => toolCompletion(e.local, e.tool))
+    }
+    if (path === "console")
+      return CONSOLE_METHODS.map((m) => ({
+        label: m,
+        type: "method",
+        apply: applyCall(m),
+      }))
+    if (path === "JSON")
+      return JSON_METHODS.map((m) => ({
+        label: m,
+        type: "method",
+        apply: applyCall(m),
+      }))
+    if (path === "Math")
+      return MATH_METHODS.map((m) => ({
+        label: m,
+        type: "method",
+        apply: applyCall(m),
+      }))
+    return null
+  }
+}
+
+const editorTheme = EditorView.theme({
+  "&": {
+    fontSize: "12px",
+    border: "1px solid hsl(var(--input))",
+    borderRadius: "0.375rem",
+    backgroundColor: "hsl(var(--background) / 0.6)",
+  },
+  ".cm-content": {
+    fontFamily:
+      "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+  },
+  "&.cm-focused": { outline: "2px solid hsl(var(--ring))" },
+  ".cm-scroller": { maxHeight: "260px" },
+  ".cm-gutters": {
+    backgroundColor: "transparent",
+    border: "none",
+    color: "hsl(var(--muted-foreground))",
+  },
+})
+
+/**
+ * CodeModeEditor is a CodeMirror-based script editor with autocomplete for the
+ * user's Code Mode tools (tools.<name> / tools.<server>.<tool>, with parameter
+ * signatures from the tools API) and the sandbox's JS globals — a Chrome
+ * devtools-console-like authoring experience. Catalog changes rebuild the
+ * completion source without recreating the document (cursor is preserved).
+ */
+export const CodeModeEditor: Component<{
+  value: string
+  onChange: (v: string) => void
+  catalog: AutomationTool[]
+  placeholder?: string
+}> = (props) => {
+  let host: HTMLDivElement | undefined
+  let view: EditorView | undefined
+  // Tracks the value we last pushed out, to ignore the echo from onChange.
+  let lastEmitted = props.value
+  // Holds the catalog-driven completion source so it can be rebuilt when the
+  // tool catalog finishes loading after mount.
+  const completions = new Compartment()
+
+  onMount(() => {
+    if (!host) return
+    view = new EditorView({
+      parent: host,
+      state: EditorState.create({
+        doc: props.value,
+        extensions: [
+          basicSetup,
+          javascript(),
+          completions.of(
+            javascriptLanguage.data.of({
+              autocomplete: codeModeCompletions(props.catalog),
+            })
+          ),
+          autocompletion({ activateOnTyping: true }),
+          keymap.of([indentWithTab]),
+          placeholder(props.placeholder ?? ""),
+          editorTheme,
+          EditorView.lineWrapping,
+          EditorView.updateListener.of((u) => {
+            if (!u.docChanged) return
+            const next = u.state.doc.toString()
+            lastEmitted = next
+            props.onChange(next)
+          }),
+        ],
+      }),
+    })
+  })
+
+  // Sync external value changes (templates, edit-mode load) without clobbering
+  // the cursor or echoing our own edits.
+  createEffect(() => {
+    const v = props.value
+    if (!view || v === lastEmitted) return
+    const current = view.state.doc.toString()
+    if (v === current) return
+    view.dispatch({
+      changes: { from: 0, to: current.length, insert: v },
+    })
+    lastEmitted = v
+  })
+
+  // Rebuild completions when the tool catalog changes (e.g. loads after mount).
+  createEffect(() => {
+    const cat = props.catalog
+    if (!view) return
+    view.dispatch({
+      effects: completions.reconfigure(
+        javascriptLanguage.data.of({ autocomplete: codeModeCompletions(cat) })
+      ),
+    })
+  })
+
+  onCleanup(() => view?.destroy())
+
+  return <div ref={(el) => (host = el)} class="cm-codemode" />
+}
+
+export default CodeModeEditor

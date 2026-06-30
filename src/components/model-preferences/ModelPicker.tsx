@@ -69,6 +69,10 @@ export const ModelPicker: Component<{
   onSelect: (name: string) => void
   toolsOnly?: boolean
   defaultLabel?: string
+  // Hide the "Selected model" summary box (when the caller already shows the
+  // current selection above the picker). A compact reset-to-default control is
+  // still offered when a model is pinned.
+  hideSelectedSummary?: boolean
 }> = (props) => {
   const models = useModelsSync()
   const [search, setSearch] = createSignal("")
@@ -106,30 +110,45 @@ export const ModelPicker: Component<{
 
   return (
     <div class="flex flex-col gap-2">
-      <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
-        <div class="min-w-0">
-          <div class="text-xs text-muted-foreground">Selected model</div>
-          <div class="truncate font-mono text-sm text-foreground">
-            {props.value || props.defaultLabel || "Default"}
-          </div>
-          <Show when={selectedModel()}>
-            <div class="text-xs text-muted-foreground">
-              {priceLabel(selectedModel() as LLMModel)}
+      <Show
+        when={!props.hideSelectedSummary}
+        fallback={
+          <Show when={props.value}>
+            <button
+              type="button"
+              class="flex w-fit items-center gap-1.5 text-xs font-medium text-primary hover:underline"
+              onClick={() => props.onSelect("")}
+            >
+              <RotateCcw class="h-3.5 w-3.5" /> Reset to default
+            </button>
+          </Show>
+        }
+      >
+        <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
+          <div class="min-w-0">
+            <div class="text-xs text-muted-foreground">Selected model</div>
+            <div class="truncate font-mono text-sm text-foreground">
+              {props.value || props.defaultLabel || "Default"}
             </div>
+            <Show when={selectedModel()}>
+              <div class="text-xs text-muted-foreground">
+                {priceLabel(selectedModel() as LLMModel)}
+              </div>
+            </Show>
+          </div>
+          <Show when={props.value}>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => props.onSelect("")}
+            >
+              <RotateCcw class="mr-1.5 h-3.5 w-3.5" />
+              Default
+            </Button>
           </Show>
         </div>
-        <Show when={props.value}>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => props.onSelect("")}
-          >
-            <RotateCcw class="mr-1.5 h-3.5 w-3.5" />
-            Default
-          </Button>
-        </Show>
-      </div>
+      </Show>
 
       <div class="relative">
         <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />

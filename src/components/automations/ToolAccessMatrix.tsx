@@ -1,0 +1,218 @@
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import type { AutomationTool } from "@/api/automations"
+import { Input } from "@/components/ui/input"
+
+const TOOL_GROUP_ORDER = ["built-in", "settings", "google", "mcp", "other"]
+const TOOL_GROUP_LABELS: Record<string, string> = {
+  "built-in": "Memory & web",
+  settings: "App settings",
+  google: "Google Workspace",
+  mcp: "Connected MCP servers",
+  other: "Other",
+}
+
+const parseCsv = (v: string) =>
+  v
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+
+/**
+ * ToolAccessMatrix replaces the two separate tool checklists with one dense,
+ * searchable matrix: every available tool is a row with two independent toggles
+ * — "Allow" (include it in the run's catalog) and "Auto-run" (let a gated tool
+ * execute unattended). It lays tools out in responsive columns to use horizontal
+ * space, and (like the rest of the form) keeps the rendered list decoupled from
+ * the selection so toggling a box never regenerates the list or jumps scroll.
+ */
+export const ToolAccessMatrix: Component<{
+  catalog: AutomationTool[]
+  loading?: boolean
+  allowed: string
+  autoApprove: string
+  onAllowedChange: (v: string) => void
+  onAutoApproveChange: (v: string) => void
+}> = (props) => {
+  const [query, setQuery] = createSignal("")
+
+  const allowedSet = createMemo(() => new Set(parseCsv(props.allowed)))
+  const autoSet = createMemo(() => new Set(parseCsv(props.autoApprove)))
+  // Restricted = the user has explicitly limited the allowed set; otherwise all
+  // tools are allowed (the default).
+  const restricted = createMemo(() => allowedSet().size > 0)
+
+  // Selected-but-uncatalogued names, kept stable so the list doesn't regenerate
+  // while toggling catalog tools.
+  const extraTools = createMemo<AutomationTool[]>((prev) => {
+    const known = new Set(props.catalog.map((t) => t.name))
+    const names = [
+      ...new Set([...parseCsv(props.allowed), ...parseCsv(props.autoApprove)]),
+    ].filter((n) => !known.has(n))
+    if (
+      prev.length === names.length &&
+      prev.every((t, i) => t.name === names[i])
+    )
+      return prev
+    return names.map((n) => ({ name: n, label: n, group: "other" }))
+  }, [] as AutomationTool[])
+
+  const allTools = createMemo<AutomationTool[]>(() => [
+    ...props.catalog,
+    ...extraTools(),
+  ])
+
+  // Group → tools, filtered by query. Depends only on catalog/extras/query.
+  const groups = createMemo(() => {
+    const q = query().trim().toLowerCase()
+    const byGroup = new Map<string, AutomationTool[]>()
+    for (const t of allTools()) {
+      if (
+        q &&
+        !t.label.toLowerCase().includes(q) &&
+        !t.name.toLowerCase().includes(q)
+      )
+        continue
+      const g = TOOL_GROUP_LABELS[t.group] ? t.group : "other"
+      const arr = byGroup.get(g) ?? []
+      arr.push(t)
+      byGroup.set(g, arr)
+    }
+    const ordered: { group: string; label: string; tools: AutomationTool[] }[] =
+      []
+    for (const g of TOOL_GROUP_ORDER) {
+      const tools = byGroup.get(g)
+      if (tools?.length)
+        ordered.push({ group: g, label: TOOL_GROUP_LABELS[g], tools })
+    }
+    return ordered
+  })
+
+  const orderIndex = createMemo(() => {
+    const m = new Map<string, number>()
+    allTools().forEach((t, i) => m.set(t.name, i))
+    return m
+  })
+  const emit = (set: Set<string>, onChange: (v: string) => void) => {
+    const order = orderIndex()
+    onChange(
+      [...set]
+        .sort((a, b) => (order.get(a) ?? 1e9) - (order.get(b) ?? 1e9))
+        .join(", ")
+    )
+  }
+  const toggleAllowed = (name: string) => {
+    const s = new Set(allowedSet())
+    if (s.has(name)) s.delete(name)
+    else s.add(name)
+    emit(s, props.onAllowedChange)
+  }
+  const toggleAuto = (name: string) => {
+    const s = new Set(autoSet())
+    if (s.has(name)) s.delete(name)
+    else s.add(name)
+    emit(s, props.onAutoApproveChange)
+  }
+
+  return (
+    <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
+      <div class="flex flex-col gap-1 text-xs text-muted-foreground">
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span class="font-medium text-foreground">Tool access</span>
+          <span>
+            {restricted()
+              ? `${allowedSet().size} allowed`
+              : "all tools allowed (default)"}
+          </span>
+          <Show when={autoSet().size > 0}>
+            <span class="text-amber-500">{autoSet().size} auto-run</span>
+          </Show>
+        </div>
+        <p>
+          <span class="font-medium">Allow</span> limits which tools the run can
+          use (leave all off to allow every tool).{" "}
+          <span class="font-medium">Auto-run</span> lets a gated tool
+          (delete/send/deploy) run without asking each time.
+        </p>
+      </div>
+
+      <Input
+        placeholder="Filter tools…"
+        value={query()}
+        onInput={(e) => setQuery(e.currentTarget.value)}
+      />
+      <Show when={props.loading}>
+        <p class="text-xs text-muted-foreground">Loading your tools…</p>
+      </Show>
+
+      <div class="flex max-h-80 flex-col gap-3 overflow-y-auto">
+        <For each={groups()}>
+          {(grp) => (
+            <div class="flex flex-col gap-1">
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {grp.label}
+              </p>
+              <div class="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3">
+                <For each={grp.tools}>
+                  {(t) => {
+                    const effAllowed = () =>
+                      !restricted() || allowedSet().has(t.name)
+                    return (
+                      <div class="flex items-center justify-between gap-2 rounded px-1 py-1 hover:bg-muted/40">
+                        <span
+                          class="min-w-0 truncate text-sm"
+                          title={`${t.label} (${t.name})`}
+                        >
+                          {t.label}
+                        </span>
+                        <div class="flex shrink-0 items-center gap-2 text-[11px]">
+                          <label
+                            class="flex cursor-pointer items-center gap-1"
+                            title="Allow this tool"
+                          >
+                            <input
+                              type="checkbox"
+                              class="h-3.5 w-3.5 rounded border-input accent-primary"
+                              checked={allowedSet().has(t.name)}
+                              onChange={() => toggleAllowed(t.name)}
+                            />
+                            Allow
+                          </label>
+                          <label
+                            class="flex cursor-pointer items-center gap-1"
+                            classList={{
+                              "opacity-40": !effAllowed(),
+                            }}
+                            title={
+                              effAllowed()
+                                ? "Run this tool automatically without asking"
+                                : "Allow this tool first to auto-run it"
+                            }
+                          >
+                            <input
+                              type="checkbox"
+                              class="h-3.5 w-3.5 rounded border-input accent-amber-500"
+                              checked={autoSet().has(t.name)}
+                              onChange={() => toggleAuto(t.name)}
+                            />
+                            Auto-run
+                          </label>
+                        </div>
+                      </div>
+                    )
+                  }}
+                </For>
+              </div>
+            </div>
+          )}
+        </For>
+        <Show when={groups().length === 0}>
+          <p class="text-xs text-muted-foreground">
+            No tools match your filter.
+          </p>
+        </Show>
+      </div>
+    </div>
+  )
+}
+
+export default ToolAccessMatrix
