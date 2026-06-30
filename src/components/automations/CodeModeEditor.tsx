@@ -155,6 +155,17 @@ function toolCompletion(local: string, t: AutomationTool): Completion {
         }
         el.appendChild(ul)
       }
+
+      if (t.returns) {
+        const r = document.createElement("div")
+        r.style.marginTop = "4px"
+        const label = document.createElement("span")
+        label.style.opacity = "0.7"
+        label.textContent = "Returns: "
+        r.appendChild(label)
+        r.appendChild(document.createTextNode(t.returns))
+        el.appendChild(r)
+      }
       return el
     },
     apply: applyCall(local),

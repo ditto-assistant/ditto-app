@@ -41,7 +41,7 @@ export const CodeModeDocsSurface: Component = () => {
       </div>
       <div class="main-surface-body">
         <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
-          <div class="mx-auto max-w-2xl space-y-4">
+          <div class="mx-auto max-w-3xl space-y-4">
             <p class="text-sm text-muted-foreground">
               Code Mode lets a script-based automation call your Ditto tools
               directly in JavaScript — deterministic, fast, and free of

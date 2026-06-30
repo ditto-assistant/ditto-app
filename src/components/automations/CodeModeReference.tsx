@@ -1,4 +1,4 @@
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
 import { Input } from "@/components/ui/input"
 
@@ -36,157 +36,183 @@ export const CodeModeReference: Component<{
     )
   })
 
-  return (
-    <div class="text-xs text-muted-foreground">
-      <div class="space-y-4">
-        {/* Calling convention + sandbox rules. */}
-        <div class="space-y-1.5">
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-foreground">
-            How it runs
-          </p>
-          <ul class="list-disc space-y-1 pl-4">
-            <li>
-              Your script is plain JavaScript run in a secure sandbox. It is{" "}
-              <span class="font-medium text-foreground">synchronous</span> —
-              there is no <span class="font-mono">await</span>,{" "}
-              <span class="font-mono">Promise</span>,{" "}
-              <span class="font-mono">fetch</span>, network, filesystem, or{" "}
-              <span class="font-mono">import</span>. Tools are the only I/O.
-            </li>
-            <li>
-              Call a tool by name under{" "}
-              <span class="font-mono text-foreground">tools</span> (alias{" "}
-              <span class="font-mono text-foreground">mcp</span>):
-              <ul class="mt-1 list-disc space-y-0.5 pl-4">
-                <li>
-                  Built-ins:{" "}
-                  <span class="font-mono">tools.search_web(args)</span>
-                </li>
-                <li>
-                  Connected servers:{" "}
-                  <span class="font-mono">tools.github.create_issue(args)</span>
-                </li>
-                <li>
-                  Any tool by raw name:{" "}
-                  <span class="font-mono">
-                    tools.call(&quot;github__create_issue&quot;, args)
-                  </span>
-                </li>
-              </ul>
-            </li>
-            <li>
-              Each call{" "}
-              <span class="font-medium text-foreground">
-                returns its result directly
-              </span>{" "}
-              (already parsed from JSON). Pass arguments as a single object,
-              e.g. <span class="font-mono">{`{ queries: ["..."] }`}</span>.
-            </li>
-            <li>
-              Finish with <span class="font-mono text-foreground">return</span>{" "}
-              to set the run&apos;s output;{" "}
-              <span class="font-mono">console.log(...)</span> is also captured.
-              Both appear in the run history.
-            </li>
-            <li>
-              An unknown tool <span class="font-medium">throws</span> (wrap in{" "}
-              <span class="font-mono">try/catch</span>); a tool that runs but
-              fails returns a value with an <span class="font-mono">error</span>{" "}
-              field — check for it.
-            </li>
-            <li>
-              A gated tool (delete/send/etc.) that you have NOT pre-authorized
-              returns{" "}
-              <span class="font-mono">{`{ status: "queued_for_approval" }`}</span>{" "}
-              instead of running — the script keeps going and the action waits
-              for your approval.
-            </li>
-            <li>
-              Limits: each run is stopped after its{" "}
-              <span class="font-medium text-foreground">per-run timeout</span>{" "}
-              and{" "}
-              <span class="font-medium text-foreground">max tool calls</span>{" "}
-              (defaults 180s / 64 calls — set these per automation under Per-run
-              limits).
-            </li>
-          </ul>
-        </div>
+  // Group the visible tools for sectioned display.
+  const grouped = createMemo(() => {
+    const byGroup = new Map<string, AutomationTool[]>()
+    for (const t of visible()) {
+      const arr = byGroup.get(t.group) ?? []
+      arr.push(t)
+      byGroup.set(t.group, arr)
+    }
+    return [...byGroup.entries()]
+      .sort(([a], [b]) => GROUP_RANK(a) - GROUP_RANK(b))
+      .map(([group, items]) => ({
+        group,
+        label: GROUP_LABELS[group] ?? group,
+        items,
+      }))
+  })
 
-        {/* Worked example. */}
-        <div class="space-y-1.5">
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-foreground">
-            Example
-          </p>
-          <pre class="overflow-x-auto rounded bg-background/70 p-2 font-mono text-[11px] leading-relaxed text-foreground">
-            {EXAMPLE_SCRIPT}
+  return (
+    <div class="space-y-6 text-sm text-muted-foreground">
+      {/* How it runs. */}
+      <section class="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
+        <h2 class="text-sm font-semibold text-foreground">
+          How Code Mode runs
+        </h2>
+        <ul class="grid gap-2 sm:grid-cols-2">
+          <Rule>
+            Plain JavaScript in a secure sandbox. It is{" "}
+            <Strong>synchronous</Strong> — no <Mono>await</Mono>,{" "}
+            <Mono>Promise</Mono>, <Mono>fetch</Mono>, network, files, or{" "}
+            <Mono>import</Mono>. Tools are the only I/O.
+          </Rule>
+          <Rule>
+            Each call <Strong>returns its result directly</Strong> (parsed from
+            JSON). Pass one object of arguments, e.g.{" "}
+            <Mono>{`{ queries: ["…"] }`}</Mono>.
+          </Rule>
+          <Rule>
+            Finish with <Mono>return</Mono> to set the run&apos;s output;{" "}
+            <Mono>console.log(…)</Mono> is also captured. Both show in run
+            history.
+          </Rule>
+          <Rule>
+            An unknown tool <Strong>throws</Strong> (use <Mono>try/catch</Mono>
+            ); a tool that fails returns a value with an <Mono>error</Mono>{" "}
+            field.
+          </Rule>
+          <Rule>
+            A gated tool you haven&apos;t pre-authorized returns{" "}
+            <Mono>{`{ status: "queued_for_approval" }`}</Mono> and waits for
+            your approval — the script keeps going.
+          </Rule>
+          <Rule>
+            Each run stops at its <Strong>timeout</Strong> and{" "}
+            <Strong>max tool calls</Strong> (defaults 180s / 64; set per
+            automation).
+          </Rule>
+        </ul>
+        <div class="space-y-1">
+          <p class="text-xs font-medium text-foreground">Calling a tool</p>
+          <pre class="overflow-x-auto rounded-md bg-background/70 p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
+            {CALLING_CONVENTION}
           </pre>
         </div>
+      </section>
 
-        {/* Live tool reference. */}
-        <div class="space-y-2">
-          <p class="text-[11px] font-semibold uppercase tracking-wide text-foreground">
+      {/* Worked example. */}
+      <section class="space-y-2">
+        <h2 class="text-sm font-semibold text-foreground">Example</h2>
+        <pre class="overflow-x-auto rounded-md border border-border bg-background/70 p-3 font-mono text-[11px] leading-relaxed text-foreground">
+          {EXAMPLE_SCRIPT}
+        </pre>
+      </section>
+
+      {/* Live tool reference. */}
+      <section class="space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-foreground">
             Your tools{" "}
             <Show when={!props.loading}>
               <span class="font-normal text-muted-foreground">
                 ({tools().length})
               </span>
             </Show>
-          </p>
-          <p>
-            Every tool below is callable from your script. The signature shows
-            the exact call path and its parameters.
-          </p>
-          <Show when={props.loading}>
-            <p>Loading your tools…</p>
-          </Show>
+          </h2>
           <Input
             placeholder="Filter tools…"
             value={query()}
             onInput={(e) => setQuery(e.currentTarget.value)}
+            class="h-8 w-full max-w-xs sm:w-56"
           />
-          <div class="flex flex-col gap-2">
-            <For each={visible()}>{(t) => <ToolSignature tool={t} />}</For>
-            <Show when={!props.loading && visible().length === 0}>
-              <p>No tools match your filter.</p>
-            </Show>
-          </div>
         </div>
-      </div>
+        <p class="text-xs">
+          Every tool below is callable from your script. Each card shows the
+          call path, its inputs, and what it returns.
+        </p>
+        <Show when={props.loading}>
+          <p class="text-xs">Loading your tools…</p>
+        </Show>
+        <For each={grouped()}>
+          {(grp) => (
+            <div class="space-y-1.5">
+              <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
+                {grp.label}{" "}
+                <span class="font-normal">({grp.items.length})</span>
+              </p>
+              <div class="grid gap-2 sm:grid-cols-2">
+                <For each={grp.items}>{(t) => <ToolSignature tool={t} />}</For>
+              </div>
+            </div>
+          )}
+        </For>
+        <Show when={!props.loading && visible().length === 0}>
+          <p class="text-xs">No tools match your filter.</p>
+        </Show>
+      </section>
     </div>
   )
 }
 
-// ToolSignature renders one tool as a Code Mode call signature plus its typed
-// parameters and descriptions.
+const Mono: Component<{ children: JSX.Element }> = (props) => (
+  <span class="font-mono text-foreground">{props.children}</span>
+)
+const Strong: Component<{ children: JSX.Element }> = (props) => (
+  <span class="font-medium text-foreground">{props.children}</span>
+)
+const Rule: Component<{ children: JSX.Element }> = (props) => (
+  <li class="rounded-md border border-border/60 bg-background/40 px-2.5 py-1.5 text-xs leading-relaxed">
+    {props.children}
+  </li>
+)
+
+// ToolSignature renders one tool as a Code Mode call card: its call path, what
+// it does, its typed inputs, and what it returns.
 const ToolSignature: Component<{ tool: AutomationTool }> = (props) => {
   const params = createMemo(() => paramRows(props.tool.parameters))
   return (
-    <div class="rounded border border-input/60 bg-background/50 p-2">
-      <div class="font-mono text-[11px] text-foreground">
+    <div class="flex flex-col gap-1.5 rounded-md border border-border bg-background/50 p-2.5">
+      <code class="break-all font-mono text-[11px] font-medium text-foreground">
         {jsCallPath(props.tool.name)}({params().length ? "{ … }" : ""})
-      </div>
+      </code>
       <Show when={props.tool.description}>
-        <div class="mt-0.5">{props.tool.description}</div>
+        <p class="text-xs leading-snug">{props.tool.description}</p>
       </Show>
       <Show when={params().length}>
-        <ul class="mt-1 space-y-0.5">
-          <For each={params()}>
-            {(p) => (
-              <li class="flex flex-wrap items-baseline gap-x-1.5">
-                <span class="font-mono text-foreground">{p.name}</span>
-                <span class="font-mono text-[10px] text-primary">{p.type}</span>
-                <Show when={p.required}>
-                  <span class="text-[10px] uppercase text-amber-500">
-                    required
+        <div>
+          <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+            Inputs
+          </p>
+          <ul class="mt-0.5 space-y-0.5">
+            <For each={params()}>
+              {(p) => (
+                <li class="flex flex-wrap items-baseline gap-x-1.5 text-xs">
+                  <span class="font-mono text-foreground">{p.name}</span>
+                  <span class="font-mono text-[10px] text-primary">
+                    {p.type}
                   </span>
-                </Show>
-                <Show when={p.description}>
-                  <span class="text-muted-foreground">— {p.description}</span>
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
+                  <Show when={p.required}>
+                    <span class="text-[10px] uppercase text-amber-500">
+                      required
+                    </span>
+                  </Show>
+                  <Show when={p.description}>
+                    <span class="text-muted-foreground">— {p.description}</span>
+                  </Show>
+                </li>
+              )}
+            </For>
+          </ul>
+        </div>
+      </Show>
+      <Show when={props.tool.returns}>
+        <div class="text-xs">
+          <span class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground/80">
+            Returns{" "}
+          </span>
+          <span class="text-muted-foreground">{props.tool.returns}</span>
+        </div>
       </Show>
     </div>
   )
@@ -236,6 +262,16 @@ const GROUP_ORDER: Record<string, number> = {
   settings: 3,
 }
 const GROUP_RANK = (g: string) => GROUP_ORDER[g] ?? 9
+const GROUP_LABELS: Record<string, string> = {
+  "built-in": "Memory & web",
+  google: "Google Workspace",
+  mcp: "Connected MCP servers",
+  settings: "App settings",
+}
+
+const CALLING_CONVENTION = `tools.search_web({ queries: ["…"] })   // built-in
+tools.github.create_issue({ … })       // connected server
+tools.call("github__create_issue", {}) // any tool by raw name`
 
 const EXAMPLE_SCRIPT = `// Find recent memories, summarize them, save an artifact.
 const found = tools.search_memories({ queries: ["this week"] })

@@ -160,6 +160,7 @@ export const AutomationToolSchema = z.object({
   group: z.string(),
   description: z.string().optional(),
   parameters: JSONSchemaSchema.optional(),
+  returns: z.string().optional(),
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
 
