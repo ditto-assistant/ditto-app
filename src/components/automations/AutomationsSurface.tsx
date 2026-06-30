@@ -131,11 +131,11 @@ const AutomationsSurface: Component = () => {
                   <div class="flex flex-col gap-4">
                     <div>
                       <p class="text-sm text-muted-foreground">
-                        Scheduled workflows that run on a recurring schedule.
-                        Ask Ditto in chat to "run something every morning" to
-                        create one, or manage existing ones here. Destructive
-                        actions are parked for your approval unless you
-                        pre-authorized them.
+                        Tasks Ditto runs for you automatically — daily, weekly,
+                        or just once. Ask in chat to "summarize my memories
+                        every morning," or set one up here. Destructive actions
+                        wait for your approval unless you've pre-authorized
+                        them.
                       </p>
                     </div>
 

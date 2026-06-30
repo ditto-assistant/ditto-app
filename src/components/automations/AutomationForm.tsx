@@ -303,7 +303,7 @@ export const AutomationForm: Component<{
   }
 
   return (
-    <form class="flex flex-col gap-4" onSubmit={save}>
+    <form class="flex flex-col gap-6" onSubmit={save}>
       <button
         type="button"
         class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -436,25 +436,17 @@ export const AutomationForm: Component<{
         <p class="text-xs text-muted-foreground">
           <Show
             when={f.executionMode === "agentic"}
-            fallback={
-              <>
-                <span class="font-medium text-foreground">Code Mode</span> runs
-                a JavaScript snippet that calls tools deterministically — same
-                result every time, no model cost.
-              </>
-            }
+            fallback="Runs a fixed JavaScript snippet that calls tools — same result every time, no model cost."
           >
-            <span class="font-medium text-foreground">Agentic</span> — describe
-            the outcome and Ditto plans the steps each run (flexible, uses the
-            model). Switch to <span class="font-medium">Script</span> for fixed,
-            repeatable steps with no model cost.
+            Describe the outcome; Ditto plans each run using the model. Switch
+            to Script for fixed, repeatable steps with no model cost.
           </Show>
         </p>
 
         <Show when={f.executionMode === "agentic"}>
           <Field
             label="Goal"
-            hint="What should this automation accomplish each run? Write it like an instruction to an assistant."
+            hint="Write it like an instruction to an assistant."
           >
             <Textarea
               rows={3}
@@ -487,10 +479,7 @@ export const AutomationForm: Component<{
             </div>
           </Field>
         </Show>
-        <Field
-          label="Model"
-          hint="the model that runs the agentic loop; leave as default to use the model shown"
-        >
+        <Field label="Model" hint="Leave as default to use the model shown.">
           {/* The picker mounting can shift the page's scroll; preserveScrollAcross
               pins the scroll container so toggling never jumps to the top. */}
           <div ref={(el) => (modelFieldRef = el)} class="flex flex-col gap-2">
@@ -547,8 +536,8 @@ export const AutomationForm: Component<{
 
       <Section title="Tools">
         <p class="text-xs text-muted-foreground">
-          Automations can use the same tools you have in chat — memory, web,
-          Google Workspace, your MCP servers, and Ditto Code agent tasks.
+          Same tools you have in chat — memory, web, Google Workspace, MCP, and
+          agent tasks.
         </p>
         <div class="flex flex-wrap gap-2">
           <label class="flex cursor-pointer items-center gap-1.5 text-sm">
@@ -724,8 +713,10 @@ export const AutomationForm: Component<{
 const Section: Component<{ title: string; children: JSX.Element }> = (
   props
 ) => (
-  <section class="flex flex-col gap-2">
-    <h4 class="text-sm font-medium">{props.title}</h4>
+  <section class="flex flex-col gap-2.5">
+    <h4 class="text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+      {props.title}
+    </h4>
     {props.children}
   </section>
 )
