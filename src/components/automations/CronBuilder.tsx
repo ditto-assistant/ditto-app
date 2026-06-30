@@ -132,9 +132,9 @@ export const CronBuilder: Component<{
   }
 
   return (
-    <div class="flex flex-col gap-2">
+    <div class="flex flex-wrap items-center gap-2">
       <select
-        class={selectClass}
+        class={`${selectClass} w-40 shrink-0`}
         value={b.freq}
         onChange={(e) => patch({ freq: e.currentTarget.value as Freq })}
       >
