@@ -9,6 +9,7 @@ import {
   useContext,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -17,6 +18,8 @@ import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useLiveModeCamera } from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
+import { isNativePlatform } from "@/lib/platform"
 
 type LiveModeState =
   | "idle"
@@ -648,8 +651,25 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         await camera.startCamera({
           onFrame: (base64, mimeType) => sendImage(base64, mimeType),
         })
-      } catch {
-        toast.error("Camera access denied or unavailable")
+      } catch (error) {
+        const cameraError = classifyCameraError(error, {
+          isNative: isNativePlatform(),
+        })
+        const toastOptions = cameraError.canOpenSettings
+          ? {
+              action: {
+                label: "Open Settings",
+                onClick: () => {
+                  void openNativeAppSettings()
+                },
+              },
+              duration: 10_000,
+            }
+          : undefined
+        toast.error(cameraError.title, {
+          description: cameraError.message,
+          ...toastOptions,
+        })
       }
     }
   }

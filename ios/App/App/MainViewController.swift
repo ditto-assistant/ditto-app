@@ -5,5 +5,6 @@ class MainViewController: CAPBridgeViewController {
         super.capacitorDidLoad()
         bridge?.registerPluginInstance(DittoNativeHttpStreamPlugin())
         bridge?.registerPluginInstance(DittoSubscriptionManagementPlugin())
+        bridge?.registerPluginInstance(DittoAppSettingsPlugin())
     }
 }
