@@ -32,6 +32,8 @@ export const CodeModeValidator: Component<{
   const [serverIssues, setServerIssues] = createSignal<CodeModeIssue[]>([])
   const [checking, setChecking] = createSignal(false)
   const [ran, setRan] = createSignal(false)
+  // The script last sent to the server, so identical edits don't re-ping it.
+  let lastServerScript = ""
 
   // Names available to scripts, for local unknown-tool detection.
   const catalogNames = createMemo(
@@ -61,16 +63,22 @@ export const CodeModeValidator: Component<{
     }
     // First pass: instant client-side check (syntax + sandbox lints) so the user
     // gets immediate feedback and it works even if the backend is unavailable.
-    setServerIssues(clientSideIssues(script))
+    const clientIssues = clientSideIssues(script)
+    setServerIssues(clientIssues)
     setRan(true)
-    // Second pass: the authoritative goja-backed backend check refines the
-    // result. If it fails or returns non-JSON (e.g. an old deploy without the
-    // endpoint), keep the client baseline and don't surface the transport error.
+    // Only escalate to the server when the client pass succeeds (no syntax
+    // errors) — a script that won't even parse shouldn't hit the backend. Also
+    // skip if we already validated this exact script (throttle redundant pings).
+    if (clientIssues.some((i) => i.severity === "error")) return
+    if (script === lastServerScript) return
     const uid = user()?.uid
     if (!uid) return
+    lastServerScript = script
     setChecking(true)
     const res = await validateCodeModeScript(uid, script)
     setChecking(false)
+    // Ignore a stale response if the script changed while in flight.
+    if (props.script !== script) return
     if (!res.err && res.ok) setServerIssues(res.ok.issues)
   }
 
@@ -79,7 +87,7 @@ export const CodeModeValidator: Component<{
     on(
       () => props.script,
       () => {
-        const t = setTimeout(runValidation, 700)
+        const t = setTimeout(runValidation, 800)
         onCleanup(() => clearTimeout(t))
       }
     )

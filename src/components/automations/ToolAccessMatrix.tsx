@@ -32,7 +32,11 @@ export const ToolAccessMatrix: Component<{
   autoApprove: string
   onAllowedChange: (v: string) => void
   onAutoApproveChange: (v: string) => void
+  // When false, only the Auto-run toggle is shown (used when all tools are
+  // already allowed and the user is just pre-authorizing unattended tools).
+  showAllow?: boolean
 }> = (props) => {
+  const showAllow = () => props.showAllow !== false
   const [query, setQuery] = createSignal("")
 
   const allowedSet = createMemo(() => new Set(parseCsv(props.allowed)))
@@ -115,25 +119,22 @@ export const ToolAccessMatrix: Component<{
 
   return (
     <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
-      <div class="flex flex-col gap-1 text-xs text-muted-foreground">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span class="font-medium text-foreground">Tool access</span>
+      <Show when={showAllow()}>
+        <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <span>
-            {restricted()
-              ? `${allowedSet().size} allowed`
-              : "all tools allowed (default)"}
+            <span class="font-medium text-foreground">{allowedSet().size}</span>{" "}
+            allowed
           </span>
           <Show when={autoSet().size > 0}>
             <span class="text-amber-500">{autoSet().size} auto-run</span>
           </Show>
+          <span>
+            Tick <span class="font-medium">Allow</span> to include a tool;{" "}
+            <span class="font-medium">Auto-run</span> lets a gated tool run
+            without asking.
+          </span>
         </div>
-        <p>
-          <span class="font-medium">Allow</span> limits which tools the run can
-          use (leave all off to allow every tool).{" "}
-          <span class="font-medium">Auto-run</span> lets a gated tool
-          (delete/send/deploy) run without asking each time.
-        </p>
-      </div>
+      </Show>
 
       <Input
         placeholder="Filter tools…"
@@ -151,7 +152,7 @@ export const ToolAccessMatrix: Component<{
               <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 {grp.label}
               </p>
-              <div class="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2 xl:grid-cols-3">
+              <div class="grid grid-cols-1 gap-x-4 gap-y-0.5 sm:grid-cols-2">
                 <For each={grp.tools}>
                   {(t) => {
                     const effAllowed = () =>
@@ -159,29 +160,29 @@ export const ToolAccessMatrix: Component<{
                     return (
                       <div class="flex items-center justify-between gap-2 rounded px-1 py-1 hover:bg-muted/40">
                         <span
-                          class="min-w-0 truncate text-sm"
-                          title={`${t.label} (${t.name})`}
+                          class="min-w-0 flex-1 truncate text-sm"
+                          title={`${t.label} — ${t.name}`}
                         >
                           {t.label}
                         </span>
-                        <div class="flex shrink-0 items-center gap-2 text-[11px]">
+                        <div class="flex shrink-0 items-center gap-2.5 text-[11px]">
+                          <Show when={showAllow()}>
+                            <label
+                              class="flex cursor-pointer items-center gap-1"
+                              title="Allow this tool"
+                            >
+                              <input
+                                type="checkbox"
+                                class="h-3.5 w-3.5 rounded border-input accent-primary"
+                                checked={allowedSet().has(t.name)}
+                                onChange={() => toggleAllowed(t.name)}
+                              />
+                              Allow
+                            </label>
+                          </Show>
                           <label
                             class="flex cursor-pointer items-center gap-1"
-                            title="Allow this tool"
-                          >
-                            <input
-                              type="checkbox"
-                              class="h-3.5 w-3.5 rounded border-input accent-primary"
-                              checked={allowedSet().has(t.name)}
-                              onChange={() => toggleAllowed(t.name)}
-                            />
-                            Allow
-                          </label>
-                          <label
-                            class="flex cursor-pointer items-center gap-1"
-                            classList={{
-                              "opacity-40": !effAllowed(),
-                            }}
+                            classList={{ "opacity-40": !effAllowed() }}
                             title={
                               effAllowed()
                                 ? "Run this tool automatically without asking"

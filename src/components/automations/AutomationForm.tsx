@@ -1,4 +1,4 @@
-import { ArrowLeft } from "lucide-solid"
+import { ArrowLeft, ChevronDown } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import type {
@@ -254,6 +254,18 @@ export const AutomationForm: Component<{
   // the user actually wants to change the model — the form renders instantly.
   const [showModelPicker, setShowModelPicker] = createSignal(false)
   let modelFieldRef: HTMLDivElement | undefined
+  // Tool access: "all" (default) vs "specific". Stored as a UI mode so the
+  // intent is explicit instead of the confusing "empty = all" convention.
+  const [allowMode, setAllowMode] = createSignal<"all" | "specific">(
+    f.allowedTools ? "specific" : "all"
+  )
+  const [showAutoRun, setShowAutoRun] = createSignal(false)
+  // Advanced (limits + budget) is collapsed by default to cut scrolling.
+  const [showAdvanced, setShowAdvanced] = createSignal(false)
+  const chooseAllowMode = (mode: "all" | "specific") => {
+    setAllowMode(mode)
+    if (mode === "all") set("allowedTools", "") // all tools allowed
+  }
 
   // Client-side validation mirrors the backend's required-field rules so the
   // user gets immediate feedback instead of a deferred 400.
@@ -325,39 +337,63 @@ export const AutomationForm: Component<{
       </Show>
 
       <Section title="Basics">
-        <Field label="Name">
-          <Input
-            value={f.name}
-            onInput={(e) => set("name", e.currentTarget.value)}
-          />
-        </Field>
-        <Field label="Description">
-          <Input
-            value={f.description}
-            onInput={(e) => set("description", e.currentTarget.value)}
-          />
-        </Field>
+        <Grid>
+          <Field label="Name">
+            <Input
+              value={f.name}
+              onInput={(e) => set("name", e.currentTarget.value)}
+            />
+          </Field>
+          <Field label="Description">
+            <Input
+              value={f.description}
+              onInput={(e) => set("description", e.currentTarget.value)}
+            />
+          </Field>
+        </Grid>
       </Section>
 
       <Section title="Schedule">
-        <Field label="Trigger">
-          <select
-            class={selectClass}
-            value={f.triggerType}
-            onChange={(e) =>
-              set("triggerType", e.currentTarget.value as "cron" | "once")
-            }
-          >
-            <option class={optionClass} value="cron">
-              Recurring (cron)
-            </option>
-            <option class={optionClass} value="once">
-              Once
-            </option>
-          </select>
-        </Field>
+        <Grid>
+          <Field label="Trigger">
+            <select
+              class={selectClass}
+              value={f.triggerType}
+              onChange={(e) =>
+                set("triggerType", e.currentTarget.value as "cron" | "once")
+              }
+            >
+              <option class={optionClass} value="cron">
+                Recurring (cron)
+              </option>
+              <option class={optionClass} value="once">
+                Once
+              </option>
+            </select>
+          </Field>
+          <Field label="Timezone">
+            <select
+              class={selectClass}
+              value={f.timezone}
+              onChange={(e) => set("timezone", e.currentTarget.value)}
+            >
+              <Show when={!TIMEZONES.includes(f.timezone)}>
+                <option class={optionClass} value={f.timezone}>
+                  {f.timezone}
+                </option>
+              </Show>
+              <For each={TIMEZONES}>
+                {(tz) => (
+                  <option class={optionClass} value={tz}>
+                    {tz}
+                  </option>
+                )}
+              </For>
+            </select>
+          </Field>
+        </Grid>
         <Show when={f.triggerType === "cron"}>
-          <Field label="Schedule">
+          <Field label="When">
             <CronBuilder
               value={f.cronExpr}
               onChange={(c) => set("cronExpr", c)}
@@ -373,26 +409,6 @@ export const AutomationForm: Component<{
             />
           </Field>
         </Show>
-        <Field label="Timezone">
-          <select
-            class={selectClass}
-            value={f.timezone}
-            onChange={(e) => set("timezone", e.currentTarget.value)}
-          >
-            <Show when={!TIMEZONES.includes(f.timezone)}>
-              <option class={optionClass} value={f.timezone}>
-                {f.timezone}
-              </option>
-            </Show>
-            <For each={TIMEZONES}>
-              {(tz) => (
-                <option class={optionClass} value={tz}>
-                  {tz}
-                </option>
-              )}
-            </For>
-          </select>
-        </Field>
       </Section>
 
       <Section title="What it does">
@@ -416,42 +432,31 @@ export const AutomationForm: Component<{
           </select>
         </Field>
 
-        {/* Plain-language contrast so non-technical users can choose. */}
-        <div class="space-y-2 rounded-md border border-input bg-muted/30 p-3 text-xs text-muted-foreground">
-          <p>
-            <span class="font-semibold text-foreground">Agentic</span> — you
-            describe the outcome in plain language and Ditto figures out the
-            steps on each run, choosing which tools to use (memory, web, your
-            connected apps). Flexible and adapts to what it finds, but it uses
-            the model each run — so it costs tokens and may vary run-to-run.
-          </p>
-          <p class="pl-3 italic">
-            e.g. “Search my memories from yesterday, summarize the key themes,
-            and save a digest artifact.”
-          </p>
-          <p>
-            <span class="font-semibold text-foreground">
-              Script (Code Mode)
-            </span>{" "}
-            — you write a short JavaScript snippet that calls the tools directly
-            via <span class="font-mono">tools.&lt;name&gt;(args)</span>. It runs
-            the exact same way every time with no model/planning cost — precise,
-            fast, and repeatable, but you spell out each step yourself. Calls
-            are synchronous (no <span class="font-mono">await</span>) and the
-            script ends with <span class="font-mono">return</span>.
-          </p>
-          <p class="whitespace-pre-wrap pl-3 font-mono not-italic">
-            {`const m = tools.search_memories({ queries: ["yesterday"] })
-tools.save_artifact({ path: "digests/today.md", content: m })
-return "Saved a digest of " + m.length + " memories"`}
-          </p>
-          <p>
-            Pick <span class="font-semibold text-foreground">Agentic</span> when
-            the task needs judgment or changes over time; pick{" "}
-            <span class="font-semibold text-foreground">Script</span> when the
-            steps are fixed and you want them run identically each time.
-          </p>
-        </div>
+        {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
+        <p class="text-xs text-muted-foreground">
+          <Show
+            when={f.executionMode === "agentic"}
+            fallback={
+              <>
+                <span class="font-medium text-foreground">Code Mode</span> runs
+                a JavaScript snippet that calls tools deterministically — same
+                result every time, no model cost.{" "}
+                <button
+                  type="button"
+                  class="font-medium text-primary hover:underline"
+                  onClick={() => requestCodeModeDocs()}
+                >
+                  How Code Mode works →
+                </button>
+              </>
+            }
+          >
+            <span class="font-medium text-foreground">Agentic</span> — describe
+            the outcome and Ditto plans the steps each run (flexible, uses the
+            model). Switch to <span class="font-medium">Script</span> for fixed,
+            repeatable steps with no model cost.
+          </Show>
+        </p>
 
         <Show when={f.executionMode === "agentic"}>
           <Field
@@ -549,79 +554,137 @@ return "Saved a digest of " + m.length + " memories"`}
 
       <Section title="Tools">
         <p class="text-xs text-muted-foreground">
-          Automations have the same tools you do in chat — memory, web search,
-          your Google Workspace, your connected MCP servers (GitHub, etc.), and
-          Ditto Code agent tasks.
+          Automations can use the same tools you have in chat — memory, web,
+          Google Workspace, your MCP servers, and Ditto Code agent tasks.
         </p>
-        <ToolAccessMatrix
-          catalog={toolCatalog()}
-          loading={toolsQuery.isLoading}
-          allowed={f.allowedTools}
-          autoApprove={f.autoApproveTools}
-          onAllowedChange={(v) => set("allowedTools", v)}
-          onAutoApproveChange={(v) => set("autoApproveTools", v)}
-        />
+        <div class="flex flex-wrap gap-2">
+          <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+            <input
+              type="radio"
+              class="accent-primary"
+              checked={allowMode() === "all"}
+              onChange={() => chooseAllowMode("all")}
+            />
+            All tools <span class="text-muted-foreground">(default)</span>
+          </label>
+          <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+            <input
+              type="radio"
+              class="accent-primary"
+              checked={allowMode() === "specific"}
+              onChange={() => chooseAllowMode("specific")}
+            />
+            Only specific tools
+          </label>
+        </div>
+
+        <Show when={allowMode() === "specific"}>
+          <ToolAccessMatrix
+            catalog={toolCatalog()}
+            loading={toolsQuery.isLoading}
+            allowed={f.allowedTools}
+            autoApprove={f.autoApproveTools}
+            onAllowedChange={(v) => set("allowedTools", v)}
+            onAutoApproveChange={(v) => set("autoApproveTools", v)}
+          />
+        </Show>
+
+        {/* When all tools are allowed, pre-authorizing unattended (gated) tools
+            is an advanced, opt-in concern — keep it collapsed by default. */}
+        <Show when={allowMode() === "all"}>
+          <Collapsible
+            title={`Run some tools without asking${
+              f.autoApproveTools ? ` (${csv(f.autoApproveTools).length})` : ""
+            }`}
+            open={showAutoRun()}
+            onToggle={() => setShowAutoRun((v) => !v)}
+          >
+            <p class="text-xs text-muted-foreground">
+              By default, destructive/outbound tools (delete, send, deploy)
+              pause for your approval. Pick any to let them run automatically.
+            </p>
+            <ToolAccessMatrix
+              catalog={toolCatalog()}
+              loading={toolsQuery.isLoading}
+              allowed={f.allowedTools}
+              autoApprove={f.autoApproveTools}
+              showAllow={false}
+              onAllowedChange={(v) => set("allowedTools", v)}
+              onAutoApproveChange={(v) => set("autoApproveTools", v)}
+            />
+          </Collapsible>
+        </Show>
       </Section>
 
-      <Section title="Per-run limits">
-        <NumberField
-          label="Timeout (s)"
-          value={f.timeoutSeconds}
-          onInput={(v) => set("timeoutSeconds", v)}
-        />
-        <NumberField
-          label="Max tool calls"
-          value={f.maxToolCalls}
-          onInput={(v) => set("maxToolCalls", v)}
-        />
-        <NumberField
-          label="Max turns"
-          value={f.maxTurns}
-          onInput={(v) => set("maxTurns", v)}
-        />
-      </Section>
+      <Collapsible
+        title="Advanced — limits, budget & lifecycle"
+        open={showAdvanced()}
+        onToggle={() => setShowAdvanced((v) => !v)}
+      >
+        <p class="text-xs font-medium text-muted-foreground">Per-run limits</p>
+        <Grid cols={3}>
+          <NumberField
+            label="Timeout (s)"
+            value={f.timeoutSeconds}
+            onInput={(v) => set("timeoutSeconds", v)}
+          />
+          <NumberField
+            label="Max tool calls"
+            value={f.maxToolCalls}
+            onInput={(v) => set("maxToolCalls", v)}
+          />
+          <NumberField
+            label="Max turns"
+            value={f.maxTurns}
+            onInput={(v) => set("maxTurns", v)}
+          />
+        </Grid>
 
-      <Section title="Budget & lifecycle">
-        <NumberField
-          label="Per-run cost cap ($)"
-          step="0.01"
-          value={f.maxCostDollars}
-          onInput={(v) => set("maxCostDollars", v)}
-          hint="0 = no cap"
-        />
-        <NumberField
-          label="Lifetime budget ($)"
-          step="0.01"
-          value={f.budgetDollars}
-          onInput={(v) => set("budgetDollars", v)}
-          hint="0 = unlimited"
-        />
-        <NumberField
-          label="Max runs"
-          value={f.maxRuns}
-          onInput={(v) => set("maxRuns", v)}
-          hint="0 = unlimited"
-        />
-        <NumberField
-          label="Auto-pause after N failures"
-          value={f.disableOnFailureCount}
-          onInput={(v) => set("disableOnFailureCount", v)}
-          hint="0 = never"
-        />
-        <Field label="Starts (optional)">
-          <Input
-            type="datetime-local"
-            value={f.startAt}
-            onInput={(e) => set("startAt", e.currentTarget.value)}
+        <p class="mt-2 text-xs font-medium text-muted-foreground">
+          Budget & lifecycle
+        </p>
+        <Grid>
+          <NumberField
+            label="Per-run cost cap ($)"
+            step="0.01"
+            value={f.maxCostDollars}
+            onInput={(v) => set("maxCostDollars", v)}
+            hint="0 = no cap"
           />
-        </Field>
-        <Field label="Expires (optional)">
-          <Input
-            type="datetime-local"
-            value={f.expiresAt}
-            onInput={(e) => set("expiresAt", e.currentTarget.value)}
+          <NumberField
+            label="Lifetime budget ($)"
+            step="0.01"
+            value={f.budgetDollars}
+            onInput={(v) => set("budgetDollars", v)}
+            hint="0 = unlimited"
           />
-        </Field>
+          <NumberField
+            label="Max runs"
+            value={f.maxRuns}
+            onInput={(v) => set("maxRuns", v)}
+            hint="0 = unlimited"
+          />
+          <NumberField
+            label="Auto-pause after N failures"
+            value={f.disableOnFailureCount}
+            onInput={(v) => set("disableOnFailureCount", v)}
+            hint="0 = never"
+          />
+          <Field label="Starts (optional)">
+            <Input
+              type="datetime-local"
+              value={f.startAt}
+              onInput={(e) => set("startAt", e.currentTarget.value)}
+            />
+          </Field>
+          <Field label="Expires (optional)">
+            <Input
+              type="datetime-local"
+              value={f.expiresAt}
+              onInput={(e) => set("expiresAt", e.currentTarget.value)}
+            />
+          </Field>
+        </Grid>
         <Field label="Overlap policy">
           <select
             class={selectClass}
@@ -641,7 +704,7 @@ return "Saved a digest of " + m.length + " memories"`}
             </option>
           </select>
         </Field>
-      </Section>
+      </Collapsible>
 
       <Show when={validationError()}>
         <p class="text-sm text-destructive">{validationError()}</p>
@@ -670,6 +733,47 @@ const Section: Component<{ title: string; children: JSX.Element }> = (
     <h4 class="text-sm font-medium">{props.title}</h4>
     {props.children}
   </section>
+)
+
+// Grid lays fields out horizontally to use width and cut vertical scroll.
+const Grid: Component<{ cols?: 2 | 3; children: JSX.Element }> = (props) => (
+  <div
+    class={
+      props.cols === 3
+        ? "grid grid-cols-1 gap-3 sm:grid-cols-3"
+        : "grid grid-cols-1 gap-3 sm:grid-cols-2"
+    }
+  >
+    {props.children}
+  </div>
+)
+
+// Collapsible disclosure for advanced/optional settings.
+const Collapsible: Component<{
+  title: string
+  open: boolean
+  onToggle: () => void
+  children: JSX.Element
+}> = (props) => (
+  <div class="rounded-md border border-input">
+    <button
+      type="button"
+      class="flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-foreground"
+      onClick={props.onToggle}
+      aria-expanded={props.open}
+    >
+      {props.title}
+      <ChevronDown
+        size={16}
+        class={`shrink-0 text-muted-foreground transition-transform ${props.open ? "rotate-180" : ""}`}
+      />
+    </button>
+    <Show when={props.open}>
+      <div class="flex flex-col gap-3 border-t border-input p-3">
+        {props.children}
+      </div>
+    </Show>
+  </div>
 )
 
 const Field: Component<{
