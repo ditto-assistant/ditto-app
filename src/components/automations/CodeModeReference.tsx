@@ -1,6 +1,7 @@
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
 import { Input } from "@/components/ui/input"
+import { JsCodeBlock } from "./JsCodeBlock"
 
 /**
  * CodeModeReference is the documentation body for writing Code Mode scripts:
@@ -95,18 +96,14 @@ export const CodeModeReference: Component<{
         </ul>
         <div class="space-y-1">
           <p class="text-xs font-medium text-foreground">Calling a tool</p>
-          <pre class="overflow-x-auto rounded-md bg-background/70 p-2.5 font-mono text-[11px] leading-relaxed text-foreground">
-            {CALLING_CONVENTION}
-          </pre>
+          <JsCodeBlock code={CALLING_CONVENTION} />
         </div>
       </section>
 
       {/* Worked example. */}
       <section class="space-y-2">
         <h2 class="text-sm font-semibold text-foreground">Example</h2>
-        <pre class="overflow-x-auto rounded-md border border-border bg-background/70 p-3 font-mono text-[11px] leading-relaxed text-foreground">
-          {EXAMPLE_SCRIPT}
-        </pre>
+        <JsCodeBlock code={EXAMPLE_SCRIPT} />
       </section>
 
       {/* Live tool reference. */}

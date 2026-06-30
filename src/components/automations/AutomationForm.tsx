@@ -440,14 +440,7 @@ export const AutomationForm: Component<{
               <>
                 <span class="font-medium text-foreground">Code Mode</span> runs
                 a JavaScript snippet that calls tools deterministically — same
-                result every time, no model cost.{" "}
-                <button
-                  type="button"
-                  class="font-medium text-primary hover:underline"
-                  onClick={() => requestCodeModeDocs()}
-                >
-                  How Code Mode works →
-                </button>
+                result every time, no model cost.
               </>
             }
           >
