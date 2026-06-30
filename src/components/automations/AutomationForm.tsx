@@ -573,20 +573,66 @@ export const AutomationForm: Component<{
             </option>
           </select>
         </Field>
+
+        {/* Plain-language contrast so non-technical users can choose. */}
+        <div class="space-y-2 rounded-md border border-input bg-muted/30 p-3 text-xs text-muted-foreground">
+          <p>
+            <span class="font-semibold text-foreground">Agentic</span> — you
+            describe the outcome in plain language and Ditto figures out the
+            steps on each run, choosing which tools to use (memory, web, your
+            connected apps). Flexible and adapts to what it finds, but it uses
+            the model each run — so it costs tokens and may vary run-to-run.
+          </p>
+          <p class="pl-3 italic">
+            e.g. “Search my memories from yesterday, summarize the key themes,
+            and save a digest artifact.”
+          </p>
+          <p>
+            <span class="font-semibold text-foreground">
+              Script (Code Mode)
+            </span>{" "}
+            — you write a short JavaScript snippet that calls the tools
+            directly. It runs the exact same way every time with no
+            model/planning cost — precise, fast, and repeatable, but you spell
+            out each step yourself. Calls are synchronous (no{" "}
+            <span class="font-mono">await</span>) and the script ends with{" "}
+            <span class="font-mono">return</span>.
+          </p>
+          <p class="whitespace-pre-wrap pl-3 font-mono not-italic">
+            {`const m = search_memories({ queries: ["yesterday"] })
+save_artifact({ path: "digests/today.md", content: m })
+return "Saved a digest of " + m.length + " memories"`}
+          </p>
+          <p>
+            Pick <span class="font-semibold text-foreground">Agentic</span> when
+            the task needs judgment or changes over time; pick{" "}
+            <span class="font-semibold text-foreground">Script</span> when the
+            steps are fixed and you want them run identically each time.
+          </p>
+        </div>
+
         <Show when={f.executionMode === "agentic"}>
-          <Field label="Goal">
+          <Field
+            label="Goal"
+            hint="What should this automation accomplish each run? Write it like an instruction to an assistant."
+          >
             <Textarea
               rows={3}
+              placeholder="e.g. Search my memories from the past day, summarize the key themes, and email me a 5-bullet digest."
               value={f.goal}
               onInput={(e) => set("goal", e.currentTarget.value)}
             />
           </Field>
         </Show>
         <Show when={f.executionMode === "script"}>
-          <Field label="Script (must end with `return`)">
+          <Field
+            label="Script (Code Mode)"
+            hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Tools take an object argument, e.g. search_web({ queries: [...] })."
+          >
             <Textarea
-              rows={5}
+              rows={6}
               class="font-mono"
+              placeholder={`const found = search_memories({ queries: ["this week"] })\nconst body = "# Weekly digest\\n\\n" + JSON.stringify(found)\nsave_artifact({ path: "digests/weekly.md", content: body })\nreturn "Saved weekly digest"`}
               value={f.script}
               onInput={(e) => set("script", e.currentTarget.value)}
             />
