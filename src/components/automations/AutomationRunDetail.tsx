@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, X } from "lucide-solid"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { ProposedAction } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
@@ -21,6 +21,8 @@ export const AutomationRunDetail: Component<{
 }> = (props) => {
   const detail = useAutomationRunDetail(() => props.runId)
   const resolve = useResolveAutomationAction()
+  // The action currently being resolved, so only its buttons disable (not all).
+  const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
   const run = () => detail.data?.run
   const events = () => detail.data?.events ?? []
@@ -32,8 +34,13 @@ export const AutomationRunDetail: Component<{
     actions().filter((a) => a.status !== "pending")
   )
 
-  const act = (a: ProposedAction, apply: boolean) =>
-    resolve.mutate({ actionId: a.id, apply, runId: props.runId })
+  const act = (a: ProposedAction, apply: boolean) => {
+    setResolvingId(a.id)
+    resolve.mutate(
+      { actionId: a.id, apply, runId: props.runId },
+      { onSettled: () => setResolvingId(null) }
+    )
+  }
 
   return (
     <div class="flex flex-col gap-4">
@@ -48,9 +55,27 @@ export const AutomationRunDetail: Component<{
       <Show
         when={run()}
         fallback={
-          <div class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Spinner /> Loading run…
-          </div>
+          <Show
+            when={detail.isError}
+            fallback={
+              <Show when={detail.isLoading}>
+                <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Spinner /> Loading run…
+                </div>
+              </Show>
+            }
+          >
+            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              <span>Couldn't load this run.</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => detail.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          </Show>
         }
       >
         {/* Header: status + when */}
@@ -103,7 +128,7 @@ export const AutomationRunDetail: Component<{
                       <Button
                         size="sm"
                         onClick={() => act(a, true)}
-                        disabled={resolve.isPending}
+                        disabled={resolvingId() === a.id}
                       >
                         <Check size={14} /> Apply
                       </Button>
@@ -111,7 +136,7 @@ export const AutomationRunDetail: Component<{
                         size="sm"
                         variant="outline"
                         onClick={() => act(a, false)}
-                        disabled={resolve.isPending}
+                        disabled={resolvingId() === a.id}
                       >
                         <X size={14} /> Reject
                       </Button>

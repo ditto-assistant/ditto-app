@@ -73,13 +73,18 @@ export const CodeModeValidator: Component<{
     if (script === lastServerScript) return
     const uid = user()?.uid
     if (!uid) return
-    lastServerScript = script
     setChecking(true)
     const res = await validateCodeModeScript(uid, script)
-    setChecking(false)
-    // Ignore a stale response if the script changed while in flight.
+    // Ignore a stale response if the script changed while in flight — and leave
+    // the "Validating…" indicator on, since a newer request is still running.
     if (props.script !== script) return
-    if (!res.err && res.ok) setServerIssues(res.ok.issues)
+    setChecking(false)
+    // Only mark this script as server-validated once the server actually
+    // returned ok, so a failed/transport-errored pass is retried next time.
+    if (!res.err && res.ok) {
+      lastServerScript = script
+      setServerIssues(res.ok.issues)
+    }
   }
 
   // Debounced auto-validation as the user edits.
@@ -234,13 +239,27 @@ function unknownToolIssues(
     if (!known.has(m[1])) unknown.add(m[1])
   }
 
+  // MCP server namespaces, derived from catalog names like "github__create_issue"
+  // → "github". A bare `tools.github` (the namespace, no method) is valid.
+  const servers = new Set<string>()
+  for (const n of known) {
+    const i = n.indexOf("__")
+    if (i > 0) servers.add(n.slice(0, i))
+  }
+
   // tools.a or tools.a.b — dotted access.
   const dotRe = /\b(?:tools|mcp)\.([A-Za-z0-9_]+)(?:\.([A-Za-z0-9_]+))?/g
   for (const m of script.matchAll(dotRe)) {
     const first = m[1]
     if (first === "call") continue // handled above
-    const name = m[2] ? `${first}__${m[2]}` : first
-    if (!known.has(name)) unknown.add(name)
+    if (m[2]) {
+      // tools.<server>.<method> resolves to the catalog name "<server>__<method>".
+      const name = `${first}__${m[2]}`
+      if (!known.has(name)) unknown.add(name)
+    } else if (!known.has(first) && !servers.has(first)) {
+      // Bare tools.<x>: fine if it's a built-in tool name or a server namespace.
+      unknown.add(first)
+    }
   }
 
   return [...unknown].map((name) => ({

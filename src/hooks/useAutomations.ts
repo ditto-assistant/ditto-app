@@ -16,6 +16,7 @@ import {
   runAutomationNow,
   updateAutomation,
 } from "@/api/automations"
+import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -70,9 +71,13 @@ export function useAutomationRuns(automationId: () => string | undefined) {
     enabled: () => !!automationId(),
     refetchInterval: (q) => {
       const runs = q.state.data?.runs ?? []
-      return runs.some((r) => RUNNING_RUN_STATUSES.has(r.status))
-        ? 4_000
-        : false
+      const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
+      if (active.length === 0) return false
+      // A parked run (awaiting_approval) won't change on its own, so poll it
+      // slowly; only truly active runs warrant the fast 4s cadence.
+      return active.every((r) => r.status === "awaiting_approval")
+        ? 15_000
+        : 4_000
     },
   })
 }
@@ -84,10 +89,12 @@ export function useAutomationRunDetail(runId: () => string | undefined) {
     url: (userId) => `/api/v2/users/${userId}/automation-runs/${runId()}`,
     schema: AutomationRunDetailSchema,
     enabled: () => !!runId(),
-    refetchInterval: (q) =>
-      q.state.data && RUNNING_RUN_STATUSES.has(q.state.data.run.status)
-        ? 4_000
-        : false,
+    refetchInterval: (q) => {
+      const status = q.state.data?.run.status
+      if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
+      // Parked runs await human action — poll slowly; active runs fast.
+      return status === "awaiting_approval" ? 15_000 : 4_000
+    },
   })
 }
 
@@ -97,8 +104,9 @@ export function useCreateAutomation() {
   return useMutation<Automation, Error, AutomationWriteSpec>(() => ({
     mutationFn: async (spec) =>
       unwrap(await createAutomation(user()!.uid, spec)),
-    onSuccess: () => {
+    onSuccess: (a) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      track("automations", { action: "create", context: a.id })
       toast.success("Automation created")
     },
     onError: (e) => toast.error(e.message || "Failed to create automation"),
@@ -115,8 +123,9 @@ export function useUpdateAutomation() {
   >(() => ({
     mutationFn: async ({ id, spec }) =>
       unwrap(await updateAutomation(user()!.uid, id, spec)),
-    onSuccess: () => {
+    onSuccess: (_a, vars) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      track("automations", { action: "update", context: vars.id })
       toast.success("Automation updated")
     },
     onError: (e) => toast.error(e.message || "Failed to update automation"),
@@ -128,8 +137,9 @@ export function useDeleteAutomation() {
   const queryClient = useQueryClient()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
     mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
-    onSuccess: () => {
+    onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      track("automations", { action: "delete", context: id })
       toast.success("Automation deleted")
     },
     onError: (e) => toast.error(e.message || "Failed to delete automation"),
@@ -147,8 +157,14 @@ export function useSetAutomationEnabled() {
             ? resumeAutomation(user()!.uid, id)
             : pauseAutomation(user()!.uid, id))
         ),
-      onSuccess: () =>
-        queryClient.invalidateQueries({ queryKey: ["automations"] }),
+      onSuccess: (_a, vars) => {
+        queryClient.invalidateQueries({ queryKey: ["automations"] })
+        track("automations", {
+          action: vars.enabled ? "resume" : "pause",
+          context: vars.id,
+        })
+        toast.success(vars.enabled ? "Automation resumed" : "Automation paused")
+      },
       onError: (e) => toast.error(e.message || "Failed to update automation"),
     })
   )
@@ -161,6 +177,9 @@ export function useRunAutomationNow() {
     mutationFn: async (id) => unwrap(await runAutomationNow(user()!.uid, id)),
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["automation-runs", id] })
+      // Also refresh the list so lastRunStatus/nextRunAt/runCount/spent update.
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      track("automations", { action: "run_now", context: id })
       toast.success("Run started")
     },
     onError: (e) => toast.error(e.message || "Failed to start run"),
@@ -186,6 +205,12 @@ export function useResolveAutomationAction() {
         queryClient.invalidateQueries({
           queryKey: ["automation-run", vars.runId],
         })
+      // Refresh the list so pendingActionsCount reflects the resolution.
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      track("automations", {
+        action: vars.apply ? "apply_action" : "reject_action",
+        context: vars.runId ?? "",
+      })
       toast.success(vars.apply ? "Action applied" : "Action rejected")
     },
     onError: (e) => toast.error(e.message || "Failed to resolve action"),

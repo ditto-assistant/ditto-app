@@ -15,6 +15,7 @@ import { JsCodeBlock } from "./JsCodeBlock"
 export const CodeModeReference: Component<{
   catalog: AutomationTool[]
   loading?: boolean
+  error?: boolean
 }> = (props) => {
   const [query, setQuery] = createSignal("")
 
@@ -128,7 +129,10 @@ export const CodeModeReference: Component<{
           Every tool below is callable from your script. Each card shows the
           call path, its inputs, and what it returns.
         </p>
-        <Show when={props.loading}>
+        <Show when={props.error}>
+          <p class="text-xs text-destructive">Couldn't load tools.</p>
+        </Show>
+        <Show when={props.loading && !props.error}>
           <p class="text-xs">Loading your tools…</p>
         </Show>
         <For each={grouped()}>
@@ -144,7 +148,7 @@ export const CodeModeReference: Component<{
             </div>
           )}
         </For>
-        <Show when={!props.loading && visible().length === 0}>
+        <Show when={!props.loading && !props.error && visible().length === 0}>
           <p class="text-xs">No tools match your filter.</p>
         </Show>
       </section>

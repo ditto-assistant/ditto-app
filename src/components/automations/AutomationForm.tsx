@@ -575,6 +575,7 @@ export const AutomationForm: Component<{
           <ToolAccessMatrix
             catalog={toolCatalog()}
             loading={toolsQuery.isLoading}
+            error={toolsQuery.isError}
             allowed={f.allowedTools}
             autoApprove={f.autoApproveTools}
             onAllowedChange={(v) => set("allowedTools", v)}
@@ -599,6 +600,7 @@ export const AutomationForm: Component<{
             <ToolAccessMatrix
               catalog={toolCatalog()}
               loading={toolsQuery.isLoading}
+              error={toolsQuery.isError}
               allowed={f.allowedTools}
               autoApprove={f.autoApproveTools}
               showAllow={false}

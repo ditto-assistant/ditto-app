@@ -51,6 +51,7 @@ export const CodeModeDocsSurface: Component = () => {
             <CodeModeReference
               catalog={catalog()}
               loading={toolsQuery.isLoading}
+              error={toolsQuery.isError}
             />
           </div>
         </div>

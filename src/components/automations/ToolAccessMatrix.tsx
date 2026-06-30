@@ -28,6 +28,7 @@ const parseCsv = (v: string) =>
 export const ToolAccessMatrix: Component<{
   catalog: AutomationTool[]
   loading?: boolean
+  error?: boolean
   allowed: string
   autoApprove: string
   onAllowedChange: (v: string) => void
@@ -141,7 +142,10 @@ export const ToolAccessMatrix: Component<{
         value={query()}
         onInput={(e) => setQuery(e.currentTarget.value)}
       />
-      <Show when={props.loading}>
+      <Show when={props.error}>
+        <p class="text-xs text-destructive">Couldn't load tools.</p>
+      </Show>
+      <Show when={props.loading && !props.error}>
         <p class="text-xs text-muted-foreground">Loading your tools…</p>
       </Show>
 
