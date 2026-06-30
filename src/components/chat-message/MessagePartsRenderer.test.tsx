@@ -7,6 +7,9 @@ import {
 } from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const artifactApiMock = vi.hoisted(() => ({
+  readAgentArtifact: vi.fn(),
+}))
 const platformMock = vi.hoisted(() => ({
   info: {
     isMobile: false,
@@ -19,6 +22,11 @@ const platformMock = vi.hoisted(() => ({
     modKey: "Ctrl+",
   },
   isNativePlatform: false,
+}))
+
+vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
+  readAgentArtifact: artifactApiMock.readAgentArtifact,
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -90,6 +98,7 @@ beforeEach(() => {
     modKey: "Ctrl+",
   })
   platformMock.isNativePlatform = false
+  artifactApiMock.readAgentArtifact.mockReset()
 })
 
 afterEach(() => {
@@ -619,6 +628,98 @@ describe("MessagePartsRenderer attachments", () => {
     for (const image of screen.getAllByRole("img")) {
       expect(image).toHaveClass("h-full", "w-full", "object-contain")
     }
+  })
+})
+
+describe("MessagePartsRenderer generated images", () => {
+  it("refreshes a generated image artifact URL after the stored URL fails", async () => {
+    artifactApiMock.readAgentArtifact.mockResolvedValue({
+      artifact: {
+        id: "artifact-1",
+        agentId: "main",
+        previewURL: "https://signed.example.com/fresh.png",
+        downloadURL: "",
+        fileURL: "",
+      },
+      attachment: undefined,
+    })
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result_image",
+        content: "https://s3.hippius.com/ditto/user-1/broken.png",
+        toolCallResponse: {
+          id: "call-image",
+          output: JSON.stringify({
+            title: "Recovered image",
+            artifactId: "artifact-1",
+            agentId: "main",
+          }),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="image" />)
+
+    const image = screen.getByAltText("Recovered image")
+    expect(image).toHaveAttribute(
+      "src",
+      "https://s3.hippius.com/ditto/user-1/broken.png"
+    )
+
+    fireEvent.error(image)
+
+    await vi.waitFor(() => {
+      expect(artifactApiMock.readAgentArtifact).toHaveBeenCalledWith(
+        "main",
+        "artifact-1"
+      )
+      expect(image).toHaveAttribute(
+        "src",
+        "https://signed.example.com/fresh.png"
+      )
+    })
+  })
+
+  it("proactively refreshes legacy Hippius generated image URLs", async () => {
+    artifactApiMock.readAgentArtifact.mockResolvedValue({
+      artifact: {
+        id: "artifact-legacy",
+        agentId: "main",
+        previewURL: "https://signed.example.com/legacy-fresh.png",
+        downloadURL: "",
+        fileURL: "",
+      },
+      attachment: undefined,
+    })
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result_image",
+        content:
+          "https://s3.hippius.com/ditto/user-1/ditto/main/generated-images/Ditto_the_Memory_Companion-1782829204.png?X-Amz-Signature=stale",
+        toolCallResponse: {
+          id: "call-image",
+          output: JSON.stringify({
+            title: "Legacy generated image",
+            markdownLink: "[Legacy](ditto://artifact/main/artifact-legacy)",
+          }),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="image" />)
+
+    const image = screen.getByAltText("Legacy generated image")
+
+    await vi.waitFor(() => {
+      expect(artifactApiMock.readAgentArtifact).toHaveBeenCalledWith(
+        "main",
+        "artifact-legacy"
+      )
+      expect(image).toHaveAttribute(
+        "src",
+        "https://signed.example.com/legacy-fresh.png"
+      )
+    })
   })
 })
 

@@ -28,10 +28,12 @@ import {
   createMemo,
   createSignal,
   For,
+  on,
   onCleanup,
   Show,
 } from "solid-js"
 import { z } from "zod"
+import { readAgentArtifact } from "@/api/agentArtifacts"
 import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
 import {
@@ -229,6 +231,30 @@ const parseRecord = (value: unknown): Record<string, unknown> | null => {
     return null
   }
   return null
+}
+
+const extractMarkdownLinkHref = (value?: string | null) => {
+  if (!value) return ""
+  const match = value.match(/\]\(([^)]+)\)/)
+  return match?.[1] || value
+}
+
+const isLegacyGeneratedImageURL = (value?: string | null) => {
+  if (!value) return false
+  try {
+    const url = new URL(value)
+    if (url.hostname !== "s3.hippius.com") return false
+    const parts = url.pathname.split("/").filter(Boolean)
+    return (
+      parts.length >= 5 &&
+      parts[0] === "ditto" &&
+      parts[2] === "ditto" &&
+      parts[3] === "main" &&
+      parts[4] === "generated-images"
+    )
+  } catch {
+    return false
+  }
 }
 
 const getArtifactOperation = (...values: unknown[]) => {
@@ -746,10 +772,60 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         } catch {
           // If parsing fails, use defaults
         }
-        const imageArtifactLink = parseDittoLink(metadata?.artifactURI)
+        const imageArtifactLink =
+          parseDittoLink(metadata?.artifactURI) ||
+          parseDittoLink(extractMarkdownLinkHref(metadata?.markdownLink))
         const imageArtifactId =
           metadata?.artifactId ||
           (imageArtifactLink?.kind === "artifact" ? imageArtifactLink.id : "")
+        const imageArtifactAgentId =
+          metadata?.agentId ||
+          (imageArtifactLink?.kind === "artifact"
+            ? imageArtifactLink.agentId
+            : "") ||
+          "main"
+        const [recoveredImageURL, setRecoveredImageURL] = createSignal("")
+        const [recoverAttempted, setRecoverAttempted] = createSignal(false)
+        createEffect(
+          on(imageURL, () => {
+            setRecoveredImageURL("")
+            setRecoverAttempted(false)
+          })
+        )
+        const displayImageURL = () => recoveredImageURL() || imageURL()
+        const recoverGeneratedImageURL = async () => {
+          if (!imageArtifactId || recoverAttempted()) return
+          setRecoverAttempted(true)
+          try {
+            const result = await readAgentArtifact(
+              imageArtifactAgentId,
+              imageArtifactId
+            )
+            const nextURL =
+              result.artifact.previewURL ||
+              result.attachment?.previewURL ||
+              result.artifact.downloadURL ||
+              result.attachment?.url ||
+              result.artifact.fileURL ||
+              result.attachment?.fileURL ||
+              ""
+            if (nextURL && nextURL !== imageURL()) {
+              setRecoveredImageURL(nextURL)
+            }
+          } catch (error) {
+            console.warn(
+              "Failed to refresh generated image artifact URL",
+              error
+            )
+          }
+        }
+        createEffect(
+          on(imageURL, (url) => {
+            if (isLegacyGeneratedImageURL(url)) {
+              void recoverGeneratedImageURL()
+            }
+          })
+        )
 
         // Image blocks should default to open (expanded)
         // Use getter function to maintain reactivity when accessing signal
@@ -852,14 +928,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       style={CHAT_GENERATED_IMAGE_FRAME_STYLE}
                     >
                       <img
-                        src={imageURL()!}
+                        src={displayImageURL()!}
                         alt={metadata?.title || "Generated image"}
                         loading="lazy"
                         class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
                         draggable={false}
+                        onError={() => {
+                          void recoverGeneratedImageURL()
+                        }}
                         onClick={(e) => {
                           e.stopPropagation()
-                          handleImageClick(imageURL()!)
+                          handleImageClick(displayImageURL()!)
                         }}
                       />
                     </div>
