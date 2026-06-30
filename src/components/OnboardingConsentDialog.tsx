@@ -36,9 +36,8 @@ export default function OnboardingConsentDialog(
   const { showConfirmationDialog } = useConfirmationDialog()
   const tosService = useTermsOfService()
   const aiDataConsent = useAIDataConsent()
-  const [openSection, setOpenSection] = createSignal<ConsentSection>("terms")
-  const [termsAcknowledged, setTermsAcknowledged] = createSignal(false)
-  const [aiAcknowledged, setAiAcknowledged] = createSignal(false)
+  const [openSection, setOpenSection] = createSignal<ConsentSection>("ai")
+  const [combinedAcknowledged, setCombinedAcknowledged] = createSignal(false)
   const [isSaving, setIsSaving] = createSignal(false)
   const [saveError, setSaveError] = createSignal<string | null>(null)
 
@@ -49,37 +48,24 @@ export default function OnboardingConsentDialog(
     tosService.statusLoading ||
     aiDataConsent.isLoading()
   const canContinue = () =>
-    !isLoading() && !isSaving() && termsAcknowledged() && aiAcknowledged()
+    !isLoading() && !isSaving() && combinedAcknowledged()
   const tosContent = () => tosService.tos?.content ?? ""
+  let dialogContentRef: HTMLDivElement | undefined
+  let wasOpen = false
 
   createEffect(() => {
-    if (!isOpen()) return
-    if (aiDataConsent.hasAccepted()) {
-      setAiAcknowledged(true)
-    }
-    if (!termsAcknowledged()) {
-      setOpenSection("terms")
-      return
-    }
-    if (!aiAcknowledged()) {
+    const open = isOpen()
+    if (open && !wasOpen) {
       setOpenSection("ai")
+      setCombinedAcknowledged(false)
+      setSaveError(null)
     }
+    wasOpen = open
   })
 
-  const handleTermsAcknowledgement = (checked: boolean) => {
+  const handleCombinedAcknowledgement = (checked: boolean) => {
     setSaveError(null)
-    setTermsAcknowledged(checked)
-    if (checked) {
-      setOpenSection("ai")
-      return
-    }
-    setAiAcknowledged(false)
-    setOpenSection("terms")
-  }
-
-  const handleAIAcknowledgement = (checked: boolean) => {
-    setSaveError(null)
-    setAiAcknowledged(checked)
+    setCombinedAcknowledged(checked)
   }
 
   const toggleSection = (section: ConsentSection) => {
@@ -118,12 +104,8 @@ export default function OnboardingConsentDialog(
       toast.error("Unable to save consent. Please try again.")
       return
     }
-    if (!termsAcknowledged()) {
-      toast.error("Please confirm the Terms of Service first.")
-      return
-    }
-    if (!aiAcknowledged()) {
-      toast.error("Please allow AI processing to continue.")
+    if (!combinedAcknowledged()) {
+      toast.error("Please agree to the Terms of Service and AI consent first.")
       return
     }
 
@@ -154,6 +136,13 @@ export default function OnboardingConsentDialog(
   return (
     <Dialog open={isOpen()} onOpenChange={() => {}} modal>
       <DialogContent
+        ref={(element: HTMLDivElement) => {
+          dialogContentRef = element
+        }}
+        onOpenAutoFocus={(event) => {
+          event.preventDefault()
+          dialogContentRef?.focus({ preventScroll: true })
+        }}
         class="flex max-h-[calc(100dvh-1.5rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"
         hideCloseButton
         style={{
@@ -162,11 +151,13 @@ export default function OnboardingConsentDialog(
         }}
       >
         <DialogHeader class="shrink-0 px-5 pb-3 pt-5 text-left sm:px-6 sm:pt-6">
-          <div class="mb-2 flex h-10 w-10 items-center justify-center rounded-lg border bg-muted/50">
-            <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
+          <div class="flex items-center gap-3">
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-muted/50">
+              <ShieldCheck class="h-5 w-5 text-primary" aria-hidden="true" />
+            </div>
+            <DialogTitle>Review before continuing</DialogTitle>
           </div>
-          <DialogTitle>Review before continuing</DialogTitle>
-          <DialogDescription class="text-sm leading-6">
+          <DialogDescription class="sr-only">
             Confirm the required account terms and AI processing notice before
             choosing your Ditto handle.
           </DialogDescription>
@@ -178,17 +169,6 @@ export default function OnboardingConsentDialog(
         >
           <section class="overflow-hidden rounded-lg border bg-background">
             <div class="flex items-start gap-3 p-3">
-              <input
-                id="onboarding-tos-acknowledgement"
-                type="checkbox"
-                checked={termsAcknowledged()}
-                onChange={(event) =>
-                  handleTermsAcknowledgement(event.currentTarget.checked)
-                }
-                disabled={isLoading() || isSaving()}
-                aria-labelledby="onboarding-tos-label"
-                class="mt-1 h-4 w-4 shrink-0 accent-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
               <button
                 type="button"
                 class="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -212,8 +192,8 @@ export default function OnboardingConsentDialog(
                     Terms of Service
                   </span>
                   <span class="mt-0.5 block text-xs text-muted-foreground">
-                    I confirm that I am at least 18 years old and agree to the
-                    Terms of Service.
+                    Review Ditto's account terms, including age and use
+                    requirements.
                   </span>
                 </span>
                 <span class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -267,35 +247,18 @@ export default function OnboardingConsentDialog(
             </Show>
           </section>
 
-          <section
-            class={cn(
-              "overflow-hidden rounded-lg border bg-background",
-              !termsAcknowledged() && "opacity-70"
-            )}
-          >
+          <section class="overflow-hidden rounded-lg border bg-background">
             <div class="flex items-start gap-3 p-3">
-              <input
-                id="onboarding-ai-acknowledgement"
-                type="checkbox"
-                checked={aiAcknowledged()}
-                onChange={(event) =>
-                  handleAIAcknowledgement(event.currentTarget.checked)
-                }
-                disabled={!termsAcknowledged() || isLoading() || isSaving()}
-                aria-labelledby="onboarding-ai-label"
-                class="mt-1 h-4 w-4 shrink-0 accent-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
-              />
               <button
                 type="button"
                 class="flex min-w-0 flex-1 items-start justify-between gap-3 rounded-md text-left text-sm leading-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
                 aria-label={
                   openSection() === "ai"
-                    ? "Collapse AI processing"
-                    : "Expand AI processing"
+                    ? "Collapse AI privacy notice"
+                    : "Expand AI privacy notice"
                 }
                 aria-expanded={openSection() === "ai"}
                 onClick={() => toggleSection("ai")}
-                disabled={!termsAcknowledged()}
               >
                 <span class="min-w-0 flex-1">
                   <span
@@ -306,11 +269,11 @@ export default function OnboardingConsentDialog(
                       class="h-4 w-4 shrink-0 text-muted-foreground"
                       aria-hidden="true"
                     />
-                    Allow AI processing
+                    AI privacy notice
                   </span>
                   <span class="mt-0.5 block text-xs text-muted-foreground">
-                    I agree to allow Ditto to send selected data to AI services
-                    so it can respond, transcribe, speak, and use live voice.
+                    Ditto sends selected data to AI services so it can respond,
+                    transcribe, speak, and use live voice.
                   </span>
                 </span>
                 <span class="rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
@@ -325,8 +288,8 @@ export default function OnboardingConsentDialog(
               </button>
             </div>
 
-            <Show when={openSection() === "ai" && termsAcknowledged()}>
-              <div class="border-t bg-muted/10 p-4">
+            <Show when={openSection() === "ai"}>
+              <div id="onboarding-ai-details" class="border-t bg-muted/10 p-4">
                 <AIDataConsentDetails error={saveError()} />
               </div>
             </Show>
@@ -342,26 +305,56 @@ export default function OnboardingConsentDialog(
             "padding-bottom": "calc(1rem + env(safe-area-inset-bottom, 0px))",
           }}
         >
-          <Button
-            type="button"
-            variant="destructive"
-            onClick={handleDecline}
-            disabled={isSaving()}
-            class="w-full sm:w-auto"
-          >
-            Decline
-          </Button>
-          <Button
-            type="button"
-            onClick={handleContinue}
-            disabled={!canContinue()}
-            class={cn(
-              "w-full sm:w-auto",
-              "disabled:bg-primary/60 disabled:text-primary-foreground/80 disabled:opacity-100"
-            )}
-          >
-            {isSaving() ? "Saving..." : "Agree and continue"}
-          </Button>
+          <div class="flex w-full flex-col gap-3">
+            <label
+              for="onboarding-combined-acknowledgement"
+              class="flex gap-3 text-left text-sm leading-5 text-foreground/90"
+            >
+              <input
+                id="onboarding-combined-acknowledgement"
+                type="checkbox"
+                checked={combinedAcknowledged()}
+                onChange={(event) =>
+                  handleCombinedAcknowledgement(event.currentTarget.checked)
+                }
+                disabled={isLoading() || isSaving()}
+                class="mt-0.5 h-4 w-4 shrink-0 accent-primary focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
+              />
+              <span class="italic">
+                I agree to the Terms of Service and consent to Ditto sending my
+                messages, uploads, voice data, and relevant app context to Ditto
+                and selected AI providers to provide the service, as described
+                here.
+              </span>
+            </label>
+            <div class="flex w-full flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={handleDecline}
+                disabled={isSaving()}
+                class={cn(
+                  "w-full transition-none sm:w-[5.5rem]",
+                  "disabled:!bg-destructive disabled:!text-destructive-foreground disabled:!opacity-100"
+                )}
+              >
+                Decline
+              </Button>
+              <Button
+                type="button"
+                onClick={handleContinue}
+                disabled={!canContinue()}
+                class={cn(
+                  "w-full transition-none sm:w-[10.75rem]",
+                  isSaving()
+                    ? "disabled:!bg-primary disabled:!text-primary-foreground disabled:!opacity-100"
+                    : "disabled:!bg-primary/60 disabled:!text-primary-foreground/80 disabled:!opacity-100"
+                )}
+              >
+                {isSaving() ? "Saving..." : "Agree and Continue"}
+              </Button>
+            </div>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog>

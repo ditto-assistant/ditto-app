@@ -105,7 +105,7 @@ describe("OnboardingConsentDialog", () => {
     document.body.innerHTML = ""
   })
 
-  it("collapses terms, opens AI processing, and requires both checkboxes", async () => {
+  it("opens the AI privacy notice, keeps terms collapsed, and gates continue with one checkbox", async () => {
     const openChanges: boolean[] = []
 
     render(() => (
@@ -116,46 +116,52 @@ describe("OnboardingConsentDialog", () => {
     ))
 
     const continueButton = screen.getByRole("button", {
-      name: "Agree and continue",
+      name: "Agree and Continue",
+    })
+    const dialog = screen.getByRole("alertdialog")
+
+    await waitFor(() => {
+      expect(dialog).toHaveFocus()
     })
 
+    expect(
+      screen.getByRole("heading", { name: "Review before continuing" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        /Confirm the required account terms and AI processing notice/
+      )
+    ).toHaveClass("sr-only")
     expect(continueButton).toBeDisabled()
-    expect(screen.getByText("Terms body")).toBeInTheDocument()
-    expect(screen.queryByText("What may be sent")).not.toBeInTheDocument()
+    expect(screen.queryByText("Terms body")).not.toBeInTheDocument()
+    expect(screen.getByText("What may be sent")).toBeInTheDocument()
 
-    const termsCheckbox = screen.getByRole("checkbox", {
-      name: "Terms of Service",
+    const acknowledgementCheckbox = screen.getByRole("checkbox", {
+      name: /I agree to the Terms of Service/,
     })
-    fireEvent.click(
-      screen.getByRole("button", { name: "Collapse Terms of Service" })
-    )
-    expect(termsCheckbox).not.toBeChecked()
-    expect(continueButton).toBeDisabled()
 
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1)
+    expect(acknowledgementCheckbox).not.toBeChecked()
     fireEvent.click(
       screen.getByRole("button", { name: "Expand Terms of Service" })
     )
-    fireEvent.click(termsCheckbox)
+
+    await waitFor(() => {
+      expect(screen.getByText("Terms body")).toBeInTheDocument()
+    })
+    expect(screen.queryByText("What may be sent")).not.toBeInTheDocument()
+    expect(continueButton).toBeDisabled()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Expand AI privacy notice" })
+    )
 
     await waitFor(() => {
       expect(screen.queryByText("Terms body")).not.toBeInTheDocument()
     })
     expect(screen.getByText("What may be sent")).toBeInTheDocument()
-    expect(continueButton).toBeDisabled()
 
-    const aiCheckbox = screen.getByRole("checkbox", {
-      name: "Allow AI processing",
-    })
-    fireEvent.click(
-      screen.getByRole("button", { name: "Collapse AI processing" })
-    )
-    expect(aiCheckbox).not.toBeChecked()
-    expect(continueButton).toBeDisabled()
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Expand AI processing" })
-    )
-    fireEvent.click(aiCheckbox)
+    fireEvent.click(acknowledgementCheckbox)
 
     expect(continueButton).toBeEnabled()
 
@@ -167,6 +173,58 @@ describe("OnboardingConsentDialog", () => {
     expect(mocks.acceptAIDataConsent).toHaveBeenCalledWith("post_tos", {
       passive: true,
     })
+    await waitFor(() => {
+      expect(openChanges).toEqual([false])
+    })
+  })
+
+  it("keeps footer buttons visually stable while saving", async () => {
+    const openChanges: boolean[] = []
+    let resolveAcceptTOS: ((accepted: boolean) => void) | undefined
+
+    mocks.acceptTOS.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveAcceptTOS = resolve
+      })
+    )
+
+    render(() => (
+      <OnboardingConsentDialog
+        open
+        onOpenChange={(open) => openChanges.push(open)}
+      />
+    ))
+
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: /I agree to the Terms of Service/,
+      })
+    )
+
+    const continueButton = screen.getByRole("button", {
+      name: "Agree and Continue",
+    })
+    fireEvent.click(continueButton)
+
+    const declineButton = screen.getByRole("button", { name: "Decline" })
+    const savingButton = await screen.findByRole("button", {
+      name: "Saving...",
+    })
+
+    expect(declineButton).toBeDisabled()
+    expect(declineButton).toHaveClass("disabled:!opacity-100")
+    expect(declineButton).toHaveClass("disabled:!bg-destructive")
+    expect(declineButton).toHaveClass("sm:w-[5.5rem]")
+    expect(declineButton).toHaveClass("transition-none")
+    expect(savingButton).toBeDisabled()
+    expect(savingButton).toHaveClass("disabled:!bg-primary")
+    expect(savingButton).toHaveClass("disabled:!opacity-100")
+    expect(savingButton).toHaveClass("sm:w-[10.75rem]")
+    expect(savingButton).toHaveClass("transition-none")
+    expect(savingButton).not.toHaveClass("disabled:!bg-primary/60")
+
+    resolveAcceptTOS?.(true)
+
     await waitFor(() => {
       expect(openChanges).toEqual([false])
     })
