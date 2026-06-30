@@ -262,21 +262,38 @@ const ToolMultiSelect: Component<{
 }> = (props) => {
   const [query, setQuery] = createSignal("")
 
-  const selected = () => new Set(parseCsv(props.value))
+  // selected drives only the per-row `checked` state — deliberately kept SEPARATE
+  // from the list structure below so toggling a checkbox never regenerates the
+  // rows (which would dispose/recreate the <For> DOM and reset the list's scroll
+  // to the top). It is a memo so its identity is stable until the value changes.
+  const selected = createMemo(() => new Set(parseCsv(props.value)))
 
-  // Catalog plus any currently-selected names not in it (e.g. a tool from an
-  // integration the user has since disconnected) so selections are never
-  // silently dropped on edit.
-  const allTools = createMemo<AutomationTool[]>(() => {
+  // Selected names not present in the catalog (e.g. a tool from an integration
+  // the user has since disconnected) so selections are never silently dropped on
+  // edit. Memoized with a name-set equality so its identity stays stable while
+  // catalog tools are toggled — that stability is what keeps `groups` (and the
+  // rendered rows) from regenerating on every checkbox click.
+  const extraTools = createMemo<AutomationTool[]>((prev) => {
     const base = props.catalog.length ? props.catalog : FALLBACK_TOOLS
     const known = new Set(base.map((t) => t.name))
-    const extras: AutomationTool[] = parseCsv(props.value)
-      .filter((n) => !known.has(n))
-      .map((n) => ({ name: n, label: n, group: "other" }))
-    return [...base, ...extras]
+    const names = parseCsv(props.value).filter((n) => !known.has(n))
+    if (
+      prev.length === names.length &&
+      prev.every((t, i) => t.name === names[i])
+    )
+      return prev
+    return names.map((n) => ({ name: n, label: n, group: "other" }))
+  }, [] as AutomationTool[])
+
+  // The full ordered catalog (built-ins/connected tools + stable extras). Depends
+  // only on the catalog + extras, NOT on the live selection.
+  const allTools = createMemo<AutomationTool[]>(() => {
+    const base = props.catalog.length ? props.catalog : FALLBACK_TOOLS
+    return [...base, ...extraTools()]
   })
 
-  // Group → tools, filtered by the search query, in TOOL_GROUP_ORDER.
+  // Group → tools, filtered by the search query, in TOOL_GROUP_ORDER. Recomputes
+  // only when the catalog, extras, or query change — never on a selection toggle.
   const groups = createMemo(() => {
     const q = query().trim().toLowerCase()
     const byGroup = new Map<string, AutomationTool[]>()
@@ -303,7 +320,7 @@ const ToolMultiSelect: Component<{
   })
 
   const toggle = (name: string) => {
-    const s = selected()
+    const s = new Set(selected())
     if (s.has(name)) s.delete(name)
     else s.add(name)
     // Preserve catalog order for a stable, readable value string.
@@ -579,52 +596,54 @@ export const AutomationForm: Component<{
           label="Model"
           hint="the model that runs the agentic loop; leave as default to use the model shown"
         >
-          <Show
-            when={showModelPicker()}
-            fallback={
-              <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
-                <div class="min-w-0">
-                  <div class="truncate font-mono text-sm text-foreground">
-                    {f.model || defaultLabel()}
-                  </div>
-                  <Show
-                    when={effectiveModel()}
-                    fallback={
-                      <Show when={!f.model && defaultModelId()}>
-                        <div class="text-xs text-muted-foreground">
-                          default model
-                        </div>
-                      </Show>
-                    }
-                  >
-                    {(m) => (
-                      <div class="text-xs text-muted-foreground">
-                        {priceLabel(m())}
-                      </div>
-                    )}
-                  </Show>
+          {/* The Change/Done button stays mounted across the toggle: removing a
+              focused button from the DOM makes the browser scroll the container
+              to top, so we keep it and reveal the picker BELOW it instead of
+              swapping it out. */}
+          <div class="flex flex-col gap-2">
+            <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
+              <div class="min-w-0">
+                <div class="truncate font-mono text-sm text-foreground">
+                  {f.model || defaultLabel()}
                 </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowModelPicker(true)}
+                <Show
+                  when={effectiveModel()}
+                  fallback={
+                    <Show when={!f.model && defaultModelId()}>
+                      <div class="text-xs text-muted-foreground">
+                        default model
+                      </div>
+                    </Show>
+                  }
                 >
-                  Change
-                </Button>
+                  {(m) => (
+                    <div class="text-xs text-muted-foreground">
+                      {priceLabel(m())}
+                    </div>
+                  )}
+                </Show>
               </div>
-            }
-          >
-            <ModelPicker
-              value={f.model}
-              onSelect={(m) => {
-                set("model", m)
-                setShowModelPicker(false)
-              }}
-              toolsOnly
-              defaultLabel={defaultLabel()}
-            />
-          </Show>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setShowModelPicker((v) => !v)}
+              >
+                {showModelPicker() ? "Done" : "Change"}
+              </Button>
+            </div>
+            <Show when={showModelPicker()}>
+              <ModelPicker
+                value={f.model}
+                onSelect={(m) => {
+                  set("model", m)
+                  setShowModelPicker(false)
+                }}
+                toolsOnly
+                defaultLabel={defaultLabel()}
+              />
+            </Show>
+          </div>
         </Field>
       </Section>
 
