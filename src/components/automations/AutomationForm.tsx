@@ -364,7 +364,7 @@ export const AutomationForm: Component<{
               }
             >
               <option class={optionClass} value="cron">
-                Recurring (cron)
+                Recurring
               </option>
               <option class={optionClass} value="once">
                 Once

@@ -131,11 +131,11 @@ const AutomationsSurface: Component = () => {
                   <div class="flex flex-col gap-4">
                     <div>
                       <p class="text-sm text-muted-foreground">
-                        Scheduled workflows that run on a cron schedule. Ask
-                        Ditto in chat to "run something every morning" to create
-                        one, or manage existing ones here. Destructive actions
-                        are parked for your approval unless you pre-authorized
-                        them.
+                        Scheduled workflows that run on a recurring schedule.
+                        Ask Ditto in chat to "run something every morning" to
+                        create one, or manage existing ones here. Destructive
+                        actions are parked for your approval unless you
+                        pre-authorized them.
                       </p>
                     </div>
 
