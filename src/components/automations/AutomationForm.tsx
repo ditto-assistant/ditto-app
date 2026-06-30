@@ -20,6 +20,8 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import { requestCodeModeDocs } from "@/hooks/useHomeScreen"
+import { CodeModeValidator } from "./CodeModeValidator"
 import { CronBuilder } from "./CronBuilder"
 
 // millicents <-> dollars (100_000 millicents = $1).
@@ -591,16 +593,16 @@ export const AutomationForm: Component<{
             <span class="font-semibold text-foreground">
               Script (Code Mode)
             </span>{" "}
-            — you write a short JavaScript snippet that calls the tools
-            directly. It runs the exact same way every time with no
-            model/planning cost — precise, fast, and repeatable, but you spell
-            out each step yourself. Calls are synchronous (no{" "}
-            <span class="font-mono">await</span>) and the script ends with{" "}
-            <span class="font-mono">return</span>.
+            — you write a short JavaScript snippet that calls the tools directly
+            via <span class="font-mono">tools.&lt;name&gt;(args)</span>. It runs
+            the exact same way every time with no model/planning cost — precise,
+            fast, and repeatable, but you spell out each step yourself. Calls
+            are synchronous (no <span class="font-mono">await</span>) and the
+            script ends with <span class="font-mono">return</span>.
           </p>
           <p class="whitespace-pre-wrap pl-3 font-mono not-italic">
-            {`const m = search_memories({ queries: ["yesterday"] })
-save_artifact({ path: "digests/today.md", content: m })
+            {`const m = tools.search_memories({ queries: ["yesterday"] })
+tools.save_artifact({ path: "digests/today.md", content: m })
 return "Saved a digest of " + m.length + " memories"`}
           </p>
           <p>
@@ -627,15 +629,25 @@ return "Saved a digest of " + m.length + " memories"`}
         <Show when={f.executionMode === "script"}>
           <Field
             label="Script (Code Mode)"
-            hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Tools take an object argument, e.g. search_web({ queries: [...] })."
+            hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.<name>(args), e.g. tools.search_web({ queries: [...] })."
           >
-            <Textarea
-              rows={6}
-              class="font-mono"
-              placeholder={`const found = search_memories({ queries: ["this week"] })\nconst body = "# Weekly digest\\n\\n" + JSON.stringify(found)\nsave_artifact({ path: "digests/weekly.md", content: body })\nreturn "Saved weekly digest"`}
-              value={f.script}
-              onInput={(e) => set("script", e.currentTarget.value)}
-            />
+            <div class="flex flex-col gap-2">
+              <button
+                type="button"
+                class="self-start text-xs font-medium text-primary underline-offset-2 hover:underline"
+                onClick={() => requestCodeModeDocs()}
+              >
+                Open Code Mode docs &amp; tool reference ↗
+              </button>
+              <Textarea
+                rows={7}
+                class="font-mono"
+                placeholder={`const found = tools.search_memories({ queries: ["this week"] })\nconst body = "# Weekly digest\\n\\n" + JSON.stringify(found)\ntools.save_artifact({ path: "digests/weekly.md", content: body })\nreturn "Saved weekly digest"`}
+                value={f.script}
+                onInput={(e) => set("script", e.currentTarget.value)}
+              />
+              <CodeModeValidator script={f.script} catalog={toolCatalog()} />
+            </div>
           </Field>
         </Show>
         <Field

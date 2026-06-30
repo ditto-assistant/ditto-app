@@ -127,12 +127,39 @@ export const AutomationRunDetailSchema = z.object({
 })
 export type AutomationRunDetail = z.infer<typeof AutomationRunDetailSchema>
 
+// JSONSchema is a loose shape for one tool's JSON Schema parameter object
+// ({ type, description, properties, required, … }) — enough to render a Code
+// Mode call signature without depending on every JSON Schema field.
+export interface JSONSchema {
+  type?: string | string[]
+  description?: string
+  properties?: Record<string, JSONSchema>
+  required?: string[]
+  items?: JSONSchema
+  enum?: unknown[]
+}
+export const JSONSchemaSchema: z.ZodType<JSONSchema> = z.lazy(() =>
+  z
+    .object({
+      type: z.union([z.string(), z.array(z.string())]).optional(),
+      description: z.string().optional(),
+      properties: z.record(z.string(), JSONSchemaSchema).optional(),
+      required: z.array(z.string()).optional(),
+      items: JSONSchemaSchema.optional(),
+      enum: z.array(z.unknown()).optional(),
+    })
+    .passthrough()
+)
+
 // AutomationTool is one entry in the available-tools catalog for a user
-// (built-ins + their connected settings / Google / MCP tools).
+// (built-ins + their connected settings / Google / MCP tools). description +
+// parameters (JSON Schema) document the tool's Code Mode call signature.
 export const AutomationToolSchema = z.object({
   name: z.string(),
   label: z.string(),
   group: z.string(),
+  description: z.string().optional(),
+  parameters: JSONSchemaSchema.optional(),
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
 
@@ -312,3 +339,32 @@ export function listAutomationTools(
 export type AutomationToolsResponse = z.infer<
   typeof AutomationToolsResponseSchema
 >
+
+// Code Mode script validation (POST .../code-mode/validate).
+export const CodeModeIssueSchema = z.object({
+  severity: z.enum(["error", "warning"]),
+  message: z.string(),
+  line: z.number().optional(),
+  column: z.number().optional(),
+})
+export type CodeModeIssue = z.infer<typeof CodeModeIssueSchema>
+
+export const CodeModeValidationSchema = z.object({
+  valid: z.boolean(),
+  issues: z
+    .array(CodeModeIssueSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+export type CodeModeValidation = z.infer<typeof CodeModeValidationSchema>
+
+export function validateCodeModeScript(
+  userId: string,
+  script: string
+): Promise<Result<CodeModeValidation>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/code-mode/validate`,
+    CodeModeValidationSchema,
+    { method: "POST", body: { script } }
+  )
+}

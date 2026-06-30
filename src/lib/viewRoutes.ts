@@ -80,7 +80,7 @@ export function parsePathToView(pathname: string): ParsedView {
       }
     case "automations":
       return {
-        surface: "automations",
+        surface: sub === "code-mode" ? "code-mode-docs" : "automations",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -118,6 +118,8 @@ export function buildViewPath(args: {
       return "/agents"
     case "automations":
       return "/automations"
+    case "code-mode-docs":
+      return "/automations/code-mode"
     case "new-chat":
     default:
       return "/"

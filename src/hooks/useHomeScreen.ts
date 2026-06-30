@@ -7,6 +7,7 @@ export type MainSurface =
   | "settings"
   | "agent-tasks"
   | "automations"
+  | "code-mode-docs"
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
@@ -48,6 +49,7 @@ const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
 const requestAutomations = () => setMainSurface("automations")
+const requestCodeModeDocs = () => setMainSurface("code-mode-docs")
 const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -233,6 +235,7 @@ export {
   requestedFilesWorkspaceId,
   requestAgentTasks,
   requestAutomations,
+  requestCodeModeDocs,
   requestFiles,
   requestHome,
   requestMainAgent,

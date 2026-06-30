@@ -5,6 +5,7 @@ import {
   memoriesTab,
   requestAgentTasks,
   requestAutomations,
+  requestCodeModeDocs,
   requestFiles,
   requestMainAgent,
   requestMemories,
@@ -87,6 +88,9 @@ export default function ViewUrlSync() {
             break
           case "automations":
             requestAutomations()
+            break
+          case "code-mode-docs":
+            requestCodeModeDocs()
             break
         }
 

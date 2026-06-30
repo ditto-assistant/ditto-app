@@ -46,6 +46,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import AutomationsSurface from "@/components/automations/AutomationsSurface"
+import CodeModeDocsSurface from "@/components/automations/CodeModeDocsSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
@@ -418,6 +419,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showAutomations = createMemo(() => mainSurface() === "automations")
+  const showCodeModeDocs = createMemo(() => mainSurface() === "code-mode-docs")
   const showMemories = createMemo(() => mainSurface() === "memories")
   const filesInitialWorkspaceId = () => {
     const requestedWorkspaceId = requestedFilesWorkspaceId()
@@ -550,6 +552,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={showAutomations()}>
           <AutomationsSurface />
+        </Match>
+        <Match when={showCodeModeDocs()}>
+          <CodeModeDocsSurface />
         </Match>
 
         <Match when={showMemories()}>
