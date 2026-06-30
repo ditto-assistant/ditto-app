@@ -18,10 +18,11 @@ import { useAuth } from "@/hooks/useAuth"
 
 /**
  * CodeModeValidator statically checks a Code Mode script and surfaces problems
- * before the automation is saved. Syntax + sandbox checks run on the backend
- * (goja compile, identical to the runner); unknown-tool checks run locally
- * against the already-fetched catalog so typos in tool names are caught without
- * an extra round-trip. Validation is debounced on edit and also runs on demand.
+ * before the automation is saved. It runs a client-side baseline (JS syntax via
+ * the Function constructor + sandbox lints) so it always works, then prefers the
+ * authoritative backend result (goja compile, identical to the runner) when the
+ * endpoint is reachable. Unknown-tool checks run locally against the fetched
+ * catalog. Validation is debounced on edit.
  */
 export const CodeModeValidator: Component<{
   script: string
@@ -52,27 +53,25 @@ export const CodeModeValidator: Component<{
   )
 
   const runValidation = async () => {
-    const uid = user()?.uid
     const script = props.script
-    if (!uid || !script.trim()) {
+    if (!script.trim()) {
       setServerIssues([])
       setRan(true)
       return
     }
+    // First pass: instant client-side check (syntax + sandbox lints) so the user
+    // gets immediate feedback and it works even if the backend is unavailable.
+    setServerIssues(clientSideIssues(script))
+    setRan(true)
+    // Second pass: the authoritative goja-backed backend check refines the
+    // result. If it fails or returns non-JSON (e.g. an old deploy without the
+    // endpoint), keep the client baseline and don't surface the transport error.
+    const uid = user()?.uid
+    if (!uid) return
     setChecking(true)
     const res = await validateCodeModeScript(uid, script)
     setChecking(false)
-    setRan(true)
-    if (res.err) {
-      setServerIssues([
-        {
-          severity: "warning",
-          message: `Could not validate: ${res.err.message}`,
-        },
-      ])
-      return
-    }
-    setServerIssues(res.ok?.issues ?? [])
+    if (!res.err && res.ok) setServerIssues(res.ok.issues)
   }
 
   // Debounced auto-validation as the user edits.
@@ -154,6 +153,61 @@ export const CodeModeValidator: Component<{
       </div>
     </Show>
   )
+}
+
+// CLIENT_LINTS mirror the backend sandbox lints so client-only validation still
+// flags constructs the goja sandbox doesn't provide.
+const CLIENT_LINTS: { re: RegExp; msg: string }[] = [
+  {
+    re: /\bawait\b/,
+    msg: '`await` is not supported — Code Mode is synchronous. Call tools directly, e.g. const r = tools.search_web({ queries: ["…"] }).',
+  },
+  {
+    re: /\bnew\s+Promise\b|\bPromise\s*\./,
+    msg: "Promises are unavailable; tools return their result synchronously.",
+  },
+  {
+    re: /\bfetch\s*\(/,
+    msg: "`fetch`/network is unavailable; use tools (e.g. tools.search_web, tools.read_links) for I/O.",
+  },
+  {
+    re: /(?:^|\n)\s*import\b|\brequire\s*\(/,
+    msg: "Imports are unavailable; only the injected `tools` bindings are accessible.",
+  },
+  {
+    re: /\bset(?:Timeout|Interval|Immediate)\s*\(/,
+    msg: "Timers are unavailable in the sandbox.",
+  },
+  {
+    re: /\b(?:process|XMLHttpRequest|WebAssembly|Worker)\b/,
+    msg: "That global is removed from the sandbox.",
+  },
+]
+
+// clientSideIssues validates a script without the backend: a JS syntax check via
+// the Function constructor (which compiles but never runs the body, and allows
+// top-level `return` like the runner's IIFE wrapper) plus the sandbox lints.
+function clientSideIssues(script: string): CodeModeIssue[] {
+  const issues: CodeModeIssue[] = []
+  try {
+    // eslint-disable-next-line no-new-func
+    new Function(script)
+  } catch (e) {
+    if (e instanceof SyntaxError) {
+      issues.push({ severity: "error", message: `Syntax error: ${e.message}` })
+    }
+  }
+  for (const l of CLIENT_LINTS) {
+    if (l.re.test(script)) issues.push({ severity: "warning", message: l.msg })
+  }
+  if (!/\breturn\b/.test(script)) {
+    issues.push({
+      severity: "warning",
+      message:
+        "No `return` found — the run will have no output value (console.log output is still captured).",
+    })
+  }
+  return issues
 }
 
 // unknownToolIssues finds `tools.x(...)` / `tools.server.x(...)` /

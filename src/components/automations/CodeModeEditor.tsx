@@ -61,6 +61,24 @@ function schemaType(p: JSONSchema): string {
   return t || "any"
 }
 
+interface ParamRow {
+  name: string
+  type: string
+  required: boolean
+  description?: string
+}
+function paramRows(schema?: JSONSchema): ParamRow[] {
+  const props = schema?.properties
+  if (!props) return []
+  const required = new Set(schema?.required ?? [])
+  return Object.entries(props).map(([name, p]) => ({
+    name,
+    type: schemaType(p),
+    required: required.has(name),
+    description: p.description,
+  }))
+}
+
 interface ToolSplit {
   builtins: AutomationTool[]
   servers: Map<string, { local: string; tool: AutomationTool }[]>
@@ -91,14 +109,51 @@ function toolCompletion(local: string, t: AutomationTool): Completion {
     info: () => {
       const el = document.createElement("div")
       el.className = "cm-tool-info"
-      const sig = document.createElement("code")
+
+      const sig = document.createElement("div")
+      sig.style.fontWeight = "600"
+      sig.style.fontFamily = "ui-monospace, monospace"
       sig.textContent = signature(local, t.parameters)
       el.appendChild(sig)
+
       if (t.description) {
         const d = document.createElement("div")
-        d.style.marginTop = "4px"
+        d.style.margin = "4px 0"
         d.textContent = t.description
         el.appendChild(d)
+      }
+
+      // Document each input: name, type, required, and its description.
+      const rows = paramRows(t.parameters)
+      if (rows.length) {
+        const header = document.createElement("div")
+        header.style.marginTop = "4px"
+        header.style.opacity = "0.7"
+        header.textContent = "Inputs:"
+        el.appendChild(header)
+
+        const ul = document.createElement("ul")
+        ul.style.margin = "2px 0 0"
+        ul.style.paddingLeft = "14px"
+        for (const p of rows) {
+          const li = document.createElement("li")
+          const code = document.createElement("code")
+          code.textContent = p.name
+          li.appendChild(code)
+          li.appendChild(
+            document.createTextNode(
+              `: ${p.type}${p.required ? " (required)" : ""}`
+            )
+          )
+          if (p.description) {
+            const d = document.createElement("div")
+            d.style.opacity = "0.8"
+            d.textContent = p.description
+            li.appendChild(d)
+          }
+          ul.appendChild(li)
+        }
+        el.appendChild(ul)
       }
       return el
     },
