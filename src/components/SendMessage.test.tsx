@@ -767,6 +767,10 @@ beforeEach(() => {
     balance: 1000,
     planTier: 1,
     openRouterKey: undefined,
+    gmKey: undefined,
+    openAIKey: undefined,
+    claudeKey: undefined,
+    chutesKey: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -2814,7 +2818,38 @@ describe("SendMessage", () => {
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
-    it("does not block composer when OpenRouter BYOK is enabled", () => {
+    it("does not block composer when selected model provider BYOK is enabled", () => {
+      mockModelDetailsData = {
+        displayName: "GLM 5.2",
+        provider: "gm",
+        catalogProvider: "gm",
+      }
+      Object.assign(mockUserData, {
+        balance: -100,
+        planTier: 0,
+        openRouterKey: {
+          configured: true,
+          enabled: false,
+          keyHint: "sk-or-...abcd",
+        },
+        gmKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "gm_l...1f8e",
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+    })
+
+    it("does not let another provider key bypass billing for the selected model", () => {
+      mockModelDetailsData = {
+        displayName: "Claude Sonnet 4",
+        provider: "anthropic",
+        catalogProvider: "anthropic",
+      }
       Object.assign(mockUserData, {
         balance: 0,
         planTier: 0,
@@ -2826,8 +2861,8 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
     it("hides the message input when the out-of-tokens card is shown", () => {

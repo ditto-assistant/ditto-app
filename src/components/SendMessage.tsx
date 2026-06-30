@@ -540,16 +540,32 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const hasLLMBYOK = () =>
-    user.isLoading
-      ? false
-      : !!user.data?.openRouterKey?.enabled ||
-        !!user.data?.gmKey?.enabled ||
-        !!user.data?.openAIKey?.enabled ||
-        !!user.data?.claudeKey?.enabled ||
-        !!user.data?.chutesKey?.enabled
+  const currentModelProvider = createMemo(() =>
+    (
+      currentModelDetails()?.catalogProvider ??
+      currentModelDetails()?.provider ??
+      ""
+    ).toLowerCase()
+  )
+  const selectedModelBYOKEnabled = createMemo(() => {
+    if (user.isLoading) return false
+    switch (currentModelProvider()) {
+      case "openrouter":
+        return !!user.data?.openRouterKey?.enabled
+      case "gm":
+        return !!user.data?.gmKey?.enabled
+      case "openai":
+        return !!user.data?.openAIKey?.enabled
+      case "anthropic":
+        return !!user.data?.claudeKey?.enabled
+      case "chutes":
+        return !!user.data?.chutesKey?.enabled
+      default:
+        return false
+    }
+  })
   const showSalesPitch = createMemo(() => {
-    if (hasLLMBYOK()) return false
+    if (selectedModelBYOKEnabled()) return false
     return (
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
