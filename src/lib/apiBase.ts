@@ -150,6 +150,23 @@ export function isDevAPIBaseSelectionEnabled(
   return !isBuildAPIBasePinned(mode, buildBackendAlias)
 }
 
+// Whether the Dev settings tab (which shows / lets you switch the backend the
+// build talks to) should be present at all. It's visible in every NON-production
+// context — local dev, staging, and pinned staging previews (e.g.
+// `[backend:staging-1]`), where the api-base selector is read-only but you still
+// need to SEE which backend is wired in. It's hidden only for a real production
+// build (unpinned production, or pinned to the production backend). Note this is
+// distinct from isDevAPIBaseSelectionEnabled, which gates whether the selector is
+// EDITABLE (unpinned only) — a pinned staging preview shows the tab read-only.
+export function isDevSettingsTabVisible(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  const pinned = getBuildAPIBaseURL(mode, buildBackendAlias)
+  if (pinned === null) return mode !== "production"
+  return pinned !== "https://api.heyditto.ai"
+}
+
 export function getDefaultAPIBaseURL(
   mode = MODE,
   isViteDevServer = IS_VITE_DEV_SERVER,

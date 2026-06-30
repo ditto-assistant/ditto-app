@@ -11,6 +11,7 @@ import {
 } from "@/hooks/useAppReview"
 import { useAuth } from "@/hooks/useAuth"
 import { getErrorMessage } from "@/types/errors"
+import FeatureFlagsAdminSection from "./FeatureFlagsAdminSection"
 
 const OMNIAURA_DOMAIN = "@omniaura.ai"
 
@@ -191,6 +192,9 @@ export default function AdminReviewTabContent() {
       }
     >
       <div class="space-y-4 p-4">
+        {/* Gradual-rollout controls (staff only). */}
+        <FeatureFlagsAdminSection />
+        <div class="h-px bg-border/60" />
         <div>
           <h2 class="text-lg font-semibold">App Review</h2>
           <p class="text-sm text-muted-foreground">

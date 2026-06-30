@@ -12,6 +12,7 @@ import {
   cancelGraphTransfer,
   type CompanyGraph,
   CompanyGraphsListSchema,
+  CompanySearchResultsSchema,
   createApp,
   createDedicatedGraph,
   createGraphTransfer,
@@ -412,11 +413,13 @@ export function useCreateGraphTransfer() {
       appId: string
       target?: string
       targetCompanyId?: string
+      targetCompanySlug?: string
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const result = await createGraphTransfer(input.appId, {
         target: input.target,
         targetCompanyId: input.targetCompanyId,
+        targetCompanySlug: input.targetCompanySlug,
       })
       if (result.err) throw result.err
       return result.ok
@@ -433,6 +436,21 @@ export function useCreateGraphTransfer() {
     },
     onError: (e: Error) => toast.error(e.message || "Failed to send transfer"),
   }))
+}
+
+// Company-handle typeahead for the transfer form. Returns FriendUser[]-shaped
+// rows (username=slug, firstName=name) so it can be passed as UsernameAutocomplete's
+// `useSuggestions` source. Enabled once the trimmed term reaches 2 chars.
+export function useCompanySearch(term: Accessor<string>) {
+  const q = () => term().trim().replace(/^@/, "")
+  return useDittoQuery({
+    queryKey: () => ["company-search", q()],
+    url: () => `/api/v5/companies/search?q=${encodeURIComponent(q())}`,
+    schema: CompanySearchResultsSchema,
+    enabled: () => q().length >= 2,
+    fallback: [],
+    staleTime: 30 * 1000,
+  })
 }
 
 // Cancel a graph's pending outgoing transfer (owner).

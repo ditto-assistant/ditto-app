@@ -23,6 +23,8 @@ import { Portal } from "solid-js/web"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_COMPANIES, FLAG_DEDICATED_GRAPHS } from "@/api/features"
 import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -60,6 +62,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
+  const canSeeNewGraph = useFeature(FLAG_DEDICATED_GRAPHS)
+  const canSeeNewCompany = useFeature(FLAG_COMPANIES)
   const createGraph = useCreateDedicatedGraph()
 
   const [open, setOpen] = createSignal(false)
@@ -126,10 +130,12 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     )
     const q = query().trim().toLowerCase()
     const createItems: PaletteItem[] = []
-    // Hide the create actions while actively filtering to existing graphs.
+    // Hide the create actions while actively filtering to existing graphs, and
+    // behind their rollout flags (the backend also 403s the create).
     if (!q) {
-      createItems.push({ kind: "new-graph" })
-      createItems.push({ kind: "new-company", locked: !canCreateCompany() })
+      if (canSeeNewGraph()) createItems.push({ kind: "new-graph" })
+      if (canSeeNewCompany())
+        createItems.push({ kind: "new-company", locked: !canCreateCompany() })
     }
     return [...graphItems, ...createItems]
   })

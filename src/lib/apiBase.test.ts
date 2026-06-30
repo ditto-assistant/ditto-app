@@ -5,6 +5,7 @@ import {
   getShareBaseURL,
   isBuildAPIBasePinned,
   isDevAPIBaseSelectionEnabled,
+  isDevSettingsTabVisible,
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
   resolveShareURL,
@@ -19,6 +20,21 @@ describe("apiBase", () => {
     expect(isDevAPIBaseSelectionEnabled("staging", "staging-2")).toBe(false)
     expect(isDevAPIBaseSelectionEnabled("production", "prod")).toBe(false)
     expect(isDevAPIBaseSelectionEnabled("production", "staging-2")).toBe(true)
+  })
+
+  it("shows the Dev settings tab in every non-production context, including pinned staging previews", () => {
+    // Unpinned non-production builds: visible (selector also editable).
+    expect(isDevSettingsTabVisible("staging")).toBe(true)
+    expect(isDevSettingsTabVisible("development")).toBe(true)
+    expect(isDevSettingsTabVisible("simulator")).toBe(true)
+    // Pinned staging preview (e.g. `[backend:staging-1]`): visible but read-only.
+    // This is the regression case — the tab must NOT disappear just because the
+    // build is pinned.
+    expect(isDevSettingsTabVisible("staging", "staging-2")).toBe(true)
+    expect(isDevSettingsTabVisible("production", "staging-2")).toBe(false)
+    // Real production (unpinned, or pinned to prod): hidden.
+    expect(isDevSettingsTabVisible("production")).toBe(false)
+    expect(isDevSettingsTabVisible("production", "prod")).toBe(false)
   })
 
   it("normalizes supported API aliases", () => {
