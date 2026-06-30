@@ -2,7 +2,6 @@ import {
   ArrowLeft,
   Brain,
   Briefcase,
-  CalendarClock,
   LucideIcon,
   PanelLeftClose,
   PanelLeftOpen,
@@ -30,7 +29,6 @@ import {
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
-  requestAutomations,
   requestFiles,
   requestMemories,
   requestNewChat,
@@ -133,15 +131,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     if (!props.persistent) props.onClose()
   }
 
-  const openAutomations = () => {
-    if (isSurfaceSwitchDisabled("automations")) return
-    track("automations", { action: "view", entry: "sidebar_nav" })
-    setActiveThreadId(null, { invalidateConversations: false })
-    setRightSidebarOpen(false)
-    requestAutomations()
-    if (!props.persistent) props.onClose()
-  }
-
   const primaryActions = (): SidebarAction[] => [
     {
       label: "New chat",
@@ -171,14 +160,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabled: isSurfaceSwitchDisabled("memories"),
       disabledReason: streamLockReason,
     },
-    {
-      label: "Automations",
-      icon: CalendarClock,
-      onClick: openAutomations,
-      selected: mainSurface() === "automations",
-      disabled: isSurfaceSwitchDisabled("automations"),
-      disabledReason: streamLockReason,
-    },
+    // Automations now lives under Settings → Automations (reach it from there).
   ]
 
   const closeControl = () => {

@@ -48,7 +48,13 @@ const requestSettings = () => {
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
-const requestAutomations = () => setMainSurface("automations")
+// Automations currently lives as a Settings tab (we may promote it to a
+// top-level surface later — the "automations" main surface scaffolding is kept
+// for that). Opening it selects the Settings tab.
+const requestAutomations = () => {
+  setSettingsSurfaceTab("automations")
+  requestSettings()
+}
 const requestCodeModeDocs = () => setMainSurface("code-mode-docs")
 const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
@@ -88,6 +94,7 @@ export type SettingsSurfaceTab =
   | "usage"
   | "apps"
   | "agents"
+  | "automations"
   | "archived"
   | "ditto-code"
   | "models"
@@ -115,6 +122,7 @@ export const normalizeSettingsSurfaceTab = (
     case "usage":
     case "apps":
     case "agents":
+    case "automations":
     case "archived":
     case "ditto-code":
     case "models":
