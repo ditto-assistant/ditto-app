@@ -6,7 +6,6 @@ export type MainSurface =
   | "files"
   | "settings"
   | "agent-tasks"
-  | "automations"
   | "code-mode-docs"
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
@@ -48,9 +47,7 @@ const requestSettings = () => {
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
-// Automations currently lives as a Settings tab (we may promote it to a
-// top-level surface later — the "automations" main surface scaffolding is kept
-// for that). Opening it selects the Settings tab.
+// Automations lives as a Settings tab; opening it selects that tab.
 const requestAutomations = () => {
   setSettingsSurfaceTab("automations")
   requestSettings()

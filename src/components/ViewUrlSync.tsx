@@ -4,7 +4,6 @@ import {
   mainSurface,
   memoriesTab,
   requestAgentTasks,
-  requestAutomations,
   requestCodeModeDocs,
   requestFiles,
   requestMainAgent,
@@ -85,9 +84,6 @@ export default function ViewUrlSync() {
             break
           case "agent-tasks":
             requestAgentTasks()
-            break
-          case "automations":
-            requestAutomations()
             break
           case "code-mode-docs":
             requestCodeModeDocs()
