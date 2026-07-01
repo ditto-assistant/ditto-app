@@ -34,6 +34,10 @@ export const CodeModeValidator: Component<{
   const [ran, setRan] = createSignal(false)
   // The script last sent to the server, so identical edits don't re-ping it.
   let lastServerScript = ""
+  // Monotonic token so only the latest validation owns the "Validating…"
+  // indicator: a superseded in-flight request leaves `checking` to the newer
+  // one instead of stomping it (or stranding it on after a client-side error).
+  let gen = 0
 
   // Names available to scripts, for local unknown-tool detection.
   const catalogNames = createMemo(
@@ -55,10 +59,12 @@ export const CodeModeValidator: Component<{
   )
 
   const runValidation = async () => {
+    const myGen = ++gen
     const script = props.script
     if (!script.trim()) {
       setServerIssues([])
       setRan(true)
+      setChecking(false)
       return
     }
     // First pass: instant client-side check (syntax + sandbox lints) so the user
@@ -69,15 +75,25 @@ export const CodeModeValidator: Component<{
     // Only escalate to the server when the client pass succeeds (no syntax
     // errors) — a script that won't even parse shouldn't hit the backend. Also
     // skip if we already validated this exact script (throttle redundant pings).
-    if (clientIssues.some((i) => i.severity === "error")) return
-    if (script === lastServerScript) return
+    // In every non-server case, clear the indicator so it can't linger.
+    if (clientIssues.some((i) => i.severity === "error")) {
+      setChecking(false)
+      return
+    }
+    if (script === lastServerScript) {
+      setChecking(false)
+      return
+    }
     const uid = user()?.uid
-    if (!uid) return
+    if (!uid) {
+      setChecking(false)
+      return
+    }
     setChecking(true)
     const res = await validateCodeModeScript(uid, script)
-    // Ignore a stale response if the script changed while in flight — and leave
-    // the "Validating…" indicator on, since a newer request is still running.
-    if (props.script !== script) return
+    // A newer validation superseded this one; it now owns the indicator, so
+    // don't touch `checking` (avoids both stomping it and stranding it on).
+    if (myGen !== gen) return
     setChecking(false)
     // Only mark this script as server-validated once the server actually
     // returned ok, so a failed/transport-errored pass is retried next time.

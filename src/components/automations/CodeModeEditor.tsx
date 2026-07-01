@@ -5,9 +5,11 @@ import {
   type CompletionResult,
 } from "@codemirror/autocomplete"
 import { javascript, javascriptLanguage } from "@codemirror/lang-javascript"
+import { HighlightStyle, syntaxHighlighting } from "@codemirror/language"
 import { Compartment, EditorState } from "@codemirror/state"
 import { EditorView, keymap, placeholder } from "@codemirror/view"
 import { indentWithTab } from "@codemirror/commands"
+import { tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
 import { Component, createEffect, onCleanup, onMount } from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
@@ -240,25 +242,75 @@ function codeModeCompletions(catalog: AutomationTool[]) {
   }
 }
 
+// The app's color tokens are oklch values, so they're used directly — NOT
+// wrapped in hsl() (which silently produced invalid CSS, dropping the border,
+// background, and text color and leaving unreadable default-dark text on the
+// dark theme). A min-height keeps the editor at ~5 lines instead of collapsing
+// to one line while typing.
 const editorTheme = EditorView.theme({
   "&": {
-    fontSize: "12px",
-    border: "1px solid hsl(var(--input))",
+    fontSize: "13px",
+    border: "1px solid var(--input)",
     borderRadius: "0.375rem",
-    backgroundColor: "hsl(var(--background) / 0.6)",
+    backgroundColor: "var(--card)",
+    color: "var(--foreground)",
   },
   ".cm-content": {
     fontFamily:
       "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
+    caretColor: "var(--foreground)",
   },
-  "&.cm-focused": { outline: "2px solid hsl(var(--ring))" },
-  ".cm-scroller": { maxHeight: "260px" },
+  // Minimum ~5 lines (content + gutter kept in lockstep) so the field never
+  // collapses to a single line.
+  ".cm-content, .cm-gutter": { minHeight: "8em" },
+  ".cm-scroller": { maxHeight: "320px", lineHeight: "1.5" },
+  "&.cm-focused": { outline: "2px solid var(--ring)" },
+  ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--foreground)" },
+  "&.cm-focused .cm-selectionBackground, .cm-selectionBackground": {
+    backgroundColor: "color-mix(in oklch, var(--primary) 28%, transparent)",
+  },
+  ".cm-activeLine": {
+    backgroundColor: "color-mix(in oklch, var(--foreground) 5%, transparent)",
+  },
+  ".cm-activeLineGutter": { backgroundColor: "transparent" },
+  ".cm-placeholder": { color: "var(--muted-foreground)" },
   ".cm-gutters": {
     backgroundColor: "transparent",
     border: "none",
-    color: "hsl(var(--muted-foreground))",
+    color: "var(--muted-foreground)",
   },
 })
+
+// codeHighlight maps syntax tokens to theme-aware CSS variables (defined in
+// styles/variables.css for light and dark) so highlighting stays legible and
+// WCAG-accessible in both themes — the default light-oriented highlight style
+// washed out on the dark background.
+const codeHighlight = HighlightStyle.define([
+  {
+    tag: [tags.keyword, tags.controlKeyword, tags.moduleKeyword],
+    color: "var(--cm-keyword)",
+  },
+  { tag: [tags.string, tags.special(tags.string)], color: "var(--cm-string)" },
+  { tag: [tags.number, tags.bool, tags.null], color: "var(--cm-number)" },
+  {
+    tag: [tags.lineComment, tags.blockComment],
+    color: "var(--cm-comment)",
+    fontStyle: "italic",
+  },
+  {
+    tag: [tags.function(tags.variableName), tags.function(tags.propertyName)],
+    color: "var(--cm-function)",
+  },
+  { tag: [tags.propertyName], color: "var(--cm-property)" },
+  {
+    tag: [tags.operator, tags.punctuation, tags.separator],
+    color: "var(--cm-operator)",
+  },
+  {
+    tag: [tags.variableName, tags.definition(tags.variableName)],
+    color: "var(--foreground)",
+  },
+])
 
 /**
  * CodeModeEditor is a CodeMirror-based script editor with autocomplete for the
@@ -290,6 +342,7 @@ export const CodeModeEditor: Component<{
         extensions: [
           basicSetup,
           javascript(),
+          syntaxHighlighting(codeHighlight),
           completions.of(
             javascriptLanguage.data.of({
               autocomplete: codeModeCompletions(props.catalog),
