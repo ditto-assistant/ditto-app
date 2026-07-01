@@ -7,13 +7,18 @@ import type { RecipeWriteSpec } from "@/api/recipes"
 // their context.
 //
 // Two shapes of recipe live here:
-//   1. Digest/report flows — a cheap script fetches, one narrow agentic step
-//      reasons, a script deterministically saves the result.
+//   1. Digest/report flows — ONE script gathers all context (search + read +
+//      recall), one narrow agentic step reasons, ONE script persists the result.
 //   2. End-to-end action flows — the same gather→reason pattern feeds a
 //      Ditto Code job (execute_agent_job) that actually RUNS work in a repo
 //      (upgrade deps, add tests, build a prototype, open a PR). That coding step
 //      is gated, so it parks for the user's approval before it runs — the
 //      recipe's value is the precise, context-rich prompt it assembles for it.
+//
+// Invariant: never two script steps in a row. All up-front collection collapses
+// into a single gatherStep (one goja run returning a named bucket per source),
+// and the trailing writes collapse into a single saveAndRemember. A script step
+// is only separate when an agentic step or a gated action sits next to it.
 export interface RecipeTemplate {
   category: string
   label: string
@@ -45,13 +50,6 @@ const saveArtifact = (
   script: `tools.save_artifact({ path: "${path}", title: "${title}", content: context.${fromKey} })\nreturn "saved " + "${path}"`,
   inputMapping: { [fromKey]: fromKey },
 })
-const saveMemory = (name: string, fromKey: string, sourceContext: string) => ({
-  name,
-  kind: "script" as const,
-  script: `tools.save_memory({ content: context.${fromKey}, source_context: "${sourceContext}" })\nreturn "saved to memory"`,
-  inputMapping: { [fromKey]: fromKey },
-})
-
 // dittoCodeJob builds a script step that dispatches a Ditto Code agent job — the
 // sandboxed coding harness that runs commands, edits files, and opens PRs.
 // promptExpr is a raw JS expression (it may concatenate context.<key> from an
@@ -83,29 +81,75 @@ const dittoCodeJob = (
   return step
 }
 
-// dedupeUrls is a pure Code Mode step that flattens web-search results (which may
-// be an array-per-query) into a de-duplicated list of the top source URLs — a
-// cheap data-wrangling step that keeps the expensive reasoning step small.
-const dedupeUrls = (fromKey: string, outputKey: string, limit = 8) => ({
-  name: "Collect the top source links",
-  kind: "script" as const,
-  script: `const items = Array.isArray(context.${fromKey}) ? context.${fromKey} : []
-const urls = []
-const push = (r) => { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }
-for (const r of items) { if (Array.isArray(r)) r.forEach(push); else push(r) }
-return urls.slice(0, ${limit})`,
-  inputMapping: { [fromKey]: fromKey },
-  outputKey,
-})
+// gatherStep condenses ALL up-front data collection into ONE Code Mode run —
+// never a chain of script steps. It searches the web (deduping results and
+// reading the top links in full), and/or recalls memories and subjects, and
+// returns a single object with a named bucket per source that the next (agentic)
+// step reasons over. Keeping this as one goja run avoids the overhead of
+// sequential script steps.
+const gatherStep = (g: {
+  outputKey: string
+  name?: string
+  web?: string[]
+  readLimit?: number
+  memory?: Record<string, string[]>
+  subjects?: Record<string, string[]>
+}) => {
+  const lines: string[] = ["const out = {}"]
+  if (g.web) {
+    lines.push(
+      `const results = tools.search_web({ queries: ${JSON.stringify(g.web)} })`,
+      "const urls = []",
+      "const push = (r) => { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }",
+      "for (const r of (Array.isArray(results) ? results : [])) { if (Array.isArray(r)) r.forEach(push); else push(r) }",
+      `out.pages = urls.length ? tools.read_links({ urls: urls.slice(0, ${g.readLimit ?? 6}) }) : []`
+    )
+  }
+  for (const [k, q] of Object.entries(g.memory ?? {})) {
+    lines.push(
+      `out.${k} = tools.search_memories({ queries: ${JSON.stringify(q)} })`
+    )
+  }
+  for (const [k, q] of Object.entries(g.subjects ?? {})) {
+    lines.push(
+      `out.${k} = tools.search_subjects({ queries: ${JSON.stringify(q)} })`
+    )
+  }
+  lines.push("return out")
+  return {
+    name: g.name ?? "Gather context",
+    kind: "script" as const,
+    script: lines.join("\n"),
+    outputKey: g.outputKey,
+  }
+}
 
-// readLinks fetches the full text of a prior step's URL list.
-const readLinks = (fromKey: string, outputKey: string) => ({
-  name: "Read the sources in full",
-  kind: "script" as const,
-  script: `const pages = tools.read_links({ urls: context.${fromKey} })\nreturn pages`,
-  inputMapping: { [fromKey]: fromKey },
-  outputKey,
-})
+// saveAndRemember condenses the trailing writes into ONE Code Mode run: it always
+// saves the result as a document, and (when `remember` is set) also to memory —
+// so persistence is a single script step, not two in a row.
+const saveAndRemember = (opts: {
+  path: string
+  title: string
+  fromKey: string
+  name?: string
+  remember?: string
+}) => {
+  const lines = [
+    `tools.save_artifact({ path: "${opts.path}", title: "${opts.title}", content: context.${opts.fromKey} })`,
+  ]
+  if (opts.remember) {
+    lines.push(
+      `tools.save_memory({ content: context.${opts.fromKey}, source_context: "${opts.remember}" })`
+    )
+  }
+  lines.push('return "saved"')
+  return {
+    name: opts.name ?? "Save the result",
+    kind: "script" as const,
+    script: lines.join("\n"),
+    inputMapping: { [opts.fromKey]: opts.fromKey },
+  }
+}
 
 export const RECIPE_TEMPLATES: RecipeTemplate[] = [
   // ── Engineering ──────────────────────────────────────────────────────────
@@ -118,37 +162,34 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Security & dependency watch",
       description: "Weekly CVE / advisory scan cross-referenced to your stack",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Search advisories & recall our stack",
+          outputKey: "gathered",
+          web: [
             "new CVE vulnerabilities Node.js and npm this week",
             "security advisories for React, Postgres, and common web libraries this week",
           ],
-          "results"
-        ),
-        dedupeUrls("results", "urls", 6),
-        readLinks("urls", "advisories"),
-        fetchMemories(
-          ["my stack and dependencies", "past security notes and known risks"],
-          "stack"
-        ),
+          readLimit: 6,
+          memory: {
+            stack: [
+              "my stack and dependencies",
+              "past security notes and known risks",
+            ],
+          },
+        }),
         {
           name: "Triage against our stack",
           kind: "agentic",
-          goal: "Cross-reference these advisories against my stack notes. List only the vulnerabilities likely to affect what I actually run. For each: severity, the affected component, and the exact remediation step. If nothing is relevant, say so plainly.",
+          goal: "From the fetched advisories (gathered.pages) and my stack notes (gathered.stack), list only the vulnerabilities likely to affect what I actually run. For each: severity, the affected component, and the exact remediation step. If nothing is relevant, say so plainly.",
           outputKey: "report",
-          inputMapping: { advisories: "advisories", stack: "stack" },
         },
-        saveArtifact(
-          "Save the watch report",
-          "engineering/security-watch.md",
-          "Security watch",
-          "report"
-        ),
-        saveMemory(
-          "Remember this week's risks",
-          "report",
-          "recipe: security watch"
-        ),
+        saveAndRemember({
+          name: "Save & remember the report",
+          path: "engineering/security-watch.md",
+          title: "Security watch",
+          fromKey: "report",
+          remember: "recipe: security watch",
+        }),
       ],
     },
   },
@@ -161,29 +202,28 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Tech radar",
       description: "Notable releases, breaking changes, and RFCs in your stack",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Search & read the sources",
+          outputKey: "gathered",
+          web: [
             "notable new releases and breaking changes in TypeScript, React, and Postgres this week",
             "important engineering RFCs and proposals this week",
           ],
-          "results"
-        ),
-        dedupeUrls("results", "urls", 6),
-        readLinks("urls", "pages"),
+          readLimit: 6,
+        }),
         {
           name: "Summarize the signal",
           kind: "agentic",
           goal: "From these full sources, summarize the 5 most notable items for a senior engineer — a new release, breaking change, or RFC. One or two sentences each, most impactful first, and include the link.",
           outputKey: "radar",
-          inputMapping: { pages: "pages" },
         },
-        saveArtifact(
-          "Save the radar",
-          "engineering/tech-radar.md",
-          "Tech radar",
-          "radar"
-        ),
-        saveMemory("Remember the highlights", "radar", "recipe: tech radar"),
+        saveAndRemember({
+          name: "Save & remember the radar",
+          path: "engineering/tech-radar.md",
+          title: "Tech radar",
+          fromKey: "radar",
+          remember: "recipe: tech radar",
+        }),
       ],
     },
   },
@@ -345,37 +385,31 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Competitor watch",
       description: "What competitors shipped and what it means for us",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Read coverage & recall our roadmap",
+          outputKey: "gathered",
+          web: [
             "product launches and announcements from my top competitors this week",
             "industry news relevant to my product this week",
           ],
-          "news"
-        ),
-        dedupeUrls("news", "urls", 6),
-        readLinks("urls", "pages"),
-        fetchMemories(
-          ["our roadmap and priorities", "our product positioning"],
-          "roadmap"
-        ),
+          readLimit: 6,
+          memory: {
+            roadmap: ["our roadmap and priorities", "our product positioning"],
+          },
+        }),
         {
           name: "Extract implications",
           kind: "agentic",
-          goal: "From the full coverage and our roadmap notes, summarize what changed for our competitors and the market this week and the implications for us — 3 to 5 bullets, each ending with the 'so what' and whether it should change a priority.",
+          goal: "From the full coverage (gathered.pages) and our roadmap notes (gathered.roadmap), summarize what changed for our competitors and the market this week and the implications for us — 3 to 5 bullets, each ending with the 'so what' and whether it should change a priority.",
           outputKey: "brief",
-          inputMapping: { pages: "pages", roadmap: "roadmap" },
         },
-        saveArtifact(
-          "Save the brief",
-          "product/competitor-watch.md",
-          "Competitor watch",
-          "brief"
-        ),
-        saveMemory(
-          "Remember the takeaways",
-          "brief",
-          "recipe: competitor watch"
-        ),
+        saveAndRemember({
+          name: "Save & remember the brief",
+          path: "product/competitor-watch.md",
+          title: "Competitor watch",
+          fromKey: "brief",
+          remember: "recipe: competitor watch",
+        }),
       ],
     },
   },
@@ -388,39 +422,33 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "User feedback synthesis",
       description: "Turn scattered feedback into themes and priorities",
       steps: [
-        fetchMemories(
-          [
-            "user feedback",
-            "feature requests",
-            "user pain points and complaints",
-          ],
-          "feedback"
-        ),
-        {
-          name: "Find feedback themes in the graph",
-          kind: "script",
-          script:
-            'const subjects = tools.search_subjects({ queries: ["user feedback", "feature requests", "complaints"] })\nreturn subjects',
-          outputKey: "subjects",
-        },
+        gatherStep({
+          name: "Pull feedback & graph themes",
+          outputKey: "gathered",
+          memory: {
+            feedback: [
+              "user feedback",
+              "feature requests",
+              "user pain points and complaints",
+            ],
+          },
+          subjects: {
+            themes: ["user feedback", "feature requests", "complaints"],
+          },
+        }),
         {
           name: "Cluster into themes",
           kind: "agentic",
-          goal: "Using both the raw feedback and the discovered subjects, cluster the feedback into themes. For each theme: a title, roughly how often it appears, 1-2 representative quotes, and the underlying requested outcome. End with the top 3 priorities and a recommended next step for each.",
+          goal: "Using both the raw feedback (gathered.feedback) and the discovered subjects (gathered.themes), cluster the feedback into themes. For each theme: a title, roughly how often it appears, 1-2 representative quotes, and the underlying requested outcome. End with the top 3 priorities and a recommended next step for each.",
           outputKey: "themes",
-          inputMapping: { feedback: "feedback", subjects: "subjects" },
         },
-        saveArtifact(
-          "Save the themes",
-          "product/feedback-themes.md",
-          "Feedback themes",
-          "themes"
-        ),
-        saveMemory(
-          "Remember the priorities",
-          "themes",
-          "recipe: feedback synthesis"
-        ),
+        saveAndRemember({
+          name: "Save & remember the themes",
+          path: "product/feedback-themes.md",
+          title: "Feedback themes",
+          fromKey: "themes",
+          remember: "recipe: feedback synthesis",
+        }),
       ],
     },
   },
@@ -433,31 +461,27 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Release notes draft",
       description: "User-facing release notes from what shipped, on-brand",
       steps: [
-        fetchMemories(
-          ["shipped this week", "features merged and released"],
-          "shipped"
-        ),
-        {
-          name: "Recall our voice",
-          kind: "script",
-          script:
-            'const style = tools.search_memories({ queries: ["previous release notes", "our product tone and voice"] })\nreturn style',
-          outputKey: "style",
-        },
+        gatherStep({
+          name: "Recall what shipped & our voice",
+          outputKey: "gathered",
+          memory: {
+            shipped: ["shipped this week", "features merged and released"],
+            style: ["previous release notes", "our product tone and voice"],
+          },
+        }),
         {
           name: "Write the notes",
           kind: "agentic",
-          goal: "Write user-facing release notes from the shipped items, matching the tone of our previous notes. Group into New, Improved, and Fixed. Friendly and concise, no internal jargon or ticket numbers.",
+          goal: "Write user-facing release notes from the shipped items (gathered.shipped), matching the tone of our previous notes (gathered.style). Group into New, Improved, and Fixed. Friendly and concise, no internal jargon or ticket numbers.",
           outputKey: "notes",
-          inputMapping: { shipped: "shipped", style: "style" },
         },
-        saveArtifact(
-          "Save the notes",
-          "product/release-notes.md",
-          "Release notes",
-          "notes"
-        ),
-        saveMemory("Remember these notes", "notes", "recipe: release notes"),
+        saveAndRemember({
+          name: "Save & remember the notes",
+          path: "product/release-notes.md",
+          title: "Release notes",
+          fromKey: "notes",
+          remember: "recipe: release notes",
+        }),
       ],
     },
   },
@@ -531,37 +555,29 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Market & competitor deep-dive",
       description: "Gather broadly, read deeply, synthesize one strategy memo",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Search & read the market",
+          outputKey: "gathered",
+          web: [
             "<competitor> product launches, pricing, and positioning",
             "<market/category> trends and new entrants this quarter",
             "customer sentiment and reviews for <competitor>",
           ],
-          "results"
-        ),
-        dedupeUrls("results", "urls", 8),
-        readLinks("urls", "pages"),
+          readLimit: 8,
+        }),
         {
           name: "Write the strategy memo",
           kind: "agentic",
           goal: "From these full sources, write a strategy memo: the competitive landscape, where <competitor> is strong vs. exposed, the 3 clearest opportunities for us, and a recommended next move. Ground each claim in the sources.",
           outputKey: "memo",
-          inputMapping: { pages: "pages" },
         },
-        saveArtifact(
-          "Save the memo",
-          "product/market-deep-dive.md",
-          "Market deep-dive",
-          "memo"
-        ),
-        {
-          name: "Remember the highlights",
-          kind: "script",
-          script:
-            'tools.save_memory({ content: "Market deep-dive:\\n\\n" + context.memo, source_context: "recipe: market deep-dive" })\nreturn "remembered"',
-          inputMapping: { memo: "memo" },
-          onError: "continue",
-        },
+        saveAndRemember({
+          name: "Save & remember the memo",
+          path: "product/market-deep-dive.md",
+          title: "Market deep-dive",
+          fromKey: "memo",
+          remember: "recipe: market deep-dive",
+        }),
       ],
     },
   },
@@ -577,44 +593,31 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       description:
         "Search, read sources, blend prior notes, synthesize once, save + remember",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Search, read sources & recall notes",
+          outputKey: "gathered",
+          web: [
             "latest developments in <your topic> this week",
             "expert analysis and primary sources on <your topic>",
           ],
-          "results"
-        ),
-        dedupeUrls("results", "urls", 6),
-        readLinks("urls", "pages"),
-        {
-          name: "Recall what I already know",
-          kind: "script",
-          script:
-            'const prior = tools.search_memories({ queries: ["<your topic>", "my prior notes on <your topic>"] })\nreturn prior',
-          outputKey: "priorNotes",
-        },
+          readLimit: 6,
+          memory: {
+            priorNotes: ["<your topic>", "my prior notes on <your topic>"],
+          },
+        }),
         {
           name: "Synthesize the briefing",
           kind: "agentic",
-          goal: "Using the full source texts and my prior notes, write a briefing on <your topic>: a 2-sentence what's-new, the 5 most important findings (each with why it matters and a source link), how this updates or contradicts my prior notes, and 2 open questions. This is the only reasoning step — be thorough.",
+          goal: "Using the full source texts (gathered.pages) and my prior notes (gathered.priorNotes), write a briefing on <your topic>: a 2-sentence what's-new, the 5 most important findings (each with why it matters and a source link), how this updates or contradicts my prior notes, and 2 open questions. This is the only reasoning step — be thorough.",
           outputKey: "briefing",
-          // Blend the fetched pages with recalled memory into one synthesis.
-          inputMapping: { pages: "pages", priorNotes: "priorNotes" },
         },
-        saveArtifact(
-          "Save the briefing",
-          "research/briefing.md",
-          "Research briefing",
-          "briefing"
-        ),
-        {
-          name: "Remember the takeaway",
-          kind: "script",
-          script:
-            'tools.save_memory({ content: "Research briefing on <your topic>:\\n\\n" + context.briefing, source_context: "recipe: deep research briefing" })\nreturn "remembered"',
-          inputMapping: { briefing: "briefing" },
-          onError: "continue",
-        },
+        saveAndRemember({
+          name: "Save & remember the briefing",
+          path: "research/briefing.md",
+          title: "Research briefing",
+          fromKey: "briefing",
+          remember: "recipe: deep research briefing",
+        }),
       ],
     },
   },
@@ -627,28 +630,27 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Topic deep-scan",
       description: "Annotated scan of the state of the art on a topic",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Search & read the sources",
+          outputKey: "gathered",
+          web: [
             "state of the art in <your topic>",
             "recent breakthroughs and debates in <your topic>",
           ],
-          "sources"
-        ),
-        dedupeUrls("sources", "urls", 6),
-        readLinks("urls", "pages"),
+          readLimit: 6,
+        }),
         {
           name: "Annotate the findings",
           kind: "agentic",
           goal: "From these full sources, write an annotated scan: the key findings (each with a source link), where there is consensus vs. active debate, and 3 open questions worth exploring next.",
           outputKey: "scan",
-          inputMapping: { pages: "pages" },
         },
-        saveArtifact(
-          "Save the scan",
-          "research/topic-scan.md",
-          "Topic scan",
-          "scan"
-        ),
+        saveAndRemember({
+          name: "Save the scan",
+          path: "research/topic-scan.md",
+          title: "Topic scan",
+          fromKey: "scan",
+        }),
       ],
     },
   },
@@ -661,29 +663,28 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Company brief",
       description: "One-page brief on a company or market",
       steps: [
-        fetchWeb(
-          [
+        gatherStep({
+          name: "Search & read the coverage",
+          outputKey: "gathered",
+          web: [
             "<company> latest news, funding, and product moves",
             "<company> market position and main competitors",
           ],
-          "raw"
-        ),
-        dedupeUrls("raw", "urls", 6),
-        readLinks("urls", "pages"),
+          readLimit: 6,
+        }),
         {
           name: "Write the brief",
           kind: "agentic",
           goal: "From these full sources, write a one-page brief: a short overview, notable recent signals, strengths and risks, and what to watch next. Neutral and evidence-based, citing sources.",
           outputKey: "brief",
-          inputMapping: { pages: "pages" },
         },
-        saveArtifact(
-          "Save the brief",
-          "research/company-brief.md",
-          "Company brief",
-          "brief"
-        ),
-        saveMemory("Remember the brief", "brief", "recipe: company brief"),
+        saveAndRemember({
+          name: "Save & remember the brief",
+          path: "research/company-brief.md",
+          title: "Company brief",
+          fromKey: "brief",
+          remember: "recipe: company brief",
+        }),
       ],
     },
   },
@@ -728,31 +729,31 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Content idea pipeline",
       description: "Fresh, non-repeating content ideas from current trends",
       steps: [
-        fetchWeb(
-          ["trending topics and discussions in <your niche> this week"],
-          "trends"
-        ),
-        {
-          name: "Recall what I've covered",
-          kind: "script",
-          script:
-            'const covered = tools.search_memories({ queries: ["content I have already published", "post ideas I have used"] })\nreturn covered',
-          outputKey: "covered",
-        },
+        gatherStep({
+          name: "Read trends & recall what I've covered",
+          outputKey: "gathered",
+          web: ["trending topics and discussions in <your niche> this week"],
+          readLimit: 5,
+          memory: {
+            covered: [
+              "content I have already published",
+              "post ideas I have used",
+            ],
+          },
+        }),
         {
           name: "Generate ideas",
           kind: "agentic",
-          goal: "Propose 5 content ideas from these trends that do NOT repeat what I've already covered. For each: a working title, the angle, a one-line hook, and the target audience.",
+          goal: "Propose 5 content ideas from these trends (gathered.pages) that do NOT repeat what I've already covered (gathered.covered). For each: a working title, the angle, a one-line hook, and the target audience.",
           outputKey: "ideas",
-          inputMapping: { trends: "trends", covered: "covered" },
         },
-        saveArtifact(
-          "Save the ideas",
-          "content/ideas.md",
-          "Content ideas",
-          "ideas"
-        ),
-        saveMemory("Remember the shortlist", "ideas", "recipe: content ideas"),
+        saveAndRemember({
+          name: "Save & remember the ideas",
+          path: "content/ideas.md",
+          title: "Content ideas",
+          fromKey: "ideas",
+          remember: "recipe: content ideas",
+        }),
       ],
     },
   },
@@ -765,35 +766,28 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Newsletter draft",
       description: "Draft a newsletter from your notes + read sources",
       steps: [
-        {
-          name: "Gather material",
-          kind: "script",
-          script:
-            'const mem = tools.search_memories({ queries: ["things worth sharing", "recent learnings"] })\nconst web = tools.search_web({ queries: ["notable news in <your niche> this week"] })\nreturn { fromMemory: mem, fromWeb: web }',
-          outputKey: "material",
-        },
-        {
-          name: "Read the top links",
-          kind: "script",
-          script:
-            "const web = context.material && context.material.fromWeb ? context.material.fromWeb : []\nconst urls = []\nconst push = (r) => { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nfor (const r of (Array.isArray(web) ? web : [])) { if (Array.isArray(r)) r.forEach(push); else push(r) }\nreturn urls.length ? tools.read_links({ urls: urls.slice(0, 4) }) : []",
-          inputMapping: { material: "material" },
-          outputKey: "pages",
-        },
+        gatherStep({
+          name: "Recall notes & read this week's news",
+          outputKey: "gathered",
+          web: ["notable news in <your niche> this week"],
+          readLimit: 4,
+          memory: {
+            notes: ["things worth sharing", "recent learnings"],
+          },
+        }),
         {
           name: "Draft the issue",
           kind: "agentic",
-          goal: "Draft a short newsletter from my notes and these read sources: a one-line intro, 3 segments each with a heading and 2-3 sentences, and a closing line. Warm and skimmable.",
+          goal: "Draft a short newsletter from my notes (gathered.notes) and the read sources (gathered.pages): a one-line intro, 3 segments each with a heading and 2-3 sentences, and a closing line. Warm and skimmable.",
           outputKey: "draft",
-          inputMapping: { material: "material", pages: "pages" },
         },
-        saveArtifact(
-          "Save the draft",
-          "content/newsletter.md",
-          "Newsletter draft",
-          "draft"
-        ),
-        saveMemory("Remember the issue", "draft", "recipe: newsletter"),
+        saveAndRemember({
+          name: "Save & remember the draft",
+          path: "content/newsletter.md",
+          title: "Newsletter draft",
+          fromKey: "draft",
+          remember: "recipe: newsletter",
+        }),
       ],
     },
   },
@@ -836,35 +830,31 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Weekly review",
       description: "A reflective weekly review vs. last week's goals",
       steps: [
-        fetchMemories(
-          [
-            "what I worked on this week",
-            "wins and challenges this week",
-            "open threads",
-          ],
-          "week"
-        ),
-        {
-          name: "Recall last week's goals",
-          kind: "script",
-          script:
-            'const last = tools.search_memories({ queries: ["last weekly review", "goals I set for this week"] })\nreturn last',
-          outputKey: "lastWeek",
-        },
+        gatherStep({
+          name: "Recall this week & last week's goals",
+          outputKey: "gathered",
+          memory: {
+            week: [
+              "what I worked on this week",
+              "wins and challenges this week",
+              "open threads",
+            ],
+            lastWeek: ["last weekly review", "goals I set for this week"],
+          },
+        }),
         {
           name: "Write the review",
           kind: "agentic",
-          goal: "Write a reflective weekly review that compares this week to the goals from last week's review: wins, recurring themes, what drained energy, progress on prior goals, and open threads — ending with 1-3 concrete goals for next week.",
+          goal: "Write a reflective weekly review that compares this week (gathered.week) to the goals from last week's review (gathered.lastWeek): wins, recurring themes, what drained energy, progress on prior goals, and open threads — ending with 1-3 concrete goals for next week.",
           outputKey: "review",
-          inputMapping: { week: "week", lastWeek: "lastWeek" },
         },
-        saveMemory("Save to memory", "review", "recipe: weekly review"),
-        saveArtifact(
-          "Also keep a copy",
-          "personal/weekly-review.md",
-          "Weekly review",
-          "review"
-        ),
+        saveAndRemember({
+          name: "Save to memory & keep a copy",
+          path: "personal/weekly-review.md",
+          title: "Weekly review",
+          fromKey: "review",
+          remember: "recipe: weekly review",
+        }),
       ],
     },
   },
@@ -877,26 +867,27 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       name: "Daily learning digest",
       description: "Read deeply on a topic; save 3 lessons",
       steps: [
-        fetchWeb(
-          ["best recent explainers and ideas about <a topic you're learning>"],
-          "material"
-        ),
-        dedupeUrls("material", "urls", 4),
-        readLinks("urls", "pages"),
+        gatherStep({
+          name: "Search & read the best explainers",
+          outputKey: "gathered",
+          web: [
+            "best recent explainers and ideas about <a topic you're learning>",
+          ],
+          readLimit: 4,
+        }),
         {
           name: "Distill the lesson",
           kind: "agentic",
           goal: "From these full sources, teach me the 3 most useful things, concisely, each with a concrete example and a source link.",
           outputKey: "lesson",
-          inputMapping: { pages: "pages" },
         },
-        saveMemory("Save to memory", "lesson", "recipe: learning digest"),
-        saveArtifact(
-          "Keep a copy",
-          "personal/learning-digest.md",
-          "Learning digest",
-          "lesson"
-        ),
+        saveAndRemember({
+          name: "Save to memory & keep a copy",
+          path: "personal/learning-digest.md",
+          title: "Learning digest",
+          fromKey: "lesson",
+          remember: "recipe: learning digest",
+        }),
       ],
     },
   },
@@ -1151,6 +1142,7 @@ export const RECIPE_TIPS: string[] = [
   "Thread data with output keys: name a step's result, then read it later as context.<key> in a script (or it's appended to an agentic goal).",
   "Put a script step right after an agentic one to save/format its result, so the model only does the thinking.",
   "Keep each agentic goal narrow and ask for structured output so the next script can consume it cleanly.",
-  "Watch the projected cost: gather, dedupe, and format with cheap scripts, and spend a single agentic synthesis step on the reasoning — the deep-research templates show the pattern.",
+  "Do all gathering in ONE script step — search, read links, and recall memory in a single run that returns everything the next step needs. Avoid chaining several script steps in a row.",
+  "Watch the projected cost: one cheap gather script, a single agentic synthesis, one script to save — the deep-research templates show the pattern.",
   "Pin a cheaper model per agentic step when the reasoning is light; the per-step cost updates live as you choose.",
 ]
