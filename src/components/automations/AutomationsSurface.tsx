@@ -56,6 +56,13 @@ const AutomationsSurface: Component = () => {
     setParams({ run: id ?? undefined }, { replace: true })
   const [creating, setCreating] = createSignal(false)
 
+  // The blank-slate empty state carries its own "New automation" button, so the
+  // header "New" is redundant there — hide it while the list is empty.
+  const isEmpty = () =>
+    !query.isError &&
+    !query.isLoading &&
+    (query.data?.automations ?? []).length === 0
+
   // Resolve the selected automation from the live list, but hold the last known
   // value across refetch blips so the open detail/edit view never unmounts (and
   // loses in-progress edits) just because a background list refetch briefly has
@@ -144,13 +151,15 @@ const AutomationsSurface: Component = () => {
                           </p>
                         </Show>
                       </div>
-                      <Button
-                        size="sm"
-                        class="shrink-0"
-                        onClick={() => setCreating(true)}
-                      >
-                        <Plus size={15} /> New
-                      </Button>
+                      <Show when={!isEmpty()}>
+                        <Button
+                          size="sm"
+                          class="shrink-0"
+                          onClick={() => setCreating(true)}
+                        >
+                          <Plus size={15} /> New
+                        </Button>
+                      </Show>
                     </div>
 
                     <Show

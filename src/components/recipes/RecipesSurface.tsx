@@ -37,6 +37,13 @@ const RecipesSurface: Component = () => {
     setParams({ run: id ?? undefined }, { replace: true })
   const [creating, setCreating] = createSignal(false)
 
+  // The blank-slate empty state carries its own "New recipe" button, so the
+  // header "New" is redundant there — hide it while the list is empty.
+  const isEmpty = () =>
+    !query.isError &&
+    !query.isLoading &&
+    (query.data?.recipes ?? []).length === 0
+
   // Hold the last known selection across refetch blips so the open detail never
   // unmounts mid-edit just because a background list refetch briefly lacks it.
   let lastSelected: Recipe | null = null
@@ -93,13 +100,15 @@ const RecipesSurface: Component = () => {
                         "make a recipe that…". Destructive actions pause the run
                         for your approval unless pre-authorized.
                       </p>
-                      <Button
-                        size="sm"
-                        class="shrink-0"
-                        onClick={() => setCreating(true)}
-                      >
-                        <Plus size={15} /> New
-                      </Button>
+                      <Show when={!isEmpty()}>
+                        <Button
+                          size="sm"
+                          class="shrink-0"
+                          onClick={() => setCreating(true)}
+                        >
+                          <Plus size={15} /> New
+                        </Button>
+                      </Show>
                     </div>
 
                     <Show
