@@ -83,6 +83,30 @@ const dittoCodeJob = (
   return step
 }
 
+// dedupeUrls is a pure Code Mode step that flattens web-search results (which may
+// be an array-per-query) into a de-duplicated list of the top source URLs — a
+// cheap data-wrangling step that keeps the expensive reasoning step small.
+const dedupeUrls = (fromKey: string, outputKey: string, limit = 8) => ({
+  name: "Collect the top source links",
+  kind: "script" as const,
+  script: `const items = Array.isArray(context.${fromKey}) ? context.${fromKey} : []
+const urls = []
+const push = (r) => { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }
+for (const r of items) { if (Array.isArray(r)) r.forEach(push); else push(r) }
+return urls.slice(0, ${limit})`,
+  inputMapping: { [fromKey]: fromKey },
+  outputKey,
+})
+
+// readLinks fetches the full text of a prior step's URL list.
+const readLinks = (fromKey: string, outputKey: string) => ({
+  name: "Read the sources in full",
+  kind: "script" as const,
+  script: `const pages = tools.read_links({ urls: context.${fromKey} })\nreturn pages`,
+  inputMapping: { [fromKey]: fromKey },
+  outputKey,
+})
+
 export const RECIPE_TEMPLATES: RecipeTemplate[] = [
   // ── Engineering ──────────────────────────────────────────────────────────
   {
@@ -452,8 +476,102 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
       ],
     },
   },
+  {
+    category: "Product",
+    label: "Market & competitor deep-dive",
+    description:
+      "Search the market, read the top sources in full, then produce one strategic memo — a lot of cheap gathering, a single expensive synthesis.",
+    spec: {
+      name: "Market & competitor deep-dive",
+      description: "Gather broadly, read deeply, synthesize one strategy memo",
+      steps: [
+        fetchWeb(
+          [
+            "<competitor> product launches, pricing, and positioning",
+            "<market/category> trends and new entrants this quarter",
+            "customer sentiment and reviews for <competitor>",
+          ],
+          "results"
+        ),
+        dedupeUrls("results", "urls", 8),
+        readLinks("urls", "pages"),
+        {
+          name: "Write the strategy memo",
+          kind: "agentic",
+          goal: "From these full sources, write a strategy memo: the competitive landscape, where <competitor> is strong vs. exposed, the 3 clearest opportunities for us, and a recommended next move. Ground each claim in the sources.",
+          outputKey: "memo",
+          inputMapping: { pages: "pages" },
+        },
+        saveArtifact(
+          "Save the memo",
+          "product/market-deep-dive.md",
+          "Market deep-dive",
+          "memo"
+        ),
+        {
+          name: "Remember the highlights",
+          kind: "script",
+          script:
+            'tools.save_memory({ content: "Market deep-dive:\\n\\n" + context.memo, source_context: "recipe: market deep-dive" })\nreturn "remembered"',
+          inputMapping: { memo: "memo" },
+          onError: "continue",
+        },
+      ],
+    },
+  },
 
   // ── Research ─────────────────────────────────────────────────────────────
+  {
+    category: "Research",
+    label: "Deep research briefing",
+    description:
+      "A full research pass: search → read the top sources in full → weave in your past notes → one synthesis → save & remember. Cheap scripts do the legwork; the model reasons once.",
+    spec: {
+      name: "Deep research briefing",
+      description:
+        "Search, read sources, blend prior notes, synthesize once, save + remember",
+      steps: [
+        fetchWeb(
+          [
+            "latest developments in <your topic> this week",
+            "expert analysis and primary sources on <your topic>",
+          ],
+          "results"
+        ),
+        dedupeUrls("results", "urls", 6),
+        readLinks("urls", "pages"),
+        {
+          name: "Recall what I already know",
+          kind: "script",
+          script:
+            'const prior = tools.search_memories({ queries: ["<your topic>", "my prior notes on <your topic>"] })\nreturn prior',
+          outputKey: "priorNotes",
+        },
+        {
+          name: "Synthesize the briefing",
+          kind: "agentic",
+          goal: "Using the full source texts and my prior notes, write a briefing on <your topic>: a 2-sentence what's-new, the 5 most important findings (each with why it matters and a source link), how this updates or contradicts my prior notes, and 2 open questions. This is the only reasoning step — be thorough.",
+          outputKey: "briefing",
+          // Blend the fetched pages with recalled memory into one synthesis.
+          inputMapping: { pages: "pages", priorNotes: "priorNotes" },
+        },
+        saveArtifact(
+          "Save the briefing",
+          "research/briefing.md",
+          "Research briefing",
+          "briefing"
+        ),
+        {
+          name: "Remember the takeaway",
+          kind: "script",
+          script:
+            'tools.save_memory({ content: "Research briefing on <your topic>:\\n\\n" + context.briefing, source_context: "recipe: deep research briefing" })\nreturn "remembered"',
+          inputMapping: { briefing: "briefing" },
+          onError: "continue",
+        },
+      ],
+    },
+  },
   {
     category: "Research",
     label: "Topic deep-scan",
@@ -938,4 +1056,6 @@ export const RECIPE_TIPS: string[] = [
   "Thread data with output keys: name a step's result, then read it later as context.<key> in a script (or it's appended to an agentic goal).",
   "Put a script step right after an agentic one to save/format its result, so the model only does the thinking.",
   "Keep each agentic goal narrow and ask for structured output so the next script can consume it cleanly.",
+  "Watch the projected cost: gather, dedupe, and format with cheap scripts, and spend a single agentic synthesis step on the reasoning — the deep-research templates show the pattern.",
+  "Pin a cheaper model per agentic step when the reasoning is light; the per-step cost updates live as you choose.",
 ]

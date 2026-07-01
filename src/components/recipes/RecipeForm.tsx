@@ -32,12 +32,57 @@ import { CodeModeEditor } from "@/components/automations/CodeModeEditor"
 import { CodeModeValidator } from "@/components/automations/CodeModeValidator"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import {
+  ModelPicker,
+  priceLabel,
+} from "@/components/model-preferences/ModelPicker"
+import type { LLMModel } from "@/api/services"
+import { useModelsSync } from "@/hooks/useModelsSync"
+import { preserveScrollAcross } from "@/lib/preserveScroll"
+import {
+  estimateCostPerPrompt,
+  formatCostPerPrompt,
+} from "@/lib/model-families"
+import {
   buildGithubTemplates,
   RECIPE_TEMPLATE_CATEGORIES,
   RECIPE_TEMPLATES,
   RECIPE_TIPS,
   type RecipeTemplate,
 } from "./recipeTemplates"
+
+// Rough per-run footprint of one agentic step — enough system/context/tool
+// tokens in, a focused result out — used only to PROJECT cost. Actual usage
+// varies with the tools a step calls, so the UI labels these as estimates.
+const AGENTIC_EST_INPUT_TOKENS = 6000
+const AGENTIC_EST_OUTPUT_TOKENS = 900
+
+// stepModel resolves the LLMModel a step will actually run on (its pinned model,
+// else the backend default). Returns undefined until the catalog loads.
+function stepModel(
+  step: StepForm,
+  models: LLMModel[],
+  defaultModelId: string
+): LLMModel | undefined {
+  return models.find((m) => m.name === (step.model || defaultModelId))
+}
+
+// stepCostLabel projects a step's per-run cost. Script steps are deterministic
+// (no model), so they're free; agentic steps are estimated from the step's model.
+function stepCostLabel(
+  step: StepForm,
+  models: LLMModel[],
+  defaultModelId: string
+): string {
+  if (step.kind === "script") return "No model cost"
+  const m = stepModel(step, models, defaultModelId)
+  if (!m) return "Cost set by model"
+  const cost = estimateCostPerPrompt(
+    m,
+    AGENTIC_EST_INPUT_TOKENS,
+    AGENTIC_EST_OUTPUT_TOKENS
+  )
+  return cost === 0 ? "Free" : `${formatCostPerPrompt(cost)} / run (est.)`
+}
 
 const csv = (s: string) =>
   s
@@ -230,6 +275,33 @@ export const RecipeForm: Component<{
   const toolCatalog = createMemo<AutomationTool[]>(
     () => toolsQuery.data?.tools ?? []
   )
+  // The exact model an agentic step uses when it pins none — surfaced so per-step
+  // cost is projected against the real model, not a vague "fast model".
+  const defaultModelId = createMemo(() => toolsQuery.data?.defaultModel ?? "")
+  const models = useModelsSync()
+  // Projected per-run cost across all agentic steps (scripts are free). unknown
+  // is true while the model catalog is still loading so we can hedge the label.
+  const projectedRunCost = createMemo(() => {
+    const catalog = models.allModels()
+    let total = 0
+    let agentic = 0
+    let unknown = false
+    for (const s of f.steps) {
+      if (s.kind !== "agentic") continue
+      agentic++
+      const m = stepModel(s, catalog, defaultModelId())
+      if (!m) {
+        unknown = true
+        continue
+      }
+      total += estimateCostPerPrompt(
+        m,
+        AGENTIC_EST_INPUT_TOKENS,
+        AGENTIC_EST_OUTPUT_TOKENS
+      )
+    }
+    return { total, agentic, unknown }
+  })
 
   // Agentic generation: describe the recipe once and let the model design the
   // full ordered flow (steps synthesized, script steps validated). The draft
@@ -523,12 +595,28 @@ export const RecipeForm: Component<{
       </Section>
 
       <Section title={`Steps (${f.steps.length})`}>
-        <p class="text-xs text-muted-foreground">
-          Steps run top to bottom. Each step's output can feed later steps —
-          name a step's result with an output key, then reference it downstream.
-          Use script steps for mechanical work (cheap, no model cost) and
-          agentic steps for reasoning.
-        </p>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <p class="text-xs text-muted-foreground">
+            Steps run top to bottom. Each step's output can feed later steps —
+            name a step's result with an output key, then reference it
+            downstream. Use script steps for mechanical work (cheap, no model
+            cost) and agentic steps for reasoning.
+          </p>
+          <Show when={projectedRunCost().agentic > 0}>
+            <span
+              class="shrink-0 rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
+              title="Estimated model spend per run — script steps are free; agentic steps are projected from their model."
+            >
+              Projected{" "}
+              <span class="font-medium text-foreground">
+                {projectedRunCost().unknown ? "≥ " : "~"}
+                {formatCostPerPrompt(projectedRunCost().total)}
+              </span>{" "}
+              / run · {projectedRunCost().agentic} agentic step
+              {projectedRunCost().agentic === 1 ? "" : "s"}
+            </span>
+          </Show>
+        </div>
         <For each={f.steps}>
           {(s, i) => (
             <StepCard
@@ -539,6 +627,8 @@ export const RecipeForm: Component<{
               toolsLoading={toolsQuery.isLoading}
               toolsError={toolsQuery.isError}
               priorKeys={priorOutputKeys(i())}
+              models={models.allModels()}
+              defaultModelId={defaultModelId()}
               onField={(k, v) => set("steps", i(), k, v as never)}
               onRemove={() => removeStep(i())}
               onMove={(dir) => moveStep(i(), dir)}
@@ -581,6 +671,8 @@ const StepCard: Component<{
   toolsLoading: boolean
   toolsError: boolean
   priorKeys: string[]
+  models: LLMModel[]
+  defaultModelId: string
   onField: <K extends keyof StepForm>(key: K, value: StepForm[K]) => void
   onRemove: () => void
   onMove: (dir: -1 | 1) => void
@@ -605,6 +697,9 @@ const StepCard: Component<{
           </span>
           <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
             {s().kind}
+          </span>
+          <span class="hidden shrink-0 text-[10px] text-muted-foreground sm:inline">
+            {stepCostLabel(s(), props.models, props.defaultModelId)}
           </span>
           <ChevronDown
             size={15}
@@ -757,13 +852,27 @@ const StepCard: Component<{
             </Field>
           </Show>
 
-          <Field label="Model (optional)" hint="Leave blank for the default.">
-            <Input
+          <Show
+            when={s().kind === "agentic"}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                Script step — deterministic, runs with no model cost.
+              </p>
+            }
+          >
+            <StepModelField
               value={s().model}
-              onInput={(e) => props.onField("model", e.currentTarget.value)}
-              placeholder="e.g. google/gemini-2.5-flash"
+              models={props.models}
+              defaultModelId={props.defaultModelId}
+              onSelect={(m) => props.onField("model", m)}
             />
-          </Field>
+            <p class="text-xs text-muted-foreground">
+              Projected cost:{" "}
+              <span class="text-foreground">
+                {stepCostLabel(s(), props.models, props.defaultModelId)}
+              </span>
+            </p>
+          </Show>
 
           <StepTools
             allowed={s().allowedTools}
@@ -777,6 +886,74 @@ const StepCard: Component<{
         </div>
       </Show>
     </div>
+  )
+}
+
+// StepModelField is the same model selector the Automations panel uses: a
+// price-labeled summary of the model this step will run on, with a searchable
+// ModelPicker on demand. `value` is the pinned model name ("" = the backend
+// default); onSelect("") clears back to default.
+const StepModelField: Component<{
+  value: string
+  models: LLMModel[]
+  defaultModelId: string
+  onSelect: (name: string) => void
+}> = (props) => {
+  const [show, setShow] = createSignal(false)
+  let ref: HTMLDivElement | undefined
+  const effective = createMemo(() =>
+    props.models.find((m) => m.name === (props.value || props.defaultModelId))
+  )
+  const defaultLabel = () =>
+    props.defaultModelId
+      ? `Default — ${props.defaultModelId}`
+      : "Default (fast model)"
+  return (
+    <Field label="Model" hint="Leave as default to use the model shown.">
+      <div ref={(el) => (ref = el)} class="flex flex-col gap-2">
+        <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
+          <div class="min-w-0">
+            <div class="truncate font-mono text-sm text-foreground">
+              {props.value || defaultLabel()}
+            </div>
+            <Show
+              when={effective()}
+              fallback={
+                <Show when={!props.value && props.defaultModelId}>
+                  <div class="text-xs text-muted-foreground">default model</div>
+                </Show>
+              }
+            >
+              {(m) => (
+                <div class="text-xs text-muted-foreground">
+                  {priceLabel(m())}
+                </div>
+              )}
+            </Show>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => preserveScrollAcross(ref, () => setShow((v) => !v))}
+          >
+            {show() ? "Done" : "Change"}
+          </Button>
+        </div>
+        <Show when={show()}>
+          <ModelPicker
+            value={props.value}
+            onSelect={(m) => {
+              props.onSelect(m)
+              setShow(false)
+            }}
+            toolsOnly
+            hideSelectedSummary
+            defaultLabel={defaultLabel()}
+          />
+        </Show>
+      </div>
+    </Field>
   )
 }
 
