@@ -390,3 +390,29 @@ export function validateCodeModeScript(
     { method: "POST", body: { script } }
   )
 }
+
+// Code Mode synthesis (POST .../code-mode/synthesize): compile a plain-language
+// description into a validated Code Mode script using the user's tool catalog.
+export const CodeModeSynthesisSchema = z.object({
+  script: z.string().default(""),
+  issues: z
+    .array(CodeModeIssueSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  model: z.string().default(""),
+  attempts: z.number().default(0),
+  ok: z.boolean().default(false),
+})
+export type CodeModeSynthesis = z.infer<typeof CodeModeSynthesisSchema>
+
+export function synthesizeCodeModeScript(
+  userId: string,
+  description: string,
+  model?: string
+): Promise<Result<CodeModeSynthesis>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/code-mode/synthesize`,
+    CodeModeSynthesisSchema,
+    { method: "POST", body: { description, model: model || undefined } }
+  )
+}

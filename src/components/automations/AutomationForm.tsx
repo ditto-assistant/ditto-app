@@ -1,11 +1,13 @@
-import { ArrowLeft, ChevronDown } from "lucide-solid"
+import { ArrowLeft, ChevronDown, Loader2, Sparkles } from "lucide-solid"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { createStore } from "solid-js/store"
-import type {
-  Automation,
-  AutomationTool,
-  AutomationWriteSpec,
+import {
+  type Automation,
+  type AutomationTool,
+  type AutomationWriteSpec,
+  synthesizeCodeModeScript,
 } from "@/api/automations"
+import { useAuth } from "@/hooks/useAuth"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -276,6 +278,38 @@ export const AutomationForm: Component<{
   const create = useCreateAutomation()
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
+  const { user } = useAuth()
+
+  // Natural-language → Code Mode synthesis. Describe the task once; the backend
+  // compiles a validated deterministic script (no per-run model cost).
+  const [nlDescription, setNlDescription] = createSignal("")
+  const [synthesizing, setSynthesizing] = createSignal(false)
+  const [synthNote, setSynthNote] = createSignal<string | null>(null)
+  const generateScript = async () => {
+    const uid = user()?.uid
+    const desc = nlDescription().trim()
+    if (!uid || !desc) return
+    setSynthesizing(true)
+    setSynthNote(null)
+    const res = await synthesizeCodeModeScript(uid, desc, f.model || undefined)
+    setSynthesizing(false)
+    const data = res.ok
+    if (res.err || !data) {
+      setSynthNote(
+        res.err
+          ? `Couldn't generate: ${res.err}`
+          : "Couldn't generate a script."
+      )
+      return
+    }
+    set("script", data.script)
+    const errCount = data.issues.filter((i) => i.severity === "error").length
+    setSynthNote(
+      data.ok
+        ? `Generated with ${data.model} — review it below; each run is then deterministic with no model cost.`
+        : `Generated a draft with ${errCount} issue${errCount === 1 ? "" : "s"} to resolve below.`
+    )
+  }
   // One shared fetch of the user's full tool catalog for both ToolMultiSelects.
   const toolsQuery = useAutomationTools()
   const toolCatalog = createMemo<AutomationTool[]>(
@@ -531,6 +565,52 @@ export const AutomationForm: Component<{
             hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.<name>(args), e.g. tools.search_web({ queries: [...] })."
           >
             <div class="flex flex-col gap-2">
+              {/* Describe-once authoring: compile natural language into a
+                  deterministic script so non-coders get script-mode efficiency
+                  (no per-run model cost) without writing JavaScript. */}
+              <div class="rounded-md border border-primary/30 bg-primary/5 p-2.5">
+                <div class="flex items-center gap-1.5 text-xs font-medium text-foreground">
+                  <Sparkles size={13} class="text-primary" />
+                  Generate from a description
+                </div>
+                <p class="mt-0.5 text-[11px] text-muted-foreground">
+                  Describe the task in plain English — Ditto writes the script
+                  once, then every run is deterministic with no model cost.
+                </p>
+                <Textarea
+                  rows={2}
+                  class="mt-1.5"
+                  placeholder="e.g. Search my memories from the past day and save a markdown digest artifact titled with today's date."
+                  value={nlDescription()}
+                  onInput={(e) => setNlDescription(e.currentTarget.value)}
+                />
+                <div class="mt-1.5 flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={generateScript}
+                    disabled={synthesizing() || !nlDescription().trim()}
+                  >
+                    <Show
+                      when={synthesizing()}
+                      fallback={
+                        <>
+                          <Sparkles size={13} />{" "}
+                          {f.script.trim() ? "Regenerate" : "Generate script"}
+                        </>
+                      }
+                    >
+                      <Loader2 size={13} class="animate-spin" /> Generating…
+                    </Show>
+                  </Button>
+                  <Show when={synthNote()}>
+                    <span class="text-[11px] text-muted-foreground">
+                      {synthNote()}
+                    </span>
+                  </Show>
+                </div>
+              </div>
+
               <a
                 href="/automations/code-mode"
                 target="_blank"
