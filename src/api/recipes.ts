@@ -298,3 +298,57 @@ export function listRecipeTools(
     AutomationToolsResponseSchema
   )
 }
+
+// Agentic recipe synthesis (POST .../recipes/synthesize): compile a plain-
+// language description into a full ordered recipe draft (steps synthesized +
+// script steps validated). Mirrors automationexec.RecipeSynthesis.
+export const RecipeStepDraftSchema = z.object({
+  name: z.string().default(""),
+  kind: z.enum(["agentic", "script"]).default("agentic"),
+  goal: z.string().default(""),
+  script: z.string().default(""),
+  outputKey: z.string().default(""),
+  allowedTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  onError: z.enum(["stop", "continue"]).default("stop"),
+  inputMapping: z.record(z.string(), z.string()).nullable().optional(),
+})
+export type RecipeStepDraft = z.infer<typeof RecipeStepDraftSchema>
+
+export const RecipeSynthesisSchema = z.object({
+  name: z.string().default(""),
+  description: z.string().default(""),
+  steps: z
+    .array(RecipeStepDraftSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  issues: z
+    .array(
+      z.object({
+        severity: z.enum(["error", "warning"]),
+        message: z.string(),
+        line: z.number().optional(),
+        column: z.number().optional(),
+      })
+    )
+    .nullable()
+    .transform((v) => v ?? []),
+  model: z.string().default(""),
+  attempts: z.number().default(0),
+  ok: z.boolean().default(false),
+})
+export type RecipeSynthesis = z.infer<typeof RecipeSynthesisSchema>
+
+export function synthesizeRecipe(
+  userId: string,
+  description: string,
+  model?: string
+): Promise<Result<RecipeSynthesis>> {
+  return fetchDittoAPI(`${base(userId)}/synthesize`, RecipeSynthesisSchema, {
+    method: "POST",
+    body: { description, model: model || undefined },
+  })
+}

@@ -90,7 +90,7 @@ export const RecipeDetail: Component<{
         {/* Steps overview */}
         <section>
           <h4 class="mb-1 text-sm font-medium">Steps</h4>
-          <div class="flex flex-col gap-1.5">
+          <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
             <For each={props.recipe.steps}>
               {(s, i) => (
                 <div class="flex items-start gap-2 rounded-md border border-border p-2.5">
@@ -131,12 +131,12 @@ export const RecipeDetail: Component<{
               </p>
             }
           >
-            <div class="flex flex-col gap-1.5">
+            <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
               <For each={runs.data?.runs ?? []}>
                 {(r) => (
                   <button
                     type="button"
-                    class="flex items-center justify-between gap-2 rounded-md border border-border p-2.5 text-left"
+                    class="flex items-center justify-between gap-2 rounded-md border border-border p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/30"
                     onClick={() => props.onSelectRun(r.id)}
                   >
                     <div class="min-w-0">

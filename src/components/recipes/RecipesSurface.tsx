@@ -59,7 +59,7 @@ const RecipesSurface: Component = () => {
     >
       <div class="main-surface-body">
         <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
-          <div class="mx-auto max-w-2xl">
+          <div class="mx-auto max-w-4xl">
             <Show
               when={!creating()}
               fallback={<RecipeForm onDone={() => setCreating(false)} />}
@@ -139,10 +139,10 @@ const RecipesSurface: Component = () => {
                             </div>
                           }
                         >
-                          <div class="flex flex-col gap-2">
+                          <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
                             <For each={query.data?.recipes ?? []}>
                               {(r) => (
-                                <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
+                                <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3 transition-colors hover:border-primary/40 hover:bg-muted/30">
                                   <button
                                     type="button"
                                     class="min-w-0 flex-1 text-left"

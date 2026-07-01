@@ -2,17 +2,27 @@ import {
   ArrowLeft,
   ChevronDown,
   GripVertical,
+  Loader2,
   Plus,
+  Sparkles,
   Trash2,
 } from "lucide-solid"
-import { Component, createMemo, For, JSX, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { createStore, produce } from "solid-js/store"
-import type { Recipe, RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
+import {
+  type Recipe,
+  type RecipeStepDraft,
+  type RecipeStepSpec,
+  type RecipeSynthesis,
+  type RecipeWriteSpec,
+  synthesizeRecipe,
+} from "@/api/recipes"
 import type { AutomationTool } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { useAuth } from "@/hooks/useAuth"
 import {
   useCreateRecipe,
   useRecipeTools,
@@ -91,6 +101,40 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       onError: s.onError ?? "stop",
       open: true,
     })),
+  }
+}
+
+// draftToForm turns a synthesized recipe draft (agentic generation) into form
+// state so the user can review/edit before saving.
+function draftToForm(d: RecipeSynthesis): FormState {
+  return {
+    name: d.name,
+    description: d.description,
+    steps: (d.steps.length > 0 ? d.steps : [blankStepSpec()]).map((s, i) => ({
+      name: s.name || `Step ${i + 1}`,
+      kind: s.kind,
+      goal: s.goal,
+      script: s.script,
+      model: "",
+      allowedTools: (s.allowedTools ?? []).join(", "),
+      autoApproveTools: "",
+      inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
+      outputKey: s.outputKey,
+      onError: s.onError,
+      open: i === 0,
+    })),
+  }
+}
+
+function blankStepSpec(): RecipeStepDraft {
+  return {
+    name: "",
+    kind: "agentic",
+    goal: "",
+    script: "",
+    outputKey: "",
+    allowedTools: [],
+    onError: "stop",
   }
 }
 
@@ -173,11 +217,47 @@ export const RecipeForm: Component<{
   const create = useCreateRecipe()
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
+  const { user } = useAuth()
 
   const toolsQuery = useRecipeTools()
   const toolCatalog = createMemo<AutomationTool[]>(
     () => toolsQuery.data?.tools ?? []
   )
+
+  // Agentic generation: describe the recipe once and let the model design the
+  // full ordered flow (steps synthesized, script steps validated). The draft
+  // replaces the current step list for review/edit before saving.
+  const [nlDescription, setNlDescription] = createSignal("")
+  const [generating, setGenerating] = createSignal(false)
+  const [genNote, setGenNote] = createSignal<string | null>(null)
+  const generate = async () => {
+    const uid = user()?.uid
+    const desc = nlDescription().trim()
+    if (!uid || !desc) return
+    setGenerating(true)
+    setGenNote(null)
+    const res = await synthesizeRecipe(uid, desc)
+    setGenerating(false)
+    const data = res.ok
+    if (res.err || !data) {
+      setGenNote(
+        res.err
+          ? `Couldn't generate: ${res.err}`
+          : "Couldn't generate a recipe."
+      )
+      return
+    }
+    const draft = draftToForm(data)
+    set("name", draft.name)
+    set("description", draft.description)
+    set("steps", draft.steps)
+    const errs = data.issues.filter((i) => i.severity === "error").length
+    setGenNote(
+      data.ok
+        ? `Drafted ${draft.steps.length} step${draft.steps.length === 1 ? "" : "s"} with ${data.model} — review and edit below, then create.`
+        : `Drafted with ${errs} issue${errs === 1 ? "" : "s"} to resolve in the steps below.`
+    )
+  }
 
   const addStep = () =>
     set("steps", (steps) => [...steps, blankStep(steps.length)])
@@ -255,21 +335,71 @@ export const RecipeForm: Component<{
         {isEdit() ? "Edit recipe" : "New recipe"}
       </h3>
 
+      {/* Agentic authoring: describe the whole flow once and let the model
+          design the steps. Create mode only. */}
+      <Show when={!isEdit()}>
+        <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <div class="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <Sparkles size={14} class="text-primary" />
+            Generate a recipe from a description
+          </div>
+          <p class="mt-0.5 text-xs text-muted-foreground">
+            Describe what you want to happen; Ditto designs the ordered steps —
+            cheap deterministic scripts where it can, agentic steps where it
+            needs to reason. Review and edit everything below before creating.
+          </p>
+          <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-stretch">
+            <Textarea
+              rows={2}
+              class="flex-1"
+              placeholder="e.g. Every run: fetch my unread emails, summarize the important ones, then save a short digest to my memories."
+              value={nlDescription()}
+              onInput={(e) => setNlDescription(e.currentTarget.value)}
+            />
+            <Button
+              type="button"
+              class="shrink-0 sm:self-end"
+              onClick={generate}
+              disabled={generating() || !nlDescription().trim()}
+            >
+              <Show
+                when={generating()}
+                fallback={
+                  <>
+                    <Sparkles size={14} />{" "}
+                    {f.steps.some((s) => s.goal || s.script)
+                      ? "Regenerate"
+                      : "Generate"}
+                  </>
+                }
+              >
+                <Loader2 size={14} class="animate-spin" /> Designing…
+              </Show>
+            </Button>
+          </div>
+          <Show when={genNote()}>
+            <p class="mt-1.5 text-[11px] text-muted-foreground">{genNote()}</p>
+          </Show>
+        </div>
+      </Show>
+
       <Section title="Basics">
-        <Field label="Name">
-          <Input
-            value={f.name}
-            onInput={(e) => set("name", e.currentTarget.value)}
-            placeholder="e.g. Morning weather digest"
-          />
-        </Field>
-        <Field label="Description">
-          <Input
-            value={f.description}
-            onInput={(e) => set("description", e.currentTarget.value)}
-            placeholder="What this recipe does, in one line"
-          />
-        </Field>
+        <Grid>
+          <Field label="Name">
+            <Input
+              value={f.name}
+              onInput={(e) => set("name", e.currentTarget.value)}
+              placeholder="e.g. Morning weather digest"
+            />
+          </Field>
+          <Field label="Description">
+            <Input
+              value={f.description}
+              onInput={(e) => set("description", e.currentTarget.value)}
+              placeholder="What this recipe does, in one line"
+            />
+          </Field>
+        </Grid>
       </Section>
 
       <Section title={`Steps (${f.steps.length})`}>
