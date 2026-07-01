@@ -193,6 +193,83 @@ const selectClass =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
 
+// Quick-start templates: worked multi-step recipes using always-available tools
+// (memory, web, artifacts) that model the script-first, agentic-in-the-middle
+// pattern — a cheap script fetches, one narrow agentic step reasons, a script
+// deterministically saves the result.
+interface RecipeTemplate {
+  label: string
+  spec: RecipeWriteSpec
+}
+const TEMPLATES: RecipeTemplate[] = [
+  {
+    label: "Daily memory digest",
+    spec: {
+      name: "Daily memory digest",
+      description: "Summarize yesterday's memories into a saved digest",
+      steps: [
+        {
+          name: "Fetch recent memories",
+          kind: "script",
+          script:
+            'const found = tools.search_memories({ queries: ["yesterday", "today"] })\nreturn found',
+          outputKey: "memories",
+        },
+        {
+          name: "Write the digest",
+          kind: "agentic",
+          goal: "From these memories, write a concise 5-bullet digest of the key themes and takeaways. Return just the bullets.",
+          outputKey: "digest",
+        },
+        {
+          name: "Save the digest",
+          kind: "script",
+          script:
+            'tools.save_artifact({ path: "digests/daily.md", content: "# Daily digest\\n\\n" + context.digest })\nreturn "saved"',
+          inputMapping: { digest: "digest" },
+        },
+      ],
+    },
+  },
+  {
+    label: "Weekly web roundup",
+    spec: {
+      name: "Weekly web roundup",
+      description: "Search the web weekly and save a short briefing",
+      steps: [
+        {
+          name: "Search the web",
+          kind: "script",
+          script:
+            'const r = tools.search_web({ queries: ["latest developments in my field this week"] })\nreturn r',
+          outputKey: "results",
+        },
+        {
+          name: "Summarize into a briefing",
+          kind: "agentic",
+          goal: "From these search results, write a short briefing of the 5 most notable items — one sentence each, most important first.",
+          outputKey: "briefing",
+        },
+        {
+          name: "Save the briefing",
+          kind: "script",
+          script:
+            'tools.save_artifact({ path: "briefings/weekly.md", content: context.briefing })\nreturn "saved"',
+          inputMapping: { briefing: "briefing" },
+        },
+      ],
+    },
+  },
+]
+
+// Short, high-value guidance shown on the New Recipe page.
+const RECIPE_TIPS: string[] = [
+  "Prefer script steps — they're deterministic and free per run. Use an agentic step only when a step needs real reasoning (summarize, judge, write).",
+  "Thread data with output keys: name a step's result, then read it later as context.<key> in a script (or it's appended to an agentic goal).",
+  "Put a script step right after an agentic one to save/format its result, so the model only does the thinking.",
+  "Keep each agentic goal narrow and ask for structured output so the next script can consume it cleanly.",
+]
+
 /**
  * RecipeForm creates or edits a recipe — an ordered list of steps, each agentic
  * (a natural-language goal) or script (Code Mode). Each step's output threads
@@ -314,6 +391,16 @@ export const RecipeForm: Component<{
     }
   }
 
+  const applyTemplate = (t: RecipeTemplate) => {
+    const form = specToForm(t.spec)
+    set("name", form.name)
+    set("description", form.description)
+    set("steps", form.steps)
+    setGenNote(null)
+  }
+
+  const [showTips, setShowTips] = createSignal(false)
+
   // Output keys defined by earlier steps, offered as reference hints downstream.
   const priorOutputKeys = (index: number): string[] =>
     f.steps
@@ -379,6 +466,48 @@ export const RecipeForm: Component<{
           </div>
           <Show when={genNote()}>
             <p class="mt-1.5 text-[11px] text-muted-foreground">{genNote()}</p>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Quick-start templates + tips (create mode only). */}
+      <Show when={!isEdit()}>
+        <div class="flex flex-col gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-muted-foreground">
+              Or start from a template:
+            </span>
+            <For each={TEMPLATES}>
+              {(t) => (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => applyTemplate(t)}
+                >
+                  {t.label}
+                </Button>
+              )}
+            </For>
+            <button
+              type="button"
+              class="text-xs font-medium text-primary hover:underline"
+              onClick={() => setShowTips((v) => !v)}
+            >
+              {showTips() ? "Hide tips" : "Tips for strong recipes"}
+            </button>
+          </div>
+          <Show when={showTips()}>
+            <ul class="grid grid-cols-1 gap-1 rounded-md border border-input bg-muted/20 p-3 text-xs text-muted-foreground sm:grid-cols-2">
+              <For each={RECIPE_TIPS}>
+                {(tip) => (
+                  <li class="flex gap-1.5">
+                    <span class="text-primary">•</span>
+                    <span>{tip}</span>
+                  </li>
+                )}
+              </For>
+            </ul>
           </Show>
         </div>
       </Show>
@@ -645,28 +774,137 @@ const StepCard: Component<{
             />
           </Field>
 
-          <div class="flex flex-col gap-1">
-            <Label>Tools</Label>
-            <ToolAccessMatrix
-              catalog={props.catalog}
-              loading={props.toolsLoading}
-              error={props.toolsError}
-              allowed={s().allowedTools}
-              autoApprove={s().autoApproveTools}
-              onAllowedChange={(v) => props.onField("allowedTools", v)}
-              onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
-            />
-            <span class="text-xs text-muted-foreground">
-              Leave all unchecked to allow every tool. Auto-run pre-authorizes
-              destructive/outbound tools for this step; otherwise they pause the
-              whole recipe for your approval.
-            </span>
-          </div>
+          <StepTools
+            allowed={s().allowedTools}
+            autoApprove={s().autoApproveTools}
+            catalog={props.catalog}
+            loading={props.toolsLoading}
+            error={props.toolsError}
+            onAllowedChange={(v) => props.onField("allowedTools", v)}
+            onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
+          />
         </div>
       </Show>
     </div>
   )
 }
+
+// StepTools mirrors the automations Tools section: an "All tools / Only specific
+// tools" choice, and — when all are allowed — a collapsible to pre-authorize
+// specific gated tools to run without asking. Keeps recipe and automation tool
+// UX consistent.
+const StepTools: Component<{
+  allowed: string
+  autoApprove: string
+  catalog: AutomationTool[]
+  loading: boolean
+  error: boolean
+  onAllowedChange: (v: string) => void
+  onAutoApproveChange: (v: string) => void
+}> = (props) => {
+  const [allowMode, setAllowMode] = createSignal<"all" | "specific">(
+    props.allowed ? "specific" : "all"
+  )
+  const [showAutoRun, setShowAutoRun] = createSignal(false)
+  const chooseAllowMode = (mode: "all" | "specific") => {
+    setAllowMode(mode)
+    if (mode === "all") props.onAllowedChange("") // all tools allowed
+  }
+  const autoRunCount = () => csv(props.autoApprove).length
+  return (
+    <div class="flex flex-col gap-2">
+      <Label>Tools</Label>
+      <p class="text-xs text-muted-foreground">
+        Same tools you have in chat — memory, web, Google Workspace, MCP, and
+        agent tasks.
+      </p>
+      <div class="flex flex-wrap gap-3">
+        <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+          <input
+            type="radio"
+            class="accent-primary"
+            checked={allowMode() === "all"}
+            onChange={() => chooseAllowMode("all")}
+          />
+          All tools <span class="text-muted-foreground">(default)</span>
+        </label>
+        <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+          <input
+            type="radio"
+            class="accent-primary"
+            checked={allowMode() === "specific"}
+            onChange={() => chooseAllowMode("specific")}
+          />
+          Only specific tools
+        </label>
+      </div>
+
+      <Show when={allowMode() === "specific"}>
+        <ToolAccessMatrix
+          catalog={props.catalog}
+          loading={props.loading}
+          error={props.error}
+          allowed={props.allowed}
+          autoApprove={props.autoApprove}
+          onAllowedChange={props.onAllowedChange}
+          onAutoApproveChange={props.onAutoApproveChange}
+        />
+      </Show>
+
+      <Show when={allowMode() === "all"}>
+        <Collapsible
+          title={`Run some tools without asking${autoRunCount() ? ` (${autoRunCount()})` : ""}`}
+          open={showAutoRun()}
+          onToggle={() => setShowAutoRun((v) => !v)}
+        >
+          <p class="text-xs text-muted-foreground">
+            By default, destructive/outbound tools (delete, send, deploy) pause
+            the whole recipe for your approval. Pick any to let them run
+            automatically in this step.
+          </p>
+          <ToolAccessMatrix
+            catalog={props.catalog}
+            loading={props.loading}
+            error={props.error}
+            allowed={props.allowed}
+            autoApprove={props.autoApprove}
+            showAllow={false}
+            onAllowedChange={props.onAllowedChange}
+            onAutoApproveChange={props.onAutoApproveChange}
+          />
+        </Collapsible>
+      </Show>
+    </div>
+  )
+}
+
+// Collapsible disclosure, matching the automation form's advanced sections.
+const Collapsible: Component<{
+  title: string
+  open: boolean
+  onToggle: () => void
+  children: JSX.Element
+}> = (props) => (
+  <div class="rounded-md border border-input">
+    <button
+      type="button"
+      class="flex w-full items-center justify-between gap-2 px-3 py-2 text-sm font-medium text-foreground"
+      onClick={props.onToggle}
+      aria-expanded={props.open}
+    >
+      {props.title}
+      <ChevronDown
+        size={16}
+        class={`shrink-0 text-muted-foreground transition-transform ${props.open ? "rotate-180" : ""}`}
+      />
+    </button>
+    <Show when={props.open}>
+      <div class="flex flex-col gap-3 border-t border-input p-3">
+        {props.children}
+      </div>
+    </Show>
+  </div>
+)
 
 const Section: Component<{ title: string; children: JSX.Element }> = (
   props
