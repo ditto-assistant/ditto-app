@@ -4,8 +4,16 @@ import type { RecipeWriteSpec } from "@/api/recipes"
 // available tools (search_memories / search_subjects / save_memory / search_web /
 // read_links / save_artifact / execute_agent_job) with their exact argument
 // shapes, so a template runs out of the box — the user edits the queries/goals to
-// their context. Each follows the script-first pattern: a cheap script fetches,
-// one narrow agentic step reasons, a script deterministically saves the result.
+// their context.
+//
+// Two shapes of recipe live here:
+//   1. Digest/report flows — a cheap script fetches, one narrow agentic step
+//      reasons, a script deterministically saves the result.
+//   2. End-to-end action flows — the same gather→reason pattern feeds a
+//      Ditto Code job (execute_agent_job) that actually RUNS work in a repo
+//      (upgrade deps, add tests, build a prototype, open a PR). That coding step
+//      is gated, so it parks for the user's approval before it runs — the
+//      recipe's value is the precise, context-rich prompt it assembles for it.
 export interface RecipeTemplate {
   category: string
   label: string
@@ -43,6 +51,37 @@ const saveMemory = (name: string, fromKey: string, sourceContext: string) => ({
   script: `tools.save_memory({ content: context.${fromKey}, source_context: "${sourceContext}" })\nreturn "saved to memory"`,
   inputMapping: { [fromKey]: fromKey },
 })
+
+// dittoCodeJob builds a script step that dispatches a Ditto Code agent job — the
+// sandboxed coding harness that runs commands, edits files, and opens PRs.
+// promptExpr is a raw JS expression (it may concatenate context.<key> from an
+// earlier step). The job is a gated action, so when the recipe runs unattended
+// it parks for the user's approval before executing.
+const dittoCodeJob = (
+  name: string,
+  promptExpr: string,
+  opts: { repoUrl?: string; fromKey?: string; outputKey?: string } = {}
+) => {
+  const args = opts.repoUrl
+    ? `{ prompt: ${promptExpr}, repo_url: "${opts.repoUrl}" }`
+    : `{ prompt: ${promptExpr} }`
+  const step: {
+    name: string
+    kind: "script"
+    script: string
+    onError: "continue"
+    outputKey?: string
+    inputMapping?: Record<string, string>
+  } = {
+    name,
+    kind: "script",
+    script: `const job = tools.execute_agent_job(${args})\nreturn job`,
+    onError: "continue",
+  }
+  if (opts.outputKey) step.outputKey = opts.outputKey
+  if (opts.fromKey) step.inputMapping = { [opts.fromKey]: opts.fromKey }
+  return step
+}
 
 export const RECIPE_TEMPLATES: RecipeTemplate[] = [
   // ── Engineering ──────────────────────────────────────────────────────────
@@ -167,6 +206,95 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     },
   },
 
+  {
+    category: "Engineering",
+    label: "Dependency upgrade PR",
+    description:
+      "Research the safest upgrade path for your deps, then open a tested upgrade PR with Ditto Code.",
+    spec: {
+      name: "Dependency upgrade PR",
+      description: "Plan a dependency bump and open a tested PR",
+      steps: [
+        fetchWeb(
+          [
+            "latest stable versions and breaking changes for the main dependencies in <your stack>",
+            "migration guides for recent major releases of <key dependency>",
+          ],
+          "releases"
+        ),
+        {
+          name: "Draft the upgrade plan",
+          kind: "agentic",
+          goal: "Draft a safe, ordered dependency-upgrade plan from this: which packages to bump, in what order, the known breaking changes to handle, and how to verify. Keep it concrete and actionable.",
+          outputKey: "plan",
+        },
+        dittoCodeJob(
+          "Open the upgrade PR",
+          '"Repository https://github.com/<owner>/<repo>. Apply this dependency-upgrade plan: " + context.plan + " Work on a new branch, run the full test suite, fix any breakage you can, and open a pull request that summarizes the changes and any remaining risks."',
+          { repoUrl: "https://github.com/<owner>/<repo>", fromKey: "plan" }
+        ),
+      ],
+    },
+  },
+  {
+    category: "Engineering",
+    label: "Nightly repo maintenance",
+    description:
+      "Let Ditto Code update lockfiles, lint, format, and test your repo, then log what it did.",
+    spec: {
+      name: "Nightly repo maintenance",
+      description: "Automated housekeeping PR + a saved log",
+      steps: [
+        dittoCodeJob(
+          "Run the maintenance sweep",
+          '"In repository https://github.com/<owner>/<repo>: update lockfiles to the latest compatible versions, run the linter with --fix, format the code, and run the test suite. If anything changed and the tests pass, open a chore pull request; otherwise report that the repo is already clean."',
+          { repoUrl: "https://github.com/<owner>/<repo>", outputKey: "job" }
+        ),
+        {
+          name: "Summarize the run",
+          kind: "agentic",
+          goal: "Summarize what the maintenance job did in a few bullets: what changed, whether the tests passed, and whether a PR was opened. Flag anything that needs a human.",
+          outputKey: "summary",
+        },
+        saveArtifact(
+          "Save the maintenance log",
+          "engineering/maintenance-log.md",
+          "Maintenance log",
+          "summary"
+        ),
+      ],
+    },
+  },
+  {
+    category: "Engineering",
+    label: "Test coverage booster",
+    description:
+      "Have Ditto Code add tests to your least-covered modules and open a PR, then report the impact.",
+    spec: {
+      name: "Test coverage booster",
+      description: "Add tests to weak spots and open a PR",
+      steps: [
+        dittoCodeJob(
+          "Add missing tests",
+          '"In repository https://github.com/<owner>/<repo>: find the most important untested or under-tested modules, add focused unit tests for them, make sure the whole suite passes, and open a pull request. Do not change production behavior."',
+          { repoUrl: "https://github.com/<owner>/<repo>", outputKey: "job" }
+        ),
+        {
+          name: "Report the impact",
+          kind: "agentic",
+          goal: "From this job result, summarize which modules got new tests and the likely coverage impact, and flag anything risky worth a closer review.",
+          outputKey: "report",
+        },
+        saveArtifact(
+          "Save the report",
+          "engineering/test-coverage.md",
+          "Test coverage report",
+          "report"
+        ),
+      ],
+    },
+  },
+
   // ── Product ──────────────────────────────────────────────────────────────
   {
     category: "Product",
@@ -264,6 +392,67 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     },
   },
 
+  {
+    category: "Product",
+    label: "Prototype a feature idea",
+    description:
+      "Turn a feature idea from your notes into a runnable, clickable prototype built by Ditto Code.",
+    spec: {
+      name: "Prototype a feature idea",
+      description: "Idea → build spec → working prototype",
+      steps: [
+        fetchMemories(
+          [
+            "product ideas I want to prototype",
+            "feature requests worth exploring",
+          ],
+          "ideas"
+        ),
+        {
+          name: "Write a build spec",
+          kind: "agentic",
+          goal: "Pick the most promising idea and write a tight build spec for a clickable prototype: the core user flow, the screens, and the key interactions. Keep scope to something buildable in one pass.",
+          outputKey: "spec",
+        },
+        dittoCodeJob(
+          "Build the prototype",
+          '"Build a working, self-contained web prototype for this feature and make it runnable with a README. Spec: " + context.spec + " Use a simple modern stack. If a git repo is connected, open a pull request; otherwise return the code and how to run it."',
+          { fromKey: "spec", outputKey: "job" }
+        ),
+      ],
+    },
+  },
+  {
+    category: "Product",
+    label: "Competitive teardown → prototype",
+    description:
+      "Research a competitor's feature, spec a better version, and have Ditto Code prototype it.",
+    spec: {
+      name: "Competitive teardown to prototype",
+      description: "Teardown a rival feature and build a better one",
+      steps: [
+        fetchWeb(
+          [
+            "how <competitor>'s <feature> works, in detail",
+            "user complaints and gaps in <competitor>'s <feature>",
+          ],
+          "research"
+        ),
+        {
+          name: "Teardown + our spec",
+          kind: "agentic",
+          goal: "From this research, write a short teardown of the competitor's feature and a spec for a better version we could build — what to match, what to improve, and the core user flow.",
+          outputKey: "spec",
+        },
+        dittoCodeJob(
+          "Prototype our version",
+          '"Build a working prototype of this improved feature, runnable with a README. Spec: " + context.spec',
+          { fromKey: "spec", outputKey: "job" }
+        ),
+      ],
+    },
+  },
+
   // ── Research ─────────────────────────────────────────────────────────────
   {
     category: "Research",
@@ -328,6 +517,36 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     },
   },
 
+  {
+    category: "Research",
+    label: "Run a data-analysis job",
+    description:
+      "Have Ditto Code run your analysis pipeline on the latest data, then write up the findings.",
+    spec: {
+      name: "Run a data-analysis job",
+      description: "Execute an analysis repo and report the findings",
+      steps: [
+        dittoCodeJob(
+          "Run the analysis",
+          '"Clone repository https://github.com/<owner>/<repo>, run the data-analysis pipeline (or the notebook in the analysis/ directory) against the latest data, and save the resulting charts and a summary of results into the workspace."',
+          { repoUrl: "https://github.com/<owner>/<repo>", outputKey: "job" }
+        ),
+        {
+          name: "Interpret the results",
+          kind: "agentic",
+          goal: "From this analysis output, write a short findings report: the headline result, 3 supporting points, and any caveats or anomalies worth a second look.",
+          outputKey: "report",
+        },
+        saveArtifact(
+          "Save the findings",
+          "research/analysis-findings.md",
+          "Analysis findings",
+          "report"
+        ),
+      ],
+    },
+  },
+
   // ── Content ──────────────────────────────────────────────────────────────
   {
     category: "Content",
@@ -384,6 +603,34 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           "content/newsletter.md",
           "Newsletter draft",
           "draft"
+        ),
+      ],
+    },
+  },
+
+  {
+    category: "Content",
+    label: "Publish a post to your blog repo",
+    description:
+      "Draft a post from this week's trends and have Ditto Code add it to your blog repo as a PR.",
+    spec: {
+      name: "Publish a post to your blog repo",
+      description: "Trends → draft → blog PR",
+      steps: [
+        fetchWeb(
+          ["notable news and trends in <your niche> this week"],
+          "trends"
+        ),
+        {
+          name: "Draft the post",
+          kind: "agentic",
+          goal: "Draft a publish-ready blog post from these trends: a strong title, a short intro, 3 sections, and a takeaway. Markdown, in a clear and friendly voice.",
+          outputKey: "post",
+        },
+        dittoCodeJob(
+          "Open the blog PR",
+          '"In repository https://github.com/<owner>/<repo>: add this post as a new markdown file under the posts/ (or content/blog/) directory with appropriate front-matter and a slug, then open a pull request. Post: " + context.post',
+          { repoUrl: "https://github.com/<owner>/<repo>", fromKey: "post" }
         ),
       ],
     },
@@ -638,6 +885,44 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
             kind: "agentic",
             goal: `From these notes, pick the single best actionable item and open a GitHub issue in <owner>/<repo> using the ${tool("create_issue")} tool — a clear title and a body with context and acceptance criteria. If nothing is worth an issue, do nothing.`,
             outputKey: "filed",
+          },
+        ],
+      },
+    })
+  }
+
+  // Flagship end-to-end: an open issue in, an implementation PR out. Pulls ready
+  // issues, scopes the best one, then hands a precise spec to a Ditto Code job
+  // that implements it and opens a PR (the coding step parks for approval).
+  if (has("search_issues")) {
+    out.push({
+      category: "GitHub",
+      label: "Issue → implementation PR",
+      description:
+        "Pull a ready issue, scope it, and let Ditto Code implement it and open a PR that references it.",
+      spec: {
+        name: "Issue to implementation PR",
+        description: "Turn a ready GitHub issue into an implementation PR",
+        steps: [
+          {
+            name: "Find ready issues",
+            kind: "script",
+            script: `const issues = tools.${tool("search_issues")}({ query: "is:open is:issue label:ready repo:<owner>/<repo>" })\nreturn issues`,
+            outputKey: "issues",
+          },
+          {
+            name: "Scope the best one",
+            kind: "agentic",
+            goal: "From these issues, pick the single best-scoped, lowest-risk one to implement now. Write a precise implementation spec: the change, the files likely involved, acceptance criteria, and the tests to add. Reference the issue number. If none are suitable, return only the word SKIP.",
+            outputKey: "spec",
+          },
+          {
+            name: "Implement and open a PR",
+            kind: "script",
+            script:
+              'if (String(context.spec).trim() === "SKIP") { return "no suitable issue this run" }\nconst job = tools.execute_agent_job({ prompt: "Repository https://github.com/<owner>/<repo>. Implement this GitHub issue and open a pull request that references it. Add or update tests and make sure the suite passes. Spec: " + context.spec, repo_url: "https://github.com/<owner>/<repo>" })\nreturn job',
+            inputMapping: { spec: "spec" },
+            onError: "continue",
           },
         ],
       },
