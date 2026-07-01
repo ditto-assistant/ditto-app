@@ -1,0 +1,300 @@
+import { z } from "zod"
+import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import type { Result } from "@/types/common"
+import {
+  type AutomationToolsResponse,
+  AutomationToolsResponseSchema,
+} from "@/api/automations"
+
+// Schemas mirror pkg/services/recipes/types.go (camelCase JSON tags). Recipes
+// are ordered multi-step flows; each step is agentic (an LLM goal) or script
+// (Code Mode), with each step's output threaded into later steps.
+
+export const RecipeStepSchema = z.object({
+  id: z.string(),
+  recipeId: z.string(),
+  position: z.number(),
+  name: z.string(),
+  kind: z.enum(["agentic", "script"]),
+  goal: z.string().default(""),
+  script: z.string().default(""),
+  model: z.string().default(""),
+  allowedTools: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
+  autoApproveTools: z
+    .array(z.string())
+    .nullable()
+    .transform((v) => v ?? []),
+  inputMapping: z.unknown().optional(),
+  outputKey: z.string().default(""),
+  outputSchema: z.unknown().optional(),
+  onError: z.enum(["stop", "continue"]).default("stop"),
+  timeoutSeconds: z.number().default(180),
+  maxToolCalls: z.number().default(64),
+  maxTurns: z.number().default(8),
+  budgetMillicents: z.number().default(0),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+export type RecipeStep = z.infer<typeof RecipeStepSchema>
+
+export const RecipeSchema = z.object({
+  id: z.string(),
+  userId: z.string(),
+  name: z.string(),
+  description: z.string().default(""),
+  enabled: z.boolean(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+  steps: z
+    .array(RecipeStepSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+export type Recipe = z.infer<typeof RecipeSchema>
+
+export const RecipeListResponseSchema = z.object({
+  recipes: z
+    .array(RecipeSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+export const RecipeStepRunSchema = z.object({
+  id: z.string(),
+  recipeRunId: z.string(),
+  stepId: z.string().default(""),
+  position: z.number(),
+  name: z.string(),
+  kind: z.string(),
+  status: z.enum([
+    "pending",
+    "running",
+    "awaiting_approval",
+    "completed",
+    "failed",
+    "skipped",
+  ]),
+  input: z.unknown().optional(),
+  output: z.unknown().optional(),
+  inputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
+  costMillicents: z.number().default(0),
+  toolCalls: z.number().default(0),
+  errorMessage: z.string().default(""),
+  startedAt: z.string().nullable().optional(),
+  finishedAt: z.string().nullable().optional(),
+  createdAt: z.string(),
+})
+export type RecipeStepRun = z.infer<typeof RecipeStepRunSchema>
+
+export const RecipeProposedActionSchema = z.object({
+  id: z.string(),
+  stepRunId: z.string(),
+  recipeRunId: z.string(),
+  userId: z.string(),
+  toolName: z.string(),
+  args: z.unknown().optional(),
+  summary: z.string().default(""),
+  status: z.enum([
+    "pending",
+    "applying",
+    "applied",
+    "rejected",
+    "expired",
+    "failed",
+  ]),
+  result: z.unknown().optional(),
+  createdAt: z.string(),
+  resolvedAt: z.string().nullable().optional(),
+})
+export type RecipeProposedAction = z.infer<typeof RecipeProposedActionSchema>
+
+export const RecipeRunSchema = z.object({
+  id: z.string(),
+  recipeId: z.string(),
+  userId: z.string(),
+  status: z.enum([
+    "pending",
+    "running",
+    "awaiting_approval",
+    "completed",
+    "failed",
+    "cancelled",
+  ]),
+  trigger: z.enum(["manual", "scheduled", "chat"]),
+  context: z.unknown().optional(),
+  currentStep: z.number().default(0),
+  startedAt: z.string().nullable().optional(),
+  finishedAt: z.string().nullable().optional(),
+  inputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
+  costMillicents: z.number().default(0),
+  errorMessage: z.string().default(""),
+  createdAt: z.string(),
+  // Attached on the run-detail response.
+  stepRuns: z
+    .array(RecipeStepRunSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  actions: z
+    .array(RecipeProposedActionSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+export type RecipeRun = z.infer<typeof RecipeRunSchema>
+
+export const RecipeRunsResponseSchema = z.object({
+  runs: z
+    .array(RecipeRunSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+
+// WriteSpec is the create/update body (mirrors recipes.WriteSpec + StepSpec).
+export interface RecipeStepSpec {
+  name: string
+  kind: "agentic" | "script"
+  goal?: string
+  script?: string
+  model?: string
+  allowedTools?: string[]
+  autoApproveTools?: string[]
+  // JSON object mapping {localName: priorStepOutputKey}. Sent as raw JSON.
+  inputMapping?: unknown
+  outputKey?: string
+  outputSchema?: unknown
+  onError?: "stop" | "continue"
+  timeoutSeconds?: number
+  maxToolCalls?: number
+  maxTurns?: number
+  budgetMillicents?: number
+}
+
+export interface RecipeWriteSpec {
+  name: string
+  description?: string
+  // Nullable: the backend serializes the *bool as null when unset.
+  enabled?: boolean | null
+  steps: RecipeStepSpec[]
+}
+
+const userBase = (userId: string) =>
+  `/api/v2/users/${encodeURIComponent(userId)}`
+const base = (userId: string) => `${userBase(userId)}/recipes`
+
+export function listRecipes(
+  userId: string
+): Promise<Result<z.infer<typeof RecipeListResponseSchema>>> {
+  return fetchDittoAPI(base(userId), RecipeListResponseSchema)
+}
+
+export function getRecipe(userId: string, id: string): Promise<Result<Recipe>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}`,
+    RecipeSchema
+  )
+}
+
+export function createRecipe(
+  userId: string,
+  spec: RecipeWriteSpec
+): Promise<Result<Recipe>> {
+  return fetchDittoAPI(base(userId), RecipeSchema, {
+    method: "POST",
+    body: spec,
+  })
+}
+
+export function updateRecipe(
+  userId: string,
+  id: string,
+  spec: RecipeWriteSpec
+): Promise<Result<Recipe>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}`,
+    RecipeSchema,
+    {
+      method: "PATCH",
+      body: spec,
+    }
+  )
+}
+
+export function deleteRecipe(
+  userId: string,
+  id: string
+): Promise<Result<{ deleted: boolean }>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}`,
+    z.object({ deleted: z.boolean() }),
+    { method: "DELETE" }
+  )
+}
+
+export function runRecipeNow(
+  userId: string,
+  id: string,
+  context?: unknown
+): Promise<Result<RecipeRun>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/run-now`,
+    RecipeRunSchema,
+    { method: "POST", body: context ? { context } : {} }
+  )
+}
+
+export function listRecipeRuns(
+  userId: string,
+  id: string
+): Promise<Result<z.infer<typeof RecipeRunsResponseSchema>>> {
+  return fetchDittoAPI(
+    `${base(userId)}/${encodeURIComponent(id)}/runs`,
+    RecipeRunsResponseSchema
+  )
+}
+
+export function getRecipeRun(
+  userId: string,
+  runId: string
+): Promise<Result<RecipeRun>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-runs/${encodeURIComponent(runId)}`,
+    RecipeRunSchema
+  )
+}
+
+export function applyRecipeAction(
+  userId: string,
+  actionId: string
+): Promise<Result<RecipeProposedAction>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-actions/${encodeURIComponent(actionId)}/apply`,
+    RecipeProposedActionSchema,
+    { method: "POST" }
+  )
+}
+
+export function rejectRecipeAction(
+  userId: string,
+  actionId: string
+): Promise<Result<RecipeProposedAction>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/recipe-actions/${encodeURIComponent(actionId)}/reject`,
+    RecipeProposedActionSchema,
+    { method: "POST" }
+  )
+}
+
+// Recipes reuse the automation tool catalog (same per-user tools + Code Mode
+// validation/synthesis endpoints), so the step editor imports those directly.
+export function listRecipeTools(
+  userId: string
+): Promise<Result<AutomationToolsResponse>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/automation-tools`,
+    AutomationToolsResponseSchema
+  )
+}

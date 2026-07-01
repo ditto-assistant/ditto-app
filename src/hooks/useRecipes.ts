@@ -1,0 +1,182 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { toast } from "sonner-solid"
+import {
+  applyRecipeAction,
+  createRecipe,
+  deleteRecipe,
+  type Recipe,
+  RecipeListResponseSchema,
+  type RecipeRun,
+  RecipeRunSchema,
+  RecipeRunsResponseSchema,
+  type RecipeWriteSpec,
+  rejectRecipeAction,
+  runRecipeNow,
+  updateRecipe,
+} from "@/api/recipes"
+import { AutomationToolsResponseSchema } from "@/api/automations"
+import { track } from "@/lib/analytics"
+import { useAuth } from "@/hooks/useAuth"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const RUNNING_RUN_STATUSES = new Set([
+  "pending",
+  "running",
+  "awaiting_approval",
+])
+
+/** unwrap throws the Result error so mutations surface it via onError. */
+function unwrap<T>(r: { ok?: T; err?: Error }): T {
+  if (r.err) throw r.err
+  return r.ok as T
+}
+
+/** List the authenticated user's recipes. */
+export function useRecipesList() {
+  return useDittoQuery({
+    queryKey: ["recipes"],
+    url: (userId) => `/api/v2/users/${userId}/recipes`,
+    schema: RecipeListResponseSchema,
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/**
+ * The per-user tool catalog for recipe steps. Recipes reuse the automation
+ * catalog + Code Mode endpoints, so this hits the same automation-tools route.
+ */
+export function useRecipeTools() {
+  return useDittoQuery({
+    queryKey: ["automation-tools"],
+    url: (userId) => `/api/v2/users/${userId}/automation-tools`,
+    schema: AutomationToolsResponseSchema,
+    staleTime: 5 * 60_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
+/** Run history for one recipe, polling while a run is in flight. */
+export function useRecipeRuns(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["recipe-runs", recipeId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}/runs`,
+    schema: RecipeRunsResponseSchema,
+    enabled: () => !!recipeId(),
+    refetchInterval: (q) => {
+      const runs = q.state.data?.runs ?? []
+      const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
+      if (active.length === 0) return false
+      return active.every((r) => r.status === "awaiting_approval")
+        ? 15_000
+        : 4_000
+    },
+  })
+}
+
+/** A single run with its step runs and parked actions. */
+export function useRecipeRunDetail(runId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["recipe-run", runId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipe-runs/${runId()}`,
+    schema: RecipeRunSchema,
+    enabled: () => !!runId(),
+    refetchInterval: (q) => {
+      const status = q.state.data?.status
+      if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
+      return status === "awaiting_approval" ? 15_000 : 4_000
+    },
+  })
+}
+
+export function useCreateRecipe() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
+    mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
+    onSuccess: (r) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      track("recipes", { action: "create", context: r.id })
+      toast.success("Recipe created")
+    },
+    onError: (e) => toast.error(e.message || "Failed to create recipe"),
+  }))
+}
+
+export function useUpdateRecipe() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<Recipe, Error, { id: string; spec: RecipeWriteSpec }>(
+    () => ({
+      mutationFn: async ({ id, spec }) =>
+        unwrap(await updateRecipe(user()!.uid, id, spec)),
+      onSuccess: (_r, vars) => {
+        queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        track("recipes", { action: "update", context: vars.id })
+        toast.success("Recipe updated")
+      },
+      onError: (e) => toast.error(e.message || "Failed to update recipe"),
+    })
+  )
+}
+
+export function useDeleteRecipe() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<{ deleted: boolean }, Error, string>(() => ({
+    mutationFn: async (id) => unwrap(await deleteRecipe(user()!.uid, id)),
+    onSuccess: (_r, id) => {
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      track("recipes", { action: "delete", context: id })
+      toast.success("Recipe deleted")
+    },
+    onError: (e) => toast.error(e.message || "Failed to delete recipe"),
+  }))
+}
+
+export function useRunRecipeNow() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<RecipeRun, Error, { id: string; context?: unknown }>(
+    () => ({
+      mutationFn: async ({ id, context }) =>
+        unwrap(await runRecipeNow(user()!.uid, id, context)),
+      onSuccess: (_r, vars) => {
+        queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
+        queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        track("recipes", { action: "run_now", context: vars.id })
+        toast.success("Run started")
+      },
+      onError: (e) => toast.error(e.message || "Failed to start run"),
+    })
+  )
+}
+
+export function useResolveRecipeAction() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    unknown,
+    Error,
+    { actionId: string; apply: boolean; runId?: string }
+  >(() => ({
+    mutationFn: async ({ actionId, apply }) =>
+      unwrap(
+        await (apply
+          ? applyRecipeAction(user()!.uid, actionId)
+          : rejectRecipeAction(user()!.uid, actionId))
+      ),
+    onSuccess: (_r, vars) => {
+      if (vars.runId)
+        queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      track("recipes", {
+        action: vars.apply ? "apply_action" : "reject_action",
+        context: vars.runId ?? "",
+      })
+      toast.success(vars.apply ? "Action applied" : "Action rejected")
+    },
+    onError: (e) => toast.error(e.message || "Failed to resolve action"),
+  }))
+}

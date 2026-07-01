@@ -1,0 +1,568 @@
+import {
+  ArrowLeft,
+  ChevronDown,
+  GripVertical,
+  Plus,
+  Trash2,
+} from "lucide-solid"
+import { Component, createMemo, For, JSX, Show } from "solid-js"
+import { createStore, produce } from "solid-js/store"
+import type { Recipe, RecipeStepSpec, RecipeWriteSpec } from "@/api/recipes"
+import type { AutomationTool } from "@/api/automations"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
+import {
+  useCreateRecipe,
+  useRecipeTools,
+  useUpdateRecipe,
+} from "@/hooks/useRecipes"
+import { CodeModeEditor } from "@/components/automations/CodeModeEditor"
+import { CodeModeValidator } from "@/components/automations/CodeModeValidator"
+import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
+
+const csv = (s: string) =>
+  s
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean)
+
+interface StepForm {
+  name: string
+  kind: "agentic" | "script"
+  goal: string
+  script: string
+  model: string
+  allowedTools: string
+  autoApproveTools: string
+  inputMapping: string
+  outputKey: string
+  onError: "stop" | "continue"
+  open: boolean
+}
+
+interface FormState {
+  name: string
+  description: string
+  steps: StepForm[]
+}
+
+function blankStep(index: number): StepForm {
+  return {
+    name: `Step ${index + 1}`,
+    kind: "agentic",
+    goal: "",
+    script: "",
+    model: "",
+    allowedTools: "",
+    autoApproveTools: "",
+    inputMapping: "",
+    outputKey: "",
+    onError: "stop",
+    open: true,
+  }
+}
+
+// A stringified JSON object, or "" — used to seed inputMapping/outputSchema.
+const jsonToText = (v: unknown): string => {
+  if (v == null) return ""
+  try {
+    return JSON.stringify(v)
+  } catch {
+    return ""
+  }
+}
+
+function specToForm(spec: RecipeWriteSpec): FormState {
+  return {
+    name: spec.name ?? "",
+    description: spec.description ?? "",
+    steps: (spec.steps ?? []).map((s, i) => ({
+      name: s.name || `Step ${i + 1}`,
+      kind: s.kind ?? "agentic",
+      goal: s.goal ?? "",
+      script: s.script ?? "",
+      model: s.model ?? "",
+      allowedTools: (s.allowedTools ?? []).join(", "),
+      autoApproveTools: (s.autoApproveTools ?? []).join(", "),
+      inputMapping: jsonToText(s.inputMapping),
+      outputKey: s.outputKey ?? "",
+      onError: s.onError ?? "stop",
+      open: true,
+    })),
+  }
+}
+
+function recipeToForm(r: Recipe): FormState {
+  return {
+    name: r.name,
+    description: r.description,
+    steps: r.steps.map((s, i) => ({
+      name: s.name || `Step ${i + 1}`,
+      kind: s.kind,
+      goal: s.goal,
+      script: s.script,
+      model: s.model,
+      allowedTools: s.allowedTools.join(", "),
+      autoApproveTools: s.autoApproveTools.join(", "),
+      inputMapping: jsonToText(s.inputMapping),
+      outputKey: s.outputKey,
+      onError: s.onError,
+      open: i === 0,
+    })),
+  }
+}
+
+function stepToSpec(s: StepForm): RecipeStepSpec {
+  const spec: RecipeStepSpec = {
+    name: s.name.trim(),
+    kind: s.kind,
+    goal: s.kind === "agentic" ? s.goal : "",
+    script: s.kind === "script" ? s.script : "",
+    model: s.model.trim(),
+    allowedTools: csv(s.allowedTools),
+    autoApproveTools: csv(s.autoApproveTools),
+    outputKey: s.outputKey.trim(),
+    onError: s.onError,
+  }
+  const mapping = s.inputMapping.trim()
+  if (mapping) {
+    try {
+      spec.inputMapping = JSON.parse(mapping)
+    } catch {
+      // Left unset; validation surfaces the error before save.
+    }
+  }
+  return spec
+}
+
+function toSpec(f: FormState): RecipeWriteSpec {
+  return {
+    name: f.name.trim(),
+    description: f.description.trim(),
+    steps: f.steps.map(stepToSpec),
+  }
+}
+
+const selectClass =
+  "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+const optionClass = "bg-background text-foreground"
+
+/**
+ * RecipeForm creates or edits a recipe — an ordered list of steps, each agentic
+ * (a natural-language goal) or script (Code Mode). Each step's output threads
+ * into later steps via output keys, so users combine flexible reasoning with
+ * cheap deterministic steps. Create mode POSTs; edit mode PATCHes.
+ */
+export const RecipeForm: Component<{
+  recipe?: Recipe
+  // Seed create mode from a proposal spec (in-chat create_recipe card).
+  initialSpec?: RecipeWriteSpec
+  onDone: () => void
+  onCreated?: () => void
+}> = (props) => {
+  const isEdit = () => !!props.recipe
+  const [f, set] = createStore<FormState>(
+    props.recipe
+      ? recipeToForm(props.recipe)
+      : props.initialSpec
+        ? specToForm(props.initialSpec)
+        : { name: "", description: "", steps: [blankStep(0)] }
+  )
+  const create = useCreateRecipe()
+  const update = useUpdateRecipe()
+  const pending = () => create.isPending || update.isPending
+
+  const toolsQuery = useRecipeTools()
+  const toolCatalog = createMemo<AutomationTool[]>(
+    () => toolsQuery.data?.tools ?? []
+  )
+
+  const addStep = () =>
+    set("steps", (steps) => [...steps, blankStep(steps.length)])
+
+  const removeStep = (i: number) =>
+    set("steps", (steps) => steps.filter((_, idx) => idx !== i))
+
+  const moveStep = (i: number, dir: -1 | 1) => {
+    const j = i + dir
+    if (j < 0 || j >= f.steps.length) return
+    set(
+      "steps",
+      produce((steps) => {
+        const [s] = steps.splice(i, 1)
+        steps.splice(j, 0, s)
+      })
+    )
+  }
+
+  const validationError = createMemo<string | null>(() => {
+    if (!f.name.trim()) return "Recipe name is required."
+    if (f.steps.length === 0) return "Add at least one step."
+    for (let i = 0; i < f.steps.length; i++) {
+      const s = f.steps[i]
+      const label = s.name.trim() || `Step ${i + 1}`
+      if (s.kind === "agentic" && !s.goal.trim())
+        return `${label}: a goal is required.`
+      if (s.kind === "script" && !s.script.trim())
+        return `${label}: a script is required.`
+      if (s.inputMapping.trim()) {
+        try {
+          JSON.parse(s.inputMapping)
+        } catch {
+          return `${label}: input mapping must be valid JSON.`
+        }
+      }
+    }
+    return null
+  })
+
+  const save = async (e: Event) => {
+    e.preventDefault()
+    if (validationError()) return
+    try {
+      if (props.recipe) {
+        await update.mutateAsync({ id: props.recipe.id, spec: toSpec(f) })
+      } else {
+        await create.mutateAsync(toSpec(f))
+        props.onCreated?.()
+      }
+      props.onDone()
+    } catch {
+      // toast handled in the hook; keep the form open to fix input
+    }
+  }
+
+  // Output keys defined by earlier steps, offered as reference hints downstream.
+  const priorOutputKeys = (index: number): string[] =>
+    f.steps
+      .slice(0, index)
+      .map((s) => s.outputKey.trim())
+      .filter(Boolean)
+
+  return (
+    <form class="flex flex-col gap-6" onSubmit={save}>
+      <button
+        type="button"
+        class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        onClick={props.onDone}
+      >
+        <ArrowLeft size={14} /> Cancel
+      </button>
+
+      <h3 class="text-lg font-semibold">
+        {isEdit() ? "Edit recipe" : "New recipe"}
+      </h3>
+
+      <Section title="Basics">
+        <Field label="Name">
+          <Input
+            value={f.name}
+            onInput={(e) => set("name", e.currentTarget.value)}
+            placeholder="e.g. Morning weather digest"
+          />
+        </Field>
+        <Field label="Description">
+          <Input
+            value={f.description}
+            onInput={(e) => set("description", e.currentTarget.value)}
+            placeholder="What this recipe does, in one line"
+          />
+        </Field>
+      </Section>
+
+      <Section title={`Steps (${f.steps.length})`}>
+        <p class="text-xs text-muted-foreground">
+          Steps run top to bottom. Each step's output can feed later steps —
+          name a step's result with an output key, then reference it downstream.
+          Use script steps for mechanical work (cheap, no model cost) and
+          agentic steps for reasoning.
+        </p>
+        <For each={f.steps}>
+          {(s, i) => (
+            <StepCard
+              step={s}
+              index={i()}
+              total={f.steps.length}
+              catalog={toolCatalog()}
+              toolsLoading={toolsQuery.isLoading}
+              toolsError={toolsQuery.isError}
+              priorKeys={priorOutputKeys(i())}
+              onField={(k, v) => set("steps", i(), k, v as never)}
+              onRemove={() => removeStep(i())}
+              onMove={(dir) => moveStep(i(), dir)}
+              onToggle={() => set("steps", i(), "open", (o) => !o)}
+            />
+          )}
+        </For>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="w-fit"
+          onClick={addStep}
+        >
+          <Plus size={15} /> Add step
+        </Button>
+      </Section>
+
+      <Show when={validationError()}>
+        <p class="text-sm text-destructive">{validationError()}</p>
+      </Show>
+
+      <div class="flex gap-2">
+        <Button type="submit" disabled={pending() || !!validationError()}>
+          {pending() ? "Saving…" : isEdit() ? "Save changes" : "Create recipe"}
+        </Button>
+        <Button type="button" variant="outline" onClick={props.onDone}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  )
+}
+
+const StepCard: Component<{
+  step: StepForm
+  index: number
+  total: number
+  catalog: AutomationTool[]
+  toolsLoading: boolean
+  toolsError: boolean
+  priorKeys: string[]
+  onField: <K extends keyof StepForm>(key: K, value: StepForm[K]) => void
+  onRemove: () => void
+  onMove: (dir: -1 | 1) => void
+  onToggle: () => void
+}> = (props) => {
+  const s = () => props.step
+  return (
+    <div class="rounded-lg border border-border">
+      <div class="flex items-center gap-2 px-3 py-2">
+        <GripVertical size={15} class="shrink-0 text-muted-foreground" />
+        <button
+          type="button"
+          class="flex min-w-0 flex-1 items-center gap-2 text-left"
+          onClick={props.onToggle}
+          aria-expanded={s().open}
+        >
+          <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+            {props.index + 1}
+          </span>
+          <span class="truncate text-sm font-medium">
+            {s().name.trim() || `Step ${props.index + 1}`}
+          </span>
+          <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
+            {s().kind}
+          </span>
+          <ChevronDown
+            size={15}
+            class={`ml-auto shrink-0 text-muted-foreground transition-transform ${s().open ? "rotate-180" : ""}`}
+          />
+        </button>
+        <div class="flex shrink-0 gap-0.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Move up"
+            disabled={props.index === 0}
+            onClick={() => props.onMove(-1)}
+          >
+            ↑
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Move down"
+            disabled={props.index === props.total - 1}
+            onClick={() => props.onMove(1)}
+          >
+            ↓
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Remove step"
+            disabled={props.total === 1}
+            onClick={props.onRemove}
+          >
+            <Trash2 size={14} class="text-destructive" />
+          </Button>
+        </div>
+      </div>
+
+      <Show when={s().open}>
+        <div class="flex flex-col gap-3 border-t border-border p-3">
+          <Grid>
+            <Field label="Name">
+              <Input
+                value={s().name}
+                onInput={(e) => props.onField("name", e.currentTarget.value)}
+              />
+            </Field>
+            <Field label="Type">
+              <select
+                class={selectClass}
+                value={s().kind}
+                onChange={(e) =>
+                  props.onField(
+                    "kind",
+                    e.currentTarget.value as "agentic" | "script"
+                  )
+                }
+              >
+                <option class={optionClass} value="agentic">
+                  Agentic (natural-language goal)
+                </option>
+                <option class={optionClass} value="script">
+                  Script (Code Mode)
+                </option>
+              </select>
+            </Field>
+          </Grid>
+
+          <Show when={s().kind === "agentic"}>
+            <Field
+              label="Goal"
+              hint="Prior steps' outputs are appended to the goal as JSON."
+            >
+              <Textarea
+                rows={3}
+                placeholder="e.g. Summarize the weather data into a friendly 2-sentence note."
+                value={s().goal}
+                onInput={(e) => props.onField("goal", e.currentTarget.value)}
+              />
+            </Field>
+          </Show>
+          <Show when={s().kind === "script"}>
+            <Field
+              label="Script (Code Mode)"
+              hint="Prior outputs are available as context.<outputKey>. Call tools as tools.<name>(args); end with return."
+            >
+              <div class="flex flex-col gap-2">
+                <CodeModeEditor
+                  value={s().script}
+                  onChange={(v) => props.onField("script", v)}
+                  catalog={props.catalog}
+                  placeholder={`const w = context.weather\nreturn "It is " + w.temp + "°"`}
+                />
+                <CodeModeValidator
+                  script={s().script}
+                  catalog={props.catalog}
+                />
+              </div>
+            </Field>
+          </Show>
+
+          <Grid>
+            <Field
+              label="Output key"
+              hint="Name this step's result for later steps."
+            >
+              <Input
+                value={s().outputKey}
+                onInput={(e) =>
+                  props.onField("outputKey", e.currentTarget.value)
+                }
+                placeholder="e.g. weather"
+              />
+            </Field>
+            <Field label="On error">
+              <select
+                class={selectClass}
+                value={s().onError}
+                onChange={(e) =>
+                  props.onField(
+                    "onError",
+                    e.currentTarget.value as "stop" | "continue"
+                  )
+                }
+              >
+                <option class={optionClass} value="stop">
+                  Stop the run
+                </option>
+                <option class={optionClass} value="continue">
+                  Continue to next step
+                </option>
+              </select>
+            </Field>
+          </Grid>
+
+          <Show when={props.priorKeys.length > 0}>
+            <Field
+              label="Input mapping (optional)"
+              hint={`JSON {localName: priorOutputKey}. Available keys: ${props.priorKeys.join(", ")}. Omit to pass all prior outputs.`}
+            >
+              <Input
+                value={s().inputMapping}
+                onInput={(e) =>
+                  props.onField("inputMapping", e.currentTarget.value)
+                }
+                placeholder={`{"weather":"${props.priorKeys[0]}"}`}
+              />
+            </Field>
+          </Show>
+
+          <Field label="Model (optional)" hint="Leave blank for the default.">
+            <Input
+              value={s().model}
+              onInput={(e) => props.onField("model", e.currentTarget.value)}
+              placeholder="e.g. google/gemini-2.5-flash"
+            />
+          </Field>
+
+          <div class="flex flex-col gap-1">
+            <Label>Tools</Label>
+            <ToolAccessMatrix
+              catalog={props.catalog}
+              loading={props.toolsLoading}
+              error={props.toolsError}
+              allowed={s().allowedTools}
+              autoApprove={s().autoApproveTools}
+              onAllowedChange={(v) => props.onField("allowedTools", v)}
+              onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
+            />
+            <span class="text-xs text-muted-foreground">
+              Leave all unchecked to allow every tool. Auto-run pre-authorizes
+              destructive/outbound tools for this step; otherwise they pause the
+              whole recipe for your approval.
+            </span>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+const Section: Component<{ title: string; children: JSX.Element }> = (
+  props
+) => (
+  <section class="flex flex-col gap-2.5">
+    <h4 class="text-[0.7rem] font-semibold uppercase tracking-wider text-muted-foreground">
+      {props.title}
+    </h4>
+    {props.children}
+  </section>
+)
+
+const Grid: Component<{ children: JSX.Element }> = (props) => (
+  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">{props.children}</div>
+)
+
+const Field: Component<{
+  label: string
+  hint?: string
+  children: JSX.Element
+}> = (props) => (
+  <div class="flex flex-col gap-1">
+    <Label>{props.label}</Label>
+    {props.children}
+    <Show when={props.hint}>
+      <span class="text-xs text-muted-foreground">{props.hint}</span>
+    </Show>
+  </div>
+)

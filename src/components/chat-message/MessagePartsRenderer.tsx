@@ -66,6 +66,14 @@ import {
   parseAutomationApprovalProposal,
 } from "./AutomationApprovalCard"
 import {
+  parseRecipeApprovalProposal,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
+import {
+  parseRecipeRunProposal,
+  RecipeRunProposalCard,
+} from "./RecipeRunProposalCard"
+import {
   parseWorkflowApprovalProposal,
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
@@ -983,6 +991,20 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseAutomationApprovalProposal(parsedOutput)
           if (proposal) {
             return <AutomationApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "recipe_proposal") {
+          const proposal = parseRecipeApprovalProposal(parsedOutput)
+          if (proposal) {
+            return <RecipeApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "recipe_run_proposal") {
+          const proposal = parseRecipeRunProposal(parsedOutput)
+          if (proposal) {
+            return <RecipeRunProposalCard proposal={proposal} />
           }
         }
 
