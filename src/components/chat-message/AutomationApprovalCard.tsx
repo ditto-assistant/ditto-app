@@ -31,9 +31,10 @@ export const AutomationWriteSpecSchema = z.object({
   cronExpr: z.string().optional(),
   timezone: z.string().optional(),
   runAt: z.string().nullable().optional(),
-  executionMode: z.enum(["agentic", "script"]),
+  executionMode: z.enum(["agentic", "script", "recipe"]),
   goal: z.string().optional(),
   script: z.string().optional(),
+  recipeId: z.string().optional(),
   model: z.string().optional(),
   // Nil Go slices serialize as null (e.g. an automation allowed to use all
   // tools), so accept null and normalize to [] rather than failing to parse.

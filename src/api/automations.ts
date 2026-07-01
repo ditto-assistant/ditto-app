@@ -17,10 +17,11 @@ export const AutomationSchema = z.object({
   nextRunAt: z.string().nullable().optional(),
   lastRunAt: z.string().nullable().optional(),
   lastRunStatus: z.string().default(""),
-  executionMode: z.enum(["agentic", "script"]),
+  executionMode: z.enum(["agentic", "script", "recipe"]),
   goal: z.string().default(""),
   script: z.string().default(""),
   model: z.string().default(""),
+  recipeId: z.string().default(""),
   allowedTools: z
     .array(z.string())
     .nullable()
@@ -204,10 +205,11 @@ export interface AutomationWriteSpec {
   cronExpr?: string
   timezone?: string
   runAt?: string | null
-  executionMode: "agentic" | "script"
+  executionMode: "agentic" | "script" | "recipe"
   goal?: string
   script?: string
   model?: string
+  recipeId?: string
   allowedTools?: string[]
   autoApproveTools?: string[]
   maxCostMillicents?: number

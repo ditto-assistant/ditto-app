@@ -17,6 +17,7 @@ import {
   useCreateAutomation,
   useUpdateAutomation,
 } from "@/hooks/useAutomations"
+import { useRecipesList } from "@/hooks/useRecipes"
 import {
   ModelPicker,
   priceLabel,
@@ -55,9 +56,10 @@ interface FormState {
   cronExpr: string
   timezone: string
   runAt: string
-  executionMode: "agentic" | "script"
+  executionMode: "agentic" | "script" | "recipe"
   goal: string
   script: string
+  recipeId: string
   model: string
   allowedTools: string
   autoApproveTools: string
@@ -94,6 +96,7 @@ function blankState(): FormState {
     executionMode: "agentic",
     goal: "",
     script: "",
+    recipeId: "",
     model: "",
     allowedTools: "",
     autoApproveTools: "",
@@ -125,6 +128,7 @@ function specToState(spec: AutomationWriteSpec): FormState {
     executionMode: spec.executionMode ?? "agentic",
     goal: spec.goal ?? "",
     script: spec.script ?? "",
+    recipeId: spec.recipeId ?? "",
     model: spec.model ?? "",
     allowedTools: (spec.allowedTools ?? []).join(", "),
     autoApproveTools: (spec.autoApproveTools ?? []).join(", "),
@@ -153,6 +157,7 @@ function initialState(a?: Automation): FormState {
     executionMode: a.executionMode,
     goal: a.goal,
     script: a.script,
+    recipeId: a.recipeId,
     model: a.model,
     allowedTools: a.allowedTools.join(", "),
     autoApproveTools: a.autoApproveTools.join(", "),
@@ -206,6 +211,7 @@ function toSpec(f: FormState): AutomationWriteSpec {
     executionMode: f.executionMode,
     goal: f.executionMode === "agentic" ? f.goal : "",
     script: f.executionMode === "script" ? f.script : "",
+    recipeId: f.executionMode === "recipe" ? f.recipeId : "",
     model: f.model.trim(),
     allowedTools: csv(f.allowedTools),
     autoApproveTools: csv(f.autoApproveTools),
@@ -279,6 +285,8 @@ export const AutomationForm: Component<{
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  // Saved recipes, for scheduling one (execution_mode='recipe').
+  const recipesList = useRecipesList()
 
   // Natural-language → Code Mode synthesis. Describe the task once; the backend
   // compiles a validated deterministic script (no per-run model cost).
@@ -370,6 +378,8 @@ export const AutomationForm: Component<{
       return "A goal is required for agentic automations."
     if (f.executionMode === "script" && !f.script.trim())
       return "A script is required for script automations."
+    if (f.executionMode === "recipe" && !f.recipeId)
+      return "Choose a recipe to schedule."
     return null
   })
 
@@ -522,7 +532,7 @@ export const AutomationForm: Component<{
             onChange={(e) =>
               set(
                 "executionMode",
-                e.currentTarget.value as "agentic" | "script"
+                e.currentTarget.value as "agentic" | "script" | "recipe"
               )
             }
           >
@@ -532,19 +542,62 @@ export const AutomationForm: Component<{
             <option class={optionClass} value="script">
               Script (Code Mode)
             </option>
+            <option class={optionClass} value="recipe">
+              Recipe (saved multi-step flow)
+            </option>
           </select>
         </Field>
 
         {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
         <p class="text-xs text-muted-foreground">
-          <Show
-            when={f.executionMode === "agentic"}
-            fallback="Runs a fixed JavaScript snippet that calls tools — same result every time, no model cost."
-          >
+          <Show when={f.executionMode === "agentic"}>
             Describe the outcome; Ditto plans each run using the model. Switch
             to Script for fixed, repeatable steps with no model cost.
           </Show>
+          <Show when={f.executionMode === "script"}>
+            Runs a fixed JavaScript snippet that calls tools — same result every
+            time, no model cost.
+          </Show>
+          <Show when={f.executionMode === "recipe"}>
+            Runs one of your saved recipes on this schedule — an ordered
+            multi-step flow. The automation is just the trigger; the recipe owns
+            the steps.
+          </Show>
         </p>
+
+        <Show when={f.executionMode === "recipe"}>
+          <Field
+            label="Recipe"
+            hint="Manage recipes in Settings → Recipes. Only enabled recipes run."
+          >
+            <Show
+              when={(recipesList.data?.recipes ?? []).length > 0}
+              fallback={
+                <p class="text-sm text-muted-foreground">
+                  No recipes yet — create one in Settings → Recipes first.
+                </p>
+              }
+            >
+              <select
+                class={selectClass}
+                value={f.recipeId}
+                onChange={(e) => set("recipeId", e.currentTarget.value)}
+              >
+                <option class={optionClass} value="">
+                  Choose a recipe…
+                </option>
+                <For each={recipesList.data?.recipes ?? []}>
+                  {(r) => (
+                    <option class={optionClass} value={r.id}>
+                      {r.name} ({r.steps.length} step
+                      {r.steps.length === 1 ? "" : "s"})
+                    </option>
+                  )}
+                </For>
+              </select>
+            </Show>
+          </Field>
+        </Show>
 
         <Show when={f.executionMode === "agentic"}>
           <Field
@@ -629,126 +682,130 @@ export const AutomationForm: Component<{
             </div>
           </Field>
         </Show>
-        <Field label="Model" hint="Leave as default to use the model shown.">
-          {/* The picker mounting can shift the page's scroll; preserveScrollAcross
+        <Show when={f.executionMode !== "recipe"}>
+          <Field label="Model" hint="Leave as default to use the model shown.">
+            {/* The picker mounting can shift the page's scroll; preserveScrollAcross
               pins the scroll container so toggling never jumps to the top. */}
-          <div ref={(el) => (modelFieldRef = el)} class="flex flex-col gap-2">
-            <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
-              <div class="min-w-0">
-                <div class="truncate font-mono text-sm text-foreground">
-                  {f.model || defaultLabel()}
-                </div>
-                <Show
-                  when={effectiveModel()}
-                  fallback={
-                    <Show when={!f.model && defaultModelId()}>
+            <div ref={(el) => (modelFieldRef = el)} class="flex flex-col gap-2">
+              <div class="flex items-center justify-between gap-2 rounded-md border bg-background/60 px-3 py-2">
+                <div class="min-w-0">
+                  <div class="truncate font-mono text-sm text-foreground">
+                    {f.model || defaultLabel()}
+                  </div>
+                  <Show
+                    when={effectiveModel()}
+                    fallback={
+                      <Show when={!f.model && defaultModelId()}>
+                        <div class="text-xs text-muted-foreground">
+                          default model
+                        </div>
+                      </Show>
+                    }
+                  >
+                    {(m) => (
                       <div class="text-xs text-muted-foreground">
-                        default model
+                        {priceLabel(m())}
                       </div>
-                    </Show>
+                    )}
+                  </Show>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    preserveScrollAcross(modelFieldRef, () =>
+                      setShowModelPicker((v) => !v)
+                    )
                   }
                 >
-                  {(m) => (
-                    <div class="text-xs text-muted-foreground">
-                      {priceLabel(m())}
-                    </div>
-                  )}
-                </Show>
+                  {showModelPicker() ? "Done" : "Change"}
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={() =>
-                  preserveScrollAcross(modelFieldRef, () =>
-                    setShowModelPicker((v) => !v)
-                  )
-                }
-              >
-                {showModelPicker() ? "Done" : "Change"}
-              </Button>
+              <Show when={showModelPicker()}>
+                <ModelPicker
+                  value={f.model}
+                  onSelect={(m) => {
+                    set("model", m)
+                    setShowModelPicker(false)
+                  }}
+                  toolsOnly
+                  hideSelectedSummary
+                  defaultLabel={defaultLabel()}
+                />
+              </Show>
             </div>
-            <Show when={showModelPicker()}>
-              <ModelPicker
-                value={f.model}
-                onSelect={(m) => {
-                  set("model", m)
-                  setShowModelPicker(false)
-                }}
-                toolsOnly
-                hideSelectedSummary
-                defaultLabel={defaultLabel()}
-              />
-            </Show>
-          </div>
-        </Field>
+          </Field>
+        </Show>
       </Section>
 
-      <Section title="Tools">
-        <p class="text-xs text-muted-foreground">
-          Same tools you have in chat — memory, web, Google Workspace, MCP, and
-          agent tasks.
-        </p>
-        <div class="flex flex-wrap gap-2">
-          <label class="flex cursor-pointer items-center gap-1.5 text-sm">
-            <input
-              type="radio"
-              class="accent-primary"
-              checked={allowMode() === "all"}
-              onChange={() => chooseAllowMode("all")}
-            />
-            All tools <span class="text-muted-foreground">(default)</span>
-          </label>
-          <label class="flex cursor-pointer items-center gap-1.5 text-sm">
-            <input
-              type="radio"
-              class="accent-primary"
-              checked={allowMode() === "specific"}
-              onChange={() => chooseAllowMode("specific")}
-            />
-            Only specific tools
-          </label>
-        </div>
+      <Show when={f.executionMode !== "recipe"}>
+        <Section title="Tools">
+          <p class="text-xs text-muted-foreground">
+            Same tools you have in chat — memory, web, Google Workspace, MCP,
+            and agent tasks.
+          </p>
+          <div class="flex flex-wrap gap-2">
+            <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+              <input
+                type="radio"
+                class="accent-primary"
+                checked={allowMode() === "all"}
+                onChange={() => chooseAllowMode("all")}
+              />
+              All tools <span class="text-muted-foreground">(default)</span>
+            </label>
+            <label class="flex cursor-pointer items-center gap-1.5 text-sm">
+              <input
+                type="radio"
+                class="accent-primary"
+                checked={allowMode() === "specific"}
+                onChange={() => chooseAllowMode("specific")}
+              />
+              Only specific tools
+            </label>
+          </div>
 
-        <Show when={allowMode() === "specific"}>
-          <ToolAccessMatrix
-            catalog={toolCatalog()}
-            loading={toolsQuery.isLoading}
-            error={toolsQuery.isError}
-            allowed={f.allowedTools}
-            autoApprove={f.autoApproveTools}
-            onAllowedChange={(v) => set("allowedTools", v)}
-            onAutoApproveChange={(v) => set("autoApproveTools", v)}
-          />
-        </Show>
-
-        {/* When all tools are allowed, pre-authorizing unattended (gated) tools
-            is an advanced, opt-in concern — keep it collapsed by default. */}
-        <Show when={allowMode() === "all"}>
-          <Collapsible
-            title={`Run some tools without asking${
-              f.autoApproveTools ? ` (${csv(f.autoApproveTools).length})` : ""
-            }`}
-            open={showAutoRun()}
-            onToggle={() => setShowAutoRun((v) => !v)}
-          >
-            <p class="text-xs text-muted-foreground">
-              By default, destructive/outbound tools (delete, send, deploy)
-              pause for your approval. Pick any to let them run automatically.
-            </p>
+          <Show when={allowMode() === "specific"}>
             <ToolAccessMatrix
               catalog={toolCatalog()}
               loading={toolsQuery.isLoading}
               error={toolsQuery.isError}
               allowed={f.allowedTools}
               autoApprove={f.autoApproveTools}
-              showAllow={false}
               onAllowedChange={(v) => set("allowedTools", v)}
               onAutoApproveChange={(v) => set("autoApproveTools", v)}
             />
-          </Collapsible>
-        </Show>
-      </Section>
+          </Show>
+
+          {/* When all tools are allowed, pre-authorizing unattended (gated) tools
+            is an advanced, opt-in concern — keep it collapsed by default. */}
+          <Show when={allowMode() === "all"}>
+            <Collapsible
+              title={`Run some tools without asking${
+                f.autoApproveTools ? ` (${csv(f.autoApproveTools).length})` : ""
+              }`}
+              open={showAutoRun()}
+              onToggle={() => setShowAutoRun((v) => !v)}
+            >
+              <p class="text-xs text-muted-foreground">
+                By default, destructive/outbound tools (delete, send, deploy)
+                pause for your approval. Pick any to let them run automatically.
+              </p>
+              <ToolAccessMatrix
+                catalog={toolCatalog()}
+                loading={toolsQuery.isLoading}
+                error={toolsQuery.isError}
+                allowed={f.allowedTools}
+                autoApprove={f.autoApproveTools}
+                showAllow={false}
+                onAllowedChange={(v) => set("allowedTools", v)}
+                onAutoApproveChange={(v) => set("autoApproveTools", v)}
+              />
+            </Collapsible>
+          </Show>
+        </Section>
+      </Show>
 
       <Collapsible
         title="Advanced — limits, budget & lifecycle"
