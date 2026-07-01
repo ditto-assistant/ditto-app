@@ -50,6 +50,95 @@ function weeklyDays(days: number[]): string {
   return joinDays(sorted.map((d) => DOW_LABELS[d] ?? String(d)))
 }
 
+const MONTH_NAMES = [
+  "jan",
+  "feb",
+  "mar",
+  "apr",
+  "may",
+  "jun",
+  "jul",
+  "aug",
+  "sep",
+  "oct",
+  "nov",
+  "dec",
+]
+const DOW_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"]
+const CRON_DESCRIPTORS = [
+  "@hourly",
+  "@daily",
+  "@midnight",
+  "@weekly",
+  "@monthly",
+  "@yearly",
+  "@annually",
+]
+
+// tokenValid checks a single value (a number in range, or an accepted name).
+function tokenValid(
+  v: string,
+  min: number,
+  max: number,
+  names?: string[]
+): boolean {
+  if (/^\d+$/.test(v)) {
+    const n = Number(v)
+    return n >= min && n <= max
+  }
+  return !!names && names.includes(v.toLowerCase())
+}
+
+// fieldValid checks one cron field, supporting lists (a,b), ranges (a-b),
+// steps (*/n, a-b/n), wildcards (*), and (for month/weekday) names.
+function fieldValid(
+  field: string,
+  min: number,
+  max: number,
+  names?: string[]
+): boolean {
+  if (!field) return false
+  return field.split(",").every((part) => {
+    if (!part) return false
+    const [range, step, ...rest] = part.split("/")
+    if (rest.length) return false // at most one '/'
+    if (step !== undefined && !/^\d+$/.test(step)) return false
+    if (range === "*") return true
+    const bounds = range.split("-")
+    if (bounds.length > 2) return false
+    return bounds.every((b) => tokenValid(b, min, max, names))
+  })
+}
+
+/**
+ * cronError validates a cron expression and returns a short, human-readable
+ * error string, or null when the expression is valid. Accepts standard 5-field
+ * cron plus the common @descriptors — the same forms the backend's cron parser
+ * (robfig/cron ParseStandard) and CronBuilder accept.
+ */
+export function cronError(expr: string): string | null {
+  const c = (expr || "").trim()
+  if (!c) return "A schedule is required."
+  if (c.startsWith("@")) {
+    return CRON_DESCRIPTORS.includes(c)
+      ? null
+      : `Unknown shortcut "${c}". Try @daily, @hourly, or @weekly.`
+  }
+  const f = c.split(/\s+/)
+  if (f.length !== 5)
+    return "A cron expression needs 5 fields (minute hour day month weekday), e.g. 0 9 * * *."
+  const [m, h, dom, mon, dow] = f
+  if (!fieldValid(m, 0, 59)) return "Invalid minute field (expected 0–59)."
+  if (!fieldValid(h, 0, 23)) return "Invalid hour field (expected 0–23)."
+  if (!fieldValid(dom, 1, 31))
+    return "Invalid day-of-month field (expected 1–31)."
+  if (!fieldValid(mon, 1, 12, MONTH_NAMES))
+    return "Invalid month field (expected 1–12 or JAN–DEC)."
+  if (!fieldValid(dow, 0, 7, DOW_NAMES))
+    return "Invalid weekday field (expected 0–7 or SUN–SAT)."
+  return null
+}
+
 /**
  * formatCron renders a cron expression as human text, optionally suffixed with
  * the timezone in parentheses for time-of-day schedules (where tz matters).

@@ -161,6 +161,10 @@ export const AutomationToolSchema = z.object({
   description: z.string().optional(),
   parameters: JSONSchemaSchema.optional(),
   returns: z.string().optional(),
+  // True for destructive/outbound/config tools (tooltier Gated) that park for
+  // approval when run unattended. Read/additive tools run without asking, so
+  // the UI only offers "auto-run" pre-authorization for the ones that need it.
+  requiresApproval: z.boolean().optional(),
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
 

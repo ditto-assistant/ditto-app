@@ -20,13 +20,12 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import { useModelsSync } from "@/hooks/useModelsSync"
-import { requestCodeModeDocs } from "@/hooks/useHomeScreen"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import { CodeModeEditor } from "./CodeModeEditor"
 import { CodeModeValidator } from "./CodeModeValidator"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
 import { CronBuilder } from "./CronBuilder"
-import { formatCron } from "./cronFormat"
+import { cronError, formatCron } from "./cronFormat"
 
 // millicents <-> dollars (100_000 millicents = $1).
 const mcToDollars = (mc: number) => (mc ? mc / 100_000 : 0)
@@ -328,8 +327,10 @@ export const AutomationForm: Component<{
   // user gets immediate feedback instead of a deferred 400.
   const validationError = createMemo<string | null>(() => {
     if (!f.name.trim()) return "Name is required."
-    if (f.triggerType === "cron" && !f.cronExpr.trim())
-      return "A cron expression is required."
+    if (f.triggerType === "cron") {
+      const ce = cronError(f.cronExpr)
+      if (ce) return ce
+    }
     if (f.triggerType === "once" && !f.runAt) return "A run time is required."
     if (f.executionMode === "agentic" && !f.goal.trim())
       return "A goal is required for agentic automations."
@@ -530,13 +531,14 @@ export const AutomationForm: Component<{
             hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.<name>(args), e.g. tools.search_web({ queries: [...] })."
           >
             <div class="flex flex-col gap-2">
-              <button
-                type="button"
-                class="self-start text-xs font-medium text-primary underline-offset-2 hover:underline"
-                onClick={() => requestCodeModeDocs()}
+              <a
+                href="/automations/code-mode"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="cursor-pointer self-start text-xs font-medium text-primary underline-offset-2 hover:underline"
               >
                 Open Code Mode docs &amp; tool reference ↗
-              </button>
+              </a>
               <CodeModeEditor
                 value={f.script}
                 onChange={(v) => set("script", v)}

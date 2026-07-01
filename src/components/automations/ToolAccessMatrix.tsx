@@ -40,6 +40,11 @@ export const ToolAccessMatrix: Component<{
   const showAllow = () => props.showAllow !== false
   const [query, setQuery] = createSignal("")
 
+  // Auto-run only matters for tools that would otherwise park for approval
+  // (destructive/outbound/config). Read + additive tools already run unattended,
+  // so we don't offer a meaningless toggle for them. Unknown = assume it needs it.
+  const needsApproval = (t: AutomationTool) => t.requiresApproval !== false
+
   const allowedSet = createMemo(() => new Set(parseCsv(props.allowed)))
   const autoSet = createMemo(() => new Set(parseCsv(props.autoApprove)))
   // Restricted = the user has explicitly limited the allowed set; otherwise all
@@ -58,7 +63,14 @@ export const ToolAccessMatrix: Component<{
       prev.every((t, i) => t.name === names[i])
     )
       return prev
-    return names.map((n) => ({ name: n, label: n, group: "other" }))
+    // Unknown (uncatalogued) tools: assume they need approval so their auto-run
+    // toggle stays available rather than silently hidden.
+    return names.map((n) => ({
+      name: n,
+      label: n,
+      group: "other",
+      requiresApproval: true,
+    }))
   }, [] as AutomationTool[])
 
   const allTools = createMemo<AutomationTool[]>(() => [
@@ -71,6 +83,9 @@ export const ToolAccessMatrix: Component<{
     const q = query().trim().toLowerCase()
     const byGroup = new Map<string, AutomationTool[]>()
     for (const t of allTools()) {
+      // Auto-run-only mode (all tools already allowed): list just the tools that
+      // can actually be pre-authorized; the rest run without asking anyway.
+      if (!showAllow() && !needsApproval(t)) continue
       if (
         q &&
         !t.label.toLowerCase().includes(q) &&
@@ -117,6 +132,11 @@ export const ToolAccessMatrix: Component<{
     else s.add(name)
     emit(s, props.onAutoApproveChange)
   }
+  // Clicking anywhere in a tool cell toggles its primary control — "Allow" when
+  // the allow column is shown, otherwise the "Auto-run" toggle.
+  const togglePrimary = (name: string) =>
+    showAllow() ? toggleAllowed(name) : toggleAuto(name)
+  const stop = (e: Event) => e.stopPropagation()
 
   return (
     <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
@@ -130,9 +150,9 @@ export const ToolAccessMatrix: Component<{
             <span class="text-amber-500">{autoSet().size} auto-run</span>
           </Show>
           <span>
-            Tick <span class="font-medium">Allow</span> to include a tool;{" "}
-            <span class="font-medium">Auto-run</span> lets a gated tool run
-            without asking.
+            Click a tool to include it;{" "}
+            <span class="font-medium">Auto-run</span> lets an approval-gated
+            tool run without asking.
           </span>
         </div>
       </Show>
@@ -162,31 +182,33 @@ export const ToolAccessMatrix: Component<{
                     const effAllowed = () =>
                       !restricted() || allowedSet().has(t.name)
                     return (
-                      <div class="flex items-center justify-between gap-2 rounded px-1 py-1 hover:bg-muted/40">
-                        <span
-                          class="min-w-0 flex-1 truncate text-sm"
-                          title={`${t.label} — ${t.name}`}
-                        >
-                          {t.label}
-                        </span>
-                        <div class="flex shrink-0 items-center gap-2.5 text-[11px]">
+                      <div
+                        class="flex cursor-pointer items-center justify-between gap-2 rounded px-1 py-1 hover:bg-muted/40"
+                        onClick={() => togglePrimary(t.name)}
+                      >
+                        <div class="flex min-w-0 flex-1 items-center gap-2">
                           <Show when={showAllow()}>
-                            <label
-                              class="flex cursor-pointer items-center gap-1"
+                            <input
+                              type="checkbox"
+                              class="h-3.5 w-3.5 shrink-0 rounded border-input accent-primary"
+                              checked={allowedSet().has(t.name)}
+                              onClick={stop}
+                              onChange={() => toggleAllowed(t.name)}
                               title="Allow this tool"
-                            >
-                              <input
-                                type="checkbox"
-                                class="h-3.5 w-3.5 rounded border-input accent-primary"
-                                checked={allowedSet().has(t.name)}
-                                onChange={() => toggleAllowed(t.name)}
-                              />
-                              Allow
-                            </label>
+                            />
                           </Show>
+                          <span
+                            class="min-w-0 flex-1 truncate text-sm"
+                            title={`${t.label} — ${t.name}`}
+                          >
+                            {t.label}
+                          </span>
+                        </div>
+                        <Show when={needsApproval(t)}>
                           <label
-                            class="flex cursor-pointer items-center gap-1"
+                            class="flex shrink-0 cursor-pointer items-center gap-1 text-[11px]"
                             classList={{ "opacity-40": !effAllowed() }}
+                            onClick={stop}
                             title={
                               effAllowed()
                                 ? "Run this tool automatically without asking"
@@ -201,7 +223,7 @@ export const ToolAccessMatrix: Component<{
                             />
                             Auto-run
                           </label>
-                        </div>
+                        </Show>
                       </div>
                     )
                   }}
