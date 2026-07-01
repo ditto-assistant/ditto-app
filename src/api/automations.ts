@@ -169,7 +169,7 @@ export type AutomationTool = z.infer<typeof AutomationToolSchema>
 // instead of the user discovering them via a 400. Single source of truth is the
 // backend (automations.SystemLimits); these defaults only apply pre-fetch.
 export const AutomationLimitsSchema = z.object({
-  minCronIntervalSeconds: z.number().default(60),
+  minCronIntervalSeconds: z.number().default(600),
   maxAutomationsPerUser: z.number().default(100),
   maxTimeoutSeconds: z.number().default(1800),
   maxToolCalls: z.number().default(200),
