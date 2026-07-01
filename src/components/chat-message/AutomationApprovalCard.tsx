@@ -1,7 +1,16 @@
-import { AlertTriangle, CalendarClock, Check, Loader2, X } from "lucide-solid"
+import {
+  AlertTriangle,
+  CalendarClock,
+  Check,
+  Loader2,
+  Pencil,
+  X,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
+import type { AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
+import { AutomationForm } from "@/components/automations/AutomationForm"
 import { formatCron } from "@/components/automations/cronFormat"
 import { useCreateAutomation } from "@/hooks/useAutomations"
 
@@ -63,6 +72,7 @@ export const AutomationApprovalCard: Component<{
   const [state, setState] = createSignal<
     "pending" | "applying" | "applied" | "cancelled" | "error"
   >("pending")
+  const [editing, setEditing] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const spec = () => props.proposal.spec
@@ -112,89 +122,113 @@ export const AutomationApprovalCard: Component<{
     }
   }
 
+  // Editing swaps the summary for the full AutomationForm seeded with the
+  // proposal spec, so the user can adjust any setting before creating. A
+  // successful create marks the card applied; Cancel returns to the summary.
   return (
-    <div class="my-2 rounded-lg border border-border bg-card p-4">
-      <div class="flex items-start gap-3">
-        <CalendarClock size={18} class="mt-0.5 text-muted-foreground" />
-        <div class="min-w-0 flex-1">
-          <h3 class="font-medium">{spec().name}</h3>
-          <Show when={spec().description}>
-            <p class="text-sm text-muted-foreground">{spec().description}</p>
-          </Show>
-          <p class="mt-1 text-xs text-muted-foreground">{scheduleText()}</p>
-
-          <div class="mt-2 text-sm">
-            <span class="text-muted-foreground">Mode: </span>
-            {spec().executionMode}
-          </div>
-          <Show when={spec().executionMode === "agentic" && spec().goal}>
-            <p class="mt-1 whitespace-pre-wrap text-sm">{spec().goal}</p>
-          </Show>
-
-          <Show when={(spec().allowedTools ?? []).length > 0}>
-            <p class="mt-2 text-xs text-muted-foreground">
-              Tools: {(spec().allowedTools ?? []).join(", ")}
-            </p>
-          </Show>
-
-          <Show when={controlLines().length > 0}>
-            <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-              <For each={controlLines()}>{(line) => <li>{line}</li>}</For>
-            </ul>
-          </Show>
-
-          {/* Implications warning: destructive/outbound tools pre-authorized
-              to run automatically without per-run approval. */}
-          <Show when={implications().length > 0}>
-            <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
-              <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
-                <AlertTriangle size={14} />
-                Runs destructive actions automatically
-              </div>
-              <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
-                <For each={implications()}>{(line) => <li>{line}</li>}</For>
-              </ul>
-            </div>
-          </Show>
-
-          <Show when={state() === "error"}>
-            <p class="mt-2 text-xs text-destructive">{errorMsg()}</p>
-          </Show>
-
-          <div class="mt-3 flex gap-2">
-            <Show
-              when={state() !== "applied" && state() !== "cancelled"}
-              fallback={
-                <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                  <Check size={14} />
-                  {state() === "applied" ? "Automation created" : "Dismissed"}
-                </span>
-              }
-            >
-              <Button
-                size="sm"
-                onClick={onApply}
-                disabled={state() === "applying"}
-              >
-                <Show
-                  when={state() === "applying"}
-                  fallback={<>Create automation</>}
-                >
-                  <Loader2 size={14} class="animate-spin" /> Creating…
-                </Show>
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setState("cancelled")}
-                disabled={state() === "applying"}
-              >
-                <X size={14} /> Dismiss
-              </Button>
+    <Show
+      when={!editing()}
+      fallback={
+        <div class="my-2 rounded-lg border border-border bg-card p-4">
+          <AutomationForm
+            initialSpec={spec() as AutomationWriteSpec}
+            onCreated={() => setState("applied")}
+            onDone={() => setEditing(false)}
+          />
+        </div>
+      }
+    >
+      <div class="my-2 rounded-lg border border-border bg-card p-4">
+        <div class="flex items-start gap-3">
+          <CalendarClock size={18} class="mt-0.5 text-muted-foreground" />
+          <div class="min-w-0 flex-1">
+            <h3 class="font-medium">{spec().name}</h3>
+            <Show when={spec().description}>
+              <p class="text-sm text-muted-foreground">{spec().description}</p>
             </Show>
+            <p class="mt-1 text-xs text-muted-foreground">{scheduleText()}</p>
+
+            <div class="mt-2 text-sm">
+              <span class="text-muted-foreground">Mode: </span>
+              {spec().executionMode}
+            </div>
+            <Show when={spec().executionMode === "agentic" && spec().goal}>
+              <p class="mt-1 whitespace-pre-wrap text-sm">{spec().goal}</p>
+            </Show>
+
+            <Show when={(spec().allowedTools ?? []).length > 0}>
+              <p class="mt-2 text-xs text-muted-foreground">
+                Tools: {(spec().allowedTools ?? []).join(", ")}
+              </p>
+            </Show>
+
+            <Show when={controlLines().length > 0}>
+              <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                <For each={controlLines()}>{(line) => <li>{line}</li>}</For>
+              </ul>
+            </Show>
+
+            {/* Implications warning: destructive/outbound tools pre-authorized
+              to run automatically without per-run approval. */}
+            <Show when={implications().length > 0}>
+              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
+                  <AlertTriangle size={14} />
+                  Runs destructive actions automatically
+                </div>
+                <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+                  <For each={implications()}>{(line) => <li>{line}</li>}</For>
+                </ul>
+              </div>
+            </Show>
+
+            <Show when={state() === "error"}>
+              <p class="mt-2 text-xs text-destructive">{errorMsg()}</p>
+            </Show>
+
+            <div class="mt-3 flex gap-2">
+              <Show
+                when={state() !== "applied" && state() !== "cancelled"}
+                fallback={
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    {state() === "applied" ? "Automation created" : "Dismissed"}
+                  </span>
+                }
+              >
+                <Button
+                  size="sm"
+                  onClick={onApply}
+                  disabled={state() === "applying"}
+                >
+                  <Show
+                    when={state() === "applying"}
+                    fallback={<>Create automation</>}
+                  >
+                    <Loader2 size={14} class="animate-spin" /> Creating…
+                  </Show>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditing(true)}
+                  disabled={state() === "applying"}
+                >
+                  <Pencil size={14} /> Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setState("cancelled")}
+                  disabled={state() === "applying"}
+                >
+                  <X size={14} /> Dismiss
+                </Button>
+              </Show>
+            </div>
           </div>
         </div>
       </div>
-    </div>
+    </Show>
   )
 }

@@ -109,6 +109,37 @@ function blankState(): FormState {
   }
 }
 
+// specToState seeds create mode from a proposal's WriteSpec (the in-chat
+// create_automation card), so the user can edit any field before creating.
+function specToState(spec: AutomationWriteSpec): FormState {
+  const b = blankState()
+  return {
+    ...b,
+    name: spec.name ?? "",
+    description: spec.description ?? "",
+    triggerType: spec.triggerType ?? "cron",
+    cronExpr: spec.cronExpr || b.cronExpr,
+    timezone: spec.timezone || b.timezone,
+    runAt: toLocalInput(spec.runAt),
+    executionMode: spec.executionMode ?? "agentic",
+    goal: spec.goal ?? "",
+    script: spec.script ?? "",
+    model: spec.model ?? "",
+    allowedTools: (spec.allowedTools ?? []).join(", "),
+    autoApproveTools: (spec.autoApproveTools ?? []).join(", "),
+    timeoutSeconds: spec.timeoutSeconds || b.timeoutSeconds,
+    maxToolCalls: spec.maxToolCalls || b.maxToolCalls,
+    maxTurns: spec.maxTurns || b.maxTurns,
+    maxCostDollars: mcToDollars(spec.maxCostMillicents ?? 0),
+    budgetDollars: mcToDollars(spec.budgetMillicents ?? 0),
+    maxRuns: spec.maxRuns ?? 0,
+    disableOnFailureCount: spec.disableOnFailureCount ?? 0,
+    startAt: toLocalInput(spec.startAt),
+    expiresAt: toLocalInput(spec.expiresAt),
+    concurrencyPolicy: spec.concurrencyPolicy ?? "skip",
+  }
+}
+
 function initialState(a?: Automation): FormState {
   if (!a) return blankState()
   return {
@@ -228,10 +259,21 @@ const TIMEZONES = timezoneOptions()
  */
 export const AutomationForm: Component<{
   automation?: Automation
+  // Seed create mode from a proposal spec (in-chat create_automation card).
+  initialSpec?: AutomationWriteSpec
   onDone: () => void
+  // Called after a successful create (distinct from onDone, which also fires on
+  // cancel) so an embedding card can mark itself applied.
+  onCreated?: () => void
 }> = (props) => {
   const isEdit = () => !!props.automation
-  const [f, set] = createStore<FormState>(initialState(props.automation))
+  const [f, set] = createStore<FormState>(
+    props.automation
+      ? initialState(props.automation)
+      : props.initialSpec
+        ? specToState(props.initialSpec)
+        : blankState()
+  )
   const create = useCreateAutomation()
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
@@ -310,6 +352,7 @@ export const AutomationForm: Component<{
         await update.mutateAsync({ id: props.automation.id, spec: toSpec(f) })
       } else {
         await create.mutateAsync(toSpec(f))
+        props.onCreated?.()
       }
       props.onDone()
     } catch {
@@ -331,7 +374,7 @@ export const AutomationForm: Component<{
         {isEdit() ? "Edit automation" : "New automation"}
       </h3>
 
-      <Show when={!isEdit()}>
+      <Show when={!isEdit() && !props.initialSpec}>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">
             Start from a template:
