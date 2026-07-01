@@ -3,10 +3,11 @@ import {
   ChevronRight,
   Pause,
   Play,
-  Play as Run,
   Plus,
+  Play as Run,
   Trash2,
 } from "lucide-solid"
+import { useSearchParams } from "@solidjs/router"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
@@ -42,14 +43,18 @@ const AutomationsSurface: Component = () => {
   const cap = createMemo(() => tools.data?.limits?.maxAutomationsPerUser ?? 0)
   const count = createMemo(() => query.data?.automations.length ?? 0)
 
-  const [selectedId, setSelectedId] = createSignal<string | null>(null)
-  const [selectedRunId, setSelectedRunId] = createSignal<string | null>(null)
+  // Selection lives in the URL (?a=<automationId>&run=<runId>) so a refresh or a
+  // shared link reopens the same automation/run. Only the transient "creating"
+  // state stays local. Uses replace so selection doesn't pollute history.
+  const [params, setParams] = useSearchParams()
+  const selectedId = () => (typeof params.a === "string" ? params.a : null)
+  const selectedRunId = () =>
+    typeof params.run === "string" ? params.run : null
+  const setSelectedId = (id: string | null) =>
+    setParams({ a: id ?? undefined, run: undefined }, { replace: true })
+  const setSelectedRunId = (id: string | null) =>
+    setParams({ run: id ?? undefined }, { replace: true })
   const [creating, setCreating] = createSignal(false)
-
-  // The list (master) view is showing when no sub-view is active.
-  const inList = createMemo(
-    () => !creating() && !selectedId() && !selectedRunId()
-  )
 
   // Resolve the selected automation from the live list, but hold the last known
   // value across refetch blips so the open detail/edit view never unmounts (and
@@ -96,19 +101,6 @@ const AutomationsSurface: Component = () => {
       aria-label="Automations"
       data-main-surface="automations"
     >
-      <div class="main-surface-header flex items-center justify-between gap-2">
-        <div class="main-surface-title flex items-center gap-2.5 min-w-0">
-          <CalendarClock class="h-4 w-4 shrink-0 text-primary" />
-          <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
-            Automations
-          </h1>
-        </div>
-        <Show when={inList()}>
-          <Button size="sm" onClick={() => setCreating(true)}>
-            <Plus size={15} /> New
-          </Button>
-        </Show>
-      </div>
       <div class="main-surface-body">
         <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-2xl">
@@ -137,19 +129,28 @@ const AutomationsSurface: Component = () => {
                   }
                 >
                   <div class="flex flex-col gap-4">
-                    <div>
-                      <p class="text-sm text-muted-foreground">
-                        Tasks Ditto runs for you automatically — daily, weekly,
-                        or just once. Ask in chat to "summarize my memories
-                        every morning," or set one up here. Destructive actions
-                        wait for your approval unless you've pre-authorized
-                        them.
-                      </p>
-                      <Show when={cap() > 0 && count() > 0}>
-                        <p class="mt-1 text-xs text-muted-foreground/70">
-                          {count()} of {cap()} automations used
+                    <div class="flex items-start justify-between gap-3">
+                      <div class="min-w-0">
+                        <p class="text-sm text-muted-foreground">
+                          Tasks Ditto runs for you automatically — daily,
+                          weekly, or just once. Ask in chat to "summarize my
+                          memories every morning," or set one up here.
+                          Destructive actions wait for your approval unless
+                          you've pre-authorized them.
                         </p>
-                      </Show>
+                        <Show when={cap() > 0 && count() > 0}>
+                          <p class="mt-1 text-xs text-muted-foreground/70">
+                            {count()} of {cap()} automations used
+                          </p>
+                        </Show>
+                      </div>
+                      <Button
+                        size="sm"
+                        class="shrink-0"
+                        onClick={() => setCreating(true)}
+                      >
+                        <Plus size={15} /> New
+                      </Button>
                     </div>
 
                     <Show
