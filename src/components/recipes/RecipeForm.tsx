@@ -32,6 +32,7 @@ import { CodeModeEditor } from "@/components/automations/CodeModeEditor"
 import { CodeModeValidator } from "@/components/automations/CodeModeValidator"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import {
+  buildGithubTemplates,
   RECIPE_TEMPLATE_CATEGORIES,
   RECIPE_TEMPLATES,
   RECIPE_TIPS,
@@ -331,9 +332,15 @@ export const RecipeForm: Component<{
 
   const [showTips, setShowTips] = createSignal(false)
   const [showTemplates, setShowTemplates] = createSignal(false)
-  // Categories present in the catalog, in the preferred display order.
+  // Static templates plus any GitHub-flavored ones the user's connected GitHub
+  // MCP actually supports (empty when GitHub isn't connected).
+  const allTemplates = createMemo<RecipeTemplate[]>(() => [
+    ...RECIPE_TEMPLATES,
+    ...buildGithubTemplates(toolCatalog()),
+  ])
+  // Categories present in the template set, in the preferred display order.
   const categories = createMemo<string[]>(() => {
-    const present = new Set(RECIPE_TEMPLATES.map((t) => t.category))
+    const present = new Set(allTemplates().map((t) => t.category))
     const ordered = RECIPE_TEMPLATE_CATEGORIES.filter((c) => present.has(c))
     const extra = [...present].filter(
       (c) => !RECIPE_TEMPLATE_CATEGORIES.includes(c)
@@ -344,7 +351,7 @@ export const RecipeForm: Component<{
     RECIPE_TEMPLATE_CATEGORIES[0]
   )
   const categoryTemplates = createMemo<RecipeTemplate[]>(() =>
-    RECIPE_TEMPLATES.filter((t) => t.category === activeCategory())
+    allTemplates().filter((t) => t.category === activeCategory())
   )
 
   // Output keys defined by earlier steps, offered as reference hints downstream.

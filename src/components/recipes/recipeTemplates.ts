@@ -443,13 +443,209 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
 ]
 
 // Category order for the picker (any category not listed falls to the end).
+// "GitHub" only ever appears when the user has the GitHub MCP connected — its
+// templates are built dynamically by buildGithubTemplates from the live catalog.
 export const RECIPE_TEMPLATE_CATEGORIES = [
   "Engineering",
+  "GitHub",
   "Product",
   "Research",
   "Content",
   "Personal",
 ]
+
+// A minimal view of a catalog tool — matches AutomationTool's relevant fields.
+interface CatalogTool {
+  name: string
+  group?: string
+}
+
+// buildGithubTemplates returns GitHub-flavored recipes ONLY when the user has the
+// GitHub MCP connected, and only for the specific tools their server actually
+// exposes. MCP tools are namespaced as "<serverPrefix>__<tool>" where the prefix
+// is derived from the connected server's name (e.g. "github__search_issues"), so
+// we detect the prefix from the live catalog rather than hardcoding it, and gate
+// each template on the exact tools present — a template whose tools are missing is
+// dropped rather than shown broken.
+export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
+  const mcp = catalog.filter(
+    (t) => (t.group ?? "") === "mcp" && t.name.includes("__")
+  )
+  const gh = mcp.find((t) => t.name.split("__")[0].includes("github"))
+  if (!gh) return []
+  const prefix = gh.name.split("__")[0]
+  const present = new Set(mcp.map((t) => t.name))
+  const tool = (suffix: string) => `${prefix}__${suffix}`
+  const has = (suffix: string) => present.has(tool(suffix))
+
+  const out: RecipeTemplate[] = []
+
+  // Read: PRs awaiting my review, prioritized. search_* tools take a single
+  // GitHub search `query` string, so they work without owner/repo wiring.
+  if (has("search_pull_requests")) {
+    out.push({
+      category: "GitHub",
+      label: "PR review queue digest",
+      description:
+        "Pull the PRs awaiting your review and get them prioritized most-urgent first.",
+      spec: {
+        name: "PR review queue digest",
+        description: "Prioritized digest of PRs awaiting your review",
+        steps: [
+          {
+            name: "Find PRs awaiting my review",
+            kind: "script",
+            script: `const prs = tools.${tool("search_pull_requests")}({ query: "is:open is:pr review-requested:@me" })\nreturn prs`,
+            outputKey: "prs",
+          },
+          {
+            name: "Prioritize the queue",
+            kind: "agentic",
+            goal: "From these pull requests awaiting my review, list them most-urgent first with a one-line reason each (size, how long it's been waiting, whether it blocks a release). Keep it short.",
+            outputKey: "queue",
+          },
+          saveArtifact(
+            "Save the digest",
+            "github/review-queue.md",
+            "PR review queue",
+            "queue"
+          ),
+        ],
+      },
+    })
+  }
+
+  // Read: issues assigned to me, triaged.
+  if (has("search_issues")) {
+    out.push({
+      category: "GitHub",
+      label: "My open issues triage",
+      description:
+        "Collect the issues assigned to you and turn them into a ranked plan for the day.",
+      spec: {
+        name: "My open issues triage",
+        description: "Rank the issues assigned to you into a day plan",
+        steps: [
+          {
+            name: "Find my open issues",
+            kind: "script",
+            script: `const issues = tools.${tool("search_issues")}({ query: "is:open is:issue assignee:@me" })\nreturn issues`,
+            outputKey: "issues",
+          },
+          {
+            name: "Build a ranked plan",
+            kind: "agentic",
+            goal: "Group these issues into what I should tackle today vs. later. For today's items, order them by impact and effort and give a one-line first step for each.",
+            outputKey: "plan",
+          },
+          saveArtifact(
+            "Save the plan",
+            "github/issue-plan.md",
+            "Issue triage plan",
+            "plan"
+          ),
+        ],
+      },
+    })
+  }
+
+  // Read: recently-merged PRs → user-facing changelog draft.
+  if (has("search_pull_requests")) {
+    out.push({
+      category: "GitHub",
+      label: "Merged-PR changelog draft",
+      description:
+        "Summarize recently merged PRs into a friendly, user-facing changelog.",
+      spec: {
+        name: "Merged-PR changelog draft",
+        description: "Draft a changelog from recently merged PRs",
+        steps: [
+          {
+            name: "Find recently merged PRs",
+            kind: "script",
+            script: `const merged = tools.${tool("search_pull_requests")}({ query: "is:pr is:merged repo:<owner>/<repo> merged:>=<start-date>" })\nreturn merged`,
+            outputKey: "merged",
+          },
+          {
+            name: "Write the changelog",
+            kind: "agentic",
+            goal: "Turn these merged pull requests into a user-facing changelog grouped into New, Improved, and Fixed. Friendly and concise, no internal jargon or PR numbers.",
+            outputKey: "changelog",
+          },
+          saveArtifact(
+            "Save the changelog",
+            "github/changelog.md",
+            "Changelog",
+            "changelog"
+          ),
+        ],
+      },
+    })
+  }
+
+  // Read: notification triage.
+  if (has("list_notifications")) {
+    out.push({
+      category: "GitHub",
+      label: "Notifications triage",
+      description:
+        "Sort your GitHub notifications into what needs a reply, a review, or can wait.",
+      spec: {
+        name: "GitHub notifications triage",
+        description: "Sort your GitHub notifications by what needs action",
+        steps: [
+          {
+            name: "Fetch notifications",
+            kind: "script",
+            script: `const notifs = tools.${tool("list_notifications")}({})\nreturn notifs`,
+            outputKey: "notifs",
+          },
+          {
+            name: "Sort by action needed",
+            kind: "agentic",
+            goal: "Sort these GitHub notifications into three buckets — Needs a reply, Needs a review, and Can wait — with a one-line note on each item. Put the most time-sensitive first.",
+            outputKey: "triage",
+          },
+          saveArtifact(
+            "Save the triage",
+            "github/notifications.md",
+            "Notification triage",
+            "triage"
+          ),
+        ],
+      },
+    })
+  }
+
+  // Write (parks for approval): turn a note into a real GitHub issue. The agentic
+  // step calls the gated create-issue tool, so the run suspends for your Apply.
+  if (has("create_issue")) {
+    out.push({
+      category: "GitHub",
+      label: "File an issue from my notes",
+      description:
+        "Pick the best actionable item from your memory and open a GitHub issue (pauses for your approval).",
+      spec: {
+        name: "File an issue from my notes",
+        description: "Draft and open a GitHub issue from your notes",
+        steps: [
+          fetchMemories(
+            ["engineering tasks or TODOs I noted", "bugs I want to file"],
+            "notes"
+          ),
+          {
+            name: "Draft and open the issue",
+            kind: "agentic",
+            goal: `From these notes, pick the single best actionable item and open a GitHub issue in <owner>/<repo> using the ${tool("create_issue")} tool — a clear title and a body with context and acceptance criteria. If nothing is worth an issue, do nothing.`,
+            outputKey: "filed",
+          },
+        ],
+      },
+    })
+  }
+
+  return out
+}
 
 // Short, high-value guidance shown on the New Recipe page.
 export const RECIPE_TIPS: string[] = [
