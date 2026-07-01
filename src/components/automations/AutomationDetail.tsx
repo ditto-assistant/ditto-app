@@ -19,6 +19,7 @@ import {
 } from "@/hooks/useAutomations"
 import { AutomationForm } from "./AutomationForm"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
+import { formatCron } from "./cronFormat"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -52,7 +53,7 @@ export const AutomationDetail: Component<{
   const schedule = () =>
     a().triggerType === "once"
       ? `Once${a().runAt ? ` at ${fmtDateTime(a().runAt)}` : ""}`
-      : `${a().cronExpr} (${a().timezone})`
+      : formatCron(a().cronExpr, a().timezone)
 
   // Config rows shown in the definition grid. Conditional rows are filtered out.
   const rows = (): Array<[string, string]> => {

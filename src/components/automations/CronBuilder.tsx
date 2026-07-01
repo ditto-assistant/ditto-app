@@ -11,7 +11,7 @@ import { createStore } from "solid-js/store"
 
 type Freq = "hourly" | "daily" | "weekly" | "monthly" | "custom"
 
-interface BuilderState {
+export interface BuilderState {
   freq: Freq
   minute: number
   hour: number
@@ -19,7 +19,7 @@ interface BuilderState {
   dom: number // day of month, 1-31
 }
 
-const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+export const DOW_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 const pad = (n: number) => String(n).padStart(2, "0")
 const isNum = (s: string) => /^\d+$/.test(s)
 const clamp = (n: number, lo: number, hi: number) =>
@@ -29,7 +29,7 @@ function defaults(): BuilderState {
   return { freq: "daily", minute: 0, hour: 9, days: [1], dom: 1 }
 }
 
-function parseCron(cron: string): BuilderState {
+export function parseCron(cron: string): BuilderState {
   const base = defaults()
   const c = (cron || "").trim()
   if (!c) return base

@@ -164,6 +164,19 @@ export const AutomationToolSchema = z.object({
 })
 export type AutomationTool = z.infer<typeof AutomationToolSchema>
 
+// AutomationLimits are the backend guardrails surfaced so the UI can show the
+// constraints (min cron interval, per-user cap, per-run ceilings) up front
+// instead of the user discovering them via a 400. Single source of truth is the
+// backend (automations.SystemLimits); these defaults only apply pre-fetch.
+export const AutomationLimitsSchema = z.object({
+  minCronIntervalSeconds: z.number().default(60),
+  maxAutomationsPerUser: z.number().default(100),
+  maxTimeoutSeconds: z.number().default(1800),
+  maxToolCalls: z.number().default(200),
+  maxTurns: z.number().default(30),
+})
+export type AutomationLimits = z.infer<typeof AutomationLimitsSchema>
+
 export const AutomationToolsResponseSchema = z.object({
   tools: z
     .array(AutomationToolSchema)
@@ -172,6 +185,9 @@ export const AutomationToolsResponseSchema = z.object({
   // The model an agentic run uses when the automation pins none (shown in the
   // UI with its price for cost transparency).
   defaultModel: z.string().default(""),
+  limits: AutomationLimitsSchema.default(() =>
+    AutomationLimitsSchema.parse({})
+  ),
 })
 
 // WriteSpec is the create/update body (mirrors automations.WriteSpec).

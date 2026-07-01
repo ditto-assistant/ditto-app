@@ -12,6 +12,7 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationsList,
+  useAutomationTools,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
@@ -20,6 +21,7 @@ import { AutomationDetail } from "./AutomationDetail"
 import { AutomationForm } from "./AutomationForm"
 import { AutomationRunDetail } from "./AutomationRunDetail"
 import { fmtCost, StatusBadge } from "./automationsShared"
+import { formatCron } from "./cronFormat"
 
 /**
  * AutomationsSurface is the top-level management surface for scheduled
@@ -30,9 +32,15 @@ import { fmtCost, StatusBadge } from "./automationsShared"
  */
 const AutomationsSurface: Component = () => {
   const query = useAutomationsList()
+  const tools = useAutomationTools()
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
+
+  // Per-user cap from the backend, shown so the limit is visible before create
+  // starts failing. 0 until the tools/limits fetch resolves.
+  const cap = createMemo(() => tools.data?.limits?.maxAutomationsPerUser ?? 0)
+  const count = createMemo(() => query.data?.automations.length ?? 0)
 
   const [selectedId, setSelectedId] = createSignal<string | null>(null)
   const [selectedRunId, setSelectedRunId] = createSignal<string | null>(null)
@@ -62,7 +70,7 @@ const AutomationsSurface: Component = () => {
   const schedule = (a: Automation) =>
     a.triggerType === "once"
       ? `Once${a.runAt ? ` at ${new Date(a.runAt).toLocaleString()}` : ""}`
-      : `${a.cronExpr} (${a.timezone})`
+      : formatCron(a.cronExpr, a.timezone)
 
   const usage = (a: Automation): string => {
     const parts: string[] = []
@@ -137,6 +145,11 @@ const AutomationsSurface: Component = () => {
                         wait for your approval unless you've pre-authorized
                         them.
                       </p>
+                      <Show when={cap() > 0 && count() > 0}>
+                        <p class="mt-1 text-xs text-muted-foreground/70">
+                          {count()} of {cap()} automations used
+                        </p>
+                      </Show>
                     </div>
 
                     <Show

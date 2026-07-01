@@ -26,6 +26,7 @@ import { CodeModeEditor } from "./CodeModeEditor"
 import { CodeModeValidator } from "./CodeModeValidator"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
 import { CronBuilder } from "./CronBuilder"
+import { formatCron } from "./cronFormat"
 
 // millicents <-> dollars (100_000 millicents = $1).
 const mcToDollars = (mc: number) => (mc ? mc / 100_000 : 0)
@@ -242,6 +243,20 @@ export const AutomationForm: Component<{
   // The exact model an agentic run uses when none is pinned — surfaced (with its
   // price) so the cost is transparent instead of hidden behind "fast model".
   const defaultModelId = createMemo(() => toolsQuery.data?.defaultModel ?? "")
+  // System guardrails from the backend (min cron interval, per-user cap, per-run
+  // ceilings) so the form can show the constraints before a 400.
+  const limits = createMemo(() => toolsQuery.data?.limits)
+  const minIntervalText = createMemo(() => {
+    const secs = limits()?.minCronIntervalSeconds ?? 60
+    const mins = Math.max(1, Math.round(secs / 60))
+    return mins === 1
+      ? "Runs at most once per minute."
+      : `Runs at most once every ${mins} minutes.`
+  })
+  // Live plain-language preview of the chosen recurring schedule.
+  const schedulePreview = createMemo(() =>
+    f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
+  )
   const models = useModelsSync()
   // The model that will actually run: the pinned one, else the backend default.
   const effectiveModel = createMemo(() =>
@@ -398,6 +413,16 @@ export const AutomationForm: Component<{
               value={f.cronExpr}
               onChange={(c) => set("cronExpr", c)}
             />
+            <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+              <Show when={schedulePreview()}>
+                <span class="text-xs text-muted-foreground">
+                  {schedulePreview()}
+                </span>
+              </Show>
+              <span class="text-xs text-muted-foreground/70">
+                {minIntervalText()}
+              </span>
+            </div>
           </Field>
         </Show>
         <Show when={f.triggerType === "once"}>
@@ -605,22 +630,32 @@ export const AutomationForm: Component<{
         open={showAdvanced()}
         onToggle={() => setShowAdvanced((v) => !v)}
       >
-        <p class="text-xs font-medium text-muted-foreground">Per-run limits</p>
+        <p class="text-xs font-medium text-muted-foreground">
+          Per-run limits{" "}
+          <Show when={limits()}>
+            <span class="font-normal text-muted-foreground/70">
+              — values above the ceiling are capped on save
+            </span>
+          </Show>
+        </p>
         <Grid cols={3}>
           <NumberField
             label="Timeout (s)"
             value={f.timeoutSeconds}
             onInput={(v) => set("timeoutSeconds", v)}
+            hint={limits() ? `max ${limits()?.maxTimeoutSeconds}` : undefined}
           />
           <NumberField
             label="Max tool calls"
             value={f.maxToolCalls}
             onInput={(v) => set("maxToolCalls", v)}
+            hint={limits() ? `max ${limits()?.maxToolCalls}` : undefined}
           />
           <NumberField
             label="Max turns"
             value={f.maxTurns}
             onInput={(v) => set("maxTurns", v)}
+            hint={limits() ? `max ${limits()?.maxTurns}` : undefined}
           />
         </Grid>
 

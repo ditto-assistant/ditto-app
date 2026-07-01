@@ -2,6 +2,7 @@ import { AlertTriangle, CalendarClock, Check, Loader2, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
+import { formatCron } from "@/components/automations/cronFormat"
 import { useCreateAutomation } from "@/hooks/useAutomations"
 
 /**
@@ -67,6 +68,16 @@ export const AutomationApprovalCard: Component<{
   const spec = () => props.proposal.spec
   const implications = createMemo(() => props.proposal.implications ?? [])
 
+  // Prefer a friendly, human-readable schedule for recurring automations;
+  // fall back to the backend's summary (one-shot runs, or an expression the
+  // formatter can't represent).
+  const scheduleText = createMemo(() => {
+    const s = spec()
+    if (s.triggerType === "cron" && s.cronExpr)
+      return formatCron(s.cronExpr, s.timezone)
+    return props.proposal.scheduleSummary
+  })
+
   const fmtCost = (mc: number) => `$${(mc / 100_000).toFixed(2)}`
   const fmtDate = (s: string) => new Date(s).toLocaleString()
 
@@ -110,9 +121,7 @@ export const AutomationApprovalCard: Component<{
           <Show when={spec().description}>
             <p class="text-sm text-muted-foreground">{spec().description}</p>
           </Show>
-          <p class="mt-1 text-xs text-muted-foreground">
-            {props.proposal.scheduleSummary}
-          </p>
+          <p class="mt-1 text-xs text-muted-foreground">{scheduleText()}</p>
 
           <div class="mt-2 text-sm">
             <span class="text-muted-foreground">Mode: </span>
