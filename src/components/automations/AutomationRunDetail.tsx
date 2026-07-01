@@ -226,15 +226,32 @@ const Metric: Component<{ label: string; value: string }> = (props) => (
 )
 
 // An "agent_turn" event: one model call, emitted by the automation runner so the
-// timeline shows what the model produced (output text + the tool calls it chose,
-// with per-call token usage), not just the resulting tool executions.
+// timeline shows what the model was given (input context) and what it produced
+// (output text + the tool calls it chose, with per-call token usage), not just
+// the resulting tool executions.
+interface AgentTurnInputMsg {
+  role?: string
+  name?: string
+  toolCallId?: string
+  content?: string
+  truncated?: boolean
+}
 interface AgentTurnPayload {
   turn?: number
+  input?: AgentTurnInputMsg[]
   text?: string
   toolCalls?: { name?: string; arguments?: string }[]
   inputTokens?: number
   outputTokens?: number
   finishReason?: string
+}
+
+// A short, color-neutral label per input role so the transcript reads clearly.
+const ROLE_LABEL: Record<string, string> = {
+  system: "System",
+  user: "Goal",
+  assistant: "Assistant",
+  tool: "Tool result",
 }
 
 const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
@@ -243,6 +260,8 @@ const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
   const p = (): AgentTurnPayload =>
     (props.payload as AgentTurnPayload | undefined) ?? {}
   const tools = () => p().toolCalls ?? []
+  const input = () => p().input ?? []
+  const [showInput, setShowInput] = createSignal(false)
   return (
     <li class="rounded-md border border-border bg-muted/30 p-2 text-xs">
       <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
@@ -263,6 +282,42 @@ const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
           </span>
         </Show>
       </div>
+
+      {/* Input context the model was given before this call (collapsed by
+          default so the timeline stays scannable). */}
+      <Show when={input().length > 0}>
+        <button
+          type="button"
+          class="mt-1 text-[11px] font-medium text-primary hover:underline"
+          onClick={() => setShowInput((v) => !v)}
+        >
+          {showInput() ? "Hide" : "Show"} input context ({input().length})
+        </button>
+        <Show when={showInput()}>
+          <div class="mt-1 flex flex-col gap-1 rounded border border-border bg-background/60 p-1.5">
+            <For each={input()}>
+              {(m) => (
+                <div>
+                  <span class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {ROLE_LABEL[m.role ?? ""] ?? m.role}
+                    <Show when={m.name}>
+                      {" · "}
+                      <span class="font-mono normal-case">{m.name}</span>
+                    </Show>
+                  </span>
+                  <p class="whitespace-pre-wrap wrap-break-word text-foreground/90">
+                    {m.content}
+                    <Show when={m.truncated}>
+                      <span class="text-muted-foreground"> …(truncated)</span>
+                    </Show>
+                  </p>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+      </Show>
+
       <Show when={p().text}>
         <p class="mt-1 whitespace-pre-wrap wrap-break-word text-foreground">
           {p().text}
