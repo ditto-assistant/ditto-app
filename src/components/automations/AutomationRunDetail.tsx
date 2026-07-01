@@ -184,20 +184,30 @@ export const AutomationRunDetail: Component<{
               <p class="text-xs text-muted-foreground">No events recorded.</p>
             }
           >
-            <ul class="flex flex-col gap-1">
+            <ul class="flex flex-col gap-1.5">
               <For each={events()}>
                 {(e) => (
-                  <li class="flex items-baseline gap-2 text-xs">
-                    <span class="shrink-0 tabular-nums text-muted-foreground">
-                      {new Date(e.createdAt).toLocaleTimeString()}
-                    </span>
-                    <span class="font-medium">{e.eventType}</span>
-                    <Show when={e.payload}>
-                      <span class="truncate text-muted-foreground">
-                        {JSON.stringify(e.payload)}
-                      </span>
-                    </Show>
-                  </li>
+                  <Show
+                    when={e.eventType === "agent_turn"}
+                    fallback={
+                      <li class="flex items-baseline gap-2 text-xs">
+                        <span class="shrink-0 tabular-nums text-muted-foreground">
+                          {new Date(e.createdAt).toLocaleTimeString()}
+                        </span>
+                        <span class="font-medium">{e.eventType}</span>
+                        <Show when={e.payload}>
+                          <span class="truncate text-muted-foreground">
+                            {JSON.stringify(e.payload)}
+                          </span>
+                        </Show>
+                      </li>
+                    }
+                  >
+                    <AgentTurnEvent
+                      createdAt={e.createdAt}
+                      payload={e.payload}
+                    />
+                  </Show>
                 )}
               </For>
             </ul>
@@ -214,3 +224,64 @@ const Metric: Component<{ label: string; value: string }> = (props) => (
     <div class="font-medium tabular-nums">{props.value}</div>
   </div>
 )
+
+// An "agent_turn" event: one model call, emitted by the automation runner so the
+// timeline shows what the model produced (output text + the tool calls it chose,
+// with per-call token usage), not just the resulting tool executions.
+interface AgentTurnPayload {
+  turn?: number
+  text?: string
+  toolCalls?: { name?: string; arguments?: string }[]
+  inputTokens?: number
+  outputTokens?: number
+  finishReason?: string
+}
+
+const AgentTurnEvent: Component<{ createdAt: string; payload: unknown }> = (
+  props
+) => {
+  const p = (): AgentTurnPayload =>
+    (props.payload as AgentTurnPayload | undefined) ?? {}
+  const tools = () => p().toolCalls ?? []
+  return (
+    <li class="rounded-md border border-border bg-muted/30 p-2 text-xs">
+      <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span class="shrink-0 tabular-nums text-muted-foreground">
+          {new Date(props.createdAt).toLocaleTimeString()}
+        </span>
+        <span class="font-medium">Model call</span>
+        <Show when={typeof p().turn === "number"}>
+          <span class="text-muted-foreground">turn {p().turn! + 1}</span>
+        </Show>
+        <span class="text-muted-foreground">
+          {(p().inputTokens ?? 0).toLocaleString()} in ·{" "}
+          {(p().outputTokens ?? 0).toLocaleString()} out
+        </span>
+        <Show when={p().finishReason}>
+          <span class="rounded bg-muted px-1 text-[10px] text-muted-foreground">
+            {p().finishReason}
+          </span>
+        </Show>
+      </div>
+      <Show when={p().text}>
+        <p class="mt-1 whitespace-pre-wrap wrap-break-word text-foreground">
+          {p().text}
+        </p>
+      </Show>
+      <Show when={tools().length > 0}>
+        <ul class="mt-1 flex flex-col gap-0.5">
+          <For each={tools()}>
+            {(t) => (
+              <li class="font-mono text-muted-foreground">
+                <span class="text-foreground">→ {t.name}</span>
+                <Show when={t.arguments && t.arguments !== "{}"}>
+                  <span class="break-all"> {t.arguments}</span>
+                </Show>
+              </li>
+            )}
+          </For>
+        </ul>
+      </Show>
+    </li>
+  )
+}
