@@ -407,6 +407,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "automations"}>
               {content.tabContent("automations")}
             </Match>
+            <Match when={settingsSurfaceTab() === "recipes"}>
+              {content.tabContent("recipes")}
+            </Match>
             <Match when={settingsSurfaceTab() === "archived"}>
               {content.tabContent("archived")}
             </Match>
