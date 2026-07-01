@@ -23,7 +23,10 @@ import { useCreateAutomation } from "@/hooks/useAutomations"
 export const AutomationWriteSpecSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
-  enabled: z.boolean().optional(),
+  // The backend serializes *bool as null when unset (json:"enabled", no
+  // omitzero), so accept null — otherwise the whole proposal fails to parse and
+  // the card silently falls back to the raw JSON tool-result view.
+  enabled: z.boolean().nullable().optional(),
   triggerType: z.enum(["cron", "once"]),
   cronExpr: z.string().optional(),
   timezone: z.string().optional(),
@@ -32,8 +35,18 @@ export const AutomationWriteSpecSchema = z.object({
   goal: z.string().optional(),
   script: z.string().optional(),
   model: z.string().optional(),
-  allowedTools: z.array(z.string()).optional(),
-  autoApproveTools: z.array(z.string()).optional(),
+  // Nil Go slices serialize as null (e.g. an automation allowed to use all
+  // tools), so accept null and normalize to [] rather than failing to parse.
+  allowedTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  autoApproveTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
   maxCostMillicents: z.number().optional(),
   timeoutSeconds: z.number().optional(),
   maxToolCalls: z.number().optional(),

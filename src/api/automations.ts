@@ -198,7 +198,8 @@ export const AutomationToolsResponseSchema = z.object({
 export interface AutomationWriteSpec {
   name: string
   description?: string
-  enabled?: boolean
+  // Nullable: the backend serializes the *bool as null when unset.
+  enabled?: boolean | null
   triggerType: "cron" | "once"
   cronExpr?: string
   timezone?: string
