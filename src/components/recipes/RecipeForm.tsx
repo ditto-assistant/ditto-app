@@ -31,6 +31,12 @@ import {
 import { CodeModeEditor } from "@/components/automations/CodeModeEditor"
 import { CodeModeValidator } from "@/components/automations/CodeModeValidator"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
+import {
+  RECIPE_TEMPLATE_CATEGORIES,
+  RECIPE_TEMPLATES,
+  RECIPE_TIPS,
+  type RecipeTemplate,
+} from "./recipeTemplates"
 
 const csv = (s: string) =>
   s
@@ -193,83 +199,6 @@ const selectClass =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
 
-// Quick-start templates: worked multi-step recipes using always-available tools
-// (memory, web, artifacts) that model the script-first, agentic-in-the-middle
-// pattern — a cheap script fetches, one narrow agentic step reasons, a script
-// deterministically saves the result.
-interface RecipeTemplate {
-  label: string
-  spec: RecipeWriteSpec
-}
-const TEMPLATES: RecipeTemplate[] = [
-  {
-    label: "Daily memory digest",
-    spec: {
-      name: "Daily memory digest",
-      description: "Summarize yesterday's memories into a saved digest",
-      steps: [
-        {
-          name: "Fetch recent memories",
-          kind: "script",
-          script:
-            'const found = tools.search_memories({ queries: ["yesterday", "today"] })\nreturn found',
-          outputKey: "memories",
-        },
-        {
-          name: "Write the digest",
-          kind: "agentic",
-          goal: "From these memories, write a concise 5-bullet digest of the key themes and takeaways. Return just the bullets.",
-          outputKey: "digest",
-        },
-        {
-          name: "Save the digest",
-          kind: "script",
-          script:
-            'tools.save_artifact({ path: "digests/daily.md", content: "# Daily digest\\n\\n" + context.digest })\nreturn "saved"',
-          inputMapping: { digest: "digest" },
-        },
-      ],
-    },
-  },
-  {
-    label: "Weekly web roundup",
-    spec: {
-      name: "Weekly web roundup",
-      description: "Search the web weekly and save a short briefing",
-      steps: [
-        {
-          name: "Search the web",
-          kind: "script",
-          script:
-            'const r = tools.search_web({ queries: ["latest developments in my field this week"] })\nreturn r',
-          outputKey: "results",
-        },
-        {
-          name: "Summarize into a briefing",
-          kind: "agentic",
-          goal: "From these search results, write a short briefing of the 5 most notable items — one sentence each, most important first.",
-          outputKey: "briefing",
-        },
-        {
-          name: "Save the briefing",
-          kind: "script",
-          script:
-            'tools.save_artifact({ path: "briefings/weekly.md", content: context.briefing })\nreturn "saved"',
-          inputMapping: { briefing: "briefing" },
-        },
-      ],
-    },
-  },
-]
-
-// Short, high-value guidance shown on the New Recipe page.
-const RECIPE_TIPS: string[] = [
-  "Prefer script steps — they're deterministic and free per run. Use an agentic step only when a step needs real reasoning (summarize, judge, write).",
-  "Thread data with output keys: name a step's result, then read it later as context.<key> in a script (or it's appended to an agentic goal).",
-  "Put a script step right after an agentic one to save/format its result, so the model only does the thinking.",
-  "Keep each agentic goal narrow and ask for structured output so the next script can consume it cleanly.",
-]
-
 /**
  * RecipeForm creates or edits a recipe — an ordered list of steps, each agentic
  * (a natural-language goal) or script (Code Mode). Each step's output threads
@@ -396,10 +325,27 @@ export const RecipeForm: Component<{
     set("name", form.name)
     set("description", form.description)
     set("steps", form.steps)
-    setGenNote(null)
+    setShowTemplates(false)
+    setGenNote(`Loaded the "${t.label}" template — customize the steps below.`)
   }
 
   const [showTips, setShowTips] = createSignal(false)
+  const [showTemplates, setShowTemplates] = createSignal(false)
+  // Categories present in the catalog, in the preferred display order.
+  const categories = createMemo<string[]>(() => {
+    const present = new Set(RECIPE_TEMPLATES.map((t) => t.category))
+    const ordered = RECIPE_TEMPLATE_CATEGORIES.filter((c) => present.has(c))
+    const extra = [...present].filter(
+      (c) => !RECIPE_TEMPLATE_CATEGORIES.includes(c)
+    )
+    return [...ordered, ...extra]
+  })
+  const [activeCategory, setActiveCategory] = createSignal(
+    RECIPE_TEMPLATE_CATEGORIES[0]
+  )
+  const categoryTemplates = createMemo<RecipeTemplate[]>(() =>
+    RECIPE_TEMPLATES.filter((t) => t.category === activeCategory())
+  )
 
   // Output keys defined by earlier steps, offered as reference hints downstream.
   const priorOutputKeys = (index: number): string[] =>
@@ -473,22 +419,16 @@ export const RecipeForm: Component<{
       {/* Quick-start templates + tips (create mode only). */}
       <Show when={!isEdit()}>
         <div class="flex flex-col gap-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="text-xs text-muted-foreground">
-              Or start from a template:
-            </span>
-            <For each={TEMPLATES}>
-              {(t) => (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => applyTemplate(t)}
-                >
-                  {t.label}
-                </Button>
-              )}
-            </For>
+          <div class="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              class="text-xs font-medium text-primary hover:underline"
+              onClick={() => setShowTemplates((v) => !v)}
+            >
+              {showTemplates()
+                ? "Hide templates"
+                : "Or start from a template library"}
+            </button>
             <button
               type="button"
               class="text-xs font-medium text-primary hover:underline"
@@ -497,6 +437,50 @@ export const RecipeForm: Component<{
               {showTips() ? "Hide tips" : "Tips for strong recipes"}
             </button>
           </div>
+
+          <Show when={showTemplates()}>
+            <div class="flex flex-col gap-2 rounded-lg border border-input bg-muted/10 p-3">
+              {/* Category tabs (horizontal). */}
+              <div class="flex flex-wrap gap-1.5">
+                <For each={categories()}>
+                  {(c) => (
+                    <button
+                      type="button"
+                      class={`rounded-full px-3 py-1 text-xs font-medium transition-colors ${
+                        activeCategory() === c
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted text-muted-foreground hover:bg-muted/70"
+                      }`}
+                      onClick={() => setActiveCategory(c)}
+                    >
+                      {c}
+                    </button>
+                  )}
+                </For>
+              </div>
+              {/* Template cards for the active category. */}
+              <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                <For each={categoryTemplates()}>
+                  {(t) => (
+                    <button
+                      type="button"
+                      class="flex flex-col gap-0.5 rounded-md border border-border bg-background p-2.5 text-left transition-colors hover:border-primary/40 hover:bg-muted/30"
+                      onClick={() => applyTemplate(t)}
+                    >
+                      <span class="text-sm font-medium">{t.label}</span>
+                      <span class="text-xs text-muted-foreground">
+                        {t.description}
+                      </span>
+                      <span class="mt-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                        {t.spec.steps?.length ?? 0} steps
+                      </span>
+                    </button>
+                  )}
+                </For>
+              </div>
+            </div>
+          </Show>
+
           <Show when={showTips()}>
             <ul class="grid grid-cols-1 gap-1 rounded-md border border-input bg-muted/20 p-3 text-xs text-muted-foreground sm:grid-cols-2">
               <For each={RECIPE_TIPS}>
