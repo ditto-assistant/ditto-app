@@ -23,6 +23,7 @@ import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
+import { DEFAULT_PREFERENCES } from "@/constants"
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
@@ -84,17 +85,24 @@ const mockModelPreferences = {
 }
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
+const mockUpdateModelPreferences = vi.fn()
 let mockModelDetailsData:
   | {
       displayName: string
+      name?: string
       provider?: string
+      catalogProvider?: "openrouter" | "gm" | "openai" | "anthropic" | "chutes"
+      modelFamilyDisplayName?: string
+      modelFlavor?: string
       attachableImageCount?: number
+      attachableFileCount?: number
       attachableAudioFiles?: number
     }
   | undefined = {
   displayName: "Claude Sonnet 4",
   provider: "anthropic",
   attachableImageCount: 1,
+  attachableFileCount: 1,
   attachableAudioFiles: 1,
 }
 let mockModelDetailsIsLoading = false
@@ -246,8 +254,10 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: mockModelPreferences,
+    updatePreferences: mockUpdateModelPreferences,
     isLoading: mockModelPreferencesIsLoading,
     isError: mockModelPreferencesIsError,
+    isPending: false,
   }),
 }))
 
@@ -720,6 +730,7 @@ beforeEach(() => {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
     attachableImageCount: 1,
+    attachableFileCount: 1,
     attachableAudioFiles: 1,
   }
   mockModelDetailsIsLoading = false
@@ -756,6 +767,10 @@ beforeEach(() => {
     balance: 1000,
     planTier: 1,
     openRouterKey: undefined,
+    gmKey: undefined,
+    openAIKey: undefined,
+    claudeKey: undefined,
+    chutesKey: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -1105,6 +1120,18 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
+    it("falls back to the default model when the selected model disappears", () => {
+      mockModelPreferences.mainModel = "gm/gemini-2.5-flash-lite"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+      })
+    })
+
     it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
@@ -1116,6 +1143,51 @@ describe("SendMessage", () => {
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeInTheDocument()
+    })
+
+    it("disables all media entry points for TEE models", () => {
+      mockCameraHasCamera[1](true)
+      mockModelDetailsData = {
+        displayName: "Qwen3 32B TEE",
+        name: "chutes/Qwen/Qwen3-32B-TEE",
+        provider: "chutes",
+        catalogProvider: "chutes",
+        modelFamilyDisplayName: "Qwen3 32B TEE",
+        modelFlavor: "Chutes",
+        attachableImageCount: 5,
+        attachableFileCount: 5,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload image"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
+    it("disables document uploads when the selected model lacks file input", () => {
+      mockModelDetailsData = {
+        displayName: "Text and image model",
+        provider: "openai",
+        attachableImageCount: 5,
+        attachableFileCount: 0,
+        attachableAudioFiles: 0,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
     })
   })
 
@@ -1724,7 +1796,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an OpenRouter key to continue",
+          "Add an API key to continue",
           expect.objectContaining({
             action: expect.objectContaining({ label: "API Keys" }),
           })
@@ -1759,7 +1831,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an OpenRouter key to continue",
+          "Add an API key to continue",
           expect.objectContaining({
             action: expect.objectContaining({ label: "API Keys" }),
           })
@@ -2746,7 +2818,38 @@ describe("SendMessage", () => {
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
-    it("does not block composer when OpenRouter BYOK is enabled", () => {
+    it("does not block composer when selected model provider BYOK is enabled", () => {
+      mockModelDetailsData = {
+        displayName: "GLM 5.2",
+        provider: "gm",
+        catalogProvider: "gm",
+      }
+      Object.assign(mockUserData, {
+        balance: -100,
+        planTier: 0,
+        openRouterKey: {
+          configured: true,
+          enabled: false,
+          keyHint: "sk-or-...abcd",
+        },
+        gmKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "gm_l...1f8e",
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+    })
+
+    it("does not let another provider key bypass billing for the selected model", () => {
+      mockModelDetailsData = {
+        displayName: "Claude Sonnet 4",
+        provider: "anthropic",
+        catalogProvider: "anthropic",
+      }
       Object.assign(mockUserData, {
         balance: 0,
         planTier: 0,
@@ -2758,8 +2861,8 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
     it("hides the message input when the out-of-tokens card is shown", () => {

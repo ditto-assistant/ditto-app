@@ -6,7 +6,13 @@ import {
   RefreshCw,
   Search,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -14,13 +20,20 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import type { LLMModel } from "@/api/services"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import type { FilterValues } from "@/hooks/useAllServices"
-import { useModelsSync } from "@/hooks/useModelsSync"
+import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
+import type { ProviderCatalogID } from "@/lib/provider-catalogs"
+import {
+  PROVIDER_CATALOG_ORDER,
+  providerCatalogLabel,
+  userEnabledProviderCatalogs,
+} from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
+import { ProviderCatalogTabs } from "./ProviderCatalogTabs"
 import { SelectedModel } from "./SelectedModel"
 
 /** @public - Used by Settings modal Models tab */
@@ -28,18 +41,28 @@ export const ModelPreferencesModal: Component = () => {
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
   const region = useRegionStatus()
 
-  // Use sync engine for client-side filtering and preloading
   const {
-    allModels,
-    filteredModels,
-    isLoading,
-    isError,
-    error,
-    refetch,
-    isRefetching,
-    filters,
-    setFilters,
-  } = useModelsSync()
+    promptModels,
+    filteredPromptModels,
+    isLoadingPromptModels,
+    isErrorPromptModels,
+    refetchPromptModels,
+    hasNextPromptModels,
+    isFetchingNextPromptModels,
+    fetchNextPromptModels,
+    filterOptions,
+    promptFilters,
+    setPromptFilters,
+  } = useAllServices({
+    openRouterOnly: true,
+    fallbackPromptCatalog: true,
+  })
+  const keyStorageQuery = useUserKeyStorage()
+
+  const allModels = promptModels
+  const filteredModels = filteredPromptModels
+  const filters = promptFilters
+  const setFilters = setPromptFilters
 
   // Group models by family for the grid view
   const groupedModels = createMemo(() => {
@@ -56,75 +79,40 @@ export const ModelPreferencesModal: Component = () => {
     }, {})
   })
 
-  // Extract filter options from all models
-  const filterOptions = createMemo(() => {
-    const models = allModels()
-
-    // Provider options
-    const providers = Array.from(
-      new Set(models.map((model) => model.provider))
-    ).map((provider) => ({
-      id: provider.toLowerCase(),
-      label: providerLabel(provider),
-      count: models.filter((m) => m.provider === provider).length,
-    }))
-
-    // Capability options
-    const capabilities = [
-      {
-        id: "free",
-        label: "Free",
-        count: models.filter(isFreeModel).length,
-      },
-      {
-        id: "recommended",
-        label: "Ditto picks",
-        count: models.filter((m) => m.recommended === true).length,
-      },
-      {
-        id: "image",
-        label: "Image input",
-        count: models.filter((m) => m.attachableImageCount > 0).length,
-      },
-      {
-        id: "audio",
-        label: "Audio input",
-        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length,
-      },
-      {
-        id: "reasoning",
-        label: "Reasoning",
-        count: models.filter((m) => (m.maxReasoningLevel ?? 0) > 0).length,
-      },
-      {
-        id: "zero_data_retention",
-        label: "Zero data retention",
-        count: models.filter((m) => m.zeroDataRetentionSupported === true)
-          .length,
-      },
-    ].filter((option) => option.count > 0)
-
-    // Input modality options
-    const inputModalities = [
-      { id: "text", label: "Text", count: models.length },
-      {
-        id: "image",
-        label: "Image",
-        count: models.filter((m) => m.attachableImageCount > 0).length,
-      },
-      {
-        id: "audio",
-        label: "Audio",
-        count: models.filter((m) => (m.attachableAudioFiles ?? 0) > 0).length,
-      },
-    ].filter((option) => option.count > 0)
-
-    return {
-      providers,
-      capabilities,
-      inputModalities,
+  const catalogOptions = createMemo(() => {
+    const counts = new Map<ProviderCatalogID, number>()
+    for (const model of allModels()) {
+      const catalog = (model.catalogProvider || "openrouter") as
+        | ProviderCatalogID
+        | undefined
+      if (!catalog) continue
+      counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
     }
+    const enabled = new Set(
+      userEnabledProviderCatalogs(keyStorageQuery.data?.keys)
+        .filter((status) => status.enabled)
+        .map((status) => status.id)
+    )
+    return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
+      id,
+      label: providerCatalogLabel(id),
+      count: counts.get(id),
+    }))
   })
+
+  createEffect(() => {
+    const active = filters().catalogProvider || "openrouter"
+    if (catalogOptions().some((option) => option.id === active)) return
+    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
+  })
+
+  const selectCatalog = (catalogProvider: ProviderCatalogID) => {
+    setFilters({
+      ...filters(),
+      catalogProvider,
+      vendor: null,
+    })
+  }
 
   return (
     <div class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
@@ -213,6 +201,14 @@ export const ModelPreferencesModal: Component = () => {
                   </Tooltip>
                 </div>
               </div>
+              <Show when={catalogOptions().length > 0}>
+                <ProviderCatalogTabs
+                  options={catalogOptions()}
+                  activeCatalog={filters().catalogProvider || "openrouter"}
+                  onSelect={selectCatalog}
+                  defaultCatalog="openrouter"
+                />
+              </Show>
             </div>
           </div>
 
@@ -241,7 +237,7 @@ export const ModelPreferencesModal: Component = () => {
           {/* Scrollable Grid — filters stay interactive while catalog pages load */}
           <div class="flex-1 min-h-0 relative">
             <Show
-              when={!isError()}
+              when={!isErrorPromptModels()}
               fallback={
                 <div
                   class="flex flex-col items-center justify-center gap-3 h-full px-6 text-center"
@@ -249,10 +245,13 @@ export const ModelPreferencesModal: Component = () => {
                 >
                   <CircleAlert class="h-6 w-6 text-muted-foreground" />
                   <p class="text-sm text-muted-foreground">
-                    {error()?.message ||
-                      "Couldn't load models. Check your connection and try again."}
+                    Couldn't load models. Check your connection and try again.
                   </p>
-                  <Button variant="outline" size="sm" onClick={() => refetch()}>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => refetchPromptModels()}
+                  >
                     <RefreshCw class="h-3.5 w-3.5 mr-1.5" />
                     Retry
                   </Button>
@@ -264,10 +263,10 @@ export const ModelPreferencesModal: Component = () => {
                 activeTab="main"
                 groupedModels={groupedModels()}
                 viewMode={viewMode()}
-                isCatalogLoading={isLoading()}
-                hasMore={false}
-                isFetchingMore={isRefetching()}
-                onLoadMore={() => {}}
+                isCatalogLoading={isLoadingPromptModels()}
+                hasMore={hasNextPromptModels()}
+                isFetchingMore={isFetchingNextPromptModels()}
+                onLoadMore={fetchNextPromptModels}
                 onResetFilters={() =>
                   setFilters({
                     search: "",
@@ -279,6 +278,7 @@ export const ModelPreferencesModal: Component = () => {
                     minContextLength: null,
                     inputModality: null,
                     releaseSort: "release_desc",
+                    catalogProvider: "openrouter",
                     vendor: null,
                     modelFamily: null,
                     capability: null,
@@ -296,41 +296,6 @@ export const ModelPreferencesModal: Component = () => {
       </div>
     </div>
   )
-}
-
-function isFreeModel(model: LLMModel): boolean {
-  return (
-    model.costPerMillionInputTokens === 0 &&
-    model.costPerMillionOutputTokens === 0
-  )
-}
-
-function providerLabel(provider: string): string {
-  switch (provider.toLowerCase()) {
-    case "openai":
-      return "OpenAI"
-    case "anthropic":
-      return "Anthropic"
-    case "google":
-      return "Google"
-    case "xai":
-      return "xAI"
-    case "mistral":
-    case "mistralai":
-      return "Mistral"
-    case "moonshotai":
-      return "Moonshot"
-    case "deepseek":
-      return "DeepSeek"
-    case "qwen":
-      return "Qwen"
-    case "nvidia":
-      return "NVIDIA"
-    case "meta":
-      return "Meta"
-    default:
-      return provider
-  }
 }
 
 /** @public - Used by Settings modal Models tab */

@@ -1,18 +1,36 @@
 import { Check, Loader2, RotateCcw, Search, Star, Terminal } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  Show,
+} from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
+import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
-import { useModelsSync } from "@/hooks/useModelsSync"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import type { ProviderCatalogID } from "@/lib/provider-catalogs"
+import {
+  PROVIDER_CATALOG_ORDER,
+  providerCatalogLabel,
+  userEnabledProviderCatalogs,
+} from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
+import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 
 // The backend default Ditto Code model (agentjobs.AgentModel) used when the
 // user has not selected one. Kept in sync with the backend constant.
-const DEFAULT_DITTO_CODE_MODEL = "anthropic/claude-haiku-4.5"
+const DEFAULT_DITTO_CODE_MODEL = "moonshotai/kimi-k2.7-code"
 const MAX_CUSTOM_INSTRUCTIONS = 4000
+const DIRECT_CODE_CATALOGS = new Set(["gm", "openai", "anthropic", "chutes"])
+const MODEL_REF_SEPARATOR = "::"
 
 // Ditto's top picks for Ditto Code, biased to the very top of the list in this
 // order. Matched against the model's OpenRouter id (LLMModel.name). The Opus
@@ -56,6 +74,28 @@ function isRecommendedPick(model: LLMModel): boolean {
   return modelRank(model) < 1000
 }
 
+function isDittoCodeCompatible(model: LLMModel): boolean {
+  if (model.isDisabled) return false
+  if (model.supportsTools) return true
+  const catalog = model.catalogProvider || ""
+  return DIRECT_CODE_CATALOGS.has(catalog)
+}
+
+function dittoCodeModelRef(model: LLMModel): string {
+  return `${model.catalogProvider || "openrouter"}${MODEL_REF_SEPARATOR}${
+    model.name
+  }`
+}
+
+function modelCatalog(model: LLMModel): ProviderCatalogID {
+  return (model.catalogProvider || "openrouter") as ProviderCatalogID
+}
+
+function isSelectedModel(model: LLMModel, selected: string): boolean {
+  if (!selected) return false
+  return selected === dittoCodeModelRef(model) || selected === model.name
+}
+
 function SettingsGroup(props: { title: string; children: JSX.Element }) {
   return (
     <section>
@@ -97,7 +137,10 @@ function SettingsSection(props: {
 function priceLabel(model: LLMModel) {
   const inCost = model.costPerMillionInputTokens
   const outCost = model.costPerMillionOutputTokens
-  if (inCost === 0 && outCost === 0) return "Free"
+  if (model.modelFlavor === "Free") return "Free"
+  if (model.hasCatalogPricing !== true && inCost === 0 && outCost === 0) {
+    return ""
+  }
   const fmt = (n: number) =>
     n === 0 ? "$0" : n < 0.01 ? "<$0.01" : `$${n.toFixed(n >= 10 ? 0 : 2)}`
   return `${fmt(inCost)}/M in · ${fmt(outCost)}/M out`
@@ -135,6 +178,7 @@ function ModelRow(props: {
           </Show>
         </div>
         <div class="mt-0.5 truncate font-mono text-xs text-muted-foreground">
+          {props.model.catalogLabel || props.model.catalogProvider || "Model"}:{" "}
           {props.model.name}
         </div>
       </div>
@@ -147,19 +191,81 @@ function ModelRow(props: {
 
 const DittoCodeTabContent: Component = () => {
   const dittoCode = useDittoCodeSettings()
-  const models = useModelsSync()
+  const services = useAllServices()
+  const keyStorageQuery = useUserKeyStorage()
   const [search, setSearch] = createSignal("")
 
+  createEffect(() => {
+    const q = search().trim()
+    const current = services.promptFilters()
+    if (current.search === q) return
+    services.setPromptFilters({
+      ...current,
+      search: q,
+    })
+  })
+
+  const catalogOptions = createMemo(() => {
+    const counts = new Map<ProviderCatalogID, number>()
+    for (const model of services.promptModels()) {
+      if (!isDittoCodeCompatible(model)) continue
+      const catalog = modelCatalog(model)
+      counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
+    }
+    const enabled = new Set(
+      userEnabledProviderCatalogs(keyStorageQuery.data?.keys)
+        .filter((status) => status.enabled)
+        .map((status) => status.id)
+    )
+    return PROVIDER_CATALOG_ORDER.filter((id) => enabled.has(id)).map((id) => ({
+      id,
+      label: providerCatalogLabel(id),
+      count: counts.get(id),
+    }))
+  })
+
+  const activeCatalog = createMemo(
+    () => services.promptFilters().catalogProvider || "openrouter"
+  )
+
+  createEffect(() => {
+    if (catalogOptions().some((option) => option.id === activeCatalog())) {
+      return
+    }
+    const current = services.promptFilters()
+    services.setPromptFilters({
+      ...current,
+      catalogProvider: "openrouter",
+      vendor: null,
+    })
+  })
+
+  const selectCatalog = (catalogProvider: ProviderCatalogID) => {
+    const current = services.promptFilters()
+    services.setPromptFilters({
+      ...current,
+      catalogProvider,
+      vendor: null,
+    })
+  }
+
   // Only tool-capable models can drive Ditto Code (an OpenHands tool-calling
-  // agent). Filter the OpenRouter catalog to those, then order Ditto's picks
-  // (Opus 4.8, GPT-5.5) and recommended models to the top — preserving the
-  // catalog order within each tier.
-  const rankedModels = createMemo(() => {
-    const list = models.allModels().filter((m) => m.supportsTools)
-    return list
+  // agent). Direct provider catalogs can be less explicit about tool metadata,
+  // so direct BYOK chat models stay visible and the backend routes them through
+  // their native provider config.
+  const rankModels = (models: LLMModel[]) =>
+    models
       .map((model, index) => ({ model, index, rank: modelRank(model) }))
       .sort((a, b) => a.rank - b.rank || a.index - b.index)
       .map((entry) => entry.model)
+
+  const rankedAllModels = createMemo(() =>
+    rankModels(services.promptModels().filter(isDittoCodeCompatible))
+  )
+
+  const rankedModels = createMemo(() => {
+    const list = services.filteredPromptModels().filter(isDittoCodeCompatible)
+    return rankModels(list)
   })
 
   const visibleModels = createMemo(() => {
@@ -177,6 +283,17 @@ const DittoCodeTabContent: Component = () => {
   })
 
   const selectedModel = createMemo(() => dittoCode.model)
+  const selectedModelLabel = createMemo(() => {
+    const selected = selectedModel()
+    if (!selected) return `${DEFAULT_DITTO_CODE_MODEL} (default)`
+    const match = rankedAllModels().find((model) =>
+      isSelectedModel(model, selected)
+    )
+    if (!match) return selected
+    return `${match.catalogLabel || match.catalogProvider || "Model"}: ${
+      match.displayName
+    }`
+  })
 
   // Local draft for the instructions textarea so typing doesn't fire a save on
   // every keystroke; committed on Save.
@@ -203,7 +320,7 @@ const DittoCodeTabContent: Component = () => {
                 <div class="min-w-0">
                   <div class="text-xs text-muted-foreground">Current model</div>
                   <div class="truncate font-mono text-sm text-foreground">
-                    {selectedModel() || `${DEFAULT_DITTO_CODE_MODEL} (default)`}
+                    {selectedModelLabel()}
                   </div>
                 </div>
                 <Show when={selectedModel()}>
@@ -229,8 +346,17 @@ const DittoCodeTabContent: Component = () => {
                 />
               </div>
 
+              <Show when={catalogOptions().length > 0}>
+                <ProviderCatalogTabs
+                  options={catalogOptions()}
+                  activeCatalog={activeCatalog()}
+                  onSelect={selectCatalog}
+                  defaultCatalog="openrouter"
+                />
+              </Show>
+
               <Show
-                when={!models.isLoading()}
+                when={!services.isLoadingPromptModels()}
                 fallback={
                   <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
@@ -254,11 +380,30 @@ const DittoCodeTabContent: Component = () => {
                       {(model) => (
                         <ModelRow
                           model={model}
-                          selected={selectedModel() === model.name}
-                          onSelect={() => dittoCode.save({ model: model.name })}
+                          selected={isSelectedModel(model, selectedModel())}
+                          onSelect={() =>
+                            dittoCode.save({ model: dittoCodeModelRef(model) })
+                          }
                         />
                       )}
                     </For>
+                    <Show when={services.hasNextPromptModels()}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={services.isFetchingNextPromptModels()}
+                        onClick={() => services.fetchNextPromptModels()}
+                      >
+                        <Show
+                          when={!services.isFetchingNextPromptModels()}
+                          fallback={
+                            <Loader2 class="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                          }
+                        >
+                          Load more models
+                        </Show>
+                      </Button>
+                    </Show>
                   </div>
                 </Show>
               </Show>

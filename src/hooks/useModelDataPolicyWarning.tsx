@@ -11,10 +11,10 @@ export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
 }
 
 export function shouldWarnForModelDataPolicy(model: LLMModel) {
-  return (
-    model.zeroDataRetentionSupported !== true &&
-    (model.characterClass === "openrouter" || !!model.openrouterName)
-  )
+  const isOpenRouterCatalog = model.catalogProvider
+    ? model.catalogProvider === "openrouter"
+    : model.characterClass === "openrouter" || !!model.openrouterName
+  return isOpenRouterCatalog && model.zeroDataRetentionSupported === false
 }
 
 export function useModelDataPolicyWarning() {

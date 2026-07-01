@@ -29,6 +29,9 @@ export type Vendor =
   | "bytedance"
   | "inception"
   | "zhipu"
+  | "gm"
+  | "chutes"
+  | "openrouter"
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number

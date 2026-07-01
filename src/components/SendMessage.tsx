@@ -27,7 +27,6 @@ import {
   onCleanup,
   onMount,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -70,6 +69,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
@@ -335,6 +335,21 @@ export default function SendMessage(props: SendMessageProps) {
     if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
     return currentModelQuery.data
   })
+  let lastMissingModelFallback = ""
+  createEffect(() => {
+    const modelName = currentModelName()
+    if (
+      !modelName ||
+      !currentModelQuery.isError ||
+      preferences.isPending ||
+      modelName === DEFAULT_PREFERENCES.mainModel ||
+      lastMissingModelFallback === modelName
+    ) {
+      return
+    }
+    lastMissingModelFallback = modelName
+    preferences.updatePreferences({ mainModel: DEFAULT_PREFERENCES.mainModel })
+  })
   const currentModelButtonState = createMemo<ModelButtonState>(() => {
     if (preferences.isLoading) return "loading"
     if (preferences.isError || !currentModelName()) return "error"
@@ -369,25 +384,80 @@ export default function SendMessage(props: SendMessageProps) {
   })
   // Fusion mode takes over the model button label when active with a selection.
   const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
+  const selectedModelIsTEE = createMemo(() => {
+    const model = currentModelDetails()
+    if (!model) return false
+    return (
+      model.catalogProvider === "chutes" ||
+      (model.catalogProvider === "gm" &&
+        model.modelFlavor === "Confidential") ||
+      /\bTEE\b/i.test(
+        [
+          model.name,
+          model.displayName,
+          model.modelFamilyDisplayName,
+          model.modelFlavor,
+        ].join(" ")
+      )
+    )
+  })
   const supportsImageInput = createMemo(
-    () => (currentModelDetails()?.attachableImageCount ?? 0) > 0
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableImageCount ?? 0) > 0
+  )
+  const supportsFileInput = createMemo(
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableFileCount ?? 0) > 0
   )
   const supportsAudioInput = createMemo(
-    () => (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+  )
+  const teeAttachmentDisabledReason = createMemo(() =>
+    selectedModelIsTEE()
+      ? `${currentModelLabel()} runs in a TEE and only supports text input`
+      : ""
   )
   const imageInputDisabledReason = createMemo(() => {
     if (isUploading()) return "Uploading files..."
     if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsImageInput()) {
       return `${currentModelLabel()} does not support image input`
+    }
+    return ""
+  })
+  const fileInputDisabledReason = createMemo(() => {
+    if (isUploading()) return "Uploading files..."
+    if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (!supportsFileInput()) {
+      return `${currentModelLabel()} does not support file input`
     }
     return ""
   })
   const audioInputDisabledReason = createMemo(() => {
     if (isUploading()) return "Uploading files..."
     if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
     if (!supportsAudioInput()) {
       return `${currentModelLabel()} does not support audio input`
+    }
+    return ""
+  })
+  const mediaInputDisabledReason = createMemo(() => {
+    if (isUploading()) return "Uploading files..."
+    if (isCurrentModelLoading()) return "Loading selected model"
+    if (teeAttachmentDisabledReason()) return teeAttachmentDisabledReason()
+    if (
+      !supportsImageInput() &&
+      !supportsFileInput() &&
+      !supportsAudioInput()
+    ) {
+      return `${currentModelLabel()} does not support attachments`
     }
     return ""
   })
@@ -399,6 +469,12 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const rejectUnsupportedAudioInput = () => {
     const reason = audioInputDisabledReason()
+    if (!reason) return false
+    toast.error(reason)
+    return true
+  }
+  const rejectUnsupportedFileInput = () => {
+    const reason = fileInputDisabledReason()
     if (!reason) return false
     toast.error(reason)
     return true
@@ -464,10 +540,32 @@ export default function SendMessage(props: SendMessageProps) {
   const { isSupported: isReadAloudSupported, currentPairId } = useReadAloud()
   const { ensureAIDataConsent } = useAIDataConsent()
   const showAudioControls = () => isReadAloudSupported() && currentPairId()
-  const hasOpenRouterBYOK = () =>
-    user.isLoading ? false : !!user.data?.openRouterKey?.enabled
+  const currentModelProvider = createMemo(() =>
+    (
+      currentModelDetails()?.catalogProvider ??
+      currentModelDetails()?.provider ??
+      ""
+    ).toLowerCase()
+  )
+  const selectedModelBYOKEnabled = createMemo(() => {
+    if (user.isLoading) return false
+    switch (currentModelProvider()) {
+      case "openrouter":
+        return !!user.data?.openRouterKey?.enabled
+      case "gm":
+        return !!user.data?.gmKey?.enabled
+      case "openai":
+        return !!user.data?.openAIKey?.enabled
+      case "anthropic":
+        return !!user.data?.claudeKey?.enabled
+      case "chutes":
+        return !!user.data?.chutesKey?.enabled
+      default:
+        return false
+    }
+  })
   const showSalesPitch = createMemo(() => {
-    if (hasOpenRouterBYOK()) return false
+    if (selectedModelBYOKEnabled()) return false
     return (
       paymentError() ||
       (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
@@ -1165,7 +1263,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error("Add an OpenRouter key to continue", {
+          toast.error("Add an API key to continue", {
             action: {
               label: "API Keys",
               onClick: openUsageTab,
@@ -1208,7 +1306,7 @@ export default function SendMessage(props: SendMessageProps) {
             ) {
               errorMessage = "Files are too large to upload."
             } else if (status === 402) {
-              errorMessage = "Add an OpenRouter key to continue."
+              errorMessage = "Add an API key to continue."
             } else if (status === 429) {
               errorMessage = "Too many requests. Please try again later."
             } else if (status === 208) {
@@ -1608,6 +1706,7 @@ export default function SendMessage(props: SendMessageProps) {
     const audioFiles: File[] = []
     const unsupportedFiles: File[] = []
     let unsupportedImageCount = 0
+    let unsupportedDocumentCount = 0
     let unsupportedAudioCount = 0
 
     Array.from(files).forEach((file) => {
@@ -1622,6 +1721,10 @@ export default function SendMessage(props: SendMessageProps) {
           unsupportedImageCount += 1
         }
       } else if (isPDFFile(file) || isMarkdownFile(file)) {
+        if (!supportsFileInput()) {
+          unsupportedDocumentCount += 1
+          return
+        }
         documentFiles.push(file)
       } else if (isAudioFile(file)) {
         if (supportsAudioInput()) {
@@ -1654,6 +1757,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (unsupportedAudioCount > 0) {
       toast.error(`${currentModelLabel()} does not support audio input`)
     }
+    if (unsupportedDocumentCount > 0) {
+      toast.error(`${currentModelLabel()} does not support file input`)
+    }
 
     // Show toast for unsupported files
     if (unsupportedFiles.length > 0) {
@@ -1671,6 +1777,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleDocumentClick = () => {
     if (isSimulator) return gate()
+    if (rejectUnsupportedFileInput()) return
     document.getElementById("pdf-upload")?.click()
   }
 
@@ -2159,7 +2266,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <Button
                           variant="ghost"
                           size="icon"
-                          disabled={isUploading()}
+                          disabled={!!mediaInputDisabledReason()}
                           aria-label="Add media"
                           class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                           onPointerDown={vibrateLight}
@@ -2199,6 +2306,7 @@ export default function SendMessage(props: SendMessageProps) {
                         </DropdownMenuItem>
                         <DropdownMenuItem
                           onClick={handleDocumentClick}
+                          disabled={!!fileInputDisabledReason()}
                           onPointerDown={vibrateLight}
                           class="h-12"
                         >
@@ -2459,6 +2567,7 @@ export default function SendMessage(props: SendMessageProps) {
                 multiple
                 accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
                 style={{ display: "none" }}
+                disabled={!!fileInputDisabledReason()}
                 onInput={handleDocumentUpload}
                 aria-label="Upload document"
               />
@@ -2570,13 +2679,11 @@ export default function SendMessage(props: SendMessageProps) {
       </div>
 
       {/* Model switch modal */}
-      <Suspense>
-        <ModelSwitchModal
-          isOpen={isModelSwitchOpen()}
-          onClose={() => setIsModelSwitchOpen(false)}
-          returnFocusTo={modelSwitchReturnFocusTo()}
-        />
-      </Suspense>
+      <ModelSwitchModal
+        isOpen={isModelSwitchOpen()}
+        onClose={() => setIsModelSwitchOpen(false)}
+        returnFocusTo={modelSwitchReturnFocusTo()}
+      />
     </div>
   )
 }

@@ -22,6 +22,7 @@ describe("VENDOR_COLORS", () => {
     "bytedance",
     "inception",
     "zhipu",
+    "gm",
   ]
 
   it("has an entry for every Vendor", () => {
@@ -92,6 +93,10 @@ describe("VENDOR_COLORS", () => {
 
   it("maps zhipu to #3B82F6", () => {
     expect(VENDOR_COLORS.zhipu).toBe("#3B82F6")
+  })
+
+  it("maps gm to #0F8A7A", () => {
+    expect(VENDOR_COLORS.gm).toBe("#0F8A7A")
   })
 })
 

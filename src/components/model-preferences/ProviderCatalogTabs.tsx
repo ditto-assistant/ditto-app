@@ -1,0 +1,54 @@
+import { Component, For, Show } from "solid-js"
+import type { ProviderCatalogID } from "@/lib/provider-catalogs"
+import { cn } from "@/lib/utils"
+import { getModelIcon } from "@/lib/vendor-utils"
+
+export interface ProviderCatalogTabOption {
+  id: ProviderCatalogID
+  label: string
+  count?: number
+}
+
+interface ProviderCatalogTabsProps {
+  options: ProviderCatalogTabOption[]
+  activeCatalog: ProviderCatalogID
+  onSelect: (catalog: ProviderCatalogID) => void
+  defaultCatalog?: ProviderCatalogID
+  class?: string
+}
+
+export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
+  props
+) => {
+  return (
+    <div class={cn("flex flex-wrap items-center gap-2", props.class)}>
+      <For each={props.options}>
+        {(catalog) => (
+          <button
+            type="button"
+            onClick={() => props.onSelect(catalog.id)}
+            data-selected={props.activeCatalog === catalog.id ? "" : undefined}
+            class={cn(
+              "flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors",
+              "border-border bg-card/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              "data-[selected]:border-primary/70 data-[selected]:bg-accent data-[selected]:text-foreground"
+            )}
+          >
+            <span class="flex h-5 w-5 items-center justify-center text-current">
+              {getModelIcon(catalog.id, catalog.id)}
+            </span>
+            <span>{catalog.label}</span>
+            <Show when={catalog.count !== undefined}>
+              <span class="text-[11px] opacity-70">{catalog.count}</span>
+            </Show>
+            <Show when={catalog.id === props.defaultCatalog}>
+              <span class="rounded-full border border-primary/25 bg-background/80 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-primary">
+                Default
+              </span>
+            </Show>
+          </button>
+        )}
+      </For>
+    </div>
+  )
+}

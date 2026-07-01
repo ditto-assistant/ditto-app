@@ -35,6 +35,10 @@ const BaseModelCapabilitiesSchema = z.object({
   weaknesses: z.string(),
   avatarStyle: z.string(),
   minimumTier: z.number().optional().default(0),
+  catalogProvider: z
+    .enum(["openrouter", "gm", "openai", "anthropic", "chutes"])
+    .optional(),
+  catalogLabel: z.string().optional(),
 })
 
 // ============================================================================
@@ -49,9 +53,11 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   isDateTagged: z.boolean(),
   isDisabled: z.boolean().optional(),
   attachableImageCount: z.number(),
+  attachableFileCount: z.number().optional(),
   attachableAudioFiles: z.number().optional(),
   costPerMillionInputTokens: z.number(),
   costPerMillionOutputTokens: z.number(),
+  hasCatalogPricing: z.boolean().optional(),
   maxReasoningLevel: z.number().optional().default(0),
   zeroDataRetentionSupported: z.boolean().optional(),
   recommended: z.boolean().optional(),

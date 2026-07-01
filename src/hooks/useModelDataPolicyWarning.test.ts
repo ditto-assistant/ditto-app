@@ -41,8 +41,8 @@ describe("shouldWarnForModelDataPolicy", () => {
     ).toBe(true)
   })
 
-  it("warns for OpenRouter models with unavailable data-policy metadata", () => {
-    expect(shouldWarnForModelDataPolicy(baseModel)).toBe(true)
+  it("does not warn for OpenRouter models with unavailable data-policy metadata", () => {
+    expect(shouldWarnForModelDataPolicy(baseModel)).toBe(false)
   })
 
   it("does not warn for OpenRouter models marked ZDR", () => {
@@ -60,6 +60,18 @@ describe("shouldWarnForModelDataPolicy", () => {
         ...baseModel,
         openrouterName: "",
         characterClass: "genius",
+      })
+    ).toBe(false)
+  })
+
+  it("does not warn for direct provider models without ZDR metadata", () => {
+    expect(
+      shouldWarnForModelDataPolicy({
+        ...baseModel,
+        openrouterName: undefined,
+        characterClass: "anthropic",
+        catalogProvider: "anthropic",
+        zeroDataRetentionSupported: undefined,
       })
     ).toBe(false)
   })

@@ -16,6 +16,7 @@ const DEFAULT_FILTERS: FilterValues = {
   minContextLength: null,
   inputModality: null,
   releaseSort: "release_desc",
+  catalogProvider: "openrouter",
   vendor: null,
   modelFamily: null,
   capability: null,
@@ -175,6 +176,14 @@ export function useModelsSync() {
         ) {
           return false
         }
+      }
+
+      if (
+        activeFilters.catalogProvider &&
+        (model.catalogProvider || "openrouter") !==
+          activeFilters.catalogProvider
+      ) {
+        return false
       }
 
       if (activeFilters.capability) {
