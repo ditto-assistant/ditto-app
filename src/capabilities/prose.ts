@@ -346,6 +346,24 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     keywords: ["review", "app review", "staff", "moderation", "approve"],
   },
+  {
+    tab: "companies",
+    category: "account",
+    summary:
+      "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared knowledge graph.",
+    exampleQueries: [
+      "create a company",
+      "invite someone to my team",
+      "manage company members",
+      "add a company domain",
+    ],
+    howTo: [
+      "Open Settings → Companies",
+      "Create a company, then invite members or add a verified domain for auto-join",
+      "Assign each member a role (owner, admin, member, or viewer)",
+    ],
+    keywords: ["company", "team", "organization", "org", "members", "invite"],
+  },
 ]
 
 /**

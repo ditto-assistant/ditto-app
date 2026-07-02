@@ -1,0 +1,143 @@
+import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import type { Accessor } from "solid-js"
+import {
+  addCompanyDomain,
+  addCompanyMember,
+  type Company,
+  CompaniesListSchema,
+  type CompanyDomain,
+  CompanyDomainsListSchema,
+  type CompanyMember,
+  CompanyMembersListSchema,
+  createCompany,
+  deleteCompanyDomain,
+  removeCompanyMember,
+  updateCompanyMember,
+} from "@/api/companies"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+
+export function useCompanies() {
+  return useDittoQuery({
+    queryKey: "companies",
+    url: "/api/v5/companies",
+    schema: CompaniesListSchema,
+    fallback: { companies: [] as Company[] },
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useCompanyMembers(companyId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["companyMembers", companyId()],
+    url: `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
+    schema: CompanyMembersListSchema,
+    enabled: () => companyId().length > 0,
+    fallback: { members: [] as CompanyMember[] },
+  })
+}
+
+export function useCompanyDomains(companyId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["companyDomains", companyId()],
+    url: `/api/v5/companies/${encodeURIComponent(companyId())}/domains`,
+    schema: CompanyDomainsListSchema,
+    enabled: () => companyId().length > 0,
+    fallback: { domains: [] as CompanyDomain[] },
+  })
+}
+
+export function useCreateCompany() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { name: string; slug?: string }) => {
+      const r = await createCompany(input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+  }))
+}
+
+export function useAddCompanyMember(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      email?: string
+      uid?: string
+      role: string
+    }) => {
+      const r = await addCompanyMember(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["companyMembers", companyId()],
+      })
+    },
+  }))
+}
+
+export function useUpdateCompanyMember(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { memberId: string; role: string }) => {
+      const r = await updateCompanyMember(
+        companyId(),
+        input.memberId,
+        input.role
+      )
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyMembers", companyId()],
+      }),
+  }))
+}
+
+export function useRemoveCompanyMember(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (memberId: string) => {
+      const r = await removeCompanyMember(companyId(), memberId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyMembers", companyId()],
+      }),
+  }))
+}
+
+export function useAddCompanyDomain(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { domain: string; autoJoinRole?: string }) => {
+      const r = await addCompanyDomain(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyDomains", companyId()],
+      }),
+  }))
+}
+
+export function useDeleteCompanyDomain(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (domainId: string) => {
+      const r = await deleteCompanyDomain(companyId(), domainId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyDomains", companyId()],
+      }),
+  }))
+}

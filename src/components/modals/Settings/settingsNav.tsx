@@ -1,6 +1,7 @@
 import {
   Archive,
   Bot,
+  Building2,
   FlaskConical,
   Handshake,
   HardDrive,
@@ -168,6 +169,13 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <ShieldCheck size={16} />,
     aliases: ["review", "app review", "staff", "moderation", "approve"],
     omniauraOnly: true,
+  },
+  {
+    id: "companies",
+    label: "Companies",
+    pageTitle: "Companies",
+    icon: <Building2 size={16} />,
+    aliases: ["company", "team", "organization", "org", "members", "invite"],
   },
   {
     id: "import",

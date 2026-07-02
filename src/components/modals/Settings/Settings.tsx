@@ -30,6 +30,7 @@ import AdminReviewTabContent, {
   isOmniauraEmail,
 } from "@/components/modals/Settings/AdminReviewTabContent"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
+import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
@@ -187,6 +188,8 @@ function useSettingsContent() {
         return <AdminTabContent />
       case "admin":
         return <AdminReviewTabContent />
+      case "companies":
+        return <CompaniesTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
@@ -391,6 +394,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "admin"}>
               {content.tabContent("admin")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "companies"}>
+              {content.tabContent("companies")}
             </Match>
             <Match when={settingsSurfaceTab() === "import"}>
               {content.tabContent("import")}
