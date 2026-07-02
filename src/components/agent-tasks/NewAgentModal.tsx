@@ -218,6 +218,9 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
   >("ditto_tokens")
   const [planned, setPlanned] = createSignal<AgentWorkflow | undefined>()
   const [errorMsg, setErrorMsg] = createSignal("")
+  // Run the workflow in the active graph ("" = main). The server gates write
+  // access and tags the workflow + child jobs so they stay scoped to it.
+  const activeKgID = useActiveGraphKgID()
 
   const canPlan = () =>
     goal().trim().length > 0 && !!props.userId && stage() === "compose"
@@ -230,6 +233,7 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
       goal: goal().trim(),
       billingMode: billingMode(),
       maxParallel: maxParallel(),
+      kgID: activeKgID() || undefined,
     })
     if (res.err) {
       setErrorMsg(res.err.message)

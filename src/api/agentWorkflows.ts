@@ -102,12 +102,20 @@ export type AgentWorkflowListResponse = z.infer<
 
 export function listAgentWorkflows(
   userId: string,
-  options?: { status?: AgentWorkflowStatus; limit?: number; offset?: number }
+  options?: {
+    status?: AgentWorkflowStatus
+    limit?: number
+    offset?: number
+    kg?: string
+  }
 ): Promise<Result<AgentWorkflowListResponse>> {
   const params = new URLSearchParams()
   if (options?.status) params.set("status", options.status)
   if (options?.limit) params.set("limit", String(options.limit))
   if (options?.offset) params.set("offset", String(options.offset))
+  // The active knowledge graph ("" = main). Scopes the list to that workspace
+  // and, for a subscribed/shared graph, lets the server read the OWNER's runs.
+  if (options?.kg) params.set("kg", options.kg)
   const qs = params.toString()
   return fetchDittoAPI(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows${qs ? `?${qs}` : ""}`,
@@ -117,10 +125,12 @@ export function listAgentWorkflows(
 
 export function getAgentWorkflow(
   userId: string,
-  workflowId: string
+  workflowId: string,
+  kg?: string
 ): Promise<Result<AgentWorkflow>> {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPI(
-    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows/${encodeURIComponent(workflowId)}`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/workflows/${encodeURIComponent(workflowId)}${qs}`,
     AgentWorkflowSchema
   )
 }
@@ -130,6 +140,9 @@ export interface CreateAgentWorkflowPayload {
   billingMode?: "ditto_tokens" | "byok_openrouter"
   maxParallel?: number
   synthesizerModel?: string
+  // The active knowledge graph to run in ("" / omitted = main). The server
+  // gates a non-empty graph by write access and tags the workflow + child jobs.
+  kgID?: string
 }
 
 /**

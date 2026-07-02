@@ -10,10 +10,13 @@ export default function GoogleOAuthCallback() {
     const params = new URLSearchParams(window.location.search)
     const code = params.get("code")
     const error = params.get("error")
+    // Echo back Google's `state` so the opener can forward it to the backend,
+    // which now requires + verifies it (CSRF protection on the connect flow).
+    const state = params.get("state")
 
     if (window.opener) {
       window.opener.postMessage(
-        { type: "google-oauth-callback", code, error },
+        { type: "google-oauth-callback", code, error, state },
         window.location.origin
       )
     }
