@@ -14,7 +14,7 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
-import ActiveGraphSwitcher from "@/components/ActiveGraphSwitcher"
+import GraphSwitcher from "@/components/GraphSwitcher"
 import {
   type SettingsNavItem,
   settingsNavItems,
@@ -470,7 +470,7 @@ function DefaultSidebarNav(props: {
           hidden in the compact rail. */}
       <Show when={!props.compact}>
         <div class="shrink-0 border-b border-border px-2 py-2">
-          <ActiveGraphSwitcher />
+          <GraphSwitcher />
         </div>
       </Show>
 
