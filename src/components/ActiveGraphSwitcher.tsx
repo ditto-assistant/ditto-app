@@ -1,66 +1,31 @@
 import { ChevronsUpDown, Database } from "lucide-solid"
-import { createEffect, createMemo, For, Show } from "solid-js"
-import { createSignal } from "solid-js"
-import {
-  activeGraphKgID,
-  setActiveGraphKgID,
-  useWritableGraphs,
-} from "@/hooks/useActiveGraph"
+import { createMemo, For, Show } from "solid-js"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { setSelectedKgAlias } from "@/hooks/useHomeScreen"
+import { selectedKgAlias, setSelectedKgAlias } from "@/hooks/useHomeScreen"
 
-// ActiveGraphSwitcher: the workspace's active knowledge graph. Switching it
-// rebinds the chat thread list (useThreads) AND the Memories surface to that
-// graph — graphs behave like isolated workspaces. Only rendered when the user can
-// write to a graph beyond their main KG (their own dedicated graphs, app-provided
-// graphs, or company graphs), so solo users see no extra chrome.
+// ActiveGraphSwitcher: the workspace's active knowledge graph. It writes the
+// `selectedKgAlias` signal, which GraphUrlSync mirrors into the URL (?graph=) and
+// every surface reads — so switching rebinds the chat thread list, the prompt
+// save-target, AND the Memories surface in one move (graphs are isolated
+// workspaces). Driven by the SAME accessible-graphs list the Memories surface uses,
+// so there's a single switcher and the aliases line up. Only shown when the user
+// can write to a graph beyond their main KG.
 export default function ActiveGraphSwitcher() {
-  const writable = useWritableGraphs()
   const accessible = useAccessibleKnowledgeGraphs()
-  const graphs = createMemo(() =>
-    writable.isLoading ? [] : (writable.data?.graphs ?? [])
-  )
+  // Writable graphs only (you switch INTO graphs you can save to). Main always
+  // leads; a viewer-only/read-only graph stays in the Memories list, not here.
+  const graphs = createMemo(() => {
+    const list = accessible.isLoading
+      ? []
+      : (accessible.data?.knowledgeGraphs ?? [])
+    return list.filter((g) => g.isMain || g.canWrite)
+  })
   const showSwitcher = createMemo(() => graphs().length > 1)
 
-  // Self-heal a stale/revoked active graph back to main ("") so we never keep
-  // sending a kgID the user can't write to. Runs in the component body so it heals
-  // even when the switcher UI is hidden.
-  createEffect(() => {
-    if (writable.isLoading) return
-    const kg = activeGraphKgID()
-    if (kg && !graphs().some((g) => g.kgID === kg)) {
-      setActiveGraphKgID("")
-    }
-  })
-
-  // Keep the Memories surface in lock-step with the active graph: Memories is keyed
-  // on an alias ("main" or an appID), so map the active kg_id -> its alias and push
-  // it into selectedKgAlias. Switching graphs in the sidebar therefore also swaps
-  // the Memories tab. (One-way: the sidebar is the source of truth.) We sync ONLY
-  // when the active graph actually CHANGES — a background `accessible` refetch must
-  // not clobber a graph the user is independently browsing in the Memories tab.
-  const [lastSynced, setLastSynced] = createSignal<string | null>(null)
-  createEffect(() => {
-    if (accessible.isLoading) return
-    const kg = activeGraphKgID()
-    if (kg === lastSynced()) return
-    const list = accessible.data?.knowledgeGraphs ?? []
-    if (!kg) {
-      setSelectedKgAlias("main")
-      setLastSynced(kg)
-      return
-    }
-    const match = list.find((g) => g.kgID === kg)
-    if (match) {
-      setSelectedKgAlias(match.alias)
-      setLastSynced(kg) // only mark synced once we could map it (data was ready)
-    }
-  })
-
+  // Keep the selection valid if the active graph is no longer in the list.
   const current = createMemo(() => {
-    const kg = activeGraphKgID()
-    if (!kg) return ""
-    return graphs().some((g) => g.kgID === kg) ? kg : ""
+    const alias = selectedKgAlias()
+    return graphs().some((g) => g.alias === alias) ? alias : "main"
   })
 
   return (
@@ -73,13 +38,17 @@ export default function ActiveGraphSwitcher() {
           <select
             class="w-full appearance-none rounded-md border border-border/60 bg-background py-2 pl-2.5 pr-8 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
             value={current()}
-            onChange={(e) => setActiveGraphKgID(e.currentTarget.value)}
+            onChange={(e) => setSelectedKgAlias(e.currentTarget.value)}
             aria-label="Active knowledge graph"
           >
             <For each={graphs()}>
               {(g) => (
-                <option value={g.isMain ? "" : g.kgID}>
-                  {g.isMain ? "Main memory" : g.name || g.companySlug || g.kgID}
+                // `selected` is set explicitly (not just via the <select> value
+                // prop) because the options render asynchronously once the
+                // accessible-graphs query resolves; the value prop alone can be
+                // applied before the matching option exists and then not re-pick it.
+                <option value={g.alias} selected={g.alias === current()}>
+                  {g.isMain ? "Main memory" : g.name || g.alias}
                 </option>
               )}
             </For>
