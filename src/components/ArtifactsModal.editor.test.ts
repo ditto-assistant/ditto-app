@@ -272,7 +272,7 @@ describe("all-conversations artifact grouping", () => {
     timestamp: 1,
   })
 
-  it("keeps same-path folders separate by hidden agent namespace", () => {
+  it("merges same-path folders across agents into one super folder", () => {
     const tree = buildArtifactTree(
       [
         savedItem(
@@ -284,7 +284,7 @@ describe("all-conversations artifact grouping", () => {
         savedItem(
           artifact("agent-2-spec", {
             agentId: "agent-2",
-            path: "shared/spec.md",
+            path: "shared/notes.md",
           })
         ),
       ],
@@ -295,11 +295,51 @@ describe("all-conversations artifact grouping", () => {
     const folders = tree.filter((node) => node.type === "folder") as Array<
       Extract<(typeof tree)[number], { type: "folder" }>
     >
-    expect(folders.map((folder) => folder.name)).toEqual(["shared", "shared"])
-    expect(new Set(folders.map((folder) => folder.id)).size).toBe(2)
-    expect(new Set(folders.map((folder) => folder.agentId))).toEqual(
-      new Set(["agent-1", "agent-2"])
+    expect(folders.map((folder) => folder.name)).toEqual(["shared"])
+    const folder = folders[0]
+    expect(folder.id).toBe("folder:shared")
+    expect(folder.agentId).toBeUndefined()
+    expect(new Set(folder.agentIds)).toEqual(new Set(["agent-1", "agent-2"]))
+    expect(folder.count).toBe(2)
+    // Children are the merged file contents, not nested per-agent copies.
+    expect(folder.children.map((child) => child.type)).toEqual(["file", "file"])
+    expect(
+      new Set(
+        folder.children.map(
+          (child) =>
+            (child as Extract<(typeof tree)[number], { type: "file" }>).item
+              .artifact.agentId
+        )
+      )
+    ).toEqual(new Set(["agent-1", "agent-2"]))
+  })
+
+  it("keeps a single-agent folder attributed to that agent", () => {
+    const tree = buildArtifactTree(
+      [
+        savedItem(
+          artifact("agent-1-spec", {
+            agentId: "agent-1",
+            path: "solo/spec.md",
+          })
+        ),
+        savedItem(
+          artifact("agent-1-notes", {
+            agentId: "agent-1",
+            path: "solo/notes.md",
+          })
+        ),
+      ],
+      "",
+      { namespaceByAgent: true }
     )
+
+    const folder = tree.find((node) => node.type === "folder") as Extract<
+      (typeof tree)[number],
+      { type: "folder" }
+    >
+    expect(folder.agentId).toBe("agent-1")
+    expect(folder.agentIds).toEqual(["agent-1"])
   })
 
   it("keeps canonical folder paths after hiding the docs root", () => {

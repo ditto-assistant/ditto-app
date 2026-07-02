@@ -301,7 +301,10 @@ type ArtifactTreeNode =
       name: string
       path: string
       canonicalPath: string
+      /** Set when exactly one agent contributed to this folder. */
       agentId?: string
+      /** Every agent that contributed at least one file under this folder. */
+      agentIds?: string[]
       count: number
       children: ArtifactTreeNode[]
     }
@@ -519,7 +522,8 @@ export function groupArtifactsByProject(
         repos: projectRepos,
         projectDir: dir,
         agentId: groupAgentId,
-        folderKey: artifactFolderId(dir, groupAgentId),
+        // Docs-tree folder ids are unscoped (folders merge across agents).
+        folderKey: artifactFolderId(dir),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
@@ -792,7 +796,11 @@ export const buildArtifactTree = (
   const folders = new Map<string, ArtifactTreeNode & { type: "folder" }>([
     ["", root],
   ])
+  const folderAgents = new Map<string, Set<string>>()
 
+  // Same-named folders from different agents merge into a single node; each
+  // contributing agent is recorded so the row can show provenance and expanded
+  // children render the merged contents (files keep their own agent badge).
   const ensureFolder = (
     parent: ArtifactTreeNode & { type: "folder" },
     name: string,
@@ -800,25 +808,30 @@ export const buildArtifactTree = (
     agentId?: string
   ) => {
     const path = parent.path ? `${parent.path}/${name}` : name
-    const folderId = artifactFolderId(path, agentId)
-    const folderKey = options.namespaceByAgent
-      ? scopedArtifactGroupKey(agentId, path)
-      : path
-    const existing = folders.get(folderKey)
-    if (existing) return existing
-
-    const folder: ArtifactTreeNode & { type: "folder" } = {
-      type: "folder",
-      id: folderId,
-      name,
-      path,
-      canonicalPath,
-      ...(agentId ? { agentId } : {}),
-      count: 0,
-      children: [],
+    let folder = folders.get(path)
+    if (!folder) {
+      folder = {
+        type: "folder",
+        id: artifactFolderId(path),
+        name,
+        path,
+        canonicalPath,
+        count: 0,
+        children: [],
+      }
+      folders.set(path, folder)
+      parent.children.push(folder)
     }
-    folders.set(folderKey, folder)
-    parent.children.push(folder)
+    if (agentId) {
+      let agents = folderAgents.get(path)
+      if (!agents) {
+        agents = new Set()
+        folderAgents.set(path, agents)
+      }
+      agents.add(agentId)
+      folder.agentIds = [...agents]
+      folder.agentId = agents.size === 1 ? agentId : undefined
+    }
     return folder
   }
 
@@ -4969,7 +4982,8 @@ export const ArtifactsWorkspace: Component<{
         repos: project.repos,
         projectDir: project.projectDir,
         agentId: groupAgentId,
-        folderKey: artifactFolderId(project.projectDir, groupAgentId),
+        // Docs-tree folder ids are unscoped (folders merge across agents).
+        folderKey: artifactFolderId(project.projectDir),
         fileCount: project.fileCount,
         created: project.createdAt,
         serviceUrl: project.serviceURL,
@@ -5551,13 +5565,9 @@ export const ArtifactsWorkspace: Component<{
       const parts = promptFolder.split("/")
       setExpandedFolders((current) => {
         const next = { ...current }
-        const ownerAgentId = isAllConversationsList()
-          ? normalizeArtifactAgentId(artifact.agentId)
-          : undefined
+        // Tree folders are merged across agents, so ids are unscoped paths.
         for (let index = 1; index <= parts.length; index += 1) {
-          next[
-            artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)
-          ] = true
+          next[artifactFolderId(parts.slice(0, index).join("/"))] = true
         }
         return next
       })
@@ -9649,6 +9659,37 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
   )
 }
 
+// FolderAgentBadge labels a folder row in the merged "All conversations" view.
+// A folder built from one agent shows that agent's badge; a super-folder merged
+// from several same-named folders shows how many agents contributed (expanding
+// it reveals each file's own AgentBadge).
+const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
+  const { sessions } = useThreads()
+  const agentLabel = (agentId: string) => {
+    const normalized = normalizeArtifactAgentId(agentId)
+    if (normalized === "main") return "Main Agent"
+    return (
+      sessions()
+        .find((session) => session.id === normalized)
+        ?.title?.trim() || "Agent"
+    )
+  }
+  return (
+    <Show
+      when={props.agentIds.length > 1}
+      fallback={<AgentBadge agentId={props.agentIds[0]} />}
+    >
+      <span
+        class="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
+        title={`From ${props.agentIds.map(agentLabel).join(", ")}`}
+      >
+        <Bot class="h-2.5 w-2.5 shrink-0" />
+        <span class="truncate">{props.agentIds.length} agents</span>
+      </span>
+    </Show>
+  )
+}
+
 const SavedItemFlatList: Component<{
   items: SavedItem[]
   selectedId: string | null
@@ -9745,8 +9786,10 @@ const ArtifactTreeList: Component<{
                         <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                       </Show>
                       <span class="min-w-0 flex-1 truncate">{folder.name}</span>
-                      <Show when={props.showAgentBadge && folder.agentId}>
-                        <AgentBadge agentId={folder.agentId} />
+                      <Show
+                        when={props.showAgentBadge && folder.agentIds?.length}
+                      >
+                        <FolderAgentBadge agentIds={folder.agentIds!} />
                       </Show>
                       <span class="text-xs font-normal text-muted-foreground">
                         {folder.count}
@@ -9769,9 +9812,15 @@ const ArtifactTreeList: Component<{
                         onClick={(e) => {
                           e.stopPropagation()
                           if (props.confirmDeleteFolder === folder.id) {
+                            // A merged folder spans several agents — delete
+                            // unscoped so every agent's files under the path
+                            // are removed; single-agent folders stay scoped.
                             props.onDeleteFolder?.({
                               path: folder.canonicalPath,
-                              agentId: folder.agentId,
+                              agentId:
+                                folder.agentIds?.length === 1
+                                  ? folder.agentIds[0]
+                                  : folder.agentId,
                             })
                             props.onConfirmDeleteFolder?.(null)
                           } else {
