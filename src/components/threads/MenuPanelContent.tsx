@@ -141,10 +141,10 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabledReason: streamLockReason,
     },
     {
-      // The badge counts running Agent Tasks, which live on the Files surface
-      // alongside artifacts. Labeling this "Files & Tasks" keeps the badge from
-      // reading as a file count (e.g. "3 files").
-      label: "Files & Tasks",
+      // Labeled simply "Files" by product decision. Agent Tasks are still hosted
+      // on this surface (alongside artifacts) — surfacing Tasks more prominently
+      // is tracked as a separate follow-up; the badge still counts running tasks.
+      label: "Files",
       icon: Briefcase,
       onClick: openArtifacts,
       selected: mainSurface() === "files",
