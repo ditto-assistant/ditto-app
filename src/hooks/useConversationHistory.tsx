@@ -23,6 +23,7 @@ import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   captureChatScrollState,
+  restoreChatScrollState,
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import {
@@ -480,8 +481,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = () => {
     if (checkHasUnrevealedPages()) {
-      // Reveal one more cached page
+      // Revealing a cached older page prepends rows at the visual top, which
+      // shoves the viewport down. Capture the reading anchor before the reveal
+      // and restore it after the rows mount — same prepend preservation the
+      // fetch path gets via useScrollPreservation.
+      const snapshot = captureChatScrollState()
       setVisiblePageCount((prev) => prev + 1)
+      requestAnimationFrame(() => {
+        restoreChatScrollState(snapshot, { mode: "prepend" })
+      })
       return
     }
     if (!query.hasNextPage) return

@@ -23,6 +23,13 @@ import {
   UI_CONSTANTS,
 } from "./ChatFeed/constants"
 
+// Re-pin tuning for the fresh-load bottom latch (see scheduleReadyScrollToBottom).
+// After the initial pin settles we keep nudging to the bottom while the feed is
+// still growing, then retire once it has been stable for SETTLE_MS — or after
+// MAX_MS no matter what, so a perpetually-growing feed can't trap the latch.
+const READY_REPIN_SETTLE_MS = 600
+const READY_REPIN_MAX_MS = 4000
+
 interface CustomScrollToBottomProps {
   children: JSX.Element
   class?: string
@@ -64,6 +71,94 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let readyScrollFrame: number | undefined
   let scrollResetGuard: ScrollResetGuard | undefined
 
+  // After the initial ready-pin lands, keep re-pinning to the bottom while
+  // late-loading content (tall messages, images that resolve after first paint)
+  // grows the feed. A fixed frame budget retires too early, so such threads can
+  // open at scrollTop=0. We disengage the moment the user scrolls (never fight
+  // an intentional scroll-up) or once the feed has been stable for a settle
+  // window. See: tall/image thread fresh-load regression.
+  let readyRepinObserver: ResizeObserver | undefined
+  let readyRepinSettleTimer: ReturnType<typeof setTimeout> | undefined
+  let readyRepinMaxTimer: ReturnType<typeof setTimeout> | undefined
+  let readyRepinAbort: AbortController | undefined
+  let userScrolledDuringReady = false
+
+  const teardownReadyRepin = () => {
+    if (readyRepinObserver) {
+      readyRepinObserver.disconnect()
+      readyRepinObserver = undefined
+    }
+    if (readyRepinSettleTimer !== undefined) {
+      clearTimeout(readyRepinSettleTimer)
+      readyRepinSettleTimer = undefined
+    }
+    if (readyRepinMaxTimer !== undefined) {
+      clearTimeout(readyRepinMaxTimer)
+      readyRepinMaxTimer = undefined
+    }
+    readyRepinAbort?.abort()
+    readyRepinAbort = undefined
+  }
+
+  const startReadyRepin = (runId: number) => {
+    teardownReadyRepin()
+    if (!scrollContainerRef || userScrolledDuringReady) return
+
+    const scheduleSettle = () => {
+      if (readyRepinSettleTimer !== undefined) {
+        clearTimeout(readyRepinSettleTimer)
+      }
+      readyRepinSettleTimer = setTimeout(
+        teardownReadyRepin,
+        READY_REPIN_SETTLE_MS
+      )
+    }
+
+    // A genuine user scroll (wheel / touch drag / keyboard) retires the latch —
+    // we never yank a reader who chose to scroll up back down to the bottom. We
+    // key off input events rather than the scroll event because our own
+    // re-pinning emits scroll events that would otherwise self-disengage.
+    const abort = new AbortController()
+    readyRepinAbort = abort
+    const onUserScroll = () => {
+      userScrolledDuringReady = true
+      teardownReadyRepin()
+    }
+    scrollContainerRef.addEventListener("wheel", onUserScroll, {
+      passive: true,
+      signal: abort.signal,
+    })
+    scrollContainerRef.addEventListener("touchmove", onUserScroll, {
+      passive: true,
+      signal: abort.signal,
+    })
+    scrollContainerRef.addEventListener("keydown", onUserScroll, {
+      signal: abort.signal,
+    })
+
+    readyRepinObserver = new ResizeObserver(() => {
+      if (
+        runId !== readyScrollRun ||
+        userScrolledDuringReady ||
+        !scrollContainerRef
+      ) {
+        teardownReadyRepin()
+        return
+      }
+      scrollChatFeedToBottom(scrollContainerRef)
+      scrollResetGuard?.remember()
+      scheduleSettle()
+    })
+    readyRepinObserver.observe(scrollContainerRef)
+    if (scrollContainerRef.firstElementChild) {
+      readyRepinObserver.observe(scrollContainerRef.firstElementChild)
+    }
+
+    // Hard cap so a feed that never stops growing can't trap the latch forever.
+    readyRepinMaxTimer = setTimeout(teardownReadyRepin, READY_REPIN_MAX_MS)
+    scheduleSettle()
+  }
+
   const cancelReadyScroll = () => {
     readyScrollRun += 1
     readyScrollPending = false
@@ -71,11 +166,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       cancelAnimationFrame(readyScrollFrame)
       readyScrollFrame = undefined
     }
+    teardownReadyRepin()
   }
 
   const scheduleReadyScrollToBottom = () => {
     const runId = ++readyScrollRun
     readyScrollPending = true
+    userScrolledDuringReady = false
+    teardownReadyRepin()
     let attempts = 0
 
     const run = () => {
@@ -101,6 +199,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       hasScrolledOnReady = true
       readyScrollPending = false
       readyScrollFrame = undefined
+      // Hand off to the resize-driven re-pin so content that grows after this
+      // initial settle (images, lazy blocks) still lands at the bottom.
+      startReadyRepin(runId)
     }
 
     readyScrollFrame = requestAnimationFrame(run)

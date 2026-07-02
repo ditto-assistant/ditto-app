@@ -1,5 +1,6 @@
 import {
   createEffect,
+  createMemo,
   createSignal,
   For,
   Match,
@@ -292,6 +293,19 @@ function CombinedListView(props: {
     props.workflowsQuery.isPending
       ? []
       : (props.workflowsQuery.data?.workflows ?? [])
+  // Key both <For> lists by stable id (not the workflow/job object), then read
+  // the latest object from an id→object map. Background 15s polls parse fresh
+  // objects every refetch; keying on object identity would recreate every row's
+  // DOM and snap the sidebar list back to the top. Mirrors ServerMessages in
+  // ChatFeed.tsx.
+  const workflowIds = createMemo(() => workflows().map((w) => w.id))
+  const workflowsById = createMemo(
+    () => new Map(workflows().map((w) => [w.id, w]))
+  )
+  const jobIds = createMemo(() => props.standaloneJobs.map((j) => j.id))
+  const jobsById = createMemo(
+    () => new Map(props.standaloneJobs.map((j) => [j.id, j]))
+  )
   const bothEmpty = () =>
     workflows().length === 0 && props.standaloneJobs.length === 0
   const listPending = () =>
@@ -335,14 +349,14 @@ function CombinedListView(props: {
             <Show when={workflows().length > 0}>
               <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <Layers class="h-3 w-3" />
-                Workflows
+                Multi-step tasks
               </div>
-              <For each={workflows()}>
-                {(workflow) => (
+              <For each={workflowIds()}>
+                {(workflowId) => (
                   <AgentWorkflowCard
-                    workflow={workflow}
-                    selected={props.selectedWorkflowId === workflow.id}
-                    onClick={() => props.onSelectWorkflow(workflow.id)}
+                    workflow={workflowsById().get(workflowId)!}
+                    selected={props.selectedWorkflowId === workflowId}
+                    onClick={() => props.onSelectWorkflow(workflowId)}
                     onCancel={props.onCancelWorkflow}
                   />
                 )}
@@ -353,14 +367,14 @@ function CombinedListView(props: {
             <Show when={props.standaloneJobs.length > 0}>
               <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <Terminal class="h-3 w-3" />
-                Jobs
+                Tasks
               </div>
-              <For each={props.standaloneJobs}>
-                {(job) => (
+              <For each={jobIds()}>
+                {(jobId) => (
                   <AgentJobCard
-                    job={job}
-                    selected={props.selectedJobId === job.id}
-                    onClick={() => props.onSelectJob(job.id)}
+                    job={jobsById().get(jobId)!}
+                    selected={props.selectedJobId === jobId}
+                    onClick={() => props.onSelectJob(jobId)}
                     onDelete={props.onDeleteJob}
                     onCancel={props.onCancelJob}
                   />
