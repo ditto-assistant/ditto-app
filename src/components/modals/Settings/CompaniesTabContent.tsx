@@ -3,6 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Copy,
+  Link2,
   Pencil,
   Plus,
   Trash2,
@@ -15,6 +16,7 @@ import type {
   Company,
   CompanyDomain,
   CompanyInvite,
+  CompanyInviteLink,
   CompanyMember,
 } from "@/api/companies"
 import { Button } from "@/components/ui/button"
@@ -25,18 +27,24 @@ import {
   useAddCompanyMember,
   useCompanies,
   useCompanyDomains,
+  useCompanyInviteLinks,
   useCompanyInvites,
+  useCompanyJoinOptions,
   useCompanyMembers,
   useCompanyMetrics,
   useCreateCompany,
+  useCreateCompanyInviteLink,
   useDeleteCompanyDomain,
+  useJoinCompanyByDomain,
   useMyCompanyInvitations,
   useRemoveCompanyMember,
   useRespondToCompanyInvitation,
   useRevokeCompanyInvite,
+  useRevokeCompanyInviteLink,
   useUpdateCompany,
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { getErrorMessage } from "@/types/errors"
@@ -135,10 +143,97 @@ function CompanyPanel(props: { company: Company }) {
     invites.isLoading ? [] : (invites.data?.invites ?? [])
 
   const copy = (text: string) => {
-    navigator.clipboard
-      .writeText(text)
-      .then(() => toast.success("Invite link copied"))
-      .catch(() => toast.error("Copy failed"))
+    copyTextToClipboard(text).then((ok) =>
+      ok ? toast.success("Invite link copied") : toast.error("Copy failed")
+    )
+  }
+
+  // ===== shareable invite links =====
+  const inviteLinks = useCompanyInviteLinks(companyId)
+  const createLink = useCreateCompanyInviteLink(companyId)
+  const revokeLink = useRevokeCompanyInviteLink(companyId)
+  const [linkAudience, setLinkAudience] = createSignal<
+    "domains" | "emails" | "anyone"
+  >("anyone")
+  const [linkRole, setLinkRole] = createSignal("member")
+  const [linkDomains, setLinkDomains] = createSignal("")
+  const [linkEmails, setLinkEmails] = createSignal("")
+  const [linkExpiry, setLinkExpiry] = createSignal("0") // days; "0" = never
+
+  const linkList = (): CompanyInviteLink[] =>
+    inviteLinks.isLoading ? [] : (inviteLinks.data?.links ?? [])
+
+  // parseList splits a free-text field on commas/whitespace/newlines into trimmed,
+  // non-empty tokens (used for the domain + email allowlists).
+  const parseList = (raw: string): string[] =>
+    raw
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+  // When switching to the "domains" audience, prefill from the company's existing
+  // allowed domains so the common case is one click.
+  const onAudienceChange = (next: "domains" | "emails" | "anyone") => {
+    setLinkAudience(next)
+    if (next === "domains" && !linkDomains().trim()) {
+      setLinkDomains(
+        domainList()
+          .map((d) => d.domain)
+          .join(", ")
+      )
+    }
+  }
+
+  const audienceSummary = (l: CompanyInviteLink): string => {
+    if (l.audience === "anyone") return "Anyone with the link"
+    if (l.audience === "domains")
+      return l.allowedDomains.map((d) => `@${d}`).join(", ")
+    return `${l.allowedEmails.length} email${l.allowedEmails.length === 1 ? "" : "s"}`
+  }
+
+  const generateLink = async () => {
+    const audience = linkAudience()
+    const body: {
+      audience: "domains" | "emails" | "anyone"
+      allowedDomains?: string[]
+      allowedEmails?: string[]
+      role: string
+      expiresInDays?: number
+    } = { audience, role: linkRole() }
+    if (audience === "domains") {
+      const ds = parseList(linkDomains()).map((d) => d.replace(/^@/, ""))
+      if (!ds.length) {
+        toast.error("Add at least one domain")
+        return
+      }
+      body.allowedDomains = ds
+    }
+    if (audience === "emails") {
+      const es = parseList(linkEmails())
+      if (!es.length) {
+        toast.error("Add at least one email")
+        return
+      }
+      body.allowedEmails = es
+    }
+    const days = parseInt(linkExpiry(), 10)
+    if (days > 0) body.expiresInDays = days
+    try {
+      const link = await createLink.mutateAsync(body)
+      if (link?.url) {
+        // One toast that tells the truth: copy() fires its own success/error
+        // toast, so don't stack a premature "and copied" on top of it.
+        const copied = await copyTextToClipboard(link.url)
+        toast.success(
+          copied
+            ? "Invite link created and copied"
+            : "Invite link created — copy it below"
+        )
+      }
+      setLinkEmails("")
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
   }
 
   const invite = async () => {
@@ -455,6 +550,161 @@ function CompanyPanel(props: { company: Company }) {
         </div>
       </Show>
 
+      {/* Shareable invite links */}
+      <div class="space-y-2">
+        <h4 class="text-sm font-medium">Invite links</h4>
+        <p class="text-xs text-muted-foreground">
+          Create a shareable link your team can use to join. Scope it to your
+          allowed domains, a list of emails, or anyone with the link. Revoke any
+          link at any time.
+        </p>
+
+        {/* Active + past links */}
+        <For each={linkList()}>
+          {(l) => (
+            <div class="space-y-1.5 rounded-md border border-border/60 p-2">
+              <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="min-w-0 truncate">
+                  {audienceSummary(l)}
+                  <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                    {l.role}
+                  </span>
+                  <span class="ml-1.5 text-xs text-muted-foreground">
+                    · {l.useCount} joined
+                  </span>
+                  <Show when={!l.active}>
+                    <span class="ml-1.5 text-xs text-destructive">
+                      {l.revokedAt ? "(revoked)" : "(expired)"}
+                    </span>
+                  </Show>
+                </span>
+                <div class="flex shrink-0 items-center gap-1.5">
+                  <Show when={l.active}>
+                    <button
+                      type="button"
+                      class="text-muted-foreground hover:text-foreground"
+                      aria-label="Copy invite link"
+                      onClick={() => copy(l.url)}
+                    >
+                      <Copy size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      class="text-muted-foreground hover:text-destructive"
+                      aria-label="Revoke invite link"
+                      onClick={async () => {
+                        try {
+                          await revokeLink.mutateAsync(l.id)
+                          toast.success("Invite link revoked")
+                        } catch (err) {
+                          toast.error(getErrorMessage(err))
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </Show>
+                </div>
+              </div>
+              <Show when={l.active}>
+                <code class="block truncate rounded bg-muted/50 px-1.5 py-1 text-xs">
+                  {l.url}
+                </code>
+              </Show>
+            </div>
+          )}
+        </For>
+
+        {/* Generator */}
+        <div class="space-y-2 rounded-md border border-border/60 p-2">
+          <div class="flex flex-wrap items-end gap-2">
+            <div class="space-y-1">
+              <Label for={`link-audience-${companyId()}`}>Who can join</Label>
+              <select
+                id={`link-audience-${companyId()}`}
+                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={linkAudience()}
+                onChange={(e) =>
+                  onAudienceChange(
+                    e.currentTarget.value as "domains" | "emails" | "anyone"
+                  )
+                }
+              >
+                <option value="anyone">Anyone with the link</option>
+                <option value="domains">Allowed email domains</option>
+                <option value="emails">Specific emails</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <Label for={`link-role-${companyId()}`}>Role</Label>
+              <select
+                id={`link-role-${companyId()}`}
+                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={linkRole()}
+                onChange={(e) => setLinkRole(e.currentTarget.value)}
+              >
+                <option value="member">Member</option>
+                <option value="admin">Admin</option>
+                <option value="viewer">Viewer</option>
+              </select>
+            </div>
+            <div class="space-y-1">
+              <Label for={`link-expiry-${companyId()}`}>Expires</Label>
+              <select
+                id={`link-expiry-${companyId()}`}
+                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                value={linkExpiry()}
+                onChange={(e) => setLinkExpiry(e.currentTarget.value)}
+              >
+                <option value="0">Never</option>
+                <option value="7">7 days</option>
+                <option value="30">30 days</option>
+                <option value="90">90 days</option>
+              </select>
+            </div>
+          </div>
+
+          <Show when={linkAudience() === "domains"}>
+            <div class="space-y-1">
+              <Label for={`link-domains-${companyId()}`}>Allowed domains</Label>
+              <Input
+                id={`link-domains-${companyId()}`}
+                value={linkDomains()}
+                placeholder="omniaura.ai, example.com"
+                onInput={(e) => setLinkDomains(e.currentTarget.value)}
+              />
+              <p class="text-xs text-muted-foreground">
+                Only people with a verified email at these domains can join.
+              </p>
+            </div>
+          </Show>
+          <Show when={linkAudience() === "emails"}>
+            <div class="space-y-1">
+              <Label for={`link-emails-${companyId()}`}>Allowed emails</Label>
+              <textarea
+                id={`link-emails-${companyId()}`}
+                class="min-h-[60px] w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                value={linkEmails()}
+                placeholder="alice@company.com, bob@company.com"
+                onInput={(e) => setLinkEmails(e.currentTarget.value)}
+              />
+              <p class="text-xs text-muted-foreground">
+                Only these verified addresses can join with the link.
+              </p>
+            </div>
+          </Show>
+
+          <Button
+            size="sm"
+            disabled={createLink.isPending}
+            onClick={generateLink}
+          >
+            <Link2 size={14} class="mr-1" />
+            Generate link
+          </Button>
+        </div>
+      </div>
+
       {/* Domain join */}
       <div class="space-y-2">
         <h4 class="text-sm font-medium">Allowed email domains</h4>
@@ -546,6 +796,27 @@ export default function CompaniesTabContent() {
   const respondInvite = useRespondToCompanyInvitation()
   const invitationList = () =>
     invitations.isLoading ? [] : (invitations.data?.invitations ?? [])
+
+  // Domain-allowlist join discovery: companies the user's verified email domain
+  // is allowed to join (e.g. "You can join @omniaura"). Exclude companies they're
+  // already a member of so the prompt only shows actionable joins.
+  const joinOptions = useCompanyJoinOptions()
+  const joinByDomain = useJoinCompanyByDomain()
+  const joinableList = () => {
+    const opts = joinOptions.isLoading
+      ? []
+      : (joinOptions.data?.companies ?? [])
+    const mine = new Set(companyList().map((c) => c.id))
+    return opts.filter((c) => !mine.has(c.id))
+  }
+  const joinCompany = async (companyId: string, label: string) => {
+    try {
+      await joinByDomain.mutateAsync(companyId)
+      toast.success(`Joined ${label}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
 
   // When the user's personal handle is ALSO a company they own, the company
   // handle takes priority (it supersedes the personal handle in @-resolution).
@@ -666,6 +937,37 @@ export default function CompaniesTabContent() {
                       Decline
                     </Button>
                   </div>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
+
+      {/* Domain-allowlist discovery: "You can join @omniaura" */}
+      <Show when={joinableList().length > 0}>
+        <div class="space-y-2">
+          <Label>Companies you can join</Label>
+          <For each={joinableList()}>
+            {(c) => {
+              const label = () => c.name || `@${c.slug}`
+              return (
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <p class="text-sm">
+                    You can join <span class="font-medium">{label()}</span>
+                    <span class="text-muted-foreground">
+                      {" "}
+                      as {c.autoJoinRole}
+                    </span>
+                  </p>
+                  <Button
+                    size="sm"
+                    class="shrink-0"
+                    disabled={joinByDomain.isPending}
+                    onClick={() => joinCompany(c.id, label())}
+                  >
+                    Join
+                  </Button>
                 </div>
               )
             }}

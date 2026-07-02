@@ -11,16 +11,24 @@ import {
   type CompanyInvitation,
   CompanyInvitationsListSchema,
   type CompanyInvite,
+  type CompanyInviteLink,
+  CompanyInviteLinksListSchema,
   CompanyInvitesListSchema,
+  type CompanyJoinOption,
+  CompanyJoinOptionsListSchema,
   type CompanyMember,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
   createCompany,
+  createCompanyInviteLink,
   declineCompanyMembership,
   deleteCompanyDomain,
+  joinCompanyByDomain,
+  redeemCompanyInviteLink,
   removeCompanyMember,
   revokeCompanyInvite,
+  revokeCompanyInviteLink,
   updateCompany,
   updateCompanyMember,
   updateCompanySlug,
@@ -274,5 +282,101 @@ export function useDeleteCompanyDomain(companyId: Accessor<string>) {
       queryClient.invalidateQueries({
         queryKey: ["companyDomains", companyId()],
       }),
+  }))
+}
+
+// ===== shareable invite links =====
+
+export function useCompanyInviteLinks(companyId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["companyInviteLinks", companyId()],
+    url: `/api/v5/companies/${encodeURIComponent(companyId())}/invite-links`,
+    schema: CompanyInviteLinksListSchema,
+    enabled: () => companyId().length > 0,
+    fallback: { links: [] as CompanyInviteLink[] },
+  })
+}
+
+export function useCreateCompanyInviteLink(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      audience: "domains" | "emails" | "anyone"
+      allowedDomains?: string[]
+      allowedEmails?: string[]
+      role: string
+      expiresInDays?: number
+    }) => {
+      const r = await createCompanyInviteLink(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyInviteLinks", companyId()],
+      }),
+  }))
+}
+
+export function useRevokeCompanyInviteLink(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (linkId: string) => {
+      const r = await revokeCompanyInviteLink(companyId(), linkId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["companyInviteLinks", companyId()],
+      }),
+  }))
+}
+
+// useRedeemCompanyInviteLink joins the caller to the company a link belongs to.
+// Refreshes every surface that reflects new membership.
+export function useRedeemCompanyInviteLink() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (token: string) => {
+      const r = await redeemCompanyInviteLink(token)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["companyJoinOptions"] })
+      queryClient.invalidateQueries({ queryKey: ["companyInvitations"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
+  }))
+}
+
+// ===== join discovery =====
+
+// useCompanyJoinOptions: companies the caller may join via their verified email
+// domain (e.g. "You can join @omniaura").
+export function useCompanyJoinOptions() {
+  return useDittoQuery({
+    queryKey: "companyJoinOptions",
+    url: "/api/v5/company-join-options",
+    schema: CompanyJoinOptionsListSchema,
+    fallback: { companies: [] as CompanyJoinOption[] },
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useJoinCompanyByDomain() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (companyId: string) => {
+      const r = await joinCompanyByDomain(companyId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["companyJoinOptions"] })
+    },
   }))
 }

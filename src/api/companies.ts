@@ -90,6 +90,62 @@ export const CompanyInvitationsListSchema = z.object({
   invitations: z.array(CompanyInvitationSchema).default([]),
 })
 
+// CompanyInviteLink is a shareable, multi-use, revocable join link. `url` is the
+// full /companies/join/{token} link a manager copies and shares; `audience`
+// scopes who may redeem ("domains" | "emails" | "anyone").
+export const CompanyInviteLinkSchema = z.object({
+  id: z.string(),
+  url: z.string(),
+  audience: z.string(),
+  allowedDomains: z.array(z.string()).default([]),
+  allowedEmails: z.array(z.string()).default([]),
+  role: z.string(),
+  useCount: z.number().default(0),
+  createdAt: z.string().default(""),
+  expiresAt: z.string().optional().default(""),
+  revokedAt: z.string().optional().default(""),
+  active: z.boolean().default(true),
+})
+export type CompanyInviteLink = z.infer<typeof CompanyInviteLinkSchema>
+export const CompanyInviteLinksListSchema = z.object({
+  links: z.array(CompanyInviteLinkSchema).default([]),
+})
+
+// CompanyInviteLinkInfo is the PUBLIC lookup of a join link — only the company
+// name (for the sign-in "join {company}" headline) and whether it's still valid.
+export const CompanyInviteLinkInfoSchema = z.object({
+  companyName: z.string().default(""),
+  companySlug: z.string().default(""),
+  audience: z.string().default(""),
+  valid: z.boolean().default(false),
+})
+export type CompanyInviteLinkInfo = z.infer<typeof CompanyInviteLinkInfoSchema>
+
+// RedeemInviteLinkResultSchema: the outcome of joining via a link.
+export const RedeemInviteLinkResultSchema = z.object({
+  companyID: z.string().default(""),
+  companySlug: z.string().default(""),
+  role: z.string().default(""),
+  status: z.string().default(""),
+})
+export type RedeemInviteLinkResult = z.infer<
+  typeof RedeemInviteLinkResultSchema
+>
+
+// CompanyJoinOption is a company the caller may join via their verified email
+// domain (domain-allowlist discovery, e.g. "You can join @omniaura").
+export const CompanyJoinOptionSchema = z.object({
+  id: z.string(),
+  slug: z.string().default(""),
+  name: z.string().default(""),
+  description: z.string().default(""),
+  autoJoinRole: z.string().default("member"),
+})
+export type CompanyJoinOption = z.infer<typeof CompanyJoinOptionSchema>
+export const CompanyJoinOptionsListSchema = z.object({
+  companies: z.array(CompanyJoinOptionSchema).default([]),
+})
+
 const enc = encodeURIComponent
 
 export function createCompany(input: { name: string; slug?: string }) {
@@ -234,5 +290,79 @@ export function deleteCompanyDomain(companyId: string, domainId: string) {
     `/api/v5/companies/${enc(companyId)}/domains/${enc(domainId)}`,
     z.unknown(),
     { method: "DELETE" }
+  )
+}
+
+// ===== shareable invite links =====
+
+export function createCompanyInviteLink(
+  companyId: string,
+  input: {
+    audience: "domains" | "emails" | "anyone"
+    allowedDomains?: string[]
+    allowedEmails?: string[]
+    role: string
+    expiresInDays?: number
+  }
+) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/invite-links`,
+    CompanyInviteLinkSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function listCompanyInviteLinks(companyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/invite-links`,
+    CompanyInviteLinksListSchema,
+    { method: "GET" }
+  )
+}
+
+export function revokeCompanyInviteLink(companyId: string, linkId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/invite-links/${enc(linkId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
+}
+
+// getCompanyInviteLinkInfo is PUBLIC — callable before sign-in so the login page
+// can show "Create an account to join {company}". No auth header is sent when the
+// user is logged out (fetchWithDittoHeaders attaches one only when present).
+export function getCompanyInviteLinkInfo(token: string) {
+  return fetchDittoAPI(
+    `/api/v5/company-invite-links/${enc(token)}`,
+    CompanyInviteLinkInfoSchema,
+    { method: "GET" }
+  )
+}
+
+export function redeemCompanyInviteLink(token: string) {
+  return fetchDittoAPI(
+    `/api/v5/company-invite-links/${enc(token)}/redeem`,
+    RedeemInviteLinkResultSchema,
+    { method: "POST" }
+  )
+}
+
+// ===== join discovery =====
+
+export function listCompanyJoinOptions() {
+  return fetchDittoAPI(
+    "/api/v5/company-join-options",
+    CompanyJoinOptionsListSchema,
+    { method: "GET" }
+  )
+}
+
+export function joinCompanyByDomain(companyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/join`,
+    z.unknown(),
+    {
+      method: "POST",
+    }
   )
 }
