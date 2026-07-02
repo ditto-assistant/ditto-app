@@ -63,6 +63,8 @@ export interface Memory {
   timestamp: Date
   // Source identifies the origin of this memory (e.g. "realtime" for live mode summaries)
   source?: string
+  // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)
+  sourceContext?: string
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]
