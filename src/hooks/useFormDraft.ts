@@ -1,4 +1,4 @@
-import { createSignal } from "solid-js"
+import { createSignal, onCleanup } from "solid-js"
 import { debounce } from "perfect-debounce"
 import { useAuth } from "@/hooks/useAuth"
 import type { Result } from "@/types/common"
@@ -89,6 +89,13 @@ export function useFormDraft<
       maxWaitTimer = null
     }
   }
+
+  // On unmount, cancel the max-wait backstop and disable further saves so a
+  // trailing debounced/max-wait timer can't fire persist() after teardown.
+  onCleanup(() => {
+    clearMaxWait()
+    disposed = true
+  })
 
   const persist = async (spec: TSpec) => {
     if (disposed) return

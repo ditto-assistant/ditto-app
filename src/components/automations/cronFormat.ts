@@ -42,7 +42,11 @@ function joinDays(labels: string[]): string {
 // Recognize the common weekly day-sets so we can say "every weekday" instead of
 // spelling out Mon–Fri.
 function weeklyDays(days: number[]): string {
-  const sorted = [...new Set(days)].sort((a, b) => a - b)
+  // 7 is a valid Sunday alias in cron (0 and 7 both mean Sunday); normalize it
+  // to 0 so it reads "Sun" rather than a literal "7".
+  const sorted = [...new Set(days.map((d) => (d === 7 ? 0 : d)))].sort(
+    (a, b) => a - b
+  )
   const key = sorted.join(",")
   if (key === "0,1,2,3,4,5,6") return "every day"
   if (key === "1,2,3,4,5") return "weekdays"

@@ -4,11 +4,13 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   JSX,
   on,
   Show,
 } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
 import { createStore } from "solid-js/store"
 import {
   type Automation,
@@ -287,6 +289,10 @@ export const AutomationForm: Component<{
   // Fired when autosave first creates the draft row, so the surface can reflect
   // the new id into the URL and a refresh resumes this in-progress form.
   onDraftId?: (id: string) => void
+  // Draft autosave defaults on. Card-embedded editing (an in-chat proposal with
+  // no existing entity) sets this false so a Cancel/Dismiss doesn't strand a
+  // status:'draft' row created on first edit.
+  autosave?: boolean
 }> = (props) => {
   // An existing live automation is an "edit" (no autosave — don't mutate a live,
   // scheduled automation mid-edit). A draft passed in is being "resumed":
@@ -308,15 +314,23 @@ export const AutomationForm: Component<{
   const update = useUpdateAutomation()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   // Saved recipes, for scheduling one (execution_mode='recipe').
   const recipesList = useRecipesList()
+  // Autosave is on unless a card embedding this form opts out.
+  const autosaveEnabled = () => props.autosave !== false
 
   // Draft autosave: persist in-progress work as a status:'draft' automation so
   // it's never lost and shows up in the list to resume later.
   const draft = useFormDraft({
     create: createAutomation,
     update: updateAutomation,
-    onDraftCreated: (id) => props.onDraftId?.(id),
+    onDraftCreated: (id) => {
+      // The raw create bypasses the mutation hook's cache invalidation, so
+      // refresh the list to surface the new draft immediately (not on next poll).
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      props.onDraftId?.(id)
+    },
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
@@ -325,7 +339,7 @@ export const AutomationForm: Component<{
   // Autosave whenever the form changes — for a new automation OR a resumed draft
   // (anything that isn't editing an already-live automation). defer skips the
   // initial run so an untouched blank form never creates an empty draft.
-  if (!editingActive()) {
+  if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
         () => toSpec(f),
@@ -469,7 +483,7 @@ export const AutomationForm: Component<{
       // Leaving any field flushes the pending draft immediately, so autosave
       // doesn't hinge on the trailing debounce (no-op when nothing changed).
       onFocusOut={() => {
-        if (!editingActive()) void draft.flush()
+        if (!editingActive() && autosaveEnabled()) void draft.flush()
       }}
     >
       <button
@@ -521,16 +535,22 @@ export const AutomationForm: Component<{
       <Section title="Basics">
         <Grid>
           <Field label="Name">
-            <Input
-              value={f.name}
-              onInput={(e) => set("name", e.currentTarget.value)}
-            />
+            {(id) => (
+              <Input
+                id={id}
+                value={f.name}
+                onInput={(e) => set("name", e.currentTarget.value)}
+              />
+            )}
           </Field>
           <Field label="Description">
-            <Input
-              value={f.description}
-              onInput={(e) => set("description", e.currentTarget.value)}
-            />
+            {(id) => (
+              <Input
+                id={id}
+                value={f.description}
+                onInput={(e) => set("description", e.currentTarget.value)}
+              />
+            )}
           </Field>
         </Grid>
       </Section>
@@ -538,40 +558,46 @@ export const AutomationForm: Component<{
       <Section title="Schedule">
         <Grid>
           <Field label="Trigger">
-            <select
-              class={selectClass}
-              value={f.triggerType}
-              onChange={(e) =>
-                set("triggerType", e.currentTarget.value as "cron" | "once")
-              }
-            >
-              <option class={optionClass} value="cron">
-                Recurring
-              </option>
-              <option class={optionClass} value="once">
-                Once
-              </option>
-            </select>
+            {(id) => (
+              <select
+                id={id}
+                class={selectClass}
+                value={f.triggerType}
+                onChange={(e) =>
+                  set("triggerType", e.currentTarget.value as "cron" | "once")
+                }
+              >
+                <option class={optionClass} value="cron">
+                  Recurring
+                </option>
+                <option class={optionClass} value="once">
+                  Once
+                </option>
+              </select>
+            )}
           </Field>
           <Field label="Timezone">
-            <select
-              class={selectClass}
-              value={f.timezone}
-              onChange={(e) => set("timezone", e.currentTarget.value)}
-            >
-              <Show when={!TIMEZONES.includes(f.timezone)}>
-                <option class={optionClass} value={f.timezone}>
-                  {f.timezone}
-                </option>
-              </Show>
-              <For each={TIMEZONES}>
-                {(tz) => (
-                  <option class={optionClass} value={tz}>
-                    {tz}
+            {(id) => (
+              <select
+                id={id}
+                class={selectClass}
+                value={f.timezone}
+                onChange={(e) => set("timezone", e.currentTarget.value)}
+              >
+                <Show when={!TIMEZONES.includes(f.timezone)}>
+                  <option class={optionClass} value={f.timezone}>
+                    {f.timezone}
                   </option>
-                )}
-              </For>
-            </select>
+                </Show>
+                <For each={TIMEZONES}>
+                  {(tz) => (
+                    <option class={optionClass} value={tz}>
+                      {tz}
+                    </option>
+                  )}
+                </For>
+              </select>
+            )}
           </Field>
         </Grid>
         <Show when={f.triggerType === "cron"}>
@@ -594,37 +620,43 @@ export const AutomationForm: Component<{
         </Show>
         <Show when={f.triggerType === "once"}>
           <Field label="Run at">
-            <Input
-              type="datetime-local"
-              value={f.runAt}
-              onInput={(e) => set("runAt", e.currentTarget.value)}
-            />
+            {(id) => (
+              <Input
+                id={id}
+                type="datetime-local"
+                value={f.runAt}
+                onInput={(e) => set("runAt", e.currentTarget.value)}
+              />
+            )}
           </Field>
         </Show>
       </Section>
 
       <Section title="What it does">
         <Field label="Mode">
-          <select
-            class={selectClass}
-            value={f.executionMode}
-            onChange={(e) =>
-              set(
-                "executionMode",
-                e.currentTarget.value as "agentic" | "script" | "recipe"
-              )
-            }
-          >
-            <option class={optionClass} value="agentic">
-              Agentic (natural-language goal)
-            </option>
-            <option class={optionClass} value="script">
-              Script (Code Mode)
-            </option>
-            <option class={optionClass} value="recipe">
-              Recipe (saved multi-step flow)
-            </option>
-          </select>
+          {(id) => (
+            <select
+              id={id}
+              class={selectClass}
+              value={f.executionMode}
+              onChange={(e) =>
+                set(
+                  "executionMode",
+                  e.currentTarget.value as "agentic" | "script" | "recipe"
+                )
+              }
+            >
+              <option class={optionClass} value="agentic">
+                Agentic (natural-language goal)
+              </option>
+              <option class={optionClass} value="script">
+                Script (Code Mode)
+              </option>
+              <option class={optionClass} value="recipe">
+                Recipe (saved multi-step flow)
+              </option>
+            </select>
+          )}
         </Field>
 
         {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
@@ -649,32 +681,35 @@ export const AutomationForm: Component<{
             label="Recipe"
             hint="Manage recipes in Settings → Recipes. Only enabled recipes run."
           >
-            <Show
-              when={(recipesList.data?.recipes ?? []).length > 0}
-              fallback={
-                <p class="text-sm text-muted-foreground">
-                  No recipes yet — create one in Settings → Recipes first.
-                </p>
-              }
-            >
-              <select
-                class={selectClass}
-                value={f.recipeId}
-                onChange={(e) => set("recipeId", e.currentTarget.value)}
+            {(id) => (
+              <Show
+                when={(recipesList.data?.recipes ?? []).length > 0}
+                fallback={
+                  <p class="text-sm text-muted-foreground">
+                    No recipes yet — create one in Settings → Recipes first.
+                  </p>
+                }
               >
-                <option class={optionClass} value="">
-                  Choose a recipe…
-                </option>
-                <For each={recipesList.data?.recipes ?? []}>
-                  {(r) => (
-                    <option class={optionClass} value={r.id}>
-                      {r.name} ({r.steps.length} step
-                      {r.steps.length === 1 ? "" : "s"})
-                    </option>
-                  )}
-                </For>
-              </select>
-            </Show>
+                <select
+                  id={id}
+                  class={selectClass}
+                  value={f.recipeId}
+                  onChange={(e) => set("recipeId", e.currentTarget.value)}
+                >
+                  <option class={optionClass} value="">
+                    Choose a recipe…
+                  </option>
+                  <For each={recipesList.data?.recipes ?? []}>
+                    {(r) => (
+                      <option class={optionClass} value={r.id}>
+                        {r.name} ({r.steps.length} step
+                        {r.steps.length === 1 ? "" : "s"})
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
+            )}
           </Field>
         </Show>
 
@@ -683,12 +718,15 @@ export const AutomationForm: Component<{
             label="Goal"
             hint="Write it like an instruction to an assistant."
           >
-            <Textarea
-              rows={3}
-              placeholder="e.g. Search my memories from the past day, summarize the key themes, and email me a 5-bullet digest."
-              value={f.goal}
-              onInput={(e) => set("goal", e.currentTarget.value)}
-            />
+            {(id) => (
+              <Textarea
+                id={id}
+                rows={3}
+                placeholder="e.g. Search my memories from the past day, summarize the key themes, and email me a 5-bullet digest."
+                value={f.goal}
+                onInput={(e) => set("goal", e.currentTarget.value)}
+              />
+            )}
           </Field>
         </Show>
         <Show when={f.executionMode === "script"}>
@@ -951,38 +989,47 @@ export const AutomationForm: Component<{
             hint="0 = never"
           />
           <Field label="Starts (optional)">
-            <Input
-              type="datetime-local"
-              value={f.startAt}
-              onInput={(e) => set("startAt", e.currentTarget.value)}
-            />
+            {(id) => (
+              <Input
+                id={id}
+                type="datetime-local"
+                value={f.startAt}
+                onInput={(e) => set("startAt", e.currentTarget.value)}
+              />
+            )}
           </Field>
           <Field label="Expires (optional)">
-            <Input
-              type="datetime-local"
-              value={f.expiresAt}
-              onInput={(e) => set("expiresAt", e.currentTarget.value)}
-            />
+            {(id) => (
+              <Input
+                id={id}
+                type="datetime-local"
+                value={f.expiresAt}
+                onInput={(e) => set("expiresAt", e.currentTarget.value)}
+              />
+            )}
           </Field>
         </Grid>
         <Field label="Overlap policy">
-          <select
-            class={selectClass}
-            value={f.concurrencyPolicy}
-            onChange={(e) =>
-              set(
-                "concurrencyPolicy",
-                e.currentTarget.value as "skip" | "allow"
-              )
-            }
-          >
-            <option class={optionClass} value="skip">
-              Skip while a run is active
-            </option>
-            <option class={optionClass} value="allow">
-              Allow overlapping runs
-            </option>
-          </select>
+          {(id) => (
+            <select
+              id={id}
+              class={selectClass}
+              value={f.concurrencyPolicy}
+              onChange={(e) =>
+                set(
+                  "concurrencyPolicy",
+                  e.currentTarget.value as "skip" | "allow"
+                )
+              }
+            >
+              <option class={optionClass} value="skip">
+                Skip while a run is active
+              </option>
+              <option class={optionClass} value="allow">
+                Allow overlapping runs
+              </option>
+            </select>
+          )}
         </Field>
       </Collapsible>
 
@@ -1058,19 +1105,29 @@ const Collapsible: Component<{
   </div>
 )
 
+// Field labels its control. Pass children as a function to receive a generated
+// id and wire it onto the control (id={id}) so the <label for> associates with
+// it; a plain-element child (composite controls) renders without association.
 const Field: Component<{
   label: string
   hint?: string
-  children: JSX.Element
-}> = (props) => (
-  <div class="flex flex-col gap-1">
-    <Label>{props.label}</Label>
-    {props.children}
-    <Show when={props.hint}>
-      <span class="text-xs text-muted-foreground">{props.hint}</span>
-    </Show>
-  </div>
-)
+  children: JSX.Element | ((id: string) => JSX.Element)
+}> = (props) => {
+  const id = createUniqueId()
+  return (() => {
+    const c = props.children
+    const fn = typeof c === "function"
+    return (
+      <div class="flex flex-col gap-1">
+        <Label for={fn ? id : undefined}>{props.label}</Label>
+        {fn ? (c as (id: string) => JSX.Element)(id) : c}
+        <Show when={props.hint}>
+          <span class="text-xs text-muted-foreground">{props.hint}</span>
+        </Show>
+      </div>
+    )
+  })()
+}
 
 const NumberField: Component<{
   label: string
@@ -1080,11 +1137,14 @@ const NumberField: Component<{
   step?: string
 }> = (props) => (
   <Field label={props.label} hint={props.hint}>
-    <Input
-      type="number"
-      step={props.step}
-      value={props.value}
-      onInput={(e) => props.onInput(Number(e.currentTarget.value))}
-    />
+    {(id) => (
+      <Input
+        id={id}
+        type="number"
+        step={props.step}
+        value={props.value}
+        onInput={(e) => props.onInput(Number(e.currentTarget.value))}
+      />
+    )}
   </Field>
 )

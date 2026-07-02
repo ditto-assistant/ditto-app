@@ -206,6 +206,7 @@ export const CronBuilder: Component<{
             {(label, i) => (
               <button
                 type="button"
+                aria-pressed={b.days.includes(i())}
                 class={`rounded-md border px-2 py-1 text-xs ${
                   b.days.includes(i())
                     ? "border-primary bg-primary text-primary-foreground"

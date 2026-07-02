@@ -57,6 +57,56 @@ export const CodeModeReference: Component<{
 
   return (
     <div class="space-y-6 text-sm text-muted-foreground">
+      {/* Why it scales — Code Mode vs. pure tool-calling. */}
+      <section class="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
+        <h2 class="text-sm font-semibold text-foreground">
+          Why Code Mode scales to many tools
+        </h2>
+        <p class="text-xs leading-relaxed">
+          With <Strong>pure tool-calling</Strong>, the model is handed the full
+          schema of <em>every</em> connected tool on every turn and takes one
+          model round-trip per call. As your connected apps and MCP servers grow
+          into the dozens or hundreds, that prompt balloons, gets slower, and
+          costs more — and multi-step work means many back-and-forth turns.
+        </p>
+        <p class="text-xs leading-relaxed">
+          <Strong>Code Mode flips this.</Strong> The agent{" "}
+          <Strong>discovers only the tools it needs</Strong> and calls them by
+          writing one script. Many tool calls, loops, and filtering run inside a
+          single sandboxed pass — <Strong>one round-trip</Strong>, no per-tool
+          schema bloat, and results composed locally instead of streamed back
+          through the model each step.
+        </p>
+        <ul class="grid gap-2 sm:grid-cols-2">
+          <Rule>
+            <Strong>Fewer model turns.</Strong> Chain and combine tools in code
+            rather than one call per turn.
+          </Rule>
+          <Rule>
+            <Strong>Lower token cost.</Strong> Tool schemas are searched on
+            demand, not pasted into every prompt.
+          </Rule>
+          <Rule>
+            <Strong>Stays fast as tools grow.</Strong> Adding connected apps
+            doesn&apos;t enlarge the prompt.
+          </Rule>
+          <Rule>
+            <Strong>Deterministic steps.</Strong> Logic runs as plain code, not
+            model guesses — repeatable across runs.
+          </Rule>
+        </ul>
+        <p class="text-xs leading-relaxed">
+          Code Mode powers script steps in automations and recipes, and
+          it&apos;s also how the chat agent calls tools at scale. Turn it on for
+          chat under{" "}
+          <Strong>
+            Settings → Apps → &ldquo;Use Code Mode for tools&rdquo;
+          </Strong>
+          ; Ditto also switches to it automatically once you connect more than
+          40 tools.
+        </p>
+      </section>
+
       {/* How it runs. */}
       <section class="space-y-3 rounded-lg border border-border bg-muted/20 p-4">
         <h2 class="text-sm font-semibold text-foreground">

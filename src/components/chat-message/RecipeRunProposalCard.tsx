@@ -28,13 +28,26 @@ export function parseRecipeRunProposal(
   return result.success ? result.data : null
 }
 
+// Backend proposals are emitted with status "awaiting_confirmation". A persisted
+// applied/started status means the user already kicked off this run, so on a
+// chat reload the card should render terminal instead of a fresh Run button.
+const STARTED_PROPOSAL_STATUSES = new Set([
+  "applied",
+  "committed",
+  "started",
+  "ran",
+  "confirmed",
+])
+
 export const RecipeRunProposalCard: Component<{
   proposal: RecipeRunProposal
 }> = (props) => {
   const runNow = useRunRecipeNow()
   const [state, setState] = createSignal<
     "pending" | "running" | "started" | "cancelled" | "error"
-  >("pending")
+  >(
+    STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
+  )
   const [errorMsg, setErrorMsg] = createSignal("")
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
 
@@ -73,10 +86,12 @@ export const RecipeRunProposalCard: Component<{
           </Show>
 
           <Show when={state() === "error"}>
-            <p class="mt-2 text-xs text-destructive">{errorMsg()}</p>
+            <p class="mt-2 text-xs text-destructive" role="alert">
+              {errorMsg()}
+            </p>
           </Show>
 
-          <div class="mt-3 flex gap-2">
+          <div class="mt-3 flex gap-2" aria-live="polite">
             <Show
               when={state() !== "started" && state() !== "cancelled"}
               fallback={

@@ -77,6 +77,7 @@ export const RecipeDetail: Component<{
               size="sm"
               variant="ghost"
               title="Delete"
+              aria-label="Delete recipe"
               onClick={() => {
                 if (confirm(`Delete recipe "${props.recipe.name}"?`))
                   del.mutate(props.recipe.id, { onSuccess: props.onDeleted })
@@ -125,10 +126,26 @@ export const RecipeDetail: Component<{
           <Show
             when={(runs.data?.runs ?? []).length > 0}
             fallback={
-              <p class="text-xs text-muted-foreground">
-                No runs yet. Click “Run now”, or ask Ditto in chat to run this
-                recipe.
-              </p>
+              <Show
+                when={runs.isError}
+                fallback={
+                  <Show
+                    when={runs.isLoading}
+                    fallback={
+                      <p class="text-xs text-muted-foreground">
+                        No runs yet. Click “Run now”, or ask Ditto in chat to
+                        run this recipe.
+                      </p>
+                    }
+                  >
+                    <p class="text-xs text-muted-foreground">Loading runs…</p>
+                  </Show>
+                }
+              >
+                <p class="text-xs text-destructive">
+                  Couldn't load run history.
+                </p>
+              </Show>
             }
           >
             <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">

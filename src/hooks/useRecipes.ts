@@ -1,9 +1,10 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   applyRecipeAction,
   createRecipe,
   deleteRecipe,
+  getRecipeByKey,
   type Recipe,
   RecipeListResponseSchema,
   type RecipeRun,
@@ -87,6 +88,32 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
       if (!status || !RUNNING_RUN_STATUSES.has(status)) return false
       return status === "awaiting_approval" ? 15_000 : 4_000
     },
+  })
+}
+
+/**
+ * Self-heal lookup for an in-chat recipe approval card: resolve the recipe
+ * already created under `key` (the tool-call id stamped on Apply), or null when
+ * it hasn't been applied yet. Enabled only when a key is present and the card
+ * isn't already terminal, so an unapplied card fires exactly one lookup on
+ * mount. Cached generously — this only needs to resolve once; no polling.
+ */
+export function useRecipeByKey(
+  key: () => string | undefined,
+  enabled?: () => boolean
+) {
+  const { user } = useAuth()
+  return useQuery<Recipe | null>(() => {
+    const uid = user()?.uid
+    const k = key()
+    return {
+      queryKey: ["recipe-by-key", k ?? "", uid],
+      queryFn: () => getRecipeByKey(uid as string, k as string),
+      enabled: !!uid && !!k && (enabled ? enabled() : true),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }
   })
 }
 

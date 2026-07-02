@@ -151,6 +151,7 @@ export const AutomationDetail: Component<{
               size="sm"
               variant="ghost"
               title="Edit"
+              aria-label="Edit automation"
               onClick={() => setEditing(true)}
             >
               <Pencil size={15} />
@@ -159,6 +160,7 @@ export const AutomationDetail: Component<{
               size="sm"
               variant="ghost"
               title="Run now"
+              aria-label="Run now"
               onClick={() => runNow.mutate(a().id)}
             >
               <Run size={15} />
@@ -167,6 +169,9 @@ export const AutomationDetail: Component<{
               size="sm"
               variant="ghost"
               title={a().enabled ? "Pause" : "Resume"}
+              aria-label={
+                a().enabled ? "Pause automation" : "Resume automation"
+              }
               onClick={() =>
                 setEnabled.mutate({ id: a().id, enabled: !a().enabled })
               }
@@ -179,6 +184,7 @@ export const AutomationDetail: Component<{
               size="sm"
               variant="ghost"
               title="Delete"
+              aria-label="Delete automation"
               onClick={() => {
                 if (confirm(`Delete automation "${a().name}"?`)) {
                   del.mutate(a().id)
@@ -218,7 +224,25 @@ export const AutomationDetail: Component<{
           <h4 class="mb-1 text-sm font-medium">Run history</h4>
           <Show
             when={(runs.data?.runs ?? []).length > 0}
-            fallback={<p class="text-xs text-muted-foreground">No runs yet.</p>}
+            fallback={
+              <Show
+                when={runs.isError}
+                fallback={
+                  <Show
+                    when={runs.isLoading}
+                    fallback={
+                      <p class="text-xs text-muted-foreground">No runs yet.</p>
+                    }
+                  >
+                    <p class="text-xs text-muted-foreground">Loading runs…</p>
+                  </Show>
+                }
+              >
+                <p class="text-xs text-destructive">
+                  Couldn't load run history.
+                </p>
+              </Show>
+            }
           >
             <div class="flex flex-col gap-1">
               <For each={runs.data?.runs ?? []}>

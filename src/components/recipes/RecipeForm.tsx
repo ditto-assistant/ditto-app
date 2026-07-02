@@ -12,12 +12,14 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   JSX,
   on,
   Show,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
+import { useQueryClient } from "@tanstack/solid-query"
 import {
   createRecipe,
   type Recipe,
@@ -272,6 +274,10 @@ export const RecipeForm: Component<{
   // Fired when autosave first creates the draft row, so the surface can reflect
   // the new id into the URL and a refresh resumes this in-progress form.
   onDraftId?: (id: string) => void
+  // Draft autosave defaults on. Card-embedded editing (an in-chat proposal with
+  // no existing entity) sets this false so a Cancel/Dismiss doesn't strand a
+  // status:'draft' row created on first edit.
+  autosave?: boolean
 }> = (props) => {
   // An existing live recipe is an "edit" (no autosave — don't mutate a live
   // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
@@ -291,13 +297,21 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+  const queryClient = useQueryClient()
+  // Autosave is on unless a card embedding this form opts out.
+  const autosaveEnabled = () => props.autosave !== false
 
   // Draft autosave: persist in-progress work as a status:'draft' recipe so it's
   // never lost and shows up in the list to resume later.
   const draft = useFormDraft({
     create: createRecipe,
     update: updateRecipe,
-    onDraftCreated: (id) => props.onDraftId?.(id),
+    onDraftCreated: (id) => {
+      // The raw create bypasses the mutation hook's cache invalidation, so
+      // refresh the list to surface the new draft immediately (not on next poll).
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      props.onDraftId?.(id)
+    },
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
@@ -306,7 +320,7 @@ export const RecipeForm: Component<{
   // Autosave whenever the form changes — for a new recipe OR a resumed draft
   // (anything that isn't editing an already-live recipe). defer skips the initial
   // run so an untouched blank form never creates an empty draft.
-  if (!editingActive()) {
+  if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
         () => toSpec(f),
@@ -495,7 +509,7 @@ export const RecipeForm: Component<{
       // Leaving any field flushes the pending draft immediately, so autosave
       // doesn't hinge on the trailing debounce (no-op when nothing changed).
       onFocusOut={() => {
-        if (!editingActive()) void draft.flush()
+        if (!editingActive() && autosaveEnabled()) void draft.flush()
       }}
     >
       <button
@@ -655,18 +669,24 @@ export const RecipeForm: Component<{
       <Section title="Basics">
         <Grid>
           <Field label="Name">
-            <Input
-              value={f.name}
-              onInput={(e) => set("name", e.currentTarget.value)}
-              placeholder="e.g. Morning weather digest"
-            />
+            {(id) => (
+              <Input
+                id={id}
+                value={f.name}
+                onInput={(e) => set("name", e.currentTarget.value)}
+                placeholder="e.g. Morning weather digest"
+              />
+            )}
           </Field>
           <Field label="Description">
-            <Input
-              value={f.description}
-              onInput={(e) => set("description", e.currentTarget.value)}
-              placeholder="What this recipe does, in one line"
-            />
+            {(id) => (
+              <Input
+                id={id}
+                value={f.description}
+                onInput={(e) => set("description", e.currentTarget.value)}
+                placeholder="What this recipe does, in one line"
+              />
+            )}
           </Field>
         </Grid>
       </Section>
@@ -789,6 +809,7 @@ const StepCard: Component<{
             size="sm"
             variant="ghost"
             title="Move up"
+            aria-label="Move step up"
             disabled={props.index === 0}
             onClick={() => props.onMove(-1)}
           >
@@ -799,6 +820,7 @@ const StepCard: Component<{
             size="sm"
             variant="ghost"
             title="Move down"
+            aria-label="Move step down"
             disabled={props.index === props.total - 1}
             onClick={() => props.onMove(1)}
           >
@@ -809,6 +831,7 @@ const StepCard: Component<{
             size="sm"
             variant="ghost"
             title="Remove step"
+            aria-label="Remove step"
             disabled={props.total === 1}
             onClick={props.onRemove}
           >
@@ -821,29 +844,35 @@ const StepCard: Component<{
         <div class="flex flex-col gap-3 border-t border-border p-3">
           <Grid>
             <Field label="Name">
-              <Input
-                value={s().name}
-                onInput={(e) => props.onField("name", e.currentTarget.value)}
-              />
+              {(id) => (
+                <Input
+                  id={id}
+                  value={s().name}
+                  onInput={(e) => props.onField("name", e.currentTarget.value)}
+                />
+              )}
             </Field>
             <Field label="Type">
-              <select
-                class={selectClass}
-                value={s().kind}
-                onChange={(e) =>
-                  props.onField(
-                    "kind",
-                    e.currentTarget.value as "agentic" | "script"
-                  )
-                }
-              >
-                <option class={optionClass} value="agentic">
-                  Agentic (natural-language goal)
-                </option>
-                <option class={optionClass} value="script">
-                  Script (Code Mode)
-                </option>
-              </select>
+              {(id) => (
+                <select
+                  id={id}
+                  class={selectClass}
+                  value={s().kind}
+                  onChange={(e) =>
+                    props.onField(
+                      "kind",
+                      e.currentTarget.value as "agentic" | "script"
+                    )
+                  }
+                >
+                  <option class={optionClass} value="agentic">
+                    Agentic (natural-language goal)
+                  </option>
+                  <option class={optionClass} value="script">
+                    Script (Code Mode)
+                  </option>
+                </select>
+              )}
             </Field>
           </Grid>
 
@@ -852,12 +881,15 @@ const StepCard: Component<{
               label="Goal"
               hint="Prior steps' outputs are appended to the goal as JSON."
             >
-              <Textarea
-                rows={3}
-                placeholder="e.g. Summarize the weather data into a friendly 2-sentence note."
-                value={s().goal}
-                onInput={(e) => props.onField("goal", e.currentTarget.value)}
-              />
+              {(id) => (
+                <Textarea
+                  id={id}
+                  rows={3}
+                  placeholder="e.g. Summarize the weather data into a friendly 2-sentence note."
+                  value={s().goal}
+                  onInput={(e) => props.onField("goal", e.currentTarget.value)}
+                />
+              )}
             </Field>
           </Show>
           <Show when={s().kind === "script"}>
@@ -895,32 +927,38 @@ const StepCard: Component<{
               label="Output key"
               hint="Name this step's result for later steps."
             >
-              <Input
-                value={s().outputKey}
-                onInput={(e) =>
-                  props.onField("outputKey", e.currentTarget.value)
-                }
-                placeholder="e.g. weather"
-              />
+              {(id) => (
+                <Input
+                  id={id}
+                  value={s().outputKey}
+                  onInput={(e) =>
+                    props.onField("outputKey", e.currentTarget.value)
+                  }
+                  placeholder="e.g. weather"
+                />
+              )}
             </Field>
             <Field label="On error">
-              <select
-                class={selectClass}
-                value={s().onError}
-                onChange={(e) =>
-                  props.onField(
-                    "onError",
-                    e.currentTarget.value as "stop" | "continue"
-                  )
-                }
-              >
-                <option class={optionClass} value="stop">
-                  Stop the run
-                </option>
-                <option class={optionClass} value="continue">
-                  Continue to next step
-                </option>
-              </select>
+              {(id) => (
+                <select
+                  id={id}
+                  class={selectClass}
+                  value={s().onError}
+                  onChange={(e) =>
+                    props.onField(
+                      "onError",
+                      e.currentTarget.value as "stop" | "continue"
+                    )
+                  }
+                >
+                  <option class={optionClass} value="stop">
+                    Stop the run
+                  </option>
+                  <option class={optionClass} value="continue">
+                    Continue to next step
+                  </option>
+                </select>
+              )}
             </Field>
           </Grid>
 
@@ -929,13 +967,16 @@ const StepCard: Component<{
               label="Input mapping (optional)"
               hint={`JSON {localName: priorOutputKey}. Available keys: ${props.priorKeys.join(", ")}. Omit to pass all prior outputs.`}
             >
-              <Input
-                value={s().inputMapping}
-                onInput={(e) =>
-                  props.onField("inputMapping", e.currentTarget.value)
-                }
-                placeholder={`{"weather":"${props.priorKeys[0]}"}`}
-              />
+              {(id) => (
+                <Input
+                  id={id}
+                  value={s().inputMapping}
+                  onInput={(e) =>
+                    props.onField("inputMapping", e.currentTarget.value)
+                  }
+                  placeholder={`{"weather":"${props.priorKeys[0]}"}`}
+                />
+              )}
             </Field>
           </Show>
 
@@ -1176,16 +1217,26 @@ const Grid: Component<{ children: JSX.Element }> = (props) => (
   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">{props.children}</div>
 )
 
+// Field labels its control. Pass children as a function to receive a generated
+// id and wire it onto the control (id={id}) so the <label for> associates with
+// it; a plain-element child (composite controls) renders without association.
 const Field: Component<{
   label: string
   hint?: string
-  children: JSX.Element
-}> = (props) => (
-  <div class="flex flex-col gap-1">
-    <Label>{props.label}</Label>
-    {props.children}
-    <Show when={props.hint}>
-      <span class="text-xs text-muted-foreground">{props.hint}</span>
-    </Show>
-  </div>
-)
+  children: JSX.Element | ((id: string) => JSX.Element)
+}> = (props) => {
+  const id = createUniqueId()
+  return (() => {
+    const c = props.children
+    const fn = typeof c === "function"
+    return (
+      <div class="flex flex-col gap-1">
+        <Label for={fn ? id : undefined}>{props.label}</Label>
+        {fn ? (c as (id: string) => JSX.Element)(id) : c}
+        <Show when={props.hint}>
+          <span class="text-xs text-muted-foreground">{props.hint}</span>
+        </Show>
+      </div>
+    )
+  })()
+}

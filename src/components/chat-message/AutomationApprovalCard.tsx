@@ -12,7 +12,7 @@ import type { AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { AutomationForm } from "@/components/automations/AutomationForm"
 import { formatCron } from "@/components/automations/cronFormat"
-import { useCreateAutomation } from "@/hooks/useAutomations"
+import { useAutomationByKey, useCreateAutomation } from "@/hooks/useAutomations"
 
 /**
  * AutomationApprovalProposalSchema mirrors the backend automationProposal
@@ -79,15 +79,53 @@ export function parseAutomationApprovalProposal(
   return result.success ? result.data : null
 }
 
+// Backend proposals are emitted with status "awaiting_confirmation". A persisted
+// applied/committed status means the user already created this automation, so on
+// a chat reload the card should render terminal instead of a fresh Apply button.
+const APPLIED_PROPOSAL_STATUSES = new Set([
+  "applied",
+  "committed",
+  "created",
+  "confirmed",
+])
+
 export const AutomationApprovalCard: Component<{
   proposal: AutomationApprovalProposal
+  // Stable tool-call id; stamped on Apply so a repeat create is a server-side
+  // no-op, and used to self-heal the card to its terminal state on reload.
+  idempotencyKey?: string
 }> = (props) => {
   const mutation = useCreateAutomation()
-  const [state, setState] = createSignal<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
-  >("pending")
+  // The proposal seed is inert on reload (the backend never persists an applied
+  // status), so treat it as one input and derive the real state below.
+  const seededApplied = () =>
+    APPLIED_PROPOSAL_STATUSES.has(props.proposal.status)
+  // Optimistic override for the in-flight click / dismiss; null = derive from
+  // seed + self-heal query.
+  const [override, setOverride] = createSignal<
+    "applying" | "applied" | "cancelled" | "error" | null
+  >(null)
   const [editing, setEditing] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
+
+  // Self-heal: if this card would show pending but the automation was already
+  // created under this key (e.g. Apply clicked before a chat reload), the
+  // by-key lookup returns it and we render terminal instead of a fresh Apply
+  // button. Gated so the fetch fires only when actually needed.
+  const healEnabled = () =>
+    !!props.idempotencyKey && !seededApplied() && override() === null
+  const healed = useAutomationByKey(() => props.idempotencyKey, healEnabled)
+
+  const state = createMemo<
+    "pending" | "applying" | "applied" | "cancelled" | "error"
+  >(() => {
+    const o = override()
+    if (o) return o
+    if (seededApplied()) return "applied"
+    if (!healed.isPending && healed.data) return "applied"
+    return "pending"
+  })
+  const setState = setOverride
 
   const spec = () => props.proposal.spec
   const implications = createMemo(() => props.proposal.implications ?? [])
@@ -126,7 +164,10 @@ export const AutomationApprovalCard: Component<{
   const onApply = async () => {
     setState("applying")
     try {
-      await mutation.mutateAsync(spec())
+      const key = props.idempotencyKey
+      await mutation.mutateAsync(
+        key ? { ...spec(), idempotencyKey: key } : spec()
+      )
       setState("applied")
     } catch (e) {
       setState("error")
@@ -146,6 +187,7 @@ export const AutomationApprovalCard: Component<{
         <div class="my-2 rounded-lg border border-border bg-card p-4">
           <AutomationForm
             initialSpec={spec() as AutomationWriteSpec}
+            autosave={false}
             onCreated={() => setState("applied")}
             onDone={() => setEditing(false)}
           />
@@ -197,10 +239,12 @@ export const AutomationApprovalCard: Component<{
             </Show>
 
             <Show when={state() === "error"}>
-              <p class="mt-2 text-xs text-destructive">{errorMsg()}</p>
+              <p class="mt-2 text-xs text-destructive" role="alert">
+                {errorMsg()}
+              </p>
             </Show>
 
-            <div class="mt-3 flex gap-2">
+            <div class="mt-3 flex gap-2" aria-live="polite">
               <Show
                 when={state() !== "applied" && state() !== "cancelled"}
                 fallback={

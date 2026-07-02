@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
+import { getErrorStatus } from "@/types/errors"
 
 // Schemas mirror pkg/services/automations/types.go (camelCase JSON tags).
 
@@ -230,6 +231,10 @@ export interface AutomationWriteSpec {
   startAt?: string | null
   expiresAt?: string | null
   concurrencyPolicy?: "skip" | "allow"
+  // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
+  // after a chat reload) is a server-side no-op returning the already-created
+  // automation instead of a duplicate.
+  idempotencyKey?: string
 }
 
 const userBase = (userId: string) =>
@@ -250,6 +255,24 @@ export function createAutomation(
     method: "POST",
     body: spec,
   })
+}
+
+// Self-heal lookup: fetch the automation created under an idempotency key, or
+// null when none exists yet (HTTP 404). Lets an approval card that would render
+// a fresh Apply button on chat reload discover it was already applied.
+export async function getAutomationByKey(
+  userId: string,
+  key: string
+): Promise<Automation | null> {
+  const res = await fetchDittoAPI(
+    `${userBase(userId)}/automation-by-key/${encodeURIComponent(key)}`,
+    AutomationSchema
+  )
+  if (res.err) {
+    if (getErrorStatus(res.err) === 404) return null
+    throw res.err
+  }
+  return res.ok
 }
 
 export function updateAutomation(

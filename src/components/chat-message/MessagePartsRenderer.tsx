@@ -990,14 +990,24 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         if (!isStringFallback && parsedOutput?.kind === "automation_proposal") {
           const proposal = parseAutomationApprovalProposal(parsedOutput)
           if (proposal) {
-            return <AutomationApprovalCard proposal={proposal} />
+            return (
+              <AutomationApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
           }
         }
 
         if (!isStringFallback && parsedOutput?.kind === "recipe_proposal") {
           const proposal = parseRecipeApprovalProposal(parsedOutput)
           if (proposal) {
-            return <RecipeApprovalCard proposal={proposal} />
+            return (
+              <RecipeApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
           }
         }
 

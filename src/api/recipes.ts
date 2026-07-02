@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
+import { getErrorStatus } from "@/types/errors"
 import {
   type AutomationToolsResponse,
   AutomationToolsResponseSchema,
@@ -186,6 +187,10 @@ export interface RecipeWriteSpec {
   // to create/submit a live recipe.
   status?: "draft" | "active"
   steps: RecipeStepSpec[]
+  // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
+  // after a chat reload) is a server-side no-op returning the already-created
+  // recipe instead of a duplicate.
+  idempotencyKey?: string
 }
 
 const userBase = (userId: string) =>
@@ -203,6 +208,24 @@ export function getRecipe(userId: string, id: string): Promise<Result<Recipe>> {
     `${base(userId)}/${encodeURIComponent(id)}`,
     RecipeSchema
   )
+}
+
+// Self-heal lookup: fetch the recipe created under an idempotency key, or null
+// when none exists yet (HTTP 404). Lets an approval card that would render a
+// fresh Apply button on chat reload discover it was already applied.
+export async function getRecipeByKey(
+  userId: string,
+  key: string
+): Promise<Recipe | null> {
+  const res = await fetchDittoAPI(
+    `${userBase(userId)}/recipe-by-key/${encodeURIComponent(key)}`,
+    RecipeSchema
+  )
+  if (res.err) {
+    if (getErrorStatus(res.err) === 404) return null
+    throw res.err
+  }
+  return res.ok
 }
 
 export function createRecipe(

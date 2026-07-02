@@ -1,5 +1,7 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -50,6 +52,17 @@ import { RecipeForm } from "./RecipeForm"
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
+// RecipeForm reads the query client (to invalidate the list after a draft
+// autosave), so renders must be wrapped in a provider.
+const withQuery = (ui: () => JSX.Element) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return () => (
+    <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
+  )
+}
+
 describe("RecipeForm autosave", () => {
   beforeEach(() => {
     mocks.createRecipe.mockReset()
@@ -60,7 +73,7 @@ describe("RecipeForm autosave", () => {
     mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
     mocks.updateRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
 
-    render(() => <RecipeForm onDone={() => {}} />)
+    render(withQuery(() => <RecipeForm onDone={() => {}} />))
 
     // Type a long goal (> 50 chars) into the first step.
     const goal = screen.getByPlaceholderText(/friendly 2-sentence note/i)
@@ -86,7 +99,7 @@ describe("RecipeForm autosave", () => {
   it("flushes the draft immediately on focus-out (no debounce wait)", async () => {
     mocks.createRecipe.mockResolvedValue({ ok: { id: "d1", steps: [] } })
 
-    render(() => <RecipeForm onDone={() => {}} />)
+    render(withQuery(() => <RecipeForm onDone={() => {}} />))
     const goal = screen.getByPlaceholderText(/friendly 2-sentence note/i)
     fireEvent.input(goal, {
       target: { value: "A goal the user typed then tabbed away from" },

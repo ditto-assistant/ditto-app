@@ -70,17 +70,20 @@ export const CodeModeValidator: Component<{
     // First pass: instant client-side check (syntax + sandbox lints) so the user
     // gets immediate feedback and it works even if the backend is unavailable.
     const clientIssues = clientSideIssues(script)
-    setServerIssues(clientIssues)
-    setRan(true)
-    // Only escalate to the server when the client pass succeeds (no syntax
-    // errors) — a script that won't even parse shouldn't hit the backend. Also
-    // skip if we already validated this exact script (throttle redundant pings).
-    // In every non-server case, clear the indicator so it can't linger.
-    if (clientIssues.some((i) => i.severity === "error")) {
+    // If we already validated this exact script, keep the authoritative server
+    // issues we have — don't clobber them with the coarser client lints. Do this
+    // before overwriting serverIssues so revisiting a validated script preserves
+    // the server result.
+    if (script === lastServerScript) {
       setChecking(false)
       return
     }
-    if (script === lastServerScript) {
+    setServerIssues(clientIssues)
+    setRan(true)
+    // Only escalate to the server when the client pass succeeds (no syntax
+    // errors) — a script that won't even parse shouldn't hit the backend.
+    // In every non-server case, clear the indicator so it can't linger.
+    if (clientIssues.some((i) => i.severity === "error")) {
       setChecking(false)
       return
     }

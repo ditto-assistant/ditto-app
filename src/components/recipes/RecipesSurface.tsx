@@ -221,6 +221,7 @@ const RecipesSurface: Component = () => {
                                         size="sm"
                                         variant="ghost"
                                         title="Run now"
+                                        aria-label="Run now"
                                         onClick={() =>
                                           runNow.mutate({ id: r.id })
                                         }
@@ -232,6 +233,11 @@ const RecipesSurface: Component = () => {
                                       size="sm"
                                       variant="ghost"
                                       title="Delete"
+                                      aria-label={
+                                        r.status === "draft"
+                                          ? "Delete draft"
+                                          : "Delete recipe"
+                                      }
                                       onClick={() => {
                                         const label = r.name || "this draft"
                                         if (confirm(`Delete ${label}?`))

@@ -11,7 +11,7 @@ import { z } from "zod"
 import type { RecipeWriteSpec } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
-import { useCreateRecipe } from "@/hooks/useRecipes"
+import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -71,15 +71,53 @@ export function parseRecipeApprovalProposal(
   return result.success ? result.data : null
 }
 
+// Backend proposals are emitted with status "awaiting_confirmation". A persisted
+// applied/committed status means the user already created this recipe, so on a
+// chat reload the card should render terminal instead of a fresh Apply button.
+const APPLIED_PROPOSAL_STATUSES = new Set([
+  "applied",
+  "committed",
+  "created",
+  "confirmed",
+])
+
 export const RecipeApprovalCard: Component<{
   proposal: RecipeApprovalProposal
+  // Stable tool-call id; stamped on Apply so a repeat create is a server-side
+  // no-op, and used to self-heal the card to its terminal state on reload.
+  idempotencyKey?: string
 }> = (props) => {
   const mutation = useCreateRecipe()
-  const [state, setState] = createSignal<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
-  >("pending")
+  // The proposal seed is inert on reload (the backend never persists an applied
+  // status), so treat it as one input and derive the real state below.
+  const seededApplied = () =>
+    APPLIED_PROPOSAL_STATUSES.has(props.proposal.status)
+  // Optimistic override for the in-flight click / dismiss; null = derive from
+  // seed + self-heal query.
+  const [override, setOverride] = createSignal<
+    "applying" | "applied" | "cancelled" | "error" | null
+  >(null)
   const [editing, setEditing] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
+
+  // Self-heal: if this card would show pending but the recipe was already
+  // created under this key (e.g. Apply clicked before a chat reload), the
+  // by-key lookup returns it and we render terminal instead of a fresh Apply
+  // button. Gated so the fetch fires only when actually needed.
+  const healEnabled = () =>
+    !!props.idempotencyKey && !seededApplied() && override() === null
+  const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
+
+  const state = createMemo<
+    "pending" | "applying" | "applied" | "cancelled" | "error"
+  >(() => {
+    const o = override()
+    if (o) return o
+    if (seededApplied()) return "applied"
+    if (!healed.isPending && healed.data) return "applied"
+    return "pending"
+  })
+  const setState = setOverride
 
   const spec = () => props.proposal.spec
   const steps = createMemo(() => spec().steps ?? [])
@@ -89,7 +127,9 @@ export const RecipeApprovalCard: Component<{
   const onApply = async () => {
     setState("applying")
     try {
-      await mutation.mutateAsync(spec() as RecipeWriteSpec)
+      const key = props.idempotencyKey
+      const body = spec() as RecipeWriteSpec
+      await mutation.mutateAsync(key ? { ...body, idempotencyKey: key } : body)
       setState("applied")
     } catch (e) {
       setState("error")
@@ -104,6 +144,7 @@ export const RecipeApprovalCard: Component<{
         <div class="my-2 rounded-lg border border-border bg-card p-4">
           <RecipeForm
             initialSpec={spec() as RecipeWriteSpec}
+            autosave={false}
             onCreated={() => setState("applied")}
             onDone={() => setEditing(false)}
           />
@@ -169,10 +210,12 @@ export const RecipeApprovalCard: Component<{
             </Show>
 
             <Show when={state() === "error"}>
-              <p class="mt-2 text-xs text-destructive">{errorMsg()}</p>
+              <p class="mt-2 text-xs text-destructive" role="alert">
+                {errorMsg()}
+              </p>
             </Show>
 
-            <div class="mt-3 flex gap-2">
+            <div class="mt-3 flex gap-2" aria-live="polite">
               <Show
                 when={state() !== "applied" && state() !== "cancelled"}
                 fallback={

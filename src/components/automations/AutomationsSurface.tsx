@@ -316,6 +316,7 @@ const AutomationsSurface: Component = () => {
                                         size="sm"
                                         variant="ghost"
                                         title="Run now"
+                                        aria-label="Run now"
                                         onClick={() => runNow.mutate(a.id)}
                                       >
                                         <Run size={15} />
@@ -324,6 +325,11 @@ const AutomationsSurface: Component = () => {
                                         size="sm"
                                         variant="ghost"
                                         title={a.enabled ? "Pause" : "Resume"}
+                                        aria-label={
+                                          a.enabled
+                                            ? "Pause automation"
+                                            : "Resume automation"
+                                        }
                                         onClick={() =>
                                           setEnabled.mutate({
                                             id: a.id,
@@ -343,6 +349,11 @@ const AutomationsSurface: Component = () => {
                                       size="sm"
                                       variant="ghost"
                                       title="Delete"
+                                      aria-label={
+                                        a.status === "draft"
+                                          ? "Delete draft"
+                                          : "Delete automation"
+                                      }
                                       onClick={() => {
                                         const label =
                                           a.status === "draft"

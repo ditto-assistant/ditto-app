@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   applyAutomationAction,
@@ -10,6 +10,7 @@ import {
   type AutomationWriteSpec,
   createAutomation,
   deleteAutomation,
+  getAutomationByKey,
   pauseAutomation,
   rejectAutomationAction,
   resumeAutomation,
@@ -95,6 +96,32 @@ export function useAutomationRunDetail(runId: () => string | undefined) {
       // Parked runs await human action — poll slowly; active runs fast.
       return status === "awaiting_approval" ? 15_000 : 4_000
     },
+  })
+}
+
+/**
+ * Self-heal lookup for an in-chat automation approval card: resolve the
+ * automation already created under `key` (the tool-call id stamped on Apply), or
+ * null when it hasn't been applied yet. Enabled only when a key is present and
+ * the card isn't already terminal, so an unapplied card fires exactly one lookup
+ * on mount. Cached generously — this only needs to resolve once; no polling.
+ */
+export function useAutomationByKey(
+  key: () => string | undefined,
+  enabled?: () => boolean
+) {
+  const { user } = useAuth()
+  return useQuery<Automation | null>(() => {
+    const uid = user()?.uid
+    const k = key()
+    return {
+      queryKey: ["automation-by-key", k ?? "", uid],
+      queryFn: () => getAutomationByKey(uid as string, k as string),
+      enabled: !!uid && !!k && (enabled ? enabled() : true),
+      staleTime: 5 * 60_000,
+      refetchOnWindowFocus: false,
+      retry: false,
+    }
   })
 }
 
