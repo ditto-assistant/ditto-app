@@ -1,7 +1,12 @@
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "lucide-solid"
+import { ChevronDown, ChevronRight, Copy, Plus, Trash2 } from "lucide-solid"
 import { createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import type { Company, CompanyDomain, CompanyMember } from "@/api/companies"
+import type {
+  Company,
+  CompanyDomain,
+  CompanyInvite,
+  CompanyMember,
+} from "@/api/companies"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -10,39 +15,60 @@ import {
   useAddCompanyMember,
   useCompanies,
   useCompanyDomains,
+  useCompanyInvites,
   useCompanyMembers,
   useCreateCompany,
   useDeleteCompanyDomain,
   useRemoveCompanyMember,
+  useRevokeCompanyInvite,
 } from "@/hooks/useCompanies"
 import { getErrorMessage } from "@/types/errors"
 
-// CompanyPanel manages one company's members + domain-join allowlist.
+// CompanyPanel manages one company's members, pending invites + domain-join.
 function CompanyPanel(props: { company: Company }) {
   const companyId = () => props.company.id
   const members = useCompanyMembers(companyId)
   const domains = useCompanyDomains(companyId)
+  const invites = useCompanyInvites(companyId)
   const addMember = useAddCompanyMember(companyId)
   const removeMember = useRemoveCompanyMember(companyId)
+  const revokeInvite = useRevokeCompanyInvite(companyId)
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
 
   const [email, setEmail] = createSignal("")
   const [role, setRole] = createSignal("member")
   const [domain, setDomain] = createSignal("")
+  // The accept link from the most recent invite (shown once, copyable — email
+  // delivery isn't wired yet, so the admin sends it manually).
+  const [lastInviteURL, setLastInviteURL] = createSignal("")
 
   const memberList = (): CompanyMember[] =>
     members.isLoading ? [] : (members.data?.members ?? [])
   const domainList = (): CompanyDomain[] =>
     domains.isLoading ? [] : (domains.data?.domains ?? [])
+  const inviteList = (): CompanyInvite[] =>
+    invites.isLoading ? [] : (invites.data?.invites ?? [])
+
+  const copy = (text: string) => {
+    navigator.clipboard
+      .writeText(text)
+      .then(() => toast.success("Invite link copied"))
+      .catch(() => toast.error("Copy failed"))
+  }
 
   const invite = async () => {
     const e = email().trim()
     if (!e) return
     try {
-      await addMember.mutateAsync({ email: e, role: role() })
+      const res = await addMember.mutateAsync({ email: e, role: role() })
       setEmail("")
-      toast.success(`Invited ${e}`)
+      if (res?.acceptURL) {
+        setLastInviteURL(res.acceptURL)
+        toast.success(`Invited ${e} — copy the link to send it`)
+      } else {
+        toast.success(`Added ${e}`)
+      }
     } catch (err) {
       toast.error(getErrorMessage(err))
     }
@@ -132,7 +158,56 @@ function CompanyPanel(props: { company: Company }) {
             Add
           </Button>
         </div>
+        {/* The accept link for the most-recent invite (copy + send manually). */}
+        <Show when={lastInviteURL()}>
+          <div class="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 p-2">
+            <code class="min-w-0 flex-1 truncate text-xs">
+              {lastInviteURL()}
+            </code>
+            <button
+              type="button"
+              class="shrink-0 text-muted-foreground hover:text-foreground"
+              aria-label="Copy invite link"
+              onClick={() => copy(lastInviteURL())}
+            >
+              <Copy size={14} />
+            </button>
+          </div>
+        </Show>
       </div>
+
+      {/* Pending invites */}
+      <Show when={inviteList().length > 0}>
+        <div class="space-y-2">
+          <h4 class="text-sm font-medium">Pending invites</h4>
+          <For each={inviteList()}>
+            {(inv) => (
+              <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="min-w-0 truncate">
+                  {inv.email}
+                  <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                    {inv.role}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  class="text-muted-foreground hover:text-destructive"
+                  aria-label={`Revoke invite for ${inv.email}`}
+                  onClick={async () => {
+                    try {
+                      await revokeInvite.mutateAsync(inv.id)
+                    } catch (err) {
+                      toast.error(getErrorMessage(err))
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
 
       {/* Domain join */}
       <div class="space-y-2">
