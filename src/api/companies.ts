@@ -72,6 +72,29 @@ export function updateCompanySlug(companyId: string, slug: string) {
   )
 }
 
+// upgradeHandleToCompany converts the user's personal handle (@minos the user)
+// into a company (@minos the company). Hero-gated server-side (402 otherwise).
+// kgOption "adopt" keeps the user's existing main KG as the company graph (same
+// kg_id — existing subscribers preserved); "empty" creates a fresh company graph.
+export const UpgradeHandleResultSchema = z.object({
+  company: CompanySchema,
+  newHandle: z.string(),
+  mainKgID: z.string().default(""),
+  kgOption: z.string().default(""),
+})
+export type UpgradeHandleResult = z.infer<typeof UpgradeHandleResultSchema>
+
+export function upgradeHandleToCompany(input: {
+  newHandle: string
+  kgOption: "adopt" | "empty"
+}) {
+  return fetchDittoAPI(
+    "/api/v5/companies/upgrade-from-handle",
+    UpgradeHandleResultSchema,
+    { method: "POST", body: input }
+  )
+}
+
 // addCompanyMember returns 200 (existing user added → member view) or 202 (email
 // invite → invite view with acceptURL). We validate leniently and surface
 // acceptURL/status when present so the UI can show a copyable invite link.
