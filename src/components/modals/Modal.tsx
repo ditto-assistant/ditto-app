@@ -1,13 +1,5 @@
 import { Crown, Maximize2, Minimize2, X } from "lucide-solid"
-import {
-  createEffect,
-  createSignal,
-  For,
-  JSX,
-  onCleanup,
-  Show,
-  untrack,
-} from "solid-js"
+import { createEffect, createSignal, For, JSX, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -335,21 +327,36 @@ export default function Modal({
 
   createEffect(() => {
     if (!modalState || !modalRef) return
-    // Snapshot the layout-derived flag with untrack() so the trap's lifecycle
-    // tracks modal open/close only. Reading allowsBackgroundInteraction()
-    // reactively would re-run this effect when the viewport crosses the dock
-    // breakpoint (isDocked/isSmallViewport/isFullscreen all feed it), tearing
-    // down and recreating the trap mid-interaction and stealing focus from a
-    // field the user is typing in (e.g. ArtifactsModal rename).
-    if (untrack(allowsBackgroundInteraction)) return
+    // Track allowsBackgroundInteraction() reactively so the trap's lifecycle
+    // stays correct: when the viewport crosses the dock breakpoint and the
+    // modal flips between trapping and background-interactive, the trap is torn
+    // down / recreated to match. Recreating used to steal focus from a field
+    // the user is typing in (e.g. ArtifactsModal rename) on resize/fullscreen;
+    // we now stop the steal at its source below instead of disabling tracking.
+    if (allowsBackgroundInteraction()) return
 
     const activeModalRef = modalRef
     const activeTabsContainerRef = tabsContainerRef
+    // If the user is mid-edit in an editable field inside this modal, point the
+    // trap's initial focus at that element so its focus step is a no-op instead
+    // of yanking the caret to the container/active tab.
+    const active = document.activeElement
+    const editableInModal =
+      active instanceof HTMLElement &&
+      activeModalRef.contains(active) &&
+      (active.isContentEditable ||
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement)
+        ? active
+        : null
     const releaseFocusTrap = activateModalFocusTrap({
       initialFocusTarget:
+        editableInModal ??
         activeTabsContainerRef?.querySelector<HTMLElement>(
           "[data-state=active]"
-        ) ?? null,
+        ) ??
+        null,
       modalElement: activeModalRef,
       onClose: closeModal,
     })
@@ -364,17 +371,19 @@ export default function Modal({
     if (!modalState || !tabsContainerRef) return
     const activeTab = tabsContainerRef.querySelector(`[data-state=active]`)
     if (!(activeTab instanceof HTMLElement)) return
-    // Don't steal focus from a field that's already focused (e.g. an
-    // autofocused input in the first tab's content). Only grab the tab
-    // container when focus isn't already on an editable element.
+    // Don't steal focus from a field that's already focused inside this modal
+    // (e.g. an autofocused input in the first tab's content, or a rename field
+    // mid-edit). Only grab the tab container when focus isn't already on an
+    // editable element within this modal.
     const active = document.activeElement
-    const focusIsOnEditable =
+    const focusIsOnEditableInModal =
       active instanceof HTMLElement &&
+      !!modalRef?.contains(active) &&
       (active.isContentEditable ||
         active instanceof HTMLInputElement ||
         active instanceof HTMLTextAreaElement ||
         active instanceof HTMLSelectElement)
-    if (focusIsOnEditable) return
+    if (focusIsOnEditableInModal) return
     activeTab.focus()
   })
 

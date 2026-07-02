@@ -9,6 +9,7 @@ import {
   Show,
 } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -67,6 +68,10 @@ const NewChat: Component = () => {
   const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
     null
   )
+  // A subscribed (read-only) graph rejects writes on the backend, so the
+  // tap-to-send starter prompts would just produce a confusing failed turn.
+  // Hide them — and bail in the handler — when the active graph isn't writable.
+  const isWritable = useSelectedKgWritable()
 
   const firstName = createMemo(() => {
     const profile = userQuery.isLoading ? undefined : userQuery.data
@@ -121,6 +126,7 @@ const NewChat: Component = () => {
   )
 
   const handleStarterPrompt = (prompt: string) => {
+    if (!isWritable()) return
     track("new_chat", { action: "starter_prompt" })
     setMessage(prompt)
     // Leave the new-chat surface so ChatFeed renders the conversation, then
@@ -165,26 +171,29 @@ const NewChat: Component = () => {
         </p>
 
         {/* Tap-to-send example prompts: the lightweight onboarding for a cold
-            start. Each populates the composer and sends it. */}
-        <div class="new-chat-starters mx-auto grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
-          <For each={STARTER_PROMPTS}>
-            {(prompt) => (
-              <button
-                type="button"
-                onClick={() => handleStarterPrompt(prompt)}
-                class={cn(
-                  "group flex items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3",
-                  "text-left text-sm text-foreground shadow-paper transition-colors",
-                  "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
-                )}
-              >
-                <Sparkles class="h-4 w-4 shrink-0 text-primary/70" />
-                <span class="flex-1">{prompt}</span>
-                <ArrowUpRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
-              </button>
-            )}
-          </For>
-        </div>
+            start. Each populates the composer and sends it. Hidden on a
+            read-only (subscribed) graph since sending would be rejected. */}
+        <Show when={isWritable()}>
+          <div class="new-chat-starters mx-auto grid w-full max-w-2xl grid-cols-1 gap-2 sm:grid-cols-2">
+            <For each={STARTER_PROMPTS}>
+              {(prompt) => (
+                <button
+                  type="button"
+                  onClick={() => handleStarterPrompt(prompt)}
+                  class={cn(
+                    "group flex items-center gap-2.5 rounded-xl border border-border bg-card px-4 py-3",
+                    "text-left text-sm text-foreground shadow-paper transition-colors",
+                    "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  )}
+                >
+                  <Sparkles class="h-4 w-4 shrink-0 text-primary/70" />
+                  <span class="flex-1">{prompt}</span>
+                  <ArrowUpRight class="h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
+                </button>
+              )}
+            </For>
+          </div>
+        </Show>
 
         <Show when={hasNamedThreads()}>
           <div class="space-y-4">

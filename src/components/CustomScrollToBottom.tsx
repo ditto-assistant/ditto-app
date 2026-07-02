@@ -145,6 +145,20 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         teardownReadyRepin()
         return
       }
+      // Self-guard: only re-pin when the reader is still effectively at the
+      // bottom. Input-event detection above can miss a programmatic or
+      // momentum scroll-up mid-load; this geometry check guarantees we never
+      // yank a reader who has moved away from the bottom back down.
+      const distanceFromBottom =
+        scrollContainerRef.scrollHeight -
+        scrollContainerRef.clientHeight -
+        scrollContainerRef.scrollTop
+      if (
+        distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+      ) {
+        teardownReadyRepin()
+        return
+      }
       scrollChatFeedToBottom(scrollContainerRef)
       scrollResetGuard?.remember()
       scheduleSettle()
