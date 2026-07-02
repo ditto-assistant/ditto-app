@@ -364,6 +364,9 @@ export async function prompt(opts: {
   personalitySummary?: string
   memoryStats?: string
   sessionId?: string | null
+  // kgID is the active knowledge graph this turn saves into. Empty/omitted = the
+  // user's main KG. A company graph requires write access (enforced server-side).
+  kgID?: string
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
   // When provided, the backend persists this instead of the raw input.
@@ -452,6 +455,9 @@ export async function prompt(opts: {
     }
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
+    }
+    if (opts.kgID) {
+      body.kgID = opts.kgID
     }
     if (opts.source) {
       body.source = opts.source
