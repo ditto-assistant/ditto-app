@@ -493,6 +493,20 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   return (
     <div class="chat-feed-container">
+      {/*
+        Coarse, polite status announcer. The transcript itself is held quiet
+        during streaming via aria-busy on the role="log" container (so screen
+        readers aren't spammed token-by-token); this region gives one calm cue
+        when a response starts/finishes — "announce important events at a
+        comfortable pace".
+      */}
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveMode.isSummarizing()
+          ? "Summarizing the conversation…"
+          : streamingAssistant()
+            ? "Ditto is responding…"
+            : ""}
+      </div>
       <Switch>
         {/*
           Each surface gets its OWN <Suspense> so that a cold/pending query read

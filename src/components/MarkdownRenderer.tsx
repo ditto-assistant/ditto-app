@@ -1,5 +1,11 @@
 import { marked, Marked } from "marked"
-import { createMemo, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -416,13 +422,51 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   const { viewMemory } = useMemoryViewer()
   const { viewSubjectById } = useSubjectViewer()
 
+  // Coalesce parses with a leading+trailing throttle. `marked.parse` runs over
+  // the ENTIRE accumulated string and replaces innerHTML, so re-parsing on every
+  // streamed token is O(n²) and janks long replies. The throttle parses the
+  // first change IMMEDIATELY (so static content — the common case — is identical
+  // to before, no first-paint delay) and then at most once per window plus a
+  // final trailing parse, bounding streaming work without a `streaming` prop.
+  const MARKDOWN_THROTTLE_MS = 60
+  const currentSource = () =>
+    typeof props.children === "string" ? props.children : ""
+  const [parseSource, setParseSource] = createSignal(currentSource())
+  let lastParseAt = 0
+  let trailingTimer: ReturnType<typeof setTimeout> | undefined
+  createEffect(() => {
+    const src = currentSource() // track props.children
+    const now = performance.now()
+    if (now - lastParseAt >= MARKDOWN_THROTTLE_MS) {
+      // Leading edge — apply immediately.
+      if (trailingTimer) {
+        clearTimeout(trailingTimer)
+        trailingTimer = undefined
+      }
+      lastParseAt = now
+      setParseSource(src)
+    } else if (!trailingTimer) {
+      // Within the window — schedule one trailing parse with the latest value.
+      trailingTimer = setTimeout(
+        () => {
+          trailingTimer = undefined
+          lastParseAt = performance.now()
+          setParseSource(currentSource())
+        },
+        MARKDOWN_THROTTLE_MS - (now - lastParseAt)
+      )
+    }
+  })
+  onCleanup(() => {
+    if (trailingTimer) clearTimeout(trailingTimer)
+  })
+
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
-    if (!props.children || typeof props.children !== "string") return ""
+    const source = parseSource()
+    if (!source) return ""
     const preprocessed = decorateRepoMentions(
-      sanitizeStyledHtmlInMarkdown(
-        decodeEscapedSafeMarkdownHtml(props.children)
-      )
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(source))
     )
     const parsed = marked.parse(preprocessed) as string
     return repairStyledInlineSpansInParsedMarkdown(parsed)

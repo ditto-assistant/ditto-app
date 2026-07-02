@@ -9,7 +9,7 @@ import {
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown, Loader2 } from "lucide-solid"
+import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
@@ -415,6 +415,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       style={props.style}
       role={props.role}
       aria-label={props["aria-label"]}
+      // role="log" carries an implicit aria-live="polite"; without this, the
+      // streaming message's per-token innerHTML churn is announced token-by-token
+      // ("spamming on every token"). Marking the log busy while streaming makes
+      // assistive tech withhold updates and present the COMPLETED response once
+      // when busy clears.
+      aria-busy={props.isStreaming ? "true" : undefined}
     >
       <div
         ref={scrollContainerRef}
@@ -460,9 +466,17 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             e.stopPropagation()
           }}
         >
-          <Show when={props.isStreaming} fallback={<ChevronDown size={18} />}>
-            <Loader2 size={18} class="animate-spin" />
+          {/* While streaming, the circle grows into a pill containing a
+              prominent three-dot typing indicator + the chevron. When idle it's
+              just the chevron in a circle. */}
+          <Show when={props.isStreaming}>
+            <span class="follow-button-dots" aria-hidden="true">
+              <span class="follow-dot" />
+              <span class="follow-dot" />
+              <span class="follow-dot" />
+            </span>
           </Show>
+          <ChevronDown size={18} class="shrink-0" />
           <span id="scroll-to-bottom-description" class="sr-only">
             {props.isStreaming
               ? "A response is still streaming below. Activates to jump to the latest message and resume following."
