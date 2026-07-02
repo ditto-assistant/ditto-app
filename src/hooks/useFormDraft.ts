@@ -22,6 +22,12 @@ interface FormDraftConfig<
   // same in-progress form.
   onDraftCreated?: (id: string) => void
   debounceMs?: number
+  // Upper bound on how long autosave will hold a pending change while the user
+  // keeps typing without pausing. The trailing debounce alone never fires during
+  // continuous typing (each keystroke resets it), so a long uninterrupted edit
+  // (e.g. a multi-sentence goal) would sit unsaved; this forces a save at least
+  // every maxWaitMs. Set 0 to disable.
+  maxWaitMs?: number
 }
 
 export interface FormDraft<TSpec> {
@@ -33,6 +39,12 @@ export interface FormDraft<TSpec> {
   setDraftId: (id: string | null) => void
   /** True while a draft save request is in flight. */
   saving: () => boolean
+  /**
+   * Immediately persist any pending edit instead of waiting out the debounce.
+   * Called when the user leaves a field (focus-out) so autosave doesn't hinge on
+   * the trailing debounce firing. No-op when nothing is pending.
+   */
+  flush: () => Promise<void>
   /**
    * Freeze autosave, wait for any in-flight save to settle, and return the final
    * draft id. Called at submit time so the caller can promote that exact row
@@ -66,6 +78,18 @@ export function useFormDraft<
   // follow-up update targets it, so chain rather than fire in parallel.
   let chain: Promise<void> = Promise.resolve()
 
+  // Max-wait backstop: forces a save during long uninterrupted typing that never
+  // lets the trailing debounce fire. Armed on the first pending change, cleared
+  // whenever a save actually runs.
+  const maxWaitMs = cfg.maxWaitMs ?? 4000
+  let maxWaitTimer: ReturnType<typeof setTimeout> | null = null
+  const clearMaxWait = () => {
+    if (maxWaitTimer) {
+      clearTimeout(maxWaitTimer)
+      maxWaitTimer = null
+    }
+  }
+
   const persist = async (spec: TSpec) => {
     if (disposed) return
     const userId = user()?.uid
@@ -89,22 +113,49 @@ export function useFormDraft<
   }
 
   const debounced = debounce((spec: TSpec) => {
+    clearMaxWait()
     chain = chain
       .then(() => persist(spec))
       .catch((e) => console.error("draft autosave failed:", e))
     return chain
   }, cfg.debounceMs ?? 800)
 
+  const scheduleMaxWait = () => {
+    if (maxWaitMs <= 0 || maxWaitTimer) return
+    maxWaitTimer = setTimeout(() => {
+      maxWaitTimer = null
+      if (debounced.isPending()) void debounced.flush()
+    }, maxWaitMs)
+  }
+
+  const flush = async () => {
+    clearMaxWait()
+    if (debounced.isPending()) await debounced.flush()
+    await chain
+  }
+
   return {
     autosave: (spec) => {
       if (disposed) return
+      scheduleMaxWait()
       void debounced(spec)
     },
     draftId,
     setDraftId,
     saving,
+    flush,
     stop: async () => {
       disposed = true
+      clearMaxWait()
+      // Flush any pending edit so submit promotes the very latest content, not
+      // a stale debounced snapshot.
+      if (debounced.isPending()) {
+        try {
+          await debounced.flush()
+        } catch {
+          // create/update errors are surfaced by the mutation on submit
+        }
+      }
       await chain
       return draftId()
     },

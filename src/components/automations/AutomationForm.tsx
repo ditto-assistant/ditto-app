@@ -463,7 +463,15 @@ export const AutomationForm: Component<{
   }
 
   return (
-    <form class="flex flex-col gap-6" onSubmit={save}>
+    <form
+      class="flex flex-col gap-6"
+      onSubmit={save}
+      // Leaving any field flushes the pending draft immediately, so autosave
+      // doesn't hinge on the trailing debounce (no-op when nothing changed).
+      onFocusOut={() => {
+        if (!editingActive()) void draft.flush()
+      }}
+    >
       <button
         type="button"
         class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
