@@ -31,6 +31,7 @@ import {
 } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -40,10 +41,14 @@ export const ConversationResponseSchema = z.object({
 })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
-// Query key factory for consistent cache keys
+// Query key factory for consistent cache keys. The active-graph kgID is part of
+// the key so switching workspaces re-keys and refetches the conversation feed
+// scoped to that graph (and never shows another graph's cached feed). EVERY call
+// site below must pass the same kgID, or setQueryData writes won't match the live
+// query's reads.
 const conversationKeys = {
-  list: (uid: string, sessionId: string) =>
-    ["conversations", uid, sessionId] as const,
+  list: (uid: string, kgID: string, sessionId: string) =>
+    ["conversations", uid, kgID, sessionId] as const,
 } as const
 
 // Data needed to restore user input when stopping a stream
@@ -206,6 +211,7 @@ const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
   const queryClient = useQueryClient()
   const { activeThreadId, touchSession } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
@@ -332,6 +338,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(
       user()?.uid ?? "",
+      activeKgID(),
       currentConversationSessionId()
     ),
     queryFn: async ({ pageParam }) => {
@@ -346,6 +353,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const sessionId = activeThreadId()
       if (sessionId) {
         params.set("session_id", sessionId)
+      }
+      // Scope the feed to the active graph ("" = main, sent as no param).
+      if (activeKgID()) {
+        params.set("kg", activeKgID())
       }
       return fetchDittoAPIOrThrow(
         () => `/api/v2/users/${uid}/conversations?${params}`,
@@ -478,6 +489,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       void queryClient.resetQueries({
         queryKey: conversationKeys.list(
           user()?.uid ?? "",
+          activeKgID(),
           activeThreadId() ?? "main"
         ),
       })
@@ -504,7 +516,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!memoryId || !uid) return
 
       queryClient.setQueryData(
-        conversationKeys.list(uid, activeThreadId() ?? "main"),
+        conversationKeys.list(uid, activeKgID(), activeThreadId() ?? "main"),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -557,7 +569,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       touchSession(sessionId)
     }
 
-    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeKgID(),
+      cacheSessionId
+    )
     const existingConversationCache =
       queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
     const hasHydratedConversationCache =
@@ -634,7 +650,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Remove pending message from cache
     if (pendingId) {
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+        conversationKeys.list(
+          user()?.uid ?? "",
+          activeKgID(),
+          pendingSessionId
+        ),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -749,7 +769,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+      conversationKeys.list(user()?.uid ?? "", activeKgID(), pendingSessionId),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) return oldData
         return {
@@ -805,7 +825,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // and recreate the DOM node, which clamps scrollTop and causes a visible
     // jump to the top of the feed. By keeping the temp ID, the <For> sees
     // no change in its items — only the message data (output) updates.
-    const queryKey = conversationKeys.list(user()?.uid ?? "", pendingSessionId)
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeKgID(),
+      pendingSessionId
+    )
 
     queryClient.setQueryData(
       queryKey,
