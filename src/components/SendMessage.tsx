@@ -296,9 +296,9 @@ interface SendMessageProps {
 
 export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
-  const [images, setImages] = createSignal<Array<string | File>>([])
-  const [documents, setDocuments] = createSignal<File[]>([])
-  const [audios, setAudios] = createSignal<File[]>([])
+  // images/documents/audios are provided by ComposeContext (not local signals)
+  // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
+  // on a viewport/scroll change — no longer discards pending attachments.
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
@@ -516,6 +516,12 @@ export default function SendMessage(props: SendMessageProps) {
     registerSubmitCallback,
     beforeSubmit,
     appendToMessage,
+    images,
+    setImages,
+    documents,
+    setDocuments,
+    audios,
+    setAudios,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
