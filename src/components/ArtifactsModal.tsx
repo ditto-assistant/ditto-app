@@ -862,6 +862,27 @@ export const buildArtifactTree = (
     parent.children.push({ type: "file", id: item.id, item })
   }
 
+  // Deeply nested single-child chains (e.g. messages/<id>/input-1/<file>)
+  // collapse bottom-up: a NESTED folder whose only content is one file
+  // resolves to the file itself, so the file surfaces at the highest useful
+  // level. Top-level folders (depth 0) are kept so the root stays organized.
+  const resolveSoloFiles = (
+    nodes: ArtifactTreeNode[],
+    depth: number
+  ): ArtifactTreeNode[] =>
+    nodes.map((node) => {
+      if (node.type !== "folder") return node
+      node.children = resolveSoloFiles(node.children, depth + 1)
+      if (
+        depth >= 1 &&
+        node.children.length === 1 &&
+        node.children[0].type === "file"
+      ) {
+        return node.children[0]
+      }
+      return node
+    })
+
   const sortChildren = (nodes: ArtifactTreeNode[]) => {
     nodes.sort((a, b) => {
       if (a.type !== b.type) return a.type === "folder" ? -1 : 1
@@ -879,6 +900,7 @@ export const buildArtifactTree = (
     }
   }
 
+  root.children = resolveSoloFiles(root.children, 0)
   sortChildren(root.children)
   return root.children
 }
