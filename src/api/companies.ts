@@ -53,6 +53,20 @@ export const CompanyDomainsListSchema = z.object({
   domains: z.array(CompanyDomainSchema).default([]),
 })
 
+export const SubscriberSeriesPointSchema = z.object({
+  date: z.string().default(""),
+  new: z.number().default(0),
+  cumulative: z.number().default(0),
+})
+export const CompanySubscriberMetricsSchema = z.object({
+  kgID: z.string().default(""),
+  currentSubscribers: z.number().default(0),
+  series: z.array(SubscriberSeriesPointSchema).default([]),
+})
+export type CompanySubscriberMetrics = z.infer<
+  typeof CompanySubscriberMetricsSchema
+>
+
 const enc = encodeURIComponent
 
 export function createCompany(input: { name: string; slug?: string }) {

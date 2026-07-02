@@ -8,7 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-solid"
-import { createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type {
   Company,
@@ -26,6 +26,7 @@ import {
   useCompanyDomains,
   useCompanyInvites,
   useCompanyMembers,
+  useCompanyMetrics,
   useCreateCompany,
   useDeleteCompanyDomain,
   useRemoveCompanyMember,
@@ -47,6 +48,18 @@ function CompanyPanel(props: { company: Company }) {
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
   const updateSlug = useUpdateCompanySlug(companyId)
+  const metrics = useCompanyMetrics(companyId)
+
+  const subscriberCount = () =>
+    metrics.isLoading ? 0 : (metrics.data?.currentSubscribers ?? 0)
+  // Last ~14 cumulative points for a compact sparkline.
+  const sparkline = () => {
+    const series = metrics.isLoading ? [] : (metrics.data?.series ?? [])
+    return series.slice(-14)
+  }
+  const sparkMax = createMemo(() =>
+    sparkline().reduce((m, p) => Math.max(m, p.cumulative), 1)
+  )
 
   const [email, setEmail] = createSignal("")
   const [role, setRole] = createSignal("member")
@@ -180,6 +193,45 @@ function CompanyPanel(props: { company: Company }) {
         <p class="text-xs text-muted-foreground">
           Your company's public handle. Lowercase letters, numbers, and hyphens.
         </p>
+      </div>
+
+      {/* Subscriber metrics */}
+      <div class="rounded-md border border-border/60 p-3">
+        <div class="flex items-baseline justify-between">
+          <Label>Subscribers</Label>
+          <span class="text-2xl font-semibold tabular-nums">
+            {subscriberCount()}
+          </span>
+        </div>
+        <Show
+          when={sparkline().length > 0}
+          fallback={
+            <p class="mt-1 text-xs text-muted-foreground">
+              No subscribers yet. Publish your company graph and share its
+              handle to start growing.
+            </p>
+          }
+        >
+          <div
+            class="mt-2 flex h-12 items-end gap-0.5"
+            aria-label="Subscriber growth over time"
+          >
+            <For each={sparkline()}>
+              {(p) => (
+                <div
+                  class="flex-1 rounded-sm bg-amber-500/70"
+                  style={{
+                    height: `${Math.max(6, (p.cumulative / sparkMax()) * 100)}%`,
+                  }}
+                  title={`${p.date}: ${p.cumulative} total`}
+                />
+              )}
+            </For>
+          </div>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Total subscribers over time.
+          </p>
+        </Show>
       </div>
 
       {/* Members */}
