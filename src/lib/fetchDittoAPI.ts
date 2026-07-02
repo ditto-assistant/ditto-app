@@ -23,6 +23,8 @@ export interface FetchDittoAPIOptions {
   headers?: Record<string, string>
   /** Browser HTTP cache mode for this request */
   cache?: RequestCache
+  /** Abort signal so callers can bound a request (timeout / cancellation). */
+  signal?: AbortSignal
 }
 
 /**
@@ -67,6 +69,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const response = await fetchWithDittoHeaders(resolvedUrl, {
       method: options.method ?? "GET",
       cache: options.cache,
+      signal: options.signal,
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
