@@ -1,19 +1,22 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
-// Folder-merge suggestions: a backend background job (like the memory sync
-// "dreaming" pipeline) clusters look-alike artifact folder names across agents
-// and proposes renaming them to one shared name so they merge into a single
-// super-folder in the Files view.
+// File-organization suggestions from the backend's background "dreaming" job
+// (like memory sync): folder_merge proposals rename look-alike folders across
+// agents to one shared name so they merge into a single super-folder, and
+// file_group proposals move loose root-level files into an existing or new
+// folder.
 
 export const FolderSuggestionMemberSchema = z.object({
-  folderPath: z.string(),
+  folderPath: z.string().optional().default(""),
+  filePath: z.string().optional().default(""),
   agentId: z.string(),
   fileCount: z.number().optional().default(0),
 })
 
 export const FolderMergeSuggestionSchema = z.object({
   id: z.string(),
+  kind: z.string().optional().default("folder_merge"),
   suggestedName: z.string(),
   rationale: z.string().optional().default(""),
   confidence: z.number().optional().default(0),
