@@ -18,7 +18,6 @@ import {
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
-import ActiveGraphSwitcher from "@/components/ActiveGraphSwitcher"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { Button } from "@/components/ui/button"
 import {
@@ -433,10 +432,6 @@ const TopBar: Component = () => {
               </div>
             </Show>
           </div>
-
-          {/* Active knowledge-graph switcher (only shown when the user can write
-              to a company graph beyond their own main KG). */}
-          <ActiveGraphSwitcher />
 
           {/* Right - files previewer button (desktop opens right pane, mobile opens files surface). */}
           <TopBarButtonGroup>
