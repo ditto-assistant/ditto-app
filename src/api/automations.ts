@@ -10,6 +10,8 @@ export const AutomationSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
+  // 'active' for a live automation, 'draft' for autosaved in-progress work.
+  status: z.enum(["draft", "active"]).default("active"),
   triggerType: z.enum(["cron", "once"]),
   cronExpr: z.string().default(""),
   timezone: z.string(),
@@ -201,6 +203,9 @@ export interface AutomationWriteSpec {
   description?: string
   // Nullable: the backend serializes the *bool as null when unset.
   enabled?: boolean | null
+  // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
+  // to create/submit a live automation.
+  status?: "draft" | "active"
   triggerType: "cron" | "once"
   cronExpr?: string
   timezone?: string

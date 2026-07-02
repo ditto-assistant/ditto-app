@@ -46,6 +46,8 @@ export const RecipeSchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
+  // 'active' for a live recipe, 'draft' for autosaved in-progress work.
+  status: z.enum(["draft", "active"]).default("active"),
   createdAt: z.string(),
   updatedAt: z.string(),
   steps: z
@@ -178,6 +180,9 @@ export interface RecipeWriteSpec {
   description?: string
   // Nullable: the backend serializes the *bool as null when unset.
   enabled?: boolean | null
+  // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
+  // to create/submit a live recipe.
+  status?: "draft" | "active"
   steps: RecipeStepSpec[]
 }
 

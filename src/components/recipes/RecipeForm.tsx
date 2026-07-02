@@ -7,16 +7,28 @@ import {
   Sparkles,
   Trash2,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  on,
+  Show,
+} from "solid-js"
 import { createStore, produce } from "solid-js/store"
 import {
+  createRecipe,
   type Recipe,
   type RecipeStepDraft,
   type RecipeStepSpec,
   type RecipeSynthesis,
   type RecipeWriteSpec,
   synthesizeRecipe,
+  updateRecipe,
 } from "@/api/recipes"
+import { useFormDraft } from "@/hooks/useFormDraft"
 import type { AutomationTool } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -258,7 +270,13 @@ export const RecipeForm: Component<{
   onDone: () => void
   onCreated?: () => void
 }> = (props) => {
-  const isEdit = () => !!props.recipe
+  // An existing live recipe is an "edit" (no autosave — don't mutate a live
+  // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
+  // and submit promotes it. A blank/proposal form is a brand-new draft. isEdit
+  // (= editingActive) gates the create-time helpers and the no-autosave rule.
+  const editingActive = () => !!props.recipe && props.recipe.status === "active"
+  const resuming = () => !!props.recipe && props.recipe.status === "draft"
+  const isEdit = editingActive
   const [f, set] = createStore<FormState>(
     props.recipe
       ? recipeToForm(props.recipe)
@@ -270,6 +288,29 @@ export const RecipeForm: Component<{
   const update = useUpdateRecipe()
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
+
+  // Draft autosave: persist in-progress work as a status:'draft' recipe so it's
+  // never lost and shows up in the list to resume later.
+  const draft = useFormDraft({
+    create: createRecipe,
+    update: updateRecipe,
+  })
+  // When resuming a draft from the list, autosaves PATCH that same row and submit
+  // promotes it (draft → active).
+  if (resuming()) draft.setDraftId(props.recipe!.id)
+
+  // Autosave whenever the form changes — for a new recipe OR a resumed draft
+  // (anything that isn't editing an already-live recipe). defer skips the initial
+  // run so an untouched blank form never creates an empty draft.
+  if (!editingActive()) {
+    createEffect(
+      on(
+        () => toSpec(f),
+        (spec) => draft.autosave(spec),
+        { defer: true }
+      )
+    )
+  }
 
   const toolsQuery = useRecipeTools()
   const toolCatalog = createMemo<AutomationTool[]>(
@@ -381,15 +422,25 @@ export const RecipeForm: Component<{
     e.preventDefault()
     if (validationError()) return
     try {
-      if (props.recipe) {
-        await update.mutateAsync({ id: props.recipe.id, spec: toSpec(f) })
+      if (editingActive()) {
+        await update.mutateAsync({ id: props.recipe!.id, spec: toSpec(f) })
       } else {
-        await create.mutateAsync(toSpec(f))
+        // New or resuming a draft: freeze autosave and get the draft row's id,
+        // then promote that exact row draft→active so the draft becomes the
+        // recipe (no duplicate row). Falls back to create if no draft exists yet.
+        const id = await draft.stop()
+        const spec: RecipeWriteSpec = { ...toSpec(f), status: "active" }
+        if (id) {
+          await update.mutateAsync({ id, spec })
+        } else {
+          await create.mutateAsync(spec)
+        }
         props.onCreated?.()
       }
       props.onDone()
     } catch {
       // toast handled in the hook; keep the form open to fix input
+      draft.resume()
     }
   }
 
@@ -444,8 +495,22 @@ export const RecipeForm: Component<{
       </button>
 
       <h3 class="text-lg font-semibold">
-        {isEdit() ? "Edit recipe" : "New recipe"}
+        {editingActive()
+          ? "Edit recipe"
+          : resuming()
+            ? "Resume draft"
+            : "New recipe"}
       </h3>
+
+      {/* Autosave notice: this is a draft that persists in the list to resume. */}
+      <Show when={!editingActive()}>
+        <p class="text-xs text-muted-foreground">
+          {resuming()
+            ? "Resuming your saved draft."
+            : "Your progress autosaves as a draft."}{" "}
+          You can leave anytime and pick it back up from the list.
+        </p>
+      </Show>
 
       {/* Agentic authoring: describe the whole flow once and let the model
           design the steps. Create mode only. */}
@@ -673,7 +738,7 @@ const StepCard: Component<{
   priorKeys: string[]
   models: LLMModel[]
   defaultModelId: string
-  onField: <K extends keyof StepForm>(key: K, value: StepForm[K]) => void
+  onField<K extends keyof StepForm>(key: K, value: StepForm[K]): void
   onRemove: () => void
   onMove: (dir: -1 | 1) => void
   onToggle: () => void
@@ -786,9 +851,19 @@ const StepCard: Component<{
           <Show when={s().kind === "script"}>
             <Field
               label="Script (Code Mode)"
-              hint="Prior outputs are available as context.<outputKey>. Call tools as tools.<name>(args); end with return."
+              hint="Prior outputs are available on context under each step's output key (e.g. context.weather). Call tools as tools.toolName(args); end with return."
             >
               <div class="flex flex-col gap-2">
+                {/* Recipes reuse the same Code Mode runtime + tool catalog as
+                    automations, so the reference/docs page is shared. */}
+                <a
+                  href="/settings/code-mode"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  class="cursor-pointer self-start text-xs font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  Open Code Mode docs &amp; tool reference ↗
+                </a>
                 <CodeModeEditor
                   value={s().script}
                   onChange={(v) => props.onField("script", v)}

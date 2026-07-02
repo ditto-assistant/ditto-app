@@ -79,13 +79,14 @@ export function parsePathToView(pathname: string): ParsedView {
         memoriesTab: null,
       }
     case "automations":
-      // Only the Code Mode docs page lives here; Automations itself is a
-      // Settings tab (reached via /settings/automations).
+      // Back-compat: the Code Mode docs page used to live at
+      // /automations/code-mode. It is now the Settings → Code Mode tab, so send
+      // the old path there. Automations itself is /settings/automations.
       if (sub === "code-mode") {
         return {
-          surface: "code-mode-docs",
+          surface: "settings",
           threadId: null,
-          settingsTab: null,
+          settingsTab: "code-mode",
           memoriesTab: null,
         }
       }
@@ -126,8 +127,6 @@ export function buildViewPath(args: {
       return `/memories/${args.memoriesTab}`
     case "agent-tasks":
       return "/agents"
-    case "code-mode-docs":
-      return "/automations/code-mode"
     case "new-chat":
     default:
       return "/"

@@ -1,13 +1,25 @@
 import { ArrowLeft, ChevronDown, Loader2, Sparkles } from "lucide-solid"
-import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  JSX,
+  on,
+  Show,
+} from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   type Automation,
   type AutomationTool,
   type AutomationWriteSpec,
+  createAutomation,
   synthesizeCodeModeScript,
+  updateAutomation,
 } from "@/api/automations"
 import { useAuth } from "@/hooks/useAuth"
+import { useFormDraft } from "@/hooks/useFormDraft"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -273,7 +285,15 @@ export const AutomationForm: Component<{
   // cancel) so an embedding card can mark itself applied.
   onCreated?: () => void
 }> = (props) => {
-  const isEdit = () => !!props.automation
+  // An existing live automation is an "edit" (no autosave — don't mutate a live,
+  // scheduled automation mid-edit). A draft passed in is being "resumed":
+  // autosave stays on and submit promotes it. A blank/proposal form is a new
+  // draft. isEdit (= editingActive) gates create-time helpers + the no-autosave rule.
+  const editingActive = () =>
+    !!props.automation && props.automation.status === "active"
+  const resuming = () =>
+    !!props.automation && props.automation.status === "draft"
+  const isEdit = editingActive
   const [f, set] = createStore<FormState>(
     props.automation
       ? initialState(props.automation)
@@ -287,6 +307,29 @@ export const AutomationForm: Component<{
   const { user } = useAuth()
   // Saved recipes, for scheduling one (execution_mode='recipe').
   const recipesList = useRecipesList()
+
+  // Draft autosave: persist in-progress work as a status:'draft' automation so
+  // it's never lost and shows up in the list to resume later.
+  const draft = useFormDraft({
+    create: createAutomation,
+    update: updateAutomation,
+  })
+  // When resuming a draft from the list, autosaves PATCH that same row and submit
+  // promotes it (draft → active).
+  if (resuming()) draft.setDraftId(props.automation!.id)
+
+  // Autosave whenever the form changes — for a new automation OR a resumed draft
+  // (anything that isn't editing an already-live automation). defer skips the
+  // initial run so an untouched blank form never creates an empty draft.
+  if (!editingActive()) {
+    createEffect(
+      on(
+        () => toSpec(f),
+        (spec) => draft.autosave(spec),
+        { defer: true }
+      )
+    )
+  }
 
   // Natural-language → Code Mode synthesis. Describe the task once; the backend
   // compiles a validated deterministic script (no per-run model cost).
@@ -393,15 +436,25 @@ export const AutomationForm: Component<{
     e.preventDefault()
     if (validationError()) return
     try {
-      if (props.automation) {
-        await update.mutateAsync({ id: props.automation.id, spec: toSpec(f) })
+      if (editingActive()) {
+        await update.mutateAsync({ id: props.automation!.id, spec: toSpec(f) })
       } else {
-        await create.mutateAsync(toSpec(f))
+        // New or resuming a draft: freeze autosave and get the draft row's id,
+        // then promote that exact row draft→active so the draft becomes the
+        // automation (no duplicate). Falls back to create if no draft exists yet.
+        const id = await draft.stop()
+        const spec: AutomationWriteSpec = { ...toSpec(f), status: "active" }
+        if (id) {
+          await update.mutateAsync({ id, spec })
+        } else {
+          await create.mutateAsync(spec)
+        }
         props.onCreated?.()
       }
       props.onDone()
     } catch {
       // toast handled in the hook; keep the form open to fix input
+      draft.resume()
     }
   }
 
@@ -416,8 +469,22 @@ export const AutomationForm: Component<{
       </button>
 
       <h3 class="text-lg font-semibold">
-        {isEdit() ? "Edit automation" : "New automation"}
+        {editingActive()
+          ? "Edit automation"
+          : resuming()
+            ? "Resume draft"
+            : "New automation"}
       </h3>
+
+      {/* Autosave notice: this is a draft that persists in the list to resume. */}
+      <Show when={!editingActive()}>
+        <p class="text-xs text-muted-foreground">
+          {resuming()
+            ? "Resuming your saved draft."
+            : "Your progress autosaves as a draft."}{" "}
+          You can leave anytime and pick it back up from the list.
+        </p>
+      </Show>
 
       <Show when={!isEdit() && !props.initialSpec}>
         <div class="flex flex-wrap items-center gap-2">
@@ -615,7 +682,7 @@ export const AutomationForm: Component<{
         <Show when={f.executionMode === "script"}>
           <Field
             label="Script (Code Mode)"
-            hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.<name>(args), e.g. tools.search_web({ queries: [...] })."
+            hint="JavaScript that calls your tools synchronously (no await) and ends with `return`. Call tools as tools.toolName(args), e.g. tools.search_web({ queries: [...] })."
           >
             <div class="flex flex-col gap-2">
               {/* Describe-once authoring: compile natural language into a
@@ -665,7 +732,7 @@ export const AutomationForm: Component<{
               </div>
 
               <a
-                href="/automations/code-mode"
+                href="/settings/code-mode"
                 target="_blank"
                 rel="noopener noreferrer"
                 class="cursor-pointer self-start text-xs font-medium text-primary underline-offset-2 hover:underline"

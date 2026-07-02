@@ -17,6 +17,7 @@ import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
 import AutomationsSurface from "@/components/automations/AutomationsSurface"
 import RecipesSurface from "@/components/recipes/RecipesSurface"
+import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
@@ -181,6 +182,8 @@ function useSettingsContent() {
         return <AutomationsSurface />
       case "recipes":
         return <RecipesSurface />
+      case "code-mode":
+        return <CodeModeDocsSurface />
       case "archived":
         return <ArchivedTabContent />
       case "ditto-code":
@@ -409,6 +412,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "recipes"}>
               {content.tabContent("recipes")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "code-mode"}>
+              {content.tabContent("code-mode")}
             </Match>
             <Match when={settingsSurfaceTab() === "archived"}>
               {content.tabContent("archived")}

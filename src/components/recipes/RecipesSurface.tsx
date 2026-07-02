@@ -35,7 +35,15 @@ const RecipesSurface: Component = () => {
     setParams({ r: id ?? undefined, run: undefined }, { replace: true })
   const setSelectedRunId = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
-  const [creating, setCreating] = createSignal(false)
+  // The form opens either for a brand-new recipe ("new") or to resume a specific
+  // draft (the Recipe row). null = show the list/detail instead.
+  const [formTarget, setFormTarget] = createSignal<Recipe | "new" | null>(null)
+  const openNew = () => setFormTarget("new")
+  const closeForm = () => setFormTarget(null)
+  const formRecipe = (): Recipe | undefined => {
+    const t = formTarget()
+    return t && t !== "new" ? t : undefined
+  }
 
   // The blank-slate empty state carries its own "New recipe" button, so the
   // header "New" is redundant there — hide it while the list is empty.
@@ -68,8 +76,8 @@ const RecipesSurface: Component = () => {
         <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-4xl">
             <Show
-              when={!creating()}
-              fallback={<RecipeForm onDone={() => setCreating(false)} />}
+              when={formTarget() === null}
+              fallback={<RecipeForm recipe={formRecipe()} onDone={closeForm} />}
             >
               <Show
                 when={!selectedRunId()}
@@ -101,11 +109,7 @@ const RecipesSurface: Component = () => {
                         for your approval unless pre-authorized.
                       </p>
                       <Show when={!isEmpty()}>
-                        <Button
-                          size="sm"
-                          class="shrink-0"
-                          onClick={() => setCreating(true)}
-                        >
+                        <Button size="sm" class="shrink-0" onClick={openNew}>
                           <Plus size={15} /> New
                         </Button>
                       </Show>
@@ -142,7 +146,7 @@ const RecipesSurface: Component = () => {
                                 chat — e.g. "Make a recipe that fetches my
                                 unread emails, then drafts a summary."
                               </p>
-                              <Button onClick={() => setCreating(true)}>
+                              <Button onClick={openNew}>
                                 <Plus size={15} /> New recipe
                               </Button>
                             </div>
@@ -155,7 +159,11 @@ const RecipesSurface: Component = () => {
                                   <button
                                     type="button"
                                     class="min-w-0 flex-1 text-left"
-                                    onClick={() => setSelectedId(r.id)}
+                                    onClick={() =>
+                                      r.status === "draft"
+                                        ? setFormTarget(r)
+                                        : setSelectedId(r.id)
+                                    }
                                   >
                                     <div class="flex items-center gap-2">
                                       <ChefHat
@@ -163,8 +171,13 @@ const RecipesSurface: Component = () => {
                                         class="text-muted-foreground"
                                       />
                                       <span class="truncate font-medium">
-                                        {r.name}
+                                        {r.name || "Untitled draft"}
                                       </span>
+                                      <Show when={r.status === "draft"}>
+                                        <span class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-amber-600 dark:text-amber-400">
+                                          Draft
+                                        </span>
+                                      </Show>
                                       <ChevronRight
                                         size={14}
                                         class="text-muted-foreground"
@@ -176,29 +189,32 @@ const RecipesSurface: Component = () => {
                                       </p>
                                     </Show>
                                     <p class="mt-0.5 text-xs text-muted-foreground">
-                                      {r.steps.length} step
-                                      {r.steps.length === 1 ? "" : "s"}
+                                      {r.status === "draft"
+                                        ? "Continue editing"
+                                        : `${r.steps.length} step${r.steps.length === 1 ? "" : "s"}`}
                                     </p>
                                   </button>
                                   <div class="flex shrink-0 gap-1">
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      title="Run now"
-                                      onClick={() =>
-                                        runNow.mutate({ id: r.id })
-                                      }
-                                    >
-                                      <Play size={15} />
-                                    </Button>
+                                    {/* Drafts can't run — no schedule/steps yet. */}
+                                    <Show when={r.status !== "draft"}>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        title="Run now"
+                                        onClick={() =>
+                                          runNow.mutate({ id: r.id })
+                                        }
+                                      >
+                                        <Play size={15} />
+                                      </Button>
+                                    </Show>
                                     <Button
                                       size="sm"
                                       variant="ghost"
                                       title="Delete"
                                       onClick={() => {
-                                        if (
-                                          confirm(`Delete recipe "${r.name}"?`)
-                                        )
+                                        const label = r.name || "this draft"
+                                        if (confirm(`Delete ${label}?`))
                                           del.mutate(r.id)
                                       }}
                                     >

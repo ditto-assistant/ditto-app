@@ -6,7 +6,6 @@ export type MainSurface =
   | "files"
   | "settings"
   | "agent-tasks"
-  | "code-mode-docs"
   | "memories"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
 type FilesReturnSurface = Exclude<MainSurface, "files">
@@ -52,7 +51,6 @@ const requestAutomations = () => {
   setSettingsSurfaceTab("automations")
   requestSettings()
 }
-const requestCodeModeDocs = () => setMainSurface("code-mode-docs")
 const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -93,6 +91,7 @@ export type SettingsSurfaceTab =
   | "agents"
   | "automations"
   | "recipes"
+  | "code-mode"
   | "archived"
   | "ditto-code"
   | "models"
@@ -122,6 +121,7 @@ export const normalizeSettingsSurfaceTab = (
     case "agents":
     case "automations":
     case "recipes":
+    case "code-mode":
     case "archived":
     case "ditto-code":
     case "models":
@@ -138,6 +138,10 @@ export const normalizeSettingsSurfaceTab = (
     case "about":
     case "danger":
       return value
+    // Code Mode docs used to be a standalone surface ("code-mode-docs"); map any
+    // lingering deep-link/stored value to the new Settings tab.
+    case "code-mode-docs":
+      return "code-mode"
     case "account":
       return "general"
     // Personality moved out of Settings into the Memories → Insights tab; send
@@ -242,7 +246,6 @@ export {
   requestedFilesWorkspaceId,
   requestAgentTasks,
   requestAutomations,
-  requestCodeModeDocs,
   requestFiles,
   requestHome,
   requestMainAgent,
