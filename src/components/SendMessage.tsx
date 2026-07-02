@@ -777,10 +777,15 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
+          // This branch is a NON-local completion (the stream ran on another
+          // device, or a local SSE that never delivered its finalize). The new
+          // message is therefore NOT in this device's cache, so we DO need to
+          // refresh — otherwise the feed is stale until a reopen/other device
+          // (the long-standing "missing my latest message" bug). This is safe
+          // for scroll now: ChatFeed keys rows by stable message id, so a
+          // refetch reuses existing DOM nodes and only adds the new message
+          // rather than recreating the whole list.
+          void refetchConversationHistory()
         }
       },
       { defer: true } // Don't run on initial mount before query fetches
