@@ -1,5 +1,5 @@
 import { Database } from "lucide-solid"
-import { createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, For, Show } from "solid-js"
 import {
   activeGraphKgID,
   setActiveGraphKgID,
@@ -17,6 +17,19 @@ export default function ActiveGraphSwitcher() {
   )
   // Nothing to switch between until there's a company graph alongside main.
   const showSwitcher = createMemo(() => graphs().length > 1)
+
+  // Self-heal: if the persisted active graph is no longer writable (access
+  // revoked), reset the canonical signal to main ("") — otherwise the app keeps
+  // sending a stale kgID on every prompt/thread query (backend would 403) and,
+  // if the switcher is hidden, the user has no way to recover. Runs in the
+  // component body (not inside <Show>) so it heals even when the control is hidden.
+  createEffect(() => {
+    if (writable.isLoading) return
+    const kg = activeGraphKgID()
+    if (kg && !graphs().some((g) => g.kgID === kg)) {
+      setActiveGraphKgID("")
+    }
+  })
 
   // Keep the selection valid: if the active graph is no longer writable (access
   // revoked), fall back to main ("").

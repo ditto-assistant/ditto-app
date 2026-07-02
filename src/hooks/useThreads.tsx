@@ -57,8 +57,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const { user } = useAuth()
 
   const sessionsQuery = useDittoQuery({
-    // Active graph is part of the key so switching graphs swaps the thread list.
-    queryKey: ["sessions", activeGraphKgID()],
+    // FUNCTION form so the activeGraphKgID signal is TRACKED reactively — a plain
+    // array would freeze the value at mount and the list would never swap on switch.
+    queryKey: () => ["sessions", activeGraphKgID()],
     url: (userId) =>
       `/api/v3/users/${userId}/sessions?status=active&limit=50` +
       (activeGraphKgID() ? `&kg=${encodeURIComponent(activeGraphKgID())}` : ""),
@@ -123,15 +124,23 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const touchSession = (sessionId: string) => {
     const uid = user()?.uid
     if (!uid) return
-    queryClient.setQueryData<SessionList>(["sessions", uid], (old) => {
-      if (!old) return old
-      return {
-        ...old,
-        items: old.items.map((s) =>
-          s.id === sessionId ? { ...s, updatedAt: new Date().toISOString() } : s
-        ),
+    // Must match the live cache key EXACTLY (setQueryData has no prefix match):
+    // ["sessions", <activeGraph>, <uid>] — the kgID segment was added with the
+    // active-graph switcher.
+    queryClient.setQueryData<SessionList>(
+      ["sessions", activeGraphKgID(), uid],
+      (old) => {
+        if (!old) return old
+        return {
+          ...old,
+          items: old.items.map((s) =>
+            s.id === sessionId
+              ? { ...s, updatedAt: new Date().toISOString() }
+              : s
+          ),
+        }
       }
-    })
+    )
   }
 
   const deleteThread = async (sessionId: string): Promise<void> => {
