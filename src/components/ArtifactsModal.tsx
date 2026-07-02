@@ -157,6 +157,7 @@ import {
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 import { useAuth } from "@/hooks/useAuth"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -5316,6 +5317,12 @@ export const ArtifactsWorkspace: Component<{
   )
   const publishShare = usePublishAgentArtifactShare()
   const unpublishShare = useUnpublishAgentArtifactShare()
+  // On a read-only graph (a subscribed/shared graph you don't own) you can view
+  // artifacts but must not publish/share them — they're another user's. Gate the
+  // publish controls on graph writability (the backend also rejects the write).
+  const isGraphWritable = useSelectedKgWritable()
+  const canPublishHere = (artifact: AgentArtifact) =>
+    canPublishArtifact(artifact) && isGraphWritable()
 
   const listScrollKey = () =>
     `${workspaceStateKey()}::${filter()}::${searchQuery().trim()}`
@@ -7270,7 +7277,7 @@ ${instruction}`
     artifact: AgentArtifact,
     options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
   ): Promise<AgentArtifactShareState | null> => {
-    if (!canPublishArtifact(artifact)) {
+    if (!canPublishHere(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
       return null
     }
@@ -8093,7 +8100,7 @@ ${instruction}`
                             <Show
                               when={target()}
                               fallback={
-                                <Show when={canPublishArtifact(artifact)}>
+                                <Show when={canPublishHere(artifact)}>
                                   <ShareVisibilityControl
                                     canPublish={true}
                                     busy={shareIsBusy()}
@@ -8551,7 +8558,7 @@ ${instruction}`
                             fallback={
                               <>
                                 <ShareVisibilityControl
-                                  canPublish={canPublishArtifact(artifact)}
+                                  canPublish={canPublishHere(artifact)}
                                   busy={shareIsBusy()}
                                   published={!!selectedShare()?.published}
                                   visibility={selectedShare()?.visibility ?? ""}
@@ -8560,8 +8567,7 @@ ${instruction}`
                                   copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
-                                    !canPublishArtifact(artifact) &&
-                                      "opacity-45"
+                                    !canPublishHere(artifact) && "opacity-45"
                                   )}
                                   onPublish={(visibility) =>
                                     publishArtifactAs(artifact, visibility)
@@ -8967,14 +8973,17 @@ ${instruction}`
                       canEdit={
                         artifact.editable &&
                         !selectedIsTruncated() &&
-                        !isReaderMode()
+                        !isReaderMode() &&
+                        isGraphWritable()
                       }
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
                     />
                     <Show
                       when={
-                        artifactAssistantAvailable() && !artifactAssistantOpen()
+                        artifactAssistantAvailable() &&
+                        !artifactAssistantOpen() &&
+                        isGraphWritable()
                       }
                     >
                       <ArtifactFloatingAssistant
