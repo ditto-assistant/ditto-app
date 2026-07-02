@@ -11,6 +11,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -110,6 +111,11 @@ import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
+import {
+  AgentTasksSkeleton,
+  FilesSkeleton,
+  MemoriesSkeleton,
+} from "./skeletons/SurfaceSkeletons"
 
 const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
   bucket.name?.trim() || bucket.bucket || "Hippius bucket"
@@ -446,11 +452,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   return (
     <div class="chat-feed-container">
       <Switch>
+        {/*
+          Each surface gets its OWN <Suspense> so that a cold/pending query read
+          inside it suspends only THIS region — not the single app-wide
+          <Suspense fallback={<AppSkeleton/>}> at FullApp.tsx:426. Without these
+          inner boundaries, any descendant re-entering `pending` tore down the
+          whole shell (incl. #main-content), losing scroll position AND input
+          focus across every surface at once (the recurring app-wide regression).
+          SettingsSurface already has its own boundary via LazyShow.
+        */}
         <Match when={showFiles()}>
-          <FilesSurface
-            initialWorkspaceId={filesInitialWorkspaceId()}
-            sessions={sessions()}
-          />
+          <Suspense fallback={<FilesSkeleton />}>
+            <FilesSurface
+              initialWorkspaceId={filesInitialWorkspaceId()}
+              sessions={sessions()}
+            />
+          </Suspense>
         </Match>
 
         <Match when={showSettings()}>
@@ -458,11 +475,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Match>
 
         <Match when={showAgentTasks()}>
-          <AgentTasksSurface />
+          <Suspense fallback={<AgentTasksSkeleton />}>
+            <AgentTasksSurface />
+          </Suspense>
         </Match>
 
         <Match when={showMemories()}>
-          <MemoriesSurface />
+          <Suspense fallback={<MemoriesSkeleton />}>
+            <MemoriesSurface />
+          </Suspense>
         </Match>
 
         <Match when={true}>
@@ -481,44 +502,53 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             role="log"
             aria-label="Chat messages"
           >
-            <Switch>
-              <Match when={showLoadingSkeleton()}>
-                <ConversationSkeleton />
-              </Match>
+            {/*
+              Inner boundary for the message list so a conversation-history
+              re-suspend repaints only the messages (ConversationSkeleton) and
+              never the composer below — the composer subtree stays mounted, so
+              the user keeps focus and caret while typing. Also keeps any such
+              suspend off the app-wide AppSkeleton boundary.
+            */}
+            <Suspense fallback={<ConversationSkeleton />}>
+              <Switch>
+                <Match when={showLoadingSkeleton()}>
+                  <ConversationSkeleton />
+                </Match>
 
-              <Match when={showHome() && !activeThreadId()}>
-                <NewChat />
-              </Match>
+                <Match when={showHome() && !activeThreadId()}>
+                  <NewChat />
+                </Match>
 
-              <Match when={!hasContent() && activeThreadId()}>
-                <ThreadEmptyState />
-              </Match>
+                <Match when={!hasContent() && activeThreadId()}>
+                  <ThreadEmptyState />
+                </Match>
 
-              <Match when={!hasContent()}>
-                <OnboardingEmptyState />
-              </Match>
+                <Match when={!hasContent()}>
+                  <OnboardingEmptyState />
+                </Match>
 
-              <Match when={hasContent()}>
-                {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                <LoadMoreButton
-                  hasNextPage={conversationHistory.hasNextPage()}
-                  isLoading={conversationHistory.isLoading()}
-                  isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                  fetchNextPage={fetchNextPageWithScrollPreservation}
-                />
-                {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-                {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-                {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                <MessagesList
-                  messages={displayMessages()}
-                  streamingAssistant={streamingAssistant()}
-                  userAvatarSrc={userAvatarSrc()}
-                  isStreaming={!!streamingAssistant()}
-                  isSummarizing={liveMode.isSummarizing()}
-                />
-              </Match>
-            </Switch>
+                <Match when={hasContent()}>
+                  {/* With normal column flow: DOM order = visual order (top to bottom) */}
+                  {/* 1. LoadMoreButton - first in DOM = visual TOP */}
+                  <LoadMoreButton
+                    hasNextPage={conversationHistory.hasNextPage()}
+                    isLoading={conversationHistory.isLoading()}
+                    isFetchingNextPage={conversationHistory.isFetchingNextPage()}
+                    fetchNextPage={fetchNextPageWithScrollPreservation}
+                  />
+                  {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                  {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                  {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                  <MessagesList
+                    messages={displayMessages()}
+                    streamingAssistant={streamingAssistant()}
+                    userAvatarSrc={userAvatarSrc()}
+                    isStreaming={!!streamingAssistant()}
+                    isSummarizing={liveMode.isSummarizing()}
+                  />
+                </Match>
+              </Switch>
+            </Suspense>
             {/* 4. SendMessage - keep one stable DOM subtree across home -> feed. */}
             <div
               class={
