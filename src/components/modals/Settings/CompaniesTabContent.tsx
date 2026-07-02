@@ -96,8 +96,14 @@ function CompanyPanel(props: { company: Company }) {
   // delivery isn't wired yet, so the admin sends it manually).
   const [lastInviteURL, setLastInviteURL] = createSignal("")
 
+  // Removed members are no longer part of the company, so they don't belong in
+  // the Members list (the backfill can leave several "removed" rows for one user,
+  // which otherwise show up as confusing duplicates). Pending invites render in
+  // their own section below.
   const memberList = (): CompanyMember[] =>
-    members.isLoading ? [] : (members.data?.members ?? [])
+    members.isLoading
+      ? []
+      : (members.data?.members ?? []).filter((m) => m.status !== "removed")
   const domainList = (): CompanyDomain[] =>
     domains.isLoading ? [] : (domains.data?.domains ?? [])
   const inviteList = (): CompanyInvite[] =>
@@ -257,7 +263,12 @@ function CompanyPanel(props: { company: Company }) {
             {(m) => (
               <div class="flex items-center justify-between gap-2 text-sm">
                 <span class="min-w-0 truncate">
-                  {m.name || m.email || m.userUid}
+                  {m.name || m.handle || m.email || m.userUid}
+                  <Show when={m.handle && m.name}>
+                    <span class="ml-1.5 text-xs text-muted-foreground">
+                      @{m.handle}
+                    </span>
+                  </Show>
                   <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                     {m.role}
                   </span>
