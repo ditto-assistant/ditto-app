@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount } from "solid-js"
+import { createEffect, createSignal, onMount, Show } from "solid-js"
 import { toast } from "sonner-solid"
+import { Eye } from "lucide-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
@@ -9,6 +10,7 @@ import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -28,6 +30,10 @@ import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
   const modal = useModal()
+  // When the active graph is read-only (a subscribed graph like @seby/@minos, or
+  // a viewer-role company graph) you can browse its Memories but not chat into it,
+  // so the composer is swapped for a view-only notice.
+  const isGraphWritable = useSelectedKgWritable()
   const tosCheck = useTOSCheck()
   const showTOS = tosCheck.showTOS
   const setShowTOS = tosCheck.setShowTOS
@@ -219,14 +225,27 @@ export default function HomeScreen() {
           <ChatFeedErrorBoundary>
             <ChatFeed
               sendMessage={
-                <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                  <SendMessage
-                    onCameraOpen={handleCameraOpen}
-                    onImageCapture={(handler) => {
-                      imageCaptureHandlerRef = handler
-                    }}
-                  />
-                </div>
+                <Show
+                  when={isGraphWritable()}
+                  fallback={
+                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                      <Eye class="h-4 w-4 shrink-0" />
+                      <span>
+                        Read-only graph — browse its Memories above. Switch to a
+                        writable workspace to chat.
+                      </span>
+                    </div>
+                  }
+                >
+                  <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+                    <SendMessage
+                      onCameraOpen={handleCameraOpen}
+                      onImageCapture={(handler) => {
+                        imageCaptureHandlerRef = handler
+                      }}
+                    />
+                  </div>
+                </Show>
               }
             />
           </ChatFeedErrorBoundary>
