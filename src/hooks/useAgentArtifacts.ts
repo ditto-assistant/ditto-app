@@ -37,6 +37,7 @@ import {
   type ShareAccessGrant,
 } from "@/api/shareAccess"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
   type AgentArtifact,
   type AgentArtifactListResult,
@@ -324,12 +325,14 @@ export function useAgentArtifacts(
   pageSize: Accessor<number> = () => 10
 ) {
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return useQuery<AgentArtifactListResult, Error>(() => {
     const normalized = normalizedAgentId(agentId())
     const userId = authUser()?.uid
     const currentFilters = filters()
     const currentPageSize = pageSize()
+    const kg = activeKgID()
 
     return {
       queryKey: [
@@ -341,12 +344,14 @@ export function useAgentArtifacts(
         currentFilters.path ?? "",
         currentFilters.project ? "project" : "",
         currentPageSize,
+        kg,
       ],
       queryFn: () =>
         listAgentArtifactsPage(normalized, {
           ...currentFilters,
           page: 1,
           pageSize: currentPageSize,
+          kg,
         }),
       enabled: !!userId,
       staleTime: 30 * 1000,
@@ -364,12 +369,14 @@ export function useAgentArtifactsInfinite(
   } = {}
 ) {
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return useInfiniteQuery<AgentArtifactListResult, Error>(() => {
     const normalized = normalizedAgentId(agentId())
     const userId = authUser()?.uid
     const currentFilters = filters()
     const currentPageSize = pageSize()
+    const kg = activeKgID()
     const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
     const currentAllAgentIds = normalizeAllAgentIds(
       options.allAgentIds?.() ?? []
@@ -381,7 +388,7 @@ export function useAgentArtifactsInfinite(
         userId,
         currentFilters,
         currentPageSize,
-        isAllAgents ? currentAllAgentIds.join("|") : ""
+        `${isAllAgents ? currentAllAgentIds.join("|") : ""}::${kg}`
       ),
       queryFn: async ({ pageParam = 1 }) => {
         const page = Number(pageParam) || 1
@@ -392,6 +399,7 @@ export function useAgentArtifactsInfinite(
                 ...currentFilters,
                 page,
                 pageSize: currentPageSize,
+                kg,
               })
             )
           )
@@ -402,6 +410,7 @@ export function useAgentArtifactsInfinite(
           ...currentFilters,
           page,
           pageSize: currentPageSize,
+          kg,
         })
       },
       initialPageParam: 1,
@@ -432,10 +441,12 @@ export function useAgentProjects(
   } = {}
 ) {
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return useQuery<AgentProjectWithAgent[], Error>(() => {
     const normalized = normalizedAgentId(agentId())
     const userId = authUser()?.uid
+    const kg = activeKgID()
     const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
     const allAgentIds = normalizeAllAgentIds(options.allAgentIds?.() ?? [])
 
@@ -445,10 +456,11 @@ export function useAgentProjects(
         normalized,
         userId ?? "",
         isAllAgents ? allAgentIds.join("|") : "",
+        kg,
       ],
       queryFn: async () => {
         const withAgent = (agent: string) =>
-          listAgentProjectsPage(agent).then((result) =>
+          listAgentProjectsPage(agent, kg).then((result) =>
             result.projects.map((project) => ({ ...project, agentId: agent }))
           )
         if (isAllAgents) {
@@ -476,11 +488,13 @@ export function useAgentArtifactRead(
 ) {
   const { user: authUser } = useAuth()
   const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
 
   return useQuery<AgentArtifactReadResult, Error>(() => {
     const normalized = normalizedAgentId(agentId())
     const currentArtifactId = artifactId()
     const userId = authUser()?.uid
+    const kg = activeKgID()
     const isAllAgents = normalized === ALL_AGENT_ARTIFACTS_ID
     const candidateAgentIds = isAllAgents
       ? normalizeAllAgentIds(options.allAgentIds?.() ?? [])
@@ -492,8 +506,13 @@ export function useAgentArtifactRead(
             ...agentArtifactKeys.detail(normalized, currentArtifactId),
             userId,
             candidateAgentIds.join("|"),
+            kg,
           ]
-        : [...agentArtifactKeys.detail(normalized, currentArtifactId), userId],
+        : [
+            ...agentArtifactKeys.detail(normalized, currentArtifactId),
+            userId,
+            kg,
+          ],
       queryFn: async () => {
         if (!currentArtifactId) {
           throw new Error("Missing artifact id")
@@ -515,7 +534,7 @@ export function useAgentArtifactRead(
 
         if (!isAllAgents) {
           return rememberRead(
-            await readAgentArtifact(normalized, currentArtifactId)
+            await readAgentArtifact(normalized, currentArtifactId, kg)
           )
         }
 
@@ -523,7 +542,7 @@ export function useAgentArtifactRead(
         for (const candidateAgentId of candidateAgentIds) {
           try {
             return rememberRead(
-              await readAgentArtifact(candidateAgentId, currentArtifactId)
+              await readAgentArtifact(candidateAgentId, currentArtifactId, kg)
             )
           } catch (error) {
             lastError = error
