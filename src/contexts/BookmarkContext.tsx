@@ -74,14 +74,14 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   const isBookmarked = (pairId: string): boolean => {
-    if (artifactsQuery.isLoading) return false
+    if (artifactsQuery.isLoading || artifactsQuery.isPending) return false
     return bookmarkArtifacts().some(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )
   }
 
   const getBookmarkId = (pairId: string): string | null => {
-    if (artifactsQuery.isLoading) return null
+    if (artifactsQuery.isLoading || artifactsQuery.isPending) return null
     const bookmark = bookmarkArtifacts().find(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )

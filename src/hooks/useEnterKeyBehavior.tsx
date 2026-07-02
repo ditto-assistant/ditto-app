@@ -40,7 +40,7 @@ export function useEnterKeyBehavior() {
   })
 
   const enterKeyBehavior = createMemo((): EnterKeyBehavior => {
-    if (user.isLoading) {
+    if (user.isLoading || user.isPending) {
       return localEnterKeyBehavior()
     }
 

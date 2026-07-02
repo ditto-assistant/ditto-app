@@ -19,12 +19,20 @@ const FreeUsernamePrompt: Component<FreeUsernamePromptProps> = (props) => {
   const userQuery = useUser()
   const [dismissedThisSession, setDismissedThisSession] = createSignal(false)
 
+  // Guard with isPending (not just isLoading): a persist-rehydrated / re-keyed
+  // user query is status:"pending" + fetchStatus:"idle" (isLoading false) but
+  // .data is still undefined, so reading it here — in render scope, on the
+  // always-mounted HomeScreen — would suspend the app-wide AppSkeleton boundary
+  // and remount the whole shell (incl. the chat composer). See #1845.
   const currentHandle = () =>
-    userQuery.isLoading ? "" : (userQuery.data?.handle?.trim() ?? "")
+    userQuery.isLoading || userQuery.isPending
+      ? ""
+      : (userQuery.data?.handle?.trim() ?? "")
   const shouldOpen = () =>
     !props.blocked &&
     !dismissedThisSession() &&
     !userQuery.isLoading &&
+    !userQuery.isPending &&
     Boolean(userQuery.data) &&
     !currentHandle()
 
