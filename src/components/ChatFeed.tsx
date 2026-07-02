@@ -193,13 +193,54 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const runId = ++surfaceEntryScrollRun
     let attempts = 0
 
+    // Disengage the moment the reader shows scroll intent — this ~600ms pin must
+    // never fight a user who returns to chat and scrolls up (standard: "move only
+    // when the reader asked to move"). Mirror startReadyRepin's guards.
+    const abort = new AbortController()
+    const disengage = (event: Event) => {
+      // Ignore keys aimed at the composer textarea/inputs — typing on return
+      // isn't scroll intent (mirrors markUserKeyScroll's editable-target filter).
+      if (event.type === "keydown") {
+        const target = (event as KeyboardEvent).target as HTMLElement | null
+        const tag = target?.tagName
+        if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
+          return
+      }
+      abort.abort()
+      if (runId === surfaceEntryScrollRun) surfaceEntryScrollRun += 1
+    }
+    for (const evt of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+      document.addEventListener(evt, disengage, {
+        passive: true,
+        once: true,
+        signal: abort.signal,
+      })
+    }
+
     const run = () => {
-      if (runId !== surfaceEntryScrollRun) return
+      if (runId !== surfaceEntryScrollRun) {
+        abort.abort()
+        return
+      }
 
       const scrollContainer = document.querySelector(
         DEFAULT_CHAT_SCROLL_SELECTOR
       ) as HTMLElement | null
       if (scrollContainer) {
+        // Geometry self-guard: if the reader has scrolled away from the bottom,
+        // stop — don't drag them back.
+        const distanceFromBottom =
+          scrollContainer.scrollHeight -
+          scrollContainer.scrollTop -
+          scrollContainer.clientHeight
+        if (
+          attempts > 0 &&
+          distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+        ) {
+          abort.abort()
+          surfaceEntryScrollFrame = undefined
+          return
+        }
         scrollChatFeedToBottom(scrollContainer)
       }
 
@@ -209,6 +250,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         return
       }
 
+      abort.abort()
       surfaceEntryScrollFrame = undefined
     }
 
@@ -495,6 +537,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             scrollViewClassName="messages-scroll-view"
             scrollOnReady={feedReadyLatch() && !showHome()}
             resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
+            isStreaming={!!streamingAssistant()}
             style={{
               // opacity: messagesVisible() ? 1 : 0,
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -1288,9 +1331,47 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       captureStreamReaderSnapshot()
     }
 
+    // Keyboard is intent too. A reader scrolling back with PageUp/Arrows/Home
+    // during a stream must disengage follow exactly like wheel/touch — otherwise
+    // their position isn't preserved and the next token disturbs it. Ignore keys
+    // aimed at an editable (the composer): those aren't scroll intent.
+    const SCROLL_KEYS = new Set([
+      "ArrowUp",
+      "ArrowDown",
+      "PageUp",
+      "PageDown",
+      "Home",
+      "End",
+      " ",
+      "Spacebar",
+    ])
+    const markUserKeyScroll = (event: KeyboardEvent) => {
+      if (!shouldTrackStreamReaderScroll()) return
+      if (!SCROLL_KEYS.has(event.key)) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
+        return
+      userScrollDuringStream = true
+      lastStreamScrollIntentAt = performance.now()
+      requestAnimationFrame(captureStreamReaderSnapshot)
+    }
+
+    // "Jump to latest" (CustomScrollToBottom) dispatches this to resume following
+    // mid-stream: drop the stored reader anchor so the per-token restore stops
+    // pulling the reader back to where they had scrolled.
+    const resumeFollow = () => {
+      userScrollDuringStream = false
+      streamReaderSnapshot = null
+    }
+
     document.addEventListener("wheel", markUserScroll, {
       passive: true,
     })
+    document.addEventListener("keydown", markUserKeyScroll, {
+      passive: true,
+    })
+    document.addEventListener("ditto:resume-follow", resumeFollow)
     document.addEventListener("touchstart", markUserScroll, {
       passive: true,
     })
@@ -1310,6 +1391,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       document.removeEventListener("wheel", markUserScroll)
       document.removeEventListener("touchstart", markUserScroll)
       document.removeEventListener("pointerdown", markUserScroll)
+      document.removeEventListener("keydown", markUserKeyScroll)
+      document.removeEventListener("ditto:resume-follow", resumeFollow)
       getStreamScrollContainer()?.removeEventListener("scroll", handleScroll)
       document.removeEventListener("scroll", handleScroll, {
         capture: true,

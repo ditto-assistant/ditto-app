@@ -98,6 +98,33 @@
   transform: translateX(-50%) scale(0.95);
 }
 
+/* While a reply streams below the fold, the jump button pulses + tints to
+   signal a response is in progress out of view. */
+.follow-button--streaming {
+  opacity: 1;
+  border-color: var(--construction-blue, currentColor);
+  animation: follow-button-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes follow-button-pulse {
+  0%,
+  100% {
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  }
+  50% {
+    box-shadow:
+      0 2px 10px rgba(0, 0, 0, 0.3),
+      0 0 0 4px
+        color-mix(in srgb, var(--construction-blue, #3b82f6) 25%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .follow-button--streaming {
+    animation: none;
+  }
+}
+
 /* Custom ScrollToBottom scroll view container */
 .messages-scroll-view,
 .custom-scroll-view {
