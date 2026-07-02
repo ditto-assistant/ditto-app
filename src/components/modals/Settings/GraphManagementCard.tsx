@@ -15,10 +15,10 @@ import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAdminAccount } from "@/hooks/useAdminKeys"
-import { useCompanies } from "@/hooks/useCompanies"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
   useCancelGraphTransfer,
+  useCompanySearch,
   useCreateDedicatedGraph,
   useCreateGraphTransfer,
   useDeleteApp,
@@ -31,6 +31,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
 import CIInstructions from "./CIInstructions"
 import GraphKeysList from "./GraphKeysList"
+import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import ToolPicker from "./ToolPicker"
 
 export interface GraphManagementCardProps {
@@ -67,18 +68,12 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   const deleteApp = useDeleteApp()
   const promote = usePromoteGraph()
   const adminAccount = useAdminAccount()
-  const companies = useCompanies()
-  const { showConfirmationDialog } = useConfirmationDialog()
-
-  const ownedCompanies = createMemo(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? []).filter((c) => c.kind === "company")
-  )
 
   // Whether the user is already a Ditto developer (has an enabled org). When
   // true, promoting reuses it; when false, promoting creates one (we ask for
   // its name).
+  const { showConfirmationDialog } = useConfirmationDialog()
+
   const hasOrg = () =>
     !adminAccount.isLoading &&
     !adminAccount.isPending &&
@@ -107,11 +102,13 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   // Transfer form open state + the typed target (username/email).
   const [transferOpen, setTransferOpen] = createSignal(false)
   const [transferTarget, setTransferTarget] = createSignal("")
-  // Recipient kind: an "account" (username/email) or one of the user's companies.
+  // Recipient kind: an "account" (username/email) or a company addressed by its
+  // @handle — ANY company, not just ones you manage. The target company's
+  // manager approves the transfer in Settings → Companies.
   const [transferMode, setTransferMode] = createSignal<"account" | "company">(
     "account"
   )
-  const [transferCompanyId, setTransferCompanyId] = createSignal("")
+  const [transferCompanySlug, setTransferCompanySlug] = createSignal("")
   // "Make it an app" panel open state + the typed org name (only asked when the
   // user has no developer org yet).
   const [promoteOpen, setPromoteOpen] = createSignal(false)
@@ -184,16 +181,16 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
 
   const toggleTransfer = () => {
     setTransferTarget("")
-    setTransferCompanyId("")
+    setTransferCompanySlug("")
     setTransferMode("account")
     setTransferOpen((cur) => !cur)
   }
   const sendTransfer = () => {
     if (transferMode() === "company") {
-      const companyId = transferCompanyId()
-      if (!companyId) return
+      const slug = transferCompanySlug().trim().replace(/^@/, "")
+      if (!slug) return
       createTransfer.mutate(
-        { appId: props.appID, targetCompanyId: companyId },
+        { appId: props.appID, targetCompanySlug: slug },
         { onSuccess: () => setTransferOpen(false) }
       )
       return
@@ -417,20 +414,19 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={transferOpen()}>
         <div class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">Transfer ownership</p>
-          {/* Recipient kind: an account, or a company you manage. */}
-          <Show when={ownedCompanies().length > 0}>
-            <select
-              class="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
-              value={transferMode()}
-              onChange={(e) =>
-                setTransferMode(e.currentTarget.value as "account" | "company")
-              }
-              aria-label="Recipient type"
-            >
-              <option value="account">A Ditto account</option>
-              <option value="company">One of your companies</option>
-            </select>
-          </Show>
+          {/* Recipient kind: a Ditto account, or ANY company (by its
+              @handle — not limited to companies you manage). */}
+          <select
+            class="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+            value={transferMode()}
+            onChange={(e) =>
+              setTransferMode(e.currentTarget.value as "account" | "company")
+            }
+            aria-label="Recipient type"
+          >
+            <option value="account">A Ditto account</option>
+            <option value="company">A company (by @handle)</option>
+          </select>
           <form
             class="flex gap-2"
             onSubmit={(e) => {
@@ -441,30 +437,28 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             <Show
               when={transferMode() === "company"}
               fallback={
-                <Input
+                <UsernameAutocomplete
                   placeholder="@username or email"
                   value={transferTarget()}
-                  onInput={(e) => setTransferTarget(e.currentTarget.value)}
-                  class="h-8 text-xs"
-                  aria-label="Transfer target"
+                  onInput={setTransferTarget}
+                  onSelect={(u) => setTransferTarget(u)}
+                  onEnter={sendTransfer}
+                  class="text-xs"
                 />
               }
             >
-              <select
-                class="h-8 flex-1 rounded-md border border-input bg-background px-2 text-xs"
-                value={transferCompanyId()}
-                onChange={(e) => setTransferCompanyId(e.currentTarget.value)}
-                aria-label="Target company"
-              >
-                <option value="">Select a company…</option>
-                <For each={ownedCompanies()}>
-                  {(c) => (
-                    <option value={c.id}>
-                      {c.name} (@{c.slug})
-                    </option>
-                  )}
-                </For>
-              </select>
+              {/* Live company-handle typeahead across ALL team
+                  companies (not just ones you manage), so you can
+                  address a company on another account. */}
+              <UsernameAutocomplete
+                placeholder="@company-handle"
+                value={transferCompanySlug()}
+                onInput={setTransferCompanySlug}
+                onSelect={(slug) => setTransferCompanySlug(slug)}
+                onEnter={sendTransfer}
+                useSuggestions={useCompanySearch}
+                class="text-xs"
+              />
             </Show>
             <Button
               type="submit"
@@ -472,7 +466,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               disabled={
                 createTransfer.isPending ||
                 (transferMode() === "company"
-                  ? !transferCompanyId()
+                  ? !transferCompanySlug().trim()
                   : !transferTarget().trim())
               }
             >

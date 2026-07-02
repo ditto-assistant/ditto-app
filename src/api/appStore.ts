@@ -1,6 +1,31 @@
 import { z } from "zod"
+import type { FriendUser } from "@/api/friends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
+
+// Company-handle typeahead (GET /api/v5/companies/search?q=). Shaped into
+// FriendUser[] (username=slug, firstName=name) so it can drive the shared
+// UsernameAutocomplete component just like the user search does.
+export const CompanySearchResultsSchema = z
+  .object({
+    companies: z
+      .array(
+        z.object({
+          id: z.string().default(""),
+          name: z.string().optional().nullable().default(""),
+          slug: z.string().optional().nullable().default(""),
+        })
+      )
+      .default([]),
+  })
+  .transform((r): FriendUser[] =>
+    r.companies.map((c) => ({
+      uid: c.id,
+      username: c.slug ?? "",
+      firstName: c.name ?? "",
+      lastName: "",
+    }))
+  )
 
 // ===== apps (one Ditto Admin account owns N apps) =====
 
@@ -395,10 +420,15 @@ export type GraphTransferResponse = z.infer<typeof GraphTransferResponseSchema>
 // Address a transfer of a graph you own to another account, by @username or
 // email. The target approves/denies it in their own Ditto UI (and gets an email).
 // Address a graph transfer to a user (target = @handle/email) OR a company
-// (targetCompanyId). Exactly one should be set.
+// (targetCompanyId for one of your own, or targetCompanySlug to address ANY
+// company by its @handle — its manager approves). Exactly one should be set.
 export function createGraphTransfer(
   appId: string,
-  body: { target?: string; targetCompanyId?: string }
+  body: {
+    target?: string
+    targetCompanyId?: string
+    targetCompanySlug?: string
+  }
 ): Promise<Result<GraphTransferResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}/transfer`,

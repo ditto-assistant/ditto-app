@@ -146,6 +146,25 @@ vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({ data: undefined, isLoading: false }),
 }))
 
+// Feature-flag tab gating reads useFeatures(); mock it (all flags on) so the
+// rollout-gated tabs (graphs/apps/developer/companies) stay visible in tests.
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    isLoading: false,
+    isPending: false,
+    data: {
+      features: {
+        companies: true,
+        dedicated_graphs: true,
+        apps: true,
+        graph_sharing: true,
+        company_group_chat: true,
+      },
+    },
+  }),
+  useFeature: () => () => true,
+}))
+
 vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
   default: () => <div>Admin settings content</div>,
 }))

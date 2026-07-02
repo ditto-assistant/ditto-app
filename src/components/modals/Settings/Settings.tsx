@@ -48,6 +48,12 @@ import { track } from "@/lib/analytics"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
+import { useFeatures } from "@/hooks/useFeatures"
+import {
+  FLAG_APPS,
+  FLAG_COMPANIES,
+  FLAG_DEDICATED_GRAPHS,
+} from "@/api/features"
 import { settingsNavItems } from "./settingsNav"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
@@ -229,8 +235,28 @@ export function SettingsSurfaceContent(props: {
     const u = authUser()
     return !!u?.emailVerified && isOmniauraEmail(u.email)
   })
+  // Feature-flag gating for the rollout: hide a tab whose flag is off for this
+  // user (the backend also 403s the create actions). Staff bypass is built into
+  // useFeature (the backend grants all flags to verified @omniaura.ai).
+  const features = useFeatures()
+  const flagFor = (id: string): string | undefined =>
+    id === "companies"
+      ? FLAG_COMPANIES
+      : id === "graphs"
+        ? FLAG_DEDICATED_GRAPHS
+        : id === "apps" || id === "developer"
+          ? FLAG_APPS
+          : undefined
+  const featureOn = (flag: string): boolean =>
+    features.isLoading || features.isPending
+      ? false
+      : features.data?.features?.[flag] === true
   const visibleNavItems = createMemo(() =>
-    settingsNavItems().filter((item) => !item.omniauraOnly || isStaff())
+    settingsNavItems().filter((item) => {
+      if (item.omniauraOnly && !isStaff()) return false
+      const flag = flagFor(item.id)
+      return !flag || featureOn(flag)
+    })
   )
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:

@@ -23,7 +23,7 @@ import {
 } from "lucide-solid"
 import { JSX } from "solid-js"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { isDevAPIBaseSelectionEnabled } from "@/lib/apiBase"
+import { isDevSettingsTabVisible } from "@/lib/apiBase"
 
 // Presentational grouping for the settings nav. Purely cosmetic — it does NOT
 // change tab ids/routes, so deep links keep working. Consumers that want a flat
@@ -231,7 +231,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     section: "Integrations & Developer",
     aliases: ["passport", "export", "backup"],
   },
-  ...(isDevAPIBaseSelectionEnabled()
+  ...(isDevSettingsTabVisible()
     ? [
         {
           id: "dev" as const,
