@@ -164,6 +164,7 @@ import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
@@ -7687,6 +7688,9 @@ ${instruction}`
                       />
                     }
                   >
+                    <Show when={filter() === "markdown"}>
+                      <FolderMergeSuggestionsBanner />
+                    </Show>
                     <ArtifactTreeList
                       nodes={artifactTree()}
                       selectedId={selectedArtifactId()}
