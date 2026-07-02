@@ -13,12 +13,10 @@ import {
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import {
-  getComprehensivePairDetails,
-  getPairIdsBySubjectId,
-  patchSubject,
-} from "@/api/kg"
+import { patchSubject } from "@/api/kg"
+import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { useAuth } from "@/hooks/useAuth"
@@ -52,28 +50,23 @@ function truncate(text: string, max = HEADLINE_MAX_LEN): string {
   return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
 }
 
+function formatTimestamp(iso: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? "" : d.toLocaleString()
+}
+
+// Build the headline from the carved v5 fields (title, else preview, else
+// description).
 function getMemoryHeadline(detail: {
   title: string
   description: string
-  input?: unknown
+  preview: string
 }): string {
   const title = detail.title.trim()
   if (title && title !== TITLE_FALLBACK) return title
-
-  const input = detail.input as
-    | Array<{ type?: string; content?: string }>
-    | undefined
-  const textPart = input?.find(
-    (part) =>
-      part?.type === "text" &&
-      typeof part.content === "string" &&
-      part.content.trim().length > 0
-  )
-  if (textPart?.content) return truncate(textPart.content)
-
-  const description = detail.description.trim()
-  if (description) return truncate(description)
-
+  if (detail.preview.trim()) return truncate(detail.preview)
+  if (detail.description.trim()) return truncate(detail.description)
   return "Untitled memory"
 }
 
@@ -420,41 +413,32 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     }
   }
 
+  const activeKgID = useActiveGraphKgID()
+
+  // KG-aware single-subject read: one v5 call returns the subject's memories with
+  // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
+  // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
+  // Keyed by the concrete kg_id (matching the ?graph viewMemory uses).
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
     queryKey: [
       "subject-memories",
       user()?.uid ?? "anon",
-      activeGraphAlias(),
+      activeKgID(),
       props.subject.id,
     ],
     queryFn: async () => {
-      const kg = activeGraphAlias()
-      const pairsResult = await getPairIdsBySubjectId(props.subject.id, kg)
-      if ("err" in pairsResult) throw pairsResult.err
-      const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
-      if (pairIds.length === 0) return []
-      const detailsResult = await getComprehensivePairDetails({
-        pairIDs: pairIds,
-        kg,
+      const res = await fetchSubjectWithMemories(props.subject.id, activeKgID())
+      return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
+        const headline = getMemoryHeadline(m)
+        const description = m.description.trim()
+        return {
+          pairId: m.pairId,
+          headline,
+          description: description === headline ? "" : description,
+          timestamp: m.timestamp || null,
+          timestampFormatted: formatTimestamp(m.timestamp),
+        }
       })
-      if ("err" in detailsResult) throw detailsResult.err
-      return Object.entries(detailsResult.ok)
-        .map(([pairId, d]) => {
-          const headline = getMemoryHeadline(d)
-          const description = d.description.trim()
-          return {
-            pairId,
-            headline,
-            description: description === headline ? "" : description,
-            timestamp: d.timestamp,
-            timestampFormatted: d.timestampFormatted,
-          }
-        })
-        .sort(
-          (a, b) =>
-            new Date(b.timestamp ?? 0).getTime() -
-            new Date(a.timestamp ?? 0).getTime()
-        )
     },
     enabled: !!user()?.uid && !!props.subject.id,
     staleTime: FIVE_MINUTES_MS,

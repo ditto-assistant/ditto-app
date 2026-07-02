@@ -1,0 +1,589 @@
+import {
+  Archive,
+  ArrowLeftRight,
+  Check,
+  Copy,
+  KeyRound,
+  Plus,
+  Rocket,
+  Trash2,
+  Wrench,
+} from "lucide-solid"
+import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import type { GraphKeyResponse } from "@/api/appStore"
+import type { MCPTool } from "@/api/mcpTools"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { useAdminAccount } from "@/hooks/useAdminKeys"
+import { useCompanies } from "@/hooks/useCompanies"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  useCancelGraphTransfer,
+  useCreateDedicatedGraph,
+  useCreateGraphTransfer,
+  useDeleteApp,
+  useMCPTools,
+  useMintGraphKey,
+  usePromoteGraph,
+  useUpdateApp,
+} from "@/hooks/useAppStore"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { cn } from "@/lib/utils"
+import CIInstructions from "./CIInstructions"
+import GraphKeysList from "./GraphKeysList"
+import ToolPicker from "./ToolPicker"
+
+export interface GraphManagementCardProps {
+  appID: string
+  name: string
+  kind: string
+  archived?: boolean
+  // "in {parentName}" badge for a graph owned by an app (dedicated list).
+  parentName?: string
+  // Company main graph badge (the company's primary KG).
+  isMain?: boolean
+  class?: string
+  // Which management controls to show. Tools / Generate key / keys list are
+  // always available (per-graph key endpoints admit anyone with graph access).
+  canTransfer?: boolean
+  canPromote?: boolean
+  canArchive?: boolean
+  canDelete?: boolean
+  canCreateChildGraph?: boolean
+}
+
+// GraphManagementCard — the per-graph management card (Tools / Generate key /
+// keys list + revoke / Threads / Transfer / Archive / Delete / Promote), shared
+// by DedicatedGraphsSection (owner view) and the Companies tab Graphs
+// subsection (company owner/admin view). Each card owns its panel state, so it
+// is self-contained; the caller only decides WHICH controls apply via can*.
+const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
+  const mintKey = useMintGraphKey()
+  const mcpTools = useMCPTools()
+  const createTransfer = useCreateGraphTransfer()
+  const cancelTransferMut = useCancelGraphTransfer()
+  const createGraph = useCreateDedicatedGraph()
+  const updateApp = useUpdateApp()
+  const deleteApp = useDeleteApp()
+  const promote = usePromoteGraph()
+  const adminAccount = useAdminAccount()
+  const companies = useCompanies()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const ownedCompanies = createMemo(() =>
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? []).filter((c) => c.kind === "company")
+  )
+
+  // Whether the user is already a Ditto developer (has an enabled org). When
+  // true, promoting reuses it; when false, promoting creates one (we ask for
+  // its name).
+  const hasOrg = () =>
+    !adminAccount.isLoading &&
+    !adminAccount.isPending &&
+    !!adminAccount.data?.enabled
+
+  const confirmDelete = () => {
+    showConfirmationDialog({
+      title: `Delete ${props.name || props.appID}?`,
+      content: (
+        <span>
+          This permanently deletes the graph{" "}
+          <span class="font-mono">{props.appID}</span> — all of its memories and
+          content, plus its CI/agent keys. This can't be undone. Your other
+          graphs (including your main Memories) are unaffected.
+        </span>
+      ),
+      confirmLabel: "Delete graph",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: () => deleteApp.mutate(props.appID),
+    })
+  }
+
+  const [mintedKey, setMintedKey] = createSignal<GraphKeyResponse | null>(null)
+  const [copied, setCopied] = createSignal(false)
+  // Transfer form open state + the typed target (username/email).
+  const [transferOpen, setTransferOpen] = createSignal(false)
+  const [transferTarget, setTransferTarget] = createSignal("")
+  // Recipient kind: an "account" (username/email) or one of the user's companies.
+  const [transferMode, setTransferMode] = createSignal<"account" | "company">(
+    "account"
+  )
+  const [transferCompanyId, setTransferCompanyId] = createSignal("")
+  // "Make it an app" panel open state + the typed org name (only asked when the
+  // user has no developer org yet).
+  const [promoteOpen, setPromoteOpen] = createSignal(false)
+  const [orgNameInput, setOrgNameInput] = createSignal("")
+  // Tool picker open state + the selected tool names (null = unseeded = all).
+  const [pickerOpen, setPickerOpen] = createSignal(false)
+  const [toolSel, setToolSel] = createSignal<string[] | null>(null)
+
+  const allTools = createMemo<MCPTool[]>(() =>
+    mcpTools.isLoading || mcpTools.isPending ? [] : (mcpTools.data?.tools ?? [])
+  )
+  const allToolNames = createMemo(() => allTools().map((t) => t.name))
+
+  // Open/close the tool picker, seeding the selection to "all" on first open.
+  // Only seed once the catalog has loaded — seeding [] before then would start
+  // the picker all-unchecked (and mint a key with no tools); toolChecked falls
+  // back to "all" while unseeded.
+  const togglePicker = () => {
+    if (pickerOpen()) {
+      setPickerOpen(false)
+      return
+    }
+    if (allToolNames().length > 0) {
+      setToolSel((cur) => cur ?? [...allToolNames()])
+    }
+    setPickerOpen(true)
+  }
+  const toolChecked = (tool: string) =>
+    (toolSel() ?? allToolNames()).includes(tool)
+  const toggleTool = (tool: string) => {
+    setToolSel((cur) => {
+      const sel = cur ?? [...allToolNames()]
+      return sel.includes(tool) ? sel.filter((t) => t !== tool) : [...sel, tool]
+    })
+  }
+  // The tools to send when minting: undefined (= all) unless the user narrowed
+  // it. Compare the actual tool NAMES, not just the count — if the catalog
+  // changed after the picker was seeded (e.g. a tool was added), an equal-length
+  // check could misread "all" as a custom subset and over-restrict the key.
+  const toolsForMint = (): string[] | undefined => {
+    const sel = toolSel()
+    if (!sel) return undefined
+    const all = allToolNames()
+    if (sel.length === all.length && all.every((t) => sel.includes(t))) {
+      return undefined
+    }
+    return sel
+  }
+
+  const onMint = () => {
+    mintKey.mutate(
+      { appId: props.appID, tools: toolsForMint() },
+      {
+        onSuccess: (res) => {
+          setMintedKey(res ?? null)
+          setCopied(false)
+          setPickerOpen(false)
+        },
+      }
+    )
+  }
+
+  const copyKey = async () => {
+    const k = mintedKey()?.apiKey
+    if (!k) return
+    await copyTextToClipboard(k)
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  const toggleTransfer = () => {
+    setTransferTarget("")
+    setTransferCompanyId("")
+    setTransferMode("account")
+    setTransferOpen((cur) => !cur)
+  }
+  const sendTransfer = () => {
+    if (transferMode() === "company") {
+      const companyId = transferCompanyId()
+      if (!companyId) return
+      createTransfer.mutate(
+        { appId: props.appID, targetCompanyId: companyId },
+        { onSuccess: () => setTransferOpen(false) }
+      )
+      return
+    }
+    const target = transferTarget().trim()
+    if (!target) return
+    createTransfer.mutate(
+      { appId: props.appID, target },
+      { onSuccess: () => setTransferOpen(false) }
+    )
+  }
+  const cancelTransfer = () => {
+    cancelTransferMut.mutate(props.appID, {
+      onSuccess: () => setTransferOpen(false),
+    })
+  }
+
+  // Inline "new graph in this app" form (an app owns many graphs).
+  const [newGraphOpen, setNewGraphOpen] = createSignal(false)
+  const [newGraphName, setNewGraphName] = createSignal("")
+  const toggleNewGraph = () => {
+    setNewGraphName("")
+    setNewGraphOpen((cur) => !cur)
+  }
+  const createChildGraph = () => {
+    const n = newGraphName().trim()
+    if (!n) return
+    createGraph.mutate(
+      { name: n, parentAppID: props.appID },
+      { onSuccess: () => setNewGraphOpen(false) }
+    )
+  }
+
+  const togglePromote = () => {
+    setOrgNameInput("")
+    setPromoteOpen((cur) => !cur)
+  }
+  const doPromote = () => {
+    // Org name only matters on first promotion (creating the org); reused after.
+    const orgName = hasOrg() ? undefined : orgNameInput().trim() || undefined
+    promote.mutate(
+      { appId: props.appID, orgName },
+      { onSuccess: () => setPromoteOpen(false) }
+    )
+  }
+
+  return (
+    <li class={cn("rounded-lg border border-border p-3", props.class)}>
+      <div class="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <div class="min-w-0">
+          <p class="flex flex-wrap items-center gap-2 text-sm font-medium">
+            {props.name || props.appID}
+            <Show when={props.kind === "app"}>
+              <span class="rounded bg-primary/15 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                App
+              </span>
+            </Show>
+            <Show when={props.isMain}>
+              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                main
+              </span>
+            </Show>
+            <Show when={props.parentName}>
+              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                in {props.parentName}
+              </span>
+            </Show>
+            <Show when={props.archived}>
+              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground">
+                Archived
+              </span>
+            </Show>
+          </p>
+          <p class="truncate font-mono text-xs text-muted-foreground">
+            {props.appID}
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-1 sm:shrink-0">
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={pickerOpen()}
+            onClick={togglePicker}
+            title="Choose which MCP tools this key can use"
+          >
+            <Wrench class="h-3.5 w-3.5" />
+            Tools
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            disabled={mintKey.isPending}
+            onClick={onMint}
+            title="Generate a CI/agent key scoped to this graph"
+          >
+            <KeyRound class="h-3.5 w-3.5" />
+            Generate key
+          </Button>
+          <Show when={props.canTransfer}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={transferOpen()}
+              onClick={toggleTransfer}
+              title="Transfer this graph to another Ditto account"
+            >
+              <ArrowLeftRight class="h-3.5 w-3.5" />
+              Transfer
+            </Button>
+          </Show>
+          {/* An app owns graphs: add one here. */}
+          <Show when={props.canCreateChildGraph}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={newGraphOpen()}
+              onClick={toggleNewGraph}
+              title="Create a new graph owned by this app"
+            >
+              <Plus class="h-3.5 w-3.5" />
+              New graph
+            </Button>
+          </Show>
+          {/* Only a standalone graph can be turned into an app (additive —
+              it stays a graph and gains app powers). */}
+          <Show when={props.canPromote}>
+            <Button
+              variant="ghost"
+              size="sm"
+              aria-pressed={promoteOpen()}
+              onClick={togglePromote}
+              title="Give this graph app powers — it stays a graph and can then own more graphs + be published"
+            >
+              <Rocket class="h-3.5 w-3.5" />
+              Make it an app
+            </Button>
+          </Show>
+          <Show when={props.canArchive}>
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={updateApp.isPending}
+              onClick={() =>
+                updateApp.mutate({
+                  appId: props.appID,
+                  archived: !props.archived,
+                })
+              }
+              title={props.archived ? "Unarchive graph" : "Archive graph"}
+            >
+              <Archive class="h-3.5 w-3.5" />
+              {props.archived ? "Unarchive" : "Archive"}
+            </Button>
+          </Show>
+          <Show when={props.canDelete}>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="text-muted-foreground hover:text-destructive"
+              disabled={deleteApp.isPending}
+              onClick={confirmDelete}
+              aria-label="Delete graph"
+              title="Permanently delete this graph"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+            </Button>
+          </Show>
+        </div>
+      </div>
+
+      {/* Tool picker: choose the key's MCP surface. All enabled by default;
+          uncheck to build a minimal custom MCP. */}
+      <Show when={pickerOpen()}>
+        <div class="mt-2 rounded-md border border-border p-2.5">
+          <p class="mb-1.5 text-xs text-muted-foreground">
+            Tools this key can use (all enabled by default):
+          </p>
+          <ToolPicker
+            tools={allTools()}
+            selected={(n) => toolChecked(n)}
+            onToggle={(n) => toggleTool(n)}
+          />
+        </div>
+      </Show>
+
+      <Show when={mintedKey()?.apiKey}>
+        <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
+          <p class="mb-1.5 text-xs font-medium">
+            Copy this key now — you won't see it again.
+          </p>
+          <div class="flex items-center gap-2">
+            <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
+              {mintedKey()?.apiKey}
+            </code>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={copyKey}
+              aria-label="Copy key"
+            >
+              <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
+                <Check class={cn("h-3.5 w-3.5 text-primary")} />
+              </Show>
+            </Button>
+          </div>
+          <p class="mt-1.5 text-[11px] text-muted-foreground">
+            The agent's memories write only to this graph.
+          </p>
+          <div class="mt-3 border-t border-border/60 pt-3">
+            <CIInstructions
+              apiKey={mintedKey()?.apiKey ?? ""}
+              graphAlias={props.appID}
+            />
+          </div>
+        </div>
+      </Show>
+
+      {/* Directed transfer: address it to a specific account. They
+          approve/deny it in their own Ditto UI (and get an email).
+          Nothing moves until they accept. */}
+      <Show when={transferOpen()}>
+        <div class="mt-2 rounded-md border border-amber-500/40 bg-amber-500/5 p-2.5">
+          <p class="mb-1.5 text-xs font-medium">Transfer ownership</p>
+          {/* Recipient kind: an account, or a company you manage. */}
+          <Show when={ownedCompanies().length > 0}>
+            <select
+              class="mb-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+              value={transferMode()}
+              onChange={(e) =>
+                setTransferMode(e.currentTarget.value as "account" | "company")
+              }
+              aria-label="Recipient type"
+            >
+              <option value="account">A Ditto account</option>
+              <option value="company">One of your companies</option>
+            </select>
+          </Show>
+          <form
+            class="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              sendTransfer()
+            }}
+          >
+            <Show
+              when={transferMode() === "company"}
+              fallback={
+                <Input
+                  placeholder="@username or email"
+                  value={transferTarget()}
+                  onInput={(e) => setTransferTarget(e.currentTarget.value)}
+                  class="h-8 text-xs"
+                  aria-label="Transfer target"
+                />
+              }
+            >
+              <select
+                class="h-8 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                value={transferCompanyId()}
+                onChange={(e) => setTransferCompanyId(e.currentTarget.value)}
+                aria-label="Target company"
+              >
+                <option value="">Select a company…</option>
+                <For each={ownedCompanies()}>
+                  {(c) => (
+                    <option value={c.id}>
+                      {c.name} (@{c.slug})
+                    </option>
+                  )}
+                </For>
+              </select>
+            </Show>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={
+                createTransfer.isPending ||
+                (transferMode() === "company"
+                  ? !transferCompanyId()
+                  : !transferTarget().trim())
+              }
+            >
+              Send
+            </Button>
+          </form>
+          <p class="mt-1.5 text-[11px] text-muted-foreground">
+            <Show
+              when={transferMode() === "company"}
+              fallback={
+                <>
+                  They'll get an approve/deny request in their Ditto (and an
+                  email). On approval, this graph's memories + ownership move to
+                  them and your keys for it stop working.
+                </>
+              }
+            >
+              A company manager approves it in Settings → Companies. On approval
+              the company co-owns this graph (no data moves; your keys keep
+              working).
+            </Show>
+          </p>
+          <button
+            type="button"
+            class="mt-1 text-[11px] text-muted-foreground hover:text-destructive hover:underline"
+            onClick={cancelTransfer}
+          >
+            Cancel any pending transfer for this graph
+          </button>
+        </div>
+      </Show>
+
+      {/* New graph owned by this app (an app owns many graphs). */}
+      <Show when={newGraphOpen()}>
+        <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
+          <p class="mb-1.5 text-xs font-medium">
+            New graph in {props.name || props.appID}
+          </p>
+          <form
+            class="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              createChildGraph()
+            }}
+          >
+            <Input
+              placeholder="Graph name (e.g. incidents)"
+              value={newGraphName()}
+              onInput={(e) => setNewGraphName(e.currentTarget.value)}
+              class="h-8 text-xs"
+              aria-label="New graph name"
+            />
+            <Button
+              type="submit"
+              size="sm"
+              disabled={createGraph.isPending || !newGraphName().trim()}
+            >
+              <Plus class="h-3.5 w-3.5" />
+              Create
+            </Button>
+          </form>
+          <p class="mt-1.5 text-[11px] text-muted-foreground">
+            Its own KG with its own scoped keys, owned by this app.
+          </p>
+        </div>
+      </Show>
+
+      {/* Promote: give this graph app powers (additive — it stays a
+          graph). Enables the org the first time. app_id/kg_id unchanged. */}
+      <Show when={promoteOpen()}>
+        <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
+          <p class="mb-1.5 text-xs font-medium">Give this graph app powers</p>
+          <p class="mb-2 text-[11px] text-muted-foreground">
+            It stays right here as a graph — and additionally becomes an app you
+            can publish, and that can own more graphs. Nothing is moved or lost;
+            its memories and keys are untouched.
+          </p>
+          <form
+            class="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault()
+              doPromote()
+            }}
+          >
+            <Show when={!hasOrg()}>
+              <Input
+                placeholder="Developer org name (e.g. Future Trees)"
+                value={orgNameInput()}
+                onInput={(e) => setOrgNameInput(e.currentTarget.value)}
+                class="h-8 text-xs"
+                aria-label="Developer org name"
+              />
+            </Show>
+            <Button type="submit" size="sm" disabled={promote.isPending}>
+              <Rocket class="h-3.5 w-3.5" />
+              Make it an app
+            </Button>
+          </form>
+          <Show when={!hasOrg()}>
+            <p class="mt-1.5 text-[11px] text-muted-foreground">
+              This also makes you a Ditto developer — a free developer org is
+              created (you can rename it later).
+            </p>
+          </Show>
+        </div>
+      </Show>
+
+      {/* Existing keys for this graph — edit each key's tool surface. */}
+      <GraphKeysList appId={props.appID} />
+    </li>
+  )
+}
+
+export default GraphManagementCard

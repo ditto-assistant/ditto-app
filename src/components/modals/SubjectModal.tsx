@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/solid-query"
 import { Hash, Loader2, MessageSquare } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
-import { getComprehensivePairDetails, getPairIdsBySubjectId } from "@/api/kg"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -30,32 +30,23 @@ function truncate(text: string, max = HEADLINE_MAX_LEN): string {
   return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
 }
 
-/** Build a meaningful first-line label for a memory pair.
- *  Backend titles are often null (rendered "Memory Pair" by the schema
- *  transform), so we prefer a preview of the user's prompt when no real
- *  title exists. */
-function getMemoryHeadline(detail: {
+function formatTimestamp(iso: string): string {
+  if (!iso) return ""
+  const d = new Date(iso)
+  return isNaN(d.getTime()) ? "" : d.toLocaleString()
+}
+
+// Build the headline from the carved v5 fields (title, else preview, else
+// description), mirroring the old getComprehensivePairDetails-based logic.
+function headlineFor(m: {
   title: string
+  preview: string
   description: string
-  input?: unknown
 }): string {
-  const title = detail.title.trim()
+  const title = m.title.trim()
   if (title && title !== TITLE_FALLBACK) return title
-
-  const input = detail.input as
-    | Array<{ type?: string; content?: string }>
-    | undefined
-  const textPart = input?.find(
-    (part) =>
-      part?.type === "text" &&
-      typeof part.content === "string" &&
-      part.content.trim().length > 0
-  )
-  if (textPart?.content) return truncate(textPart.content)
-
-  const description = detail.description.trim()
-  if (description) return truncate(description)
-
+  if (m.preview.trim()) return truncate(m.preview)
+  if (m.description.trim()) return truncate(m.description)
   return "Untitled memory"
 }
 
@@ -64,47 +55,38 @@ export default function SubjectModal() {
   const { viewMemory, isLoading: isMemoryLoading } = useMemoryViewer()
   const { createCloseHandler } = useModal()
   const closeModal = createCloseHandler(ModalId.subjectViewer)
+  const activeKgID = useActiveGraphKgID()
 
   const subjectId = createMemo(() => subjectViewerData()?.id)
 
+  // KG-aware single-subject read: one v5 call returns the subject's memories with
+  // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
+  // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
+  // Keyed by the concrete kg_id (useActiveGraphKgID), matching the ?graph the
+  // viewMemory open uses, so cache is isolated per graph.
   const memoriesQuery = useQuery<SubjectMemoryItem[]>(() => ({
     queryKey: [
       "subject-memories",
       user()?.uid ?? "anon",
-      activeGraphAlias(),
+      activeKgID(),
       subjectId() ?? "",
     ],
     queryFn: async () => {
       const id = subjectId()
       if (!id) return []
-      const kg = activeGraphAlias()
-      const pairsResult = await getPairIdsBySubjectId(id, kg)
-      if ("err" in pairsResult) throw pairsResult.err
-      const pairIds = pairsResult.ok.pairIds.slice(0, MEMORY_LIMIT)
-      if (pairIds.length === 0) return []
-      const detailsResult = await getComprehensivePairDetails({
-        pairIDs: pairIds,
-        kg,
+      const res = await fetchSubjectWithMemories(id, activeKgID())
+      return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
+        const headline = headlineFor(m)
+        const description = m.description.trim()
+        return {
+          pairId: m.pairId,
+          headline,
+          // Suppress the second line when it would just repeat the headline.
+          description: description === headline ? "" : description,
+          timestamp: m.timestamp || null,
+          timestampFormatted: formatTimestamp(m.timestamp),
+        }
       })
-      if ("err" in detailsResult) throw detailsResult.err
-      return Object.entries(detailsResult.ok)
-        .map(([pairId, d]) => {
-          const headline = getMemoryHeadline(d)
-          const description = d.description.trim()
-          return {
-            pairId,
-            headline,
-            // Suppress the second line when it would just repeat the headline.
-            description: description === headline ? "" : description,
-            timestamp: d.timestamp,
-            timestampFormatted: d.timestampFormatted,
-          }
-        })
-        .sort(
-          (a, b) =>
-            new Date(b.timestamp ?? 0).getTime() -
-            new Date(a.timestamp ?? 0).getTime()
-        )
     },
     enabled: !!user()?.uid && !!subjectId(),
     staleTime: FIVE_MINUTES_MS,

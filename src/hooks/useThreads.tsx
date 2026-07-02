@@ -74,11 +74,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     options: { invalidateConversations?: boolean } = {}
   ) => {
     setActiveThreadIdSignal(id)
-    if (options.invalidateConversations === false) return
-    // Invalidate conversation cache so it reloads with new session filter
+    // Switching threads is now invalidation-FREE by default: the conversations
+    // query is keyed by [conversations, uid, kgID, sessionId], so changing the
+    // active thread re-keys to that thread's own cache entry on its own —
+    // refetchOnMount:true then serves the cache when fresh or refetches when
+    // stale. The old unconditional invalidateQueries(["conversations", uid])
+    // forced a refetch of the just-re-keyed query on EVERY switch (the duplicate
+    // in-flight request / lost caching). Callers that genuinely need a forced
+    // refresh can opt in with invalidateConversations:true; that's scoped to the
+    // newly-active key so it never nukes sibling threads' caches.
+    if (options.invalidateConversations !== true) return
     const uid = user()?.uid
     if (uid) {
-      queryClient.invalidateQueries({ queryKey: ["conversations", uid] })
+      queryClient.invalidateQueries({
+        queryKey: ["conversations", uid, activeKgID(), id ?? "main"],
+      })
     }
   }
 

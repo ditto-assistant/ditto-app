@@ -15,6 +15,8 @@ export const CompanySchema = z.object({
   kind: z.string().default("company"),
   // The graph this company's handle resolves to ("" until provisioned).
   mainKgID: z.string().default(""),
+  // The CALLER's role in this company (owner/admin/member/viewer); "" if unknown.
+  role: z.string().default(""),
 })
 export type Company = z.infer<typeof CompanySchema>
 export const CompaniesListSchema = z.object({
@@ -96,6 +98,9 @@ export const CompanyInvitationsListSchema = z.object({
 export const CompanyInviteLinkSchema = z.object({
   id: z.string(),
   url: z.string(),
+  // Raw token — lets the client rebuild the link for its OWN origin via
+  // joinLinkFor() (so a PR-preview build + ?apiBase keeps working).
+  token: z.string().default(""),
   audience: z.string(),
   allowedDomains: z.array(z.string()).default([]),
   allowedEmails: z.array(z.string()).default([]),
@@ -107,6 +112,27 @@ export const CompanyInviteLinkSchema = z.object({
   active: z.boolean().default(true),
 })
 export type CompanyInviteLink = z.infer<typeof CompanyInviteLinkSchema>
+
+// joinLinkFor builds the shareable join URL against the CURRENT origin (so it
+// works on prod, a PR-preview, or localhost — not a hardcoded host) and carries
+// the active `apiBase` selector forward (the preview must keep talking to the
+// staging API end-to-end). Prefer this over the server-returned `url` for
+// display/copy.
+//
+// The token is taken from `link.token` when present, else parsed out of the
+// server `url` (.../companies/join/<token>) — so it still produces a complete
+// link even against an older backend that doesn't return the `token` field.
+// Falls back to the relative path if origin is unavailable (SSR).
+export function joinLinkFor(link: { token?: string; url?: string }): string {
+  const token =
+    link.token?.trim() ||
+    link.url?.match(/\/companies\/join\/([^/?#]+)/)?.[1] ||
+    ""
+  if (typeof window === "undefined") return `/companies/join/${token}`
+  const apiBase = new URLSearchParams(window.location.search).get("apiBase")
+  const base = `${window.location.origin}/companies/join/${encodeURIComponent(token)}`
+  return apiBase ? `${base}?apiBase=${encodeURIComponent(apiBase)}` : base
+}
 export const CompanyInviteLinksListSchema = z.object({
   links: z.array(CompanyInviteLinkSchema).default([]),
 })
@@ -308,7 +334,16 @@ export function createCompanyInviteLink(
   return fetchDittoAPI(
     `/api/v5/companies/${enc(companyId)}/invite-links`,
     CompanyInviteLinkSchema,
-    { method: "POST", body: input }
+    {
+      method: "POST",
+      // Build the returned link against the current origin (preview/prod/local)
+      // rather than the server's default host.
+      body: {
+        ...input,
+        baseURL:
+          typeof window !== "undefined" ? window.location.origin : undefined,
+      },
+    }
   )
 }
 

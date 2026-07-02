@@ -12,12 +12,13 @@ import {
 import { useSearchParams } from "@solidjs/router"
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
-import type {
-  Company,
-  CompanyDomain,
-  CompanyInvite,
-  CompanyInviteLink,
-  CompanyMember,
+import {
+  type Company,
+  type CompanyDomain,
+  type CompanyInvite,
+  type CompanyInviteLink,
+  type CompanyMember,
+  joinLinkFor,
 } from "@/api/companies"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -44,6 +45,12 @@ import {
   useUpdateCompany,
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
+import {
+  useCompanyGraphs,
+  useCreateDedicatedGraph,
+  useProvisionCompanyGraph,
+} from "@/hooks/useAppStore"
+import GraphManagementCard from "./GraphManagementCard"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -66,6 +73,36 @@ function CompanyPanel(props: { company: Company }) {
   const updateSlug = useUpdateCompanySlug(companyId)
   const updateCompany = useUpdateCompany(companyId)
   const metrics = useCompanyMetrics(companyId)
+  // Company-owned graphs.
+  const companyGraphs = useCompanyGraphs(companyId)
+  const createGraph = useCreateDedicatedGraph()
+  const provisionGraph = useProvisionCompanyGraph()
+  const isManager = () =>
+    props.company.role === "owner" || props.company.role === "admin"
+  const [newGraphName, setNewGraphName] = createSignal("")
+  const graphList = () =>
+    companyGraphs.isLoading || companyGraphs.isPending
+      ? []
+      : (companyGraphs.data?.graphs ?? [])
+  const createCompanyGraph = async () => {
+    const n = newGraphName().trim()
+    if (!n) return
+    try {
+      await createGraph.mutateAsync({ name: n, companyId: companyId() })
+      setNewGraphName("")
+      toast.success(`Created ${n}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  const provisionCompanyMainGraph = async () => {
+    try {
+      await provisionGraph.mutateAsync(companyId())
+      toast.success("Company graph created")
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
 
   const subscriberCount = () =>
     metrics.isLoading ? 0 : (metrics.data?.currentSubscribers ?? 0)
@@ -220,10 +257,10 @@ function CompanyPanel(props: { company: Company }) {
     if (days > 0) body.expiresInDays = days
     try {
       const link = await createLink.mutateAsync(body)
-      if (link?.url) {
-        // One toast that tells the truth: copy() fires its own success/error
-        // toast, so don't stack a premature "and copied" on top of it.
-        const copied = await copyTextToClipboard(link.url)
+      if (link) {
+        // One toast that tells the truth: don't claim "copied" before the
+        // clipboard write actually succeeded.
+        const copied = await copyTextToClipboard(joinLinkFor(link))
         toast.success(
           copied
             ? "Invite link created and copied"
@@ -275,15 +312,17 @@ function CompanyPanel(props: { company: Company }) {
           fallback={
             <div class="flex items-center gap-2">
               <span class="text-sm">{props.company.name}</span>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2"
-                onClick={beginEditName}
-                aria-label="Edit company name"
-              >
-                <Pencil size={14} />
-              </Button>
+              <Show when={isManager()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2"
+                  onClick={beginEditName}
+                  aria-label="Edit company name"
+                >
+                  <Pencil size={14} />
+                </Button>
+              </Show>
             </div>
           }
         >
@@ -333,15 +372,17 @@ function CompanyPanel(props: { company: Company }) {
               <span class="text-sm text-muted-foreground">
                 @{props.company.slug}
               </span>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2"
-                onClick={beginEditHandle}
-                aria-label="Edit company handle"
-              >
-                <Pencil size={14} />
-              </Button>
+              <Show when={isManager()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2"
+                  onClick={beginEditHandle}
+                  aria-label="Edit company handle"
+                >
+                  <Pencil size={14} />
+                </Button>
+              </Show>
             </div>
           }
         >
@@ -454,7 +495,7 @@ function CompanyPanel(props: { company: Company }) {
                     </span>
                   </Show>
                 </span>
-                <Show when={m.role !== "owner"}>
+                <Show when={isManager() && m.role !== "owner"}>
                   <button
                     type="button"
                     class="text-muted-foreground hover:text-destructive"
@@ -474,51 +515,55 @@ function CompanyPanel(props: { company: Company }) {
             )}
           </For>
         </Show>
-        <div class="flex flex-wrap items-end gap-2">
-          <div class="flex-1 space-y-1">
-            <Label for={`email-${companyId()}`}>Invite by email</Label>
-            <Input
-              id={`email-${companyId()}`}
-              type="email"
-              value={email()}
-              placeholder="person@company.com"
-              onInput={(e) => setEmail(e.currentTarget.value)}
-            />
-          </div>
-          <select
-            class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-            value={role()}
-            onChange={(e) => setRole(e.currentTarget.value)}
-            aria-label="Role"
-          >
-            <option value="member">Member</option>
-            <option value="admin">Admin</option>
-            <option value="viewer">Viewer</option>
-          </select>
-          <Button size="sm" disabled={addMember.isPending} onClick={invite}>
-            Add
-          </Button>
-        </div>
-        {/* The accept link for the most-recent invite (copy + send manually). */}
-        <Show when={lastInviteURL()}>
-          <div class="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 p-2">
-            <code class="min-w-0 flex-1 truncate text-xs">
-              {lastInviteURL()}
-            </code>
-            <button
-              type="button"
-              class="shrink-0 text-muted-foreground hover:text-foreground"
-              aria-label="Copy invite link"
-              onClick={() => copy(lastInviteURL())}
+        {/* Inviting members is a manager-only action (the backend also enforces
+            requireCompanyManager). */}
+        <Show when={isManager()}>
+          <div class="flex flex-wrap items-end gap-2">
+            <div class="flex-1 space-y-1">
+              <Label for={`email-${companyId()}`}>Invite by email</Label>
+              <Input
+                id={`email-${companyId()}`}
+                type="email"
+                value={email()}
+                placeholder="person@company.com"
+                onInput={(e) => setEmail(e.currentTarget.value)}
+              />
+            </div>
+            <select
+              class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              value={role()}
+              onChange={(e) => setRole(e.currentTarget.value)}
+              aria-label="Role"
             >
-              <Copy size={14} />
-            </button>
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+              <option value="viewer">Viewer</option>
+            </select>
+            <Button size="sm" disabled={addMember.isPending} onClick={invite}>
+              Add
+            </Button>
           </div>
+          {/* The accept link for the most-recent invite (copy + send manually). */}
+          <Show when={lastInviteURL()}>
+            <div class="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 p-2">
+              <code class="min-w-0 flex-1 truncate text-xs">
+                {lastInviteURL()}
+              </code>
+              <button
+                type="button"
+                class="shrink-0 text-muted-foreground hover:text-foreground"
+                aria-label="Copy invite link"
+                onClick={() => copy(lastInviteURL())}
+              >
+                <Copy size={14} />
+              </button>
+            </div>
+          </Show>
         </Show>
       </div>
 
-      {/* Pending invites */}
-      <Show when={inviteList().length > 0}>
+      {/* Pending invites — manager-only (the revoke control mutates membership). */}
+      <Show when={isManager() && inviteList().length > 0}>
         <div class="space-y-2">
           <h4 class="text-sm font-medium">Pending invites</h4>
           <For each={inviteList()}>
@@ -550,213 +595,305 @@ function CompanyPanel(props: { company: Company }) {
         </div>
       </Show>
 
-      {/* Shareable invite links */}
+      {/* Company graphs */}
       <div class="space-y-2">
-        <h4 class="text-sm font-medium">Invite links</h4>
+        <h4 class="text-sm font-medium">Graphs</h4>
         <p class="text-xs text-muted-foreground">
-          Create a shareable link your team can use to join. Scope it to your
-          allowed domains, a list of emails, or anyone with the link. Revoke any
-          link at any time.
+          Knowledge graphs owned by this company. Share each graph with members
+          (per-graph access) from its sharing settings; members with access can
+          mint MCP/agent keys for it.
         </p>
-
-        {/* Active + past links */}
-        <For each={linkList()}>
-          {(l) => (
-            <div class="space-y-1.5 rounded-md border border-border/60 p-2">
-              <div class="flex items-center justify-between gap-2 text-sm">
-                <span class="min-w-0 truncate">
-                  {audienceSummary(l)}
-                  <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                    {l.role}
-                  </span>
-                  <span class="ml-1.5 text-xs text-muted-foreground">
-                    · {l.useCount} joined
-                  </span>
-                  <Show when={!l.active}>
-                    <span class="ml-1.5 text-xs text-destructive">
-                      {l.revokedAt ? "(revoked)" : "(expired)"}
-                    </span>
-                  </Show>
-                </span>
-                <div class="flex shrink-0 items-center gap-1.5">
-                  <Show when={l.active}>
-                    <button
-                      type="button"
-                      class="text-muted-foreground hover:text-foreground"
-                      aria-label="Copy invite link"
-                      onClick={() => copy(l.url)}
-                    >
-                      <Copy size={14} />
-                    </button>
-                    <button
-                      type="button"
-                      class="text-muted-foreground hover:text-destructive"
-                      aria-label="Revoke invite link"
-                      onClick={async () => {
-                        try {
-                          await revokeLink.mutateAsync(l.id)
-                          toast.success("Invite link revoked")
-                        } catch (err) {
-                          toast.error(getErrorMessage(err))
-                        }
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </Show>
-                </div>
-              </div>
-              <Show when={l.active}>
-                <code class="block truncate rounded bg-muted/50 px-1.5 py-1 text-xs">
-                  {l.url}
-                </code>
-              </Show>
-            </div>
-          )}
-        </For>
-
-        {/* Generator */}
-        <div class="space-y-2 rounded-md border border-border/60 p-2">
-          <div class="flex flex-wrap items-end gap-2">
-            <div class="space-y-1">
-              <Label for={`link-audience-${companyId()}`}>Who can join</Label>
-              <select
-                id={`link-audience-${companyId()}`}
-                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                value={linkAudience()}
-                onChange={(e) =>
-                  onAudienceChange(
-                    e.currentTarget.value as "domains" | "emails" | "anyone"
-                  )
-                }
-              >
-                <option value="anyone">Anyone with the link</option>
-                <option value="domains">Allowed email domains</option>
-                <option value="emails">Specific emails</option>
-              </select>
-            </div>
-            <div class="space-y-1">
-              <Label for={`link-role-${companyId()}`}>Role</Label>
-              <select
-                id={`link-role-${companyId()}`}
-                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                value={linkRole()}
-                onChange={(e) => setLinkRole(e.currentTarget.value)}
-              >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                <option value="viewer">Viewer</option>
-              </select>
-            </div>
-            <div class="space-y-1">
-              <Label for={`link-expiry-${companyId()}`}>Expires</Label>
-              <select
-                id={`link-expiry-${companyId()}`}
-                class="h-9 rounded-md border border-input bg-background px-2 text-sm"
-                value={linkExpiry()}
-                onChange={(e) => setLinkExpiry(e.currentTarget.value)}
-              >
-                <option value="0">Never</option>
-                <option value="7">7 days</option>
-                <option value="30">30 days</option>
-                <option value="90">90 days</option>
-              </select>
-            </div>
-          </div>
-
-          <Show when={linkAudience() === "domains"}>
-            <div class="space-y-1">
-              <Label for={`link-domains-${companyId()}`}>Allowed domains</Label>
-              <Input
-                id={`link-domains-${companyId()}`}
-                value={linkDomains()}
-                placeholder="omniaura.ai, example.com"
-                onInput={(e) => setLinkDomains(e.currentTarget.value)}
-              />
-              <p class="text-xs text-muted-foreground">
-                Only people with a verified email at these domains can join.
-              </p>
-            </div>
-          </Show>
-          <Show when={linkAudience() === "emails"}>
-            <div class="space-y-1">
-              <Label for={`link-emails-${companyId()}`}>Allowed emails</Label>
-              <textarea
-                id={`link-emails-${companyId()}`}
-                class="min-h-[60px] w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
-                value={linkEmails()}
-                placeholder="alice@company.com, bob@company.com"
-                onInput={(e) => setLinkEmails(e.currentTarget.value)}
-              />
-              <p class="text-xs text-muted-foreground">
-                Only these verified addresses can join with the link.
-              </p>
-            </div>
-          </Show>
-
-          <Button
-            size="sm"
-            disabled={createLink.isPending}
-            onClick={generateLink}
-          >
-            <Link2 size={14} class="mr-1" />
-            Generate link
-          </Button>
-        </div>
-      </div>
-
-      {/* Domain join */}
-      <div class="space-y-2">
-        <h4 class="text-sm font-medium">Allowed email domains</h4>
-        <p class="text-xs text-muted-foreground">
-          Anyone with a verified email at these domains can join this company.
-        </p>
-        <For each={domainList()}>
-          {(d) => (
-            <div class="flex items-center justify-between text-sm">
-              <span>
-                @{d.domain}{" "}
-                <span class="text-xs text-muted-foreground">
-                  (joins as {d.autoJoinRole})
-                </span>
-              </span>
-              <button
-                type="button"
-                class="text-muted-foreground hover:text-destructive"
-                aria-label={`Remove ${d.domain}`}
-                onClick={async () => {
-                  try {
-                    await deleteDomain.mutateAsync(d.id)
-                  } catch (err) {
-                    toast.error(getErrorMessage(err))
-                  }
-                }}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          )}
-        </For>
-        <div class="flex items-end gap-2">
-          <div class="flex-1 space-y-1">
-            <Label for={`domain-${companyId()}`}>Add domain</Label>
-            <Input
-              id={`domain-${companyId()}`}
-              value={domain()}
-              placeholder="omniaura.ai"
-              onInput={(e) => setDomain(e.currentTarget.value)}
-            />
-          </div>
+        {/* Provision the company's default graph if it has none yet. */}
+        <Show when={isManager() && !props.company.mainKgID}>
           <Button
             size="sm"
             variant="outline"
-            disabled={addDomain.isPending}
-            onClick={allowDomain}
+            disabled={provisionGraph.isPending}
+            onClick={provisionCompanyMainGraph}
           >
-            Allow
+            <Plus size={14} class="mr-1" />
+            Create company graph (@{props.company.slug})
           </Button>
-        </div>
+        </Show>
+        {/* Company owners/admins manage each graph (the backend authorizes
+            managers on the same management endpoints); other members see the
+            read-only list. The MAIN graph is the company's primary KG — keys/
+            tools/threads apply, but never Transfer/Archive/Delete/Promote. */}
+        <Show
+          when={isManager()}
+          fallback={
+            <For each={graphList()}>
+              {(g) => (
+                <div class="flex items-center justify-between gap-2 text-sm">
+                  <span class="min-w-0 truncate">
+                    {g.name || g.appID}
+                    <Show when={g.isMain}>
+                      <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                        main
+                      </span>
+                    </Show>
+                  </span>
+                  <span class="shrink-0 text-xs text-muted-foreground">
+                    {g.role}
+                  </span>
+                </div>
+              )}
+            </For>
+          }
+        >
+          <ul class="space-y-2">
+            <For each={graphList()}>
+              {(g) => (
+                <GraphManagementCard
+                  appID={g.appID}
+                  name={g.name}
+                  kind={g.kind}
+                  isMain={g.isMain}
+                  canTransfer={!g.isMain}
+                  canArchive={!g.isMain}
+                  canDelete={!g.isMain}
+                  canPromote={!g.isMain && g.kind !== "app"}
+                />
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Show when={isManager()}>
+          <div class="flex items-end gap-2">
+            <div class="flex-1 space-y-1">
+              <Label for={`new-graph-${companyId()}`}>New graph</Label>
+              <Input
+                id={`new-graph-${companyId()}`}
+                value={newGraphName()}
+                placeholder="Feedback triage"
+                onInput={(e) => setNewGraphName(e.currentTarget.value)}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={createGraph.isPending || !newGraphName().trim()}
+              onClick={createCompanyGraph}
+            >
+              Create
+            </Button>
+          </div>
+        </Show>
       </div>
+
+      {/* Shareable invite links — manager-only (backend also enforces it). */}
+      <Show when={isManager()}>
+        <div class="space-y-2">
+          <h4 class="text-sm font-medium">Invite links</h4>
+          <p class="text-xs text-muted-foreground">
+            Create a shareable link your team can use to join. Scope it to your
+            allowed domains, a list of emails, or anyone with the link. Revoke
+            any link at any time.
+          </p>
+
+          {/* Active + past links */}
+          <For each={linkList()}>
+            {(l) => (
+              <div class="space-y-1.5 rounded-md border border-border/60 p-2">
+                <div class="flex items-center justify-between gap-2 text-sm">
+                  <span class="min-w-0 truncate">
+                    {audienceSummary(l)}
+                    <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                      {l.role}
+                    </span>
+                    <span class="ml-1.5 text-xs text-muted-foreground">
+                      · {l.useCount} joined
+                    </span>
+                    <Show when={!l.active}>
+                      <span class="ml-1.5 text-xs text-destructive">
+                        {l.revokedAt ? "(revoked)" : "(expired)"}
+                      </span>
+                    </Show>
+                  </span>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <Show when={l.active}>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground"
+                        aria-label="Copy invite link"
+                        onClick={() => copy(joinLinkFor(l))}
+                      >
+                        <Copy size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-destructive"
+                        aria-label="Revoke invite link"
+                        onClick={async () => {
+                          try {
+                            await revokeLink.mutateAsync(l.id)
+                            toast.success("Invite link revoked")
+                          } catch (err) {
+                            toast.error(getErrorMessage(err))
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+                <Show when={l.active}>
+                  <code class="block truncate rounded bg-muted/50 px-1.5 py-1 text-xs">
+                    {joinLinkFor(l)}
+                  </code>
+                </Show>
+              </div>
+            )}
+          </For>
+
+          {/* Generator */}
+          <div class="space-y-2 rounded-md border border-border/60 p-2">
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="space-y-1">
+                <Label for={`link-audience-${companyId()}`}>Who can join</Label>
+                <select
+                  id={`link-audience-${companyId()}`}
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={linkAudience()}
+                  onChange={(e) =>
+                    onAudienceChange(
+                      e.currentTarget.value as "domains" | "emails" | "anyone"
+                    )
+                  }
+                >
+                  <option value="anyone">Anyone with the link</option>
+                  <option value="domains">Allowed email domains</option>
+                  <option value="emails">Specific emails</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <Label for={`link-role-${companyId()}`}>Role</Label>
+                <select
+                  id={`link-role-${companyId()}`}
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={linkRole()}
+                  onChange={(e) => setLinkRole(e.currentTarget.value)}
+                >
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <Label for={`link-expiry-${companyId()}`}>Expires</Label>
+                <select
+                  id={`link-expiry-${companyId()}`}
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={linkExpiry()}
+                  onChange={(e) => setLinkExpiry(e.currentTarget.value)}
+                >
+                  <option value="0">Never</option>
+                  <option value="7">7 days</option>
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
+                </select>
+              </div>
+            </div>
+
+            <Show when={linkAudience() === "domains"}>
+              <div class="space-y-1">
+                <Label for={`link-domains-${companyId()}`}>
+                  Allowed domains
+                </Label>
+                <Input
+                  id={`link-domains-${companyId()}`}
+                  value={linkDomains()}
+                  placeholder="omniaura.ai, example.com"
+                  onInput={(e) => setLinkDomains(e.currentTarget.value)}
+                />
+                <p class="text-xs text-muted-foreground">
+                  Only people with a verified email at these domains can join.
+                </p>
+              </div>
+            </Show>
+            <Show when={linkAudience() === "emails"}>
+              <div class="space-y-1">
+                <Label for={`link-emails-${companyId()}`}>Allowed emails</Label>
+                <textarea
+                  id={`link-emails-${companyId()}`}
+                  class="min-h-[60px] w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                  value={linkEmails()}
+                  placeholder="alice@company.com, bob@company.com"
+                  onInput={(e) => setLinkEmails(e.currentTarget.value)}
+                />
+                <p class="text-xs text-muted-foreground">
+                  Only these verified addresses can join with the link.
+                </p>
+              </div>
+            </Show>
+
+            <Button
+              size="sm"
+              disabled={createLink.isPending}
+              onClick={generateLink}
+            >
+              <Link2 size={14} class="mr-1" />
+              Generate link
+            </Button>
+          </div>
+        </div>
+      </Show>
+
+      {/* Domain join — manager-only. */}
+      <Show when={isManager()}>
+        <div class="space-y-2">
+          <h4 class="text-sm font-medium">Allowed email domains</h4>
+          <p class="text-xs text-muted-foreground">
+            Anyone with a verified email at these domains can join this company.
+          </p>
+          <For each={domainList()}>
+            {(d) => (
+              <div class="flex items-center justify-between text-sm">
+                <span>
+                  @{d.domain}{" "}
+                  <span class="text-xs text-muted-foreground">
+                    (joins as {d.autoJoinRole})
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  class="text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${d.domain}`}
+                  onClick={async () => {
+                    try {
+                      await deleteDomain.mutateAsync(d.id)
+                    } catch (err) {
+                      toast.error(getErrorMessage(err))
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            )}
+          </For>
+          <div class="flex items-end gap-2">
+            <div class="flex-1 space-y-1">
+              <Label for={`domain-${companyId()}`}>Add domain</Label>
+              <Input
+                id={`domain-${companyId()}`}
+                value={domain()}
+                placeholder="omniaura.ai"
+                onInput={(e) => setDomain(e.currentTarget.value)}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={addDomain.isPending}
+              onClick={allowDomain}
+            >
+              Allow
+            </Button>
+          </div>
+        </div>
+      </Show>
     </div>
   )
 }
@@ -856,6 +993,11 @@ export default function CompaniesTabContent() {
 
   const companyList = (): Company[] =>
     companies.isLoading ? [] : (companies.data?.companies ?? [])
+  // Split into companies you manage (owner/admin) vs ones you're just a member of.
+  const managedCompanies = (): Company[] =>
+    companyList().filter((c) => c.role === "owner" || c.role === "admin")
+  const memberCompanies = (): Company[] =>
+    companyList().filter((c) => c.role !== "owner" && c.role !== "admin")
 
   // Create is Hero-gated and limited to one real company for now (the auto
   // personal dev-org, kind='personal', doesn't count). Backend enforces; the FE
@@ -877,6 +1019,38 @@ export default function CompaniesTabContent() {
       toast.error(getErrorMessage(err))
     }
   }
+
+  // One collapsible company card (shared by the "manage" + "member of" groups).
+  const companyCard = (c: Company) => (
+    <div
+      ref={(el) => cardRefs.set(c.id, el)}
+      class="rounded-lg border border-border/60 p-3"
+    >
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 text-left"
+        onClick={() => setExpandedId(expandedId() === c.id ? "" : c.id)}
+        aria-expanded={expandedId() === c.id}
+      >
+        <Show
+          when={expandedId() === c.id}
+          fallback={<ChevronRight class="h-4 w-4 shrink-0" />}
+        >
+          <ChevronDown class="h-4 w-4 shrink-0" />
+        </Show>
+        <span class="font-medium">{c.name}</span>
+        <span class="text-xs text-muted-foreground">@{c.slug}</span>
+        <Show when={c.role}>
+          <span class="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+            {c.role}
+          </span>
+        </Show>
+      </button>
+      <Show when={expandedId() === c.id}>
+        <CompanyPanel company={c} />
+      </Show>
+    </div>
+  )
 
   return (
     <div class="space-y-4 p-4">
@@ -1011,40 +1185,23 @@ export default function CompaniesTabContent() {
         when={!companies.isLoading}
         fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
       >
-        <For
-          each={companyList()}
+        <Show
+          when={companyList().length > 0}
           fallback={
             <p class="text-sm text-muted-foreground">
               You're not in any companies yet.
             </p>
           }
         >
-          {(c) => (
-            <div
-              ref={(el) => cardRefs.set(c.id, el)}
-              class="rounded-lg border border-border/60 p-3"
-            >
-              <button
-                type="button"
-                class="flex w-full items-center gap-2 text-left"
-                onClick={() => setExpandedId(expandedId() === c.id ? "" : c.id)}
-                aria-expanded={expandedId() === c.id}
-              >
-                <Show
-                  when={expandedId() === c.id}
-                  fallback={<ChevronRight class="h-4 w-4 shrink-0" />}
-                >
-                  <ChevronDown class="h-4 w-4 shrink-0" />
-                </Show>
-                <span class="font-medium">{c.name}</span>
-                <span class="text-xs text-muted-foreground">@{c.slug}</span>
-              </button>
-              <Show when={expandedId() === c.id}>
-                <CompanyPanel company={c} />
-              </Show>
-            </div>
-          )}
-        </For>
+          <Show when={managedCompanies().length > 0}>
+            <Label>Companies you manage</Label>
+            <For each={managedCompanies()}>{(c) => companyCard(c)}</For>
+          </Show>
+          <Show when={memberCompanies().length > 0}>
+            <Label>Companies you're a member of</Label>
+            <For each={memberCompanies()}>{(c) => companyCard(c)}</For>
+          </Show>
+        </Show>
       </Show>
     </div>
   )

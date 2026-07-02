@@ -1,4 +1,4 @@
-import { createMemo } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
 
@@ -6,23 +6,59 @@ import { activeGraphAlias } from "@/hooks/activeGraphParam"
 // like "feedback-triager"). It lives in the URL as ?graph= (absent or "main" =
 // main KG, for backward compat) — the URL is the single source of truth (see
 // activeGraphParam.ts). The sidebar switcher writes ?graph=; every surface reads it.
-//
-// useActiveGraphKgID maps that alias to the concrete kg_id the chat/thread/save
-// APIs use — "" for the main KG (the historical default).
-export function useActiveGraphKgID() {
+
+// Resolution status of the active graph alias → kg_id mapping. The key reason
+// this is TRI-STATE (not just a string) is that "" is overloaded: it is BOTH the
+// main KG AND the value we'd otherwise fall back to when a NON-main alias hasn't
+// resolved yet (the accessible-graphs query is still cold) or isn't found. For
+// READS that fallback is harmless (the query re-keys when it resolves). For
+// WRITES it is dangerous: a chat sent while a company/dedicated alias is still
+// "loading" would silently save into the user's MAIN graph. Callers that write
+// (SendMessage) MUST treat "loading"/"missing" as "not ready" and not send.
+//   - "main":     alias is main (or absent); kgID = "" (the historical default).
+//   - "resolved": a non-main alias mapped to a concrete kgID.
+//   - "loading":  a non-main alias, but the accessible-graphs query is still
+//                 pending — kgID not known yet.
+//   - "missing":  a non-main alias that is NOT in the resolved readable set
+//                 (invalid/stale alias, or no access). kgID unknown.
+export type ActiveGraphStatus = "main" | "resolved" | "loading" | "missing"
+
+export interface ActiveGraphState {
+  alias: string
+  kgID: string
+  status: ActiveGraphStatus
+  // Convenience: true only when the kgID is authoritative (main or resolved).
+  ready: boolean
+}
+
+export function useActiveGraphState(): Accessor<ActiveGraphState> {
   const accessible = useAccessibleKnowledgeGraphs()
-  return createMemo(() => {
+  return createMemo<ActiveGraphState>(() => {
     const alias = activeGraphAlias()
-    if (!alias || alias === "main") return ""
+    if (!alias || alias === "main") {
+      return { alias: "main", kgID: "", status: "main", ready: true }
+    }
     // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
     // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
-    // undefined), and reading .data there still suspends. activeKgID() is read
-    // app-wide (ChatFeed, resetKey, every kg-scoped query key), so an
-    // isLoading-only guard let it suspend the app-wide boundary. (#1845)
-    const list =
-      accessible.isLoading || accessible.isPending
-        ? []
-        : (accessible.data?.knowledgeGraphs ?? [])
-    return list.find((g) => g.alias === alias)?.kgID ?? ""
+    // undefined), and reading .data there still suspends. (#1845)
+    if (accessible.isLoading || accessible.isPending) {
+      return { alias, kgID: "", status: "loading", ready: false }
+    }
+    const list = accessible.data?.knowledgeGraphs ?? []
+    const match = list.find((g) => g.alias === alias)
+    if (!match) {
+      return { alias, kgID: "", status: "missing", ready: false }
+    }
+    return { alias, kgID: match.kgID, status: "resolved", ready: true }
   })
+}
+
+// useActiveGraphKgID maps the active alias to the concrete kg_id the chat/thread/
+// save APIs use — "" for the main KG (the historical default). It returns "" both
+// for the main graph AND while a non-main alias is unresolved; this is intentional
+// for READ query keys (they re-key on resolution). WRITERS must use
+// useActiveGraphState() and check `ready`/`status` instead — see the note above.
+export function useActiveGraphKgID(): Accessor<string> {
+  const state = useActiveGraphState()
+  return createMemo(() => state().kgID)
 }

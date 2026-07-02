@@ -9,7 +9,7 @@ import {
   useApproveAppPublish,
   useRejectAppPublish,
 } from "@/hooks/useAppReview"
-import { useUser } from "@/hooks/useUser"
+import { useAuth } from "@/hooks/useAuth"
 import { getErrorMessage } from "@/types/errors"
 
 const OMNIAURA_DOMAIN = "@omniaura.ai"
@@ -162,10 +162,13 @@ function ReviewCard(props: { app: AppReviewItem }) {
 // Gated to @omniaura.ai both in the nav (settingsNav omniauraOnly) and here, so
 // a deep link can't bypass it. The backend independently enforces the same gate.
 export default function AdminReviewTabContent() {
-  const user = useUser()
-  const allowed = createMemo(
-    () => !user.isLoading && isOmniauraEmail(user.data?.email)
-  )
+  // Gate on the VERIFIED Firebase identity (mirrors the backend + the nav gate),
+  // not the mutable Ditto profile email.
+  const { user: authUser } = useAuth()
+  const allowed = createMemo(() => {
+    const u = authUser()
+    return !!u?.emailVerified && isOmniauraEmail(u.email)
+  })
   const apps = useAppReview()
   const sorted = createMemo<AppReviewItem[]>(() => {
     if (apps.isLoading) return []

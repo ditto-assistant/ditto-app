@@ -185,7 +185,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "mcp",
-    label: "API Keys / Connections",
+    label: "MCP",
     pageTitle: "MCP",
     icon: <KeyRound size={16} />,
     section: "Integrations & Developer",

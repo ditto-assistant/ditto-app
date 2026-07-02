@@ -57,10 +57,14 @@ export function prefetchQueries(uid: string) {
       gcTime: TWENTY_FOUR_HOURS_MS, // match staleTime to prevent early GC
     })
 
-    // useConversationHistory - Main chat feed (most critical for page load)
-    // Query key matches conversationKeys.list(uid) in useConversationHistory.tsx
+    // useConversationHistory - Main chat feed (most critical for page load).
+    // The key MUST match the live 4-segment conversationKeys.list(uid, kgID,
+    // sessionId) in useConversationHistory.tsx — for first paint that's the main
+    // graph ("") + main thread ("main"). A 2-segment ["conversations", uid] key
+    // warmed a DEAD cache entry the live query never read, so first paint still
+    // cold-fetched. URL carries no session_id and no kg (both = main default).
     queryClient.prefetchInfiniteQuery({
-      queryKey: ["conversations", uid],
+      queryKey: ["conversations", uid, "", "main"],
       queryFn: async ({ pageParam }) => {
         const params = new URLSearchParams({ limit: "5" })
         if (pageParam) {

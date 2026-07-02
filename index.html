@@ -15,7 +15,31 @@
     />
     <meta name="apple-touch-fullscreen" content="yes" />
     <meta name="theme-color" content="#f7f2e6" />
-    <meta name="description" content="Hey Ditto!" />
+    <meta
+      name="description"
+      content="Ditto is your long-term memory across every agent and app you use."
+    />
+    <!-- OpenGraph / Twitter card defaults — STATIC fallback for every route.
+         Dynamic per-company OG for /companies/join/:token ("Join {Company} on
+         Ditto") is future work (needs a Firebase Hosting rewrite → function
+         before the SPA fallback); tracked in ditto-app#1868. -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Ditto" />
+    <meta property="og:title" content="Ditto" />
+    <meta
+      property="og:description"
+      content="Ditto is your long-term memory across every agent and app you use."
+    />
+    <meta
+      property="og:image"
+      content="https://assistant.heyditto.ai/icons/square/apple-touch-icon-180x180.png"
+    />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="Ditto" />
+    <meta
+      name="twitter:description"
+      content="Ditto is your long-term memory across every agent and app you use."
+    />
     <link
       rel="apple-touch-icon"
       href="/icons/square/apple-touch-icon-180x180.png"
