@@ -1,6 +1,7 @@
 import {
   Check,
   CircleAlert,
+  Info,
   KeyRound,
   Layers,
   Loader2,
@@ -30,6 +31,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -268,6 +274,18 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       .map((pick) => pick.modelId)
   })
 
+  // The single top-ranked pick we surface as "Recommended" so newcomers have a
+  // safe default to reach for. Resolves the first pick id that maps to a known
+  // model and exposes its canonical name for FamilyRow matching.
+  const recommendedModelName = createMemo(() => {
+    const byId = modelById()
+    for (const pickId of dittoPickModelIds()) {
+      const model = byId.get(pickId)
+      if (model) return model.name
+    }
+    return undefined
+  })
+
   const pickerSections = createMemo(() => {
     const models = filteredPickerModels()
     if (!models.length) return []
@@ -484,59 +502,76 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                 </span>
               </Show>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={fusion.enabled()}
-              aria-label="Toggle Fusion mode"
-              onClick={() => {
-                triggerHaptic(VibrationPatterns.Success)
-                fusion.setEnabled(!fusion.enabled())
-              }}
-              class={cn(
-                "mt-3 flex w-full items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                fusion.enabled()
-                  ? "border-primary/40 bg-linear-to-r from-primary/10 to-primary/5"
-                  : "border-border bg-muted/30 hover:bg-muted/50"
-              )}
-            >
-              <div class="flex min-w-0 items-center gap-2.5">
-                <div
-                  class={cn(
-                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
-                    fusion.enabled()
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground"
-                  )}
-                >
-                  <Layers class="h-4 w-4" />
-                </div>
-                <div class="min-w-0">
-                  <div class="text-sm font-medium">Fusion</div>
-                  <div class="truncate text-[11px] text-muted-foreground">
-                    Blend up to {MAX_FUSION_MODELS} models into one answer
-                  </div>
-                </div>
-              </div>
-              {/* Visual-only toggle — the whole rectangle is the hitbox. The
-                  off state uses muted-foreground (not bg-input) so it stays
-                  visible across all themes. */}
-              <span
-                aria-hidden="true"
+            <div class="mt-3 flex items-center gap-1.5">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={fusion.enabled()}
+                aria-label="Toggle Fusion mode"
+                onClick={() => {
+                  triggerHaptic(VibrationPatterns.Success)
+                  fusion.setEnabled(!fusion.enabled())
+                }}
                 class={cn(
-                  "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-                  fusion.enabled() ? "bg-primary" : "bg-muted-foreground/40"
+                  "flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
+                  "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  fusion.enabled()
+                    ? "border-primary/40 bg-linear-to-r from-primary/10 to-primary/5"
+                    : "border-border bg-muted/30 hover:bg-muted/50"
                 )}
               >
+                <div class="flex min-w-0 items-center gap-2.5">
+                  <div
+                    class={cn(
+                      "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
+                      fusion.enabled()
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground"
+                    )}
+                  >
+                    <Layers class="h-4 w-4" />
+                  </div>
+                  <div class="min-w-0">
+                    <div class="text-sm font-medium">Fusion</div>
+                    <div class="truncate text-[11px] text-muted-foreground">
+                      Blend up to {MAX_FUSION_MODELS} models into one answer
+                    </div>
+                  </div>
+                </div>
+                {/* Visual-only toggle — the whole rectangle is the hitbox. The
+                    off state uses muted-foreground (not bg-input) so it stays
+                    visible across all themes. */}
                 <span
+                  aria-hidden="true"
                   class={cn(
-                    "block h-4 w-4 rounded-full bg-background shadow-lg transition-transform",
-                    fusion.enabled() ? "translate-x-4" : "translate-x-0"
+                    "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+                    fusion.enabled() ? "bg-primary" : "bg-muted-foreground/40"
                   )}
-                />
-              </span>
-            </button>
+                >
+                  <span
+                    class={cn(
+                      "block h-4 w-4 rounded-full bg-background shadow-lg transition-transform",
+                      fusion.enabled() ? "translate-x-4" : "translate-x-0"
+                    )}
+                  />
+                </span>
+              </button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <button
+                    type="button"
+                    aria-label="What is Fusion?"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  >
+                    <Info class="h-4 w-4" />
+                  </button>
+                </TooltipTrigger>
+                <TooltipContent class="max-w-[220px]">
+                  Blend multiple models into one answer — slower, but combines
+                  their strengths for tougher questions.
+                </TooltipContent>
+              </Tooltip>
+            </div>
           </DialogHeader>
           <div class="border-b bg-background px-3 py-2.5">
             <div class="relative">
@@ -666,6 +701,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                               <FamilyRow
                                 family={family}
                                 currentModelName={currentModelName()}
+                                recommendedModelName={recommendedModelName()}
                                 userTier={accessTier()}
                                 isModelAccessible={isModelAccessible}
                                 isPending={modelPrefs.isPending}
@@ -930,6 +966,7 @@ function getBestAccessibleFlavor(
 interface FamilyRowProps {
   family: ModelFamily
   currentModelName: string | undefined
+  recommendedModelName: string | undefined
   userTier: number
   isModelAccessible: (model: LLMModel) => boolean
   isPending: boolean
@@ -952,6 +989,12 @@ function FamilyRow(props: FamilyRowProps) {
 
   const isActiveFamily = () =>
     props.family.flavors.some((f) => f.name === props.currentModelName)
+
+  // Only the section that actually holds the top pick's flavor shows the badge,
+  // since flavors are deduped across sections — so it appears exactly once.
+  const isRecommendedFamily = () =>
+    !!props.recommendedModelName &&
+    props.family.flavors.some((f) => f.name === props.recommendedModelName)
 
   // In fusion mode the row "header" represents the best/displayed flavor, so it
   // reads as selected when that flavor is part of the fusion set.
@@ -1062,6 +1105,11 @@ function FamilyRow(props: FamilyRowProps) {
           <div class="flex-1 min-w-0">
             <div class="flex items-center gap-2 pr-1">
               <span class="font-medium truncate">{props.family.name}</span>
+              <Show when={isRecommendedFamily()}>
+                <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
+                  Recommended
+                </span>
+              </Show>
               <Show when={isExpensiveModel(displayModel())}>
                 <span class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
                   High cost
@@ -1225,8 +1273,24 @@ function FamilyRow(props: FamilyRowProps) {
         }
       >
         <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
-          <span class="text-[11px] text-muted-foreground shrink-0">
+          <span class="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
             Reasoning
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <button
+                  type="button"
+                  aria-label="What is reasoning effort?"
+                  class="flex items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Info class="h-3 w-3" />
+                </button>
+              </TooltipTrigger>
+              <TooltipContent class="max-w-[220px]">
+                More effort = slower but more thorough answers. Higher levels
+                cost more.
+              </TooltipContent>
+            </Tooltip>
           </span>
           <div class="flex gap-1.5 sm:gap-0.5">
             <For
