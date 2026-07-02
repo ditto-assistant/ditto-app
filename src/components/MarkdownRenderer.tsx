@@ -419,10 +419,11 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
   // Use createMemo for reactive markdown parsing
   const htmlContent = createMemo(() => {
     if (!props.children || typeof props.children !== "string") return ""
+    // Collapse 3+ consecutive blank lines → 2 to keep section spacing tight
+    // (agents often emit double-spaced markdown between sections)
+    const normalized = props.children.replace(/\n{3,}/g, "\n\n")
     const preprocessed = decorateRepoMentions(
-      sanitizeStyledHtmlInMarkdown(
-        decodeEscapedSafeMarkdownHtml(props.children)
-      )
+      sanitizeStyledHtmlInMarkdown(decodeEscapedSafeMarkdownHtml(normalized))
     )
     const parsed = marked.parse(preprocessed) as string
     return repairStyledInlineSpansInParsedMarkdown(parsed)

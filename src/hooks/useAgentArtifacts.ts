@@ -1,6 +1,7 @@
 import {
   createMutation,
   type InfiniteData,
+  keepPreviousData,
   type QueryClient,
   useInfiniteQuery,
   useQuery,
@@ -171,7 +172,11 @@ const agentArtifactDetailQueryKey = (
   agentId: string,
   artifactId: string,
   userId: string | undefined
-) => [...agentArtifactKeys.detail(agentId, artifactId), userId] as const
+) =>
+  [
+    ...agentArtifactKeys.detail(normalizedAgentId(agentId), artifactId),
+    userId,
+  ] as const
 
 const countMarkdownLines = (content: string) => {
   if (content.trim() === "") return 0
@@ -540,6 +545,9 @@ export function useAgentArtifactRead(
         (!isAllAgents || candidateAgentIds.length > 0),
       staleTime: 0,
       refetchOnMount: "always" as const,
+      // Retain the last successful artifact while switching files/workspaces so
+      // the viewer doesn't suspend (and stutter) between cached/uncached reads.
+      placeholderData: keepPreviousData,
     }
   })
 }

@@ -176,11 +176,18 @@ export function useDittoQuery<
       enabled = enabled && !!userId
     }
 
+    // Snapshot the URL inside the reactive factory so that queryFn uses the
+    // URL that was current when this query was created. Without this, a
+    // reactive getter URL (e.g. `get url() { return signalValue() }`) would
+    // be re-read at async queryFn execution time, potentially fetching the
+    // wrong resource if the selection changed before the fetch ran.
+    const capturedUrl = options.url
+
     return {
       queryKey,
       queryFn: async (): Promise<TData> => {
         try {
-          const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
+          const data = await fetchDittoAPIOrThrow(capturedUrl, options.schema, {
             method: options.method,
             cache: options.cache,
             body:
