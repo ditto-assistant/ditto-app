@@ -28,6 +28,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
 
@@ -48,6 +49,11 @@ interface MessageActionsProps {
 }
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
+  // On a read-only graph (a subscribed/viewer graph you don't own) the memories
+  // belong to someone else — hide write actions (delete, feedback) so you can't
+  // mutate another user's graph. The backend is the real enforcement; this hides
+  // the affordance + the misleading optimistic "deleted" on a no-op cross-user call.
+  const isWritable = useSelectedKgWritable()
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
@@ -163,7 +169,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
         </Button>
 
         {/* Feedback buttons - only for assistant messages, inline for quick access */}
-        <Show when={!props.isUser && !props.hideActions.feedback}>
+        <Show
+          when={!props.isUser && !props.hideActions.feedback && isWritable()}
+        >
           <Button
             variant="ghost"
             size="icon"
@@ -289,7 +297,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
             </DropdownMenuItem>
 
-            <Show when={!props.hideActions.delete}>
+            <Show when={!props.hideActions.delete && isWritable()}>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"
