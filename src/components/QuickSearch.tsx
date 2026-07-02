@@ -206,7 +206,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     () => hasSection("subjects") || hasSection("memories")
   )
   const isStaff = createMemo(
-    () => !user.isLoading && isOmniauraEmail(user.data?.email)
+    () =>
+      !user.isLoading && !user.isPending && isOmniauraEmail(user.data?.email)
   )
 
   const threadResults = createMemo(() => {

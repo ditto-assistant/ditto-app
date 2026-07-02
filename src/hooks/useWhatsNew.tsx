@@ -27,8 +27,13 @@ export default function useWhatsNew(): UseWhatsNewReturn {
   const openWhatsNewModal = createOpenHandler(ModalId.whatsNew)
   const [currentVersion, setCurrentVersion] = createSignal<string | null>(null)
   const dismissedVersionsQuery = useWhatsNewDismissedVersions()
-  // Access data reactively - don't destructure query result in SolidJS
-  const dismissedVersions = () => dismissedVersionsQuery.data ?? []
+  // Access data reactively - don't destructure query result in SolidJS.
+  // Guard with isPending so a consumer reading this during render doesn't suspend
+  // the app-wide boundary while the (persist-rehydrated) query is idle-pending.
+  const dismissedVersions = () =>
+    dismissedVersionsQuery.isLoading || dismissedVersionsQuery.isPending
+      ? []
+      : (dismissedVersionsQuery.data ?? [])
   const saveDismissedVersions = useSaveWhatsNewDismissedVersions()
 
   // Get dismissed versions from API or localStorage fallback

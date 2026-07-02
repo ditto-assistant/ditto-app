@@ -36,13 +36,20 @@ const NewChat: Component = () => {
   const [pickerOpen, setPickerOpen] = createSignal(false)
 
   const firstName = createMemo(() => {
-    const profile = userQuery.isLoading ? undefined : userQuery.data
+    const profile =
+      userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
     return profile?.firstName || user()?.displayName?.split(" ")[0] || ""
   })
 
   const greeting = createMemo(() => {
     const name = firstName()
-    const timezone = userQuery.data?.preferences?.timezone
+    // Guard the .data read so a pending user query doesn't suspend the app-wide
+    // boundary while NewChat is mounted on the home surface (optional chaining
+    // does not prevent suspense — it fires on the .data getter).
+    const timezone =
+      userQuery.isLoading || userQuery.isPending
+        ? undefined
+        : userQuery.data?.preferences?.timezone
     const greetingText = getGreeting(timezone)
     return name ? `${greetingText}, ${name}` : greetingText
   })
