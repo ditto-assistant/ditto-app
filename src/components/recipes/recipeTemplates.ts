@@ -44,12 +44,17 @@ const saveArtifact = (
   path: string,
   title: string,
   fromKey: string
-) => ({
-  name,
-  kind: "script" as const,
-  script: `tools.save_artifact({ path: "${path}", title: "${title}", content: context.${fromKey} })\nreturn "saved " + "${path}"`,
-  inputMapping: { [fromKey]: fromKey },
-})
+) => {
+  const base = path.replace(/\.md$/i, "")
+  return {
+    name,
+    kind: "script" as const,
+    // Timestamp the filename so re-running the recipe never collides with an
+    // already-saved artifact (save_artifact rejects a duplicate path).
+    script: `const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst p = "${base}-" + stamp + ".md"\ntools.save_artifact({ path: p, title: "${title} (" + stamp.slice(0, 10) + ")", content: context.${fromKey} })\nreturn "saved " + p`,
+    inputMapping: { [fromKey]: fromKey },
+  }
+}
 // dittoCodeJob builds a script step that dispatches a Ditto Code agent job — the
 // sandboxed coding harness that runs commands, edits files, and opens PRs.
 // promptExpr is a raw JS expression (it may concatenate context.<key> from an
@@ -134,8 +139,12 @@ const saveAndRemember = (opts: {
   name?: string
   remember?: string
 }) => {
+  const base = opts.path.replace(/\.md$/i, "")
+  // Timestamp the artifact filename so recurring runs each save their own file
+  // instead of colliding on a fixed path (save_artifact rejects duplicates).
   const lines = [
-    `tools.save_artifact({ path: "${opts.path}", title: "${opts.title}", content: context.${opts.fromKey} })`,
+    'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")',
+    `tools.save_artifact({ path: "${base}-" + stamp + ".md", title: "${opts.title} (" + stamp.slice(0, 10) + ")", content: context.${opts.fromKey} })`,
   ]
   if (opts.remember) {
     lines.push(
@@ -1145,4 +1154,5 @@ export const RECIPE_TIPS: string[] = [
   "Do all gathering in ONE script step — search, read links, and recall memory in a single run that returns everything the next step needs. Avoid chaining several script steps in a row.",
   "Watch the projected cost: one cheap gather script, a single agentic synthesis, one script to save — the deep-research templates show the pattern.",
   "Pin a cheaper model per agentic step when the reasoning is light; the per-step cost updates live as you choose.",
+  'Timestamp saved artifact paths (e.g. "notes/digest-" + new Date().toISOString().slice(0,10) + ".md") — a fixed path fails to save on the second run, so recurring recipes need a unique filename each run.',
 ]
