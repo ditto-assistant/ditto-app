@@ -359,6 +359,13 @@ export function useUpdateApp() {
       name?: string
       enabled?: boolean
       archived?: boolean
+      description?: string
+      landingURL?: string
+      appURL?: string
+      xURL?: string
+      youtubeURL?: string
+      instagramURL?: string
+      linkedinURL?: string
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const { appId, ...updates } = input

@@ -6,9 +6,22 @@ import { Result } from "@/types/common"
 
 // One app owned by the admin account. Mirrors the backend AppResponse; all
 // fields tolerant so backend additions / partial rows don't break parsing.
+// App listing metadata (links + social) — mirrors backend AppResponse.metadata.
+export const AppMetadataSchema = z.object({
+  description: z.string().optional().default(""),
+  landingURL: z.string().optional().default(""),
+  appURL: z.string().optional().default(""),
+  xURL: z.string().optional().default(""),
+  youtubeURL: z.string().optional().default(""),
+  instagramURL: z.string().optional().default(""),
+  linkedinURL: z.string().optional().default(""),
+})
+export type AppMetadata = z.infer<typeof AppMetadataSchema>
+
 export const AppResponseSchema = z.object({
   appID: z.string().optional().default(""),
   name: z.string().optional().default(""),
+  metadata: AppMetadataSchema.optional(),
   // Handle-namespaced, renameable slug (GitHub-repo style). Falls back to appID
   // server-side when unset, so it's always addressable.
   slug: z.string().optional().default(""),
@@ -175,7 +188,18 @@ export function updateGraphKeyTools(
 
 export function updateApp(
   appId: string,
-  updates: { name?: string; enabled?: boolean; archived?: boolean }
+  updates: {
+    name?: string
+    enabled?: boolean
+    archived?: boolean
+    description?: string
+    landingURL?: string
+    appURL?: string
+    xURL?: string
+    youtubeURL?: string
+    instagramURL?: string
+    linkedinURL?: string
+  }
 ): Promise<Result<AppResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}`,
