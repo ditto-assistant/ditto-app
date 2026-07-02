@@ -356,7 +356,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
               role="dialog"
               aria-modal="true"
               aria-label="Switch graph"
-              class="relative mt-[12vh] flex max-h-[min(60vh,480px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
+              class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
               <Show

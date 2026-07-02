@@ -105,6 +105,12 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setMainSurface: vi.fn(),
 }))
 
+// The write-gate reads useSelectedKgWritable (a useDittoQuery hook); mock it so
+// the sidebar renders without a QueryClient/Auth provider (writable by default).
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  useSelectedKgWritable: () => () => true,
+}))
+
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({

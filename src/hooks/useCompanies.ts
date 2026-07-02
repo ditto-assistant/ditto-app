@@ -25,6 +25,7 @@ import {
   declineCompanyMembership,
   deleteCompanyDomain,
   joinCompanyByDomain,
+  promoteCompanyToTeam,
   redeemCompanyInviteLink,
   removeCompanyMember,
   revokeCompanyInvite,
@@ -142,7 +143,30 @@ export function useCreateCompany() {
       if (r.err) throw r.err
       return r.ok
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      // Refresh entitlements usage so the "X of Y companies" hint + disabled
+      // state update right after a create (prefix-matches the userId key).
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+    },
+  }))
+}
+
+// usePromoteCompanyToTeam flips a personal company into a team company in place.
+// Refresh companies (kind/role change → team UI unlocks) and entitlements (it now
+// counts as a team company against the limit).
+export function usePromoteCompanyToTeam(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async () => {
+      const r = await promoteCompanyToTeam(companyId())
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+    },
   }))
 }
 

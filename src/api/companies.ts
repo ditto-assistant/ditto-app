@@ -204,6 +204,18 @@ export function updateCompanySlug(companyId: string, slug: string) {
   )
 }
 
+// promoteCompanyToTeam flips the caller's PERSONAL company into a real team
+// company (kind='company'), unlocking members/invites/domains in place — the
+// handle, graph, and owner are unchanged. Gated server-side exactly like creating
+// a company (402 if the plan/company-limit doesn't allow). Idempotent.
+export function promoteCompanyToTeam(companyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/promote-to-team`,
+    CompanySchema,
+    { method: "POST" }
+  )
+}
+
 // upgradeHandleToCompany converts the user's personal handle (@minos the user)
 // into a company (@minos the company). Hero-gated server-side (402 otherwise).
 // kgOption "adopt" keeps the user's existing main KG as the company graph (same

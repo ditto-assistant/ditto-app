@@ -16,6 +16,10 @@ interface ThreadItemProps {
   variant?: "chat" | "external"
   compact?: boolean
   disabled?: boolean
+  /** When true (read-only graph: Viewer role, subscribed KG), the pin and archive
+   *  actions are hidden. The row itself remains fully interactive (click-to-open,
+   *  keyboard navigation). */
+  readOnly?: boolean
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
@@ -98,48 +102,52 @@ export function ThreadItem(props: ThreadItemProps) {
           </div>
         </div>
       </Show>
-      <div
-        class={cn(
-          "flex shrink-0 gap-0.5 transition-opacity",
-          props.compact && "hidden",
-          !props.compact &&
-            "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
-        )}
-      >
-        <Button
-          variant="ghost"
-          size="icon"
+      <Show when={!props.readOnly}>
+        <div
           class={cn(
-            "h-6 w-6 text-muted-foreground hover:text-foreground",
-            props.session.pinned && "text-primary hover:text-primary"
+            "flex shrink-0 gap-0.5 transition-opacity",
+            props.compact && "hidden",
+            !props.compact &&
+              "md:pointer-events-none md:opacity-0 md:group-hover:pointer-events-auto md:group-hover:opacity-100 md:group-focus-within:pointer-events-auto md:group-focus-within:opacity-100"
           )}
-          disabled={props.disabled}
-          onClick={(e) => {
-            e.stopPropagation()
-            if (props.disabled) return
-            props.onTogglePinned()
-          }}
-          aria-label={props.session.pinned ? "Unpin agent" : "Pin agent"}
-          title={props.session.pinned ? "Unpin agent" : "Pin agent"}
         >
-          <Pin class={cn("h-3 w-3", props.session.pinned && "fill-current")} />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          class="h-6 w-6 text-muted-foreground hover:text-foreground"
-          disabled={props.disabled}
-          onClick={(e) => {
-            e.stopPropagation()
-            if (props.disabled) return
-            props.onArchive()
-          }}
-          aria-label="Archive agent"
-          title="Archive agent"
-        >
-          <Archive class="h-3 w-3" />
-        </Button>
-      </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            class={cn(
+              "h-6 w-6 text-muted-foreground hover:text-foreground",
+              props.session.pinned && "text-primary hover:text-primary"
+            )}
+            disabled={props.disabled}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (props.disabled) return
+              props.onTogglePinned()
+            }}
+            aria-label={props.session.pinned ? "Unpin agent" : "Pin agent"}
+            title={props.session.pinned ? "Unpin agent" : "Pin agent"}
+          >
+            <Pin
+              class={cn("h-3 w-3", props.session.pinned && "fill-current")}
+            />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-6 w-6 text-muted-foreground hover:text-foreground"
+            disabled={props.disabled}
+            onClick={(e) => {
+              e.stopPropagation()
+              if (props.disabled) return
+              props.onArchive()
+            }}
+            aria-label="Archive agent"
+            title="Archive agent"
+          >
+            <Archive class="h-3 w-3" />
+          </Button>
+        </div>
+      </Show>
     </div>
   )
 

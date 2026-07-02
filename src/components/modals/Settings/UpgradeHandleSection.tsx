@@ -5,11 +5,11 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useCompanies, useUpgradeHandleToCompany } from "@/hooks/useCompanies"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
+import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
 import { getErrorMessage } from "@/types/errors"
-
-const HERO_TIER = 3
 
 // UpgradeHandleSection lets a user turn their personal handle (@minos) into a
 // company (@minos the company). Hero-gated. Their handle is freed for the company
@@ -19,16 +19,17 @@ export default function UpgradeHandleSection() {
   const user = useUser()
   const companies = useCompanies()
   const upgrade = useUpgradeHandleToCompany()
+  const tierName = useCompanyTierName()
 
   const oldHandle = createMemo(() => {
-    if (user.isLoading) return ""
+    if (user.isLoading || user.isPending) return ""
     const u = user.data
     return (u?.handle?.trim() || u?.username?.trim() || "").replace(/^@/, "")
   })
   // Don't pitch "turn @x into a company" when @x is ALREADY a company you own
   // (e.g. a backfilled dev org whose slug equals your handle) — that's redundant.
   const handleAlreadyCompany = createMemo(() => {
-    if (companies.isLoading) return false
+    if (companies.isLoading || companies.isPending) return false
     const h = oldHandle().toLowerCase()
     return (companies.data?.companies ?? []).some(
       (c) => c.slug.toLowerCase() === h
@@ -39,18 +40,27 @@ export default function UpgradeHandleSection() {
   const companiesReady = createMemo(
     () => !companies.isLoading && !companies.isPending
   )
-  // The pitch is for users with ZERO real companies — once you own one (a real
-  // 'company', not the auto 'personal' dev-org shell) the "turn @x into a company"
-  // CTA is noise. Mirrors CompaniesTabContent's hasCompany() create-gate.
+  // The pitch is only for users who DON'T already manage a company. Once you own
+  // or admin one — including the auto 'personal' dev-org shell (e.g. @omniaura) —
+  // the in-place "Upgrade to invite teammates" path on that company's panel is the
+  // canonical way to a team, so this standalone "turn @x into a company" CTA is
+  // redundant noise. (A backfilled personal company whose slug ≠ your handle would
+  // otherwise slip past the old kind==='company'-only check.)
   const hasCompany = createMemo(() =>
     companiesReady()
-      ? (companies.data?.companies ?? []).some((c) => c.kind === "company")
+      ? (companies.data?.companies ?? []).some(
+          (c) => c.role === "owner" || c.role === "admin"
+        )
       : false
   )
   const isHero = createMemo(
-    () => !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
+    () =>
+      !user.isLoading &&
+      !user.isPending &&
+      effectivePlanTier(user.data) >= COMPANY_TIER
   )
   const suggestedHandle = createMemo(() => {
+    if (user.isLoading || user.isPending) return ""
     const first = (user.data?.firstName || "")
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, "")
@@ -110,9 +120,17 @@ export default function UpgradeHandleSection() {
             <Show
               when={isHero()}
               fallback={
-                <p class="flex items-center gap-1 pt-1 text-xs text-muted-foreground">
-                  <Lock size={12} /> Available on the Hero plan.
-                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSettingsSurfaceTab("usage")
+                    requestSettings()
+                  }}
+                  class="flex items-center gap-1 pt-1 text-xs text-amber-600 hover:underline dark:text-amber-500"
+                >
+                  <Lock size={12} /> Available on the {tierName()} plan —
+                  upgrade
+                </button>
               }
             >
               <Show

@@ -94,6 +94,9 @@ export function useCreateApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      // Refresh entitlements usage so the "X of Y apps" badge + disabled state
+      // update right after a create (prefix-matches the userId-suffixed key).
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
       toast.success("App created")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create app"),
@@ -134,6 +137,9 @@ export function useCreateDedicatedGraph() {
     onSuccess: (_data, input) => {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      // Refresh entitlements usage so the "X of Y graphs" badge + disabled state
+      // update right after a create (prefix-matches the userId-suffixed key).
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
       // Company-owned graph also shows under that company's graphs list.
       const companyId = typeof input === "string" ? undefined : input.companyId
       if (companyId) {
