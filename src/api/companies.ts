@@ -10,6 +10,11 @@ export const CompanySchema = z.object({
   name: z.string(),
   description: z.string().default(""),
   createdAt: z.string().default(""),
+  // 'company' (real company) or 'personal' (auto dev-org shell). Drives the
+  // "one company for now" create gate.
+  kind: z.string().default("company"),
+  // The graph this company's handle resolves to ("" until provisioned).
+  mainKgID: z.string().default(""),
 })
 export type Company = z.infer<typeof CompanySchema>
 export const CompaniesListSchema = z.object({
