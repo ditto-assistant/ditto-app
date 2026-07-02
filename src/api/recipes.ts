@@ -50,9 +50,11 @@ export const RecipeSchema = z.object({
   status: z.enum(["draft", "active"]).default("active"),
   createdAt: z.string(),
   updatedAt: z.string(),
+  // Steps are attached only on the detail view; the list endpoint omits the key
+  // entirely (json:"steps,omitempty"), so accept absent/null and default to [].
   steps: z
     .array(RecipeStepSchema)
-    .nullable()
+    .nullish()
     .transform((v) => v ?? []),
 })
 export type Recipe = z.infer<typeof RecipeSchema>
@@ -136,14 +138,14 @@ export const RecipeRunSchema = z.object({
   costMillicents: z.number().default(0),
   errorMessage: z.string().default(""),
   createdAt: z.string(),
-  // Attached on the run-detail response.
+  // Attached only on the run-detail response; the runs list omits both keys.
   stepRuns: z
     .array(RecipeStepRunSchema)
-    .nullable()
+    .nullish()
     .transform((v) => v ?? []),
   actions: z
     .array(RecipeProposedActionSchema)
-    .nullable()
+    .nullish()
     .transform((v) => v ?? []),
 })
 export type RecipeRun = z.infer<typeof RecipeRunSchema>
