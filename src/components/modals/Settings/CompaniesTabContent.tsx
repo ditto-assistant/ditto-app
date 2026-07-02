@@ -29,7 +29,9 @@ import {
   useCompanyMetrics,
   useCreateCompany,
   useDeleteCompanyDomain,
+  useMyCompanyInvitations,
   useRemoveCompanyMember,
+  useRespondToCompanyInvitation,
   useRevokeCompanyInvite,
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
@@ -118,7 +120,8 @@ function CompanyPanel(props: { company: Company }) {
         setLastInviteURL(res.acceptURL)
         toast.success(`Invited ${e} — copy the link to send it`)
       } else {
-        toast.success(`Added ${e}`)
+        // Existing Ditto user → a pending invite they accept in their Companies tab.
+        toast.success(`Invited ${e} — they'll see it in their Companies tab`)
       }
     } catch (err) {
       toast.error(getErrorMessage(err))
@@ -424,6 +427,24 @@ export default function CompaniesTabContent() {
   const [name, setName] = createSignal("")
   const [expandedId, setExpandedId] = createSignal("")
   const user = useUser()
+  const invitations = useMyCompanyInvitations()
+  const respondInvite = useRespondToCompanyInvitation()
+  const invitationList = () =>
+    invitations.isLoading ? [] : (invitations.data?.invitations ?? [])
+
+  const respondToInvite = async (
+    companyId: string,
+    accept: boolean,
+    label: string
+  ) => {
+    try {
+      await respondInvite.mutateAsync({ companyId, accept })
+      toast.success(accept ? `Joined ${label}` : `Declined ${label}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
   const companyList = (): Company[] =>
     companies.isLoading ? [] : (companies.data?.companies ?? [])
 
@@ -457,6 +478,52 @@ export default function CompaniesTabContent() {
           your whole team at once.
         </p>
       </div>
+
+      {/* Incoming invitations: "{inviter} invited you to join {company}" */}
+      <Show when={invitationList().length > 0}>
+        <div class="space-y-2">
+          <Label>Invitations</Label>
+          <For each={invitationList()}>
+            {(inv) => {
+              const inviter = () =>
+                inv.inviterUsername
+                  ? `@${inv.inviterUsername}`
+                  : inv.inviterEmail || "Someone"
+              const company = () => inv.companyName || `@${inv.companySlug}`
+              return (
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                  <p class="text-sm">
+                    <span class="font-medium">{inviter()}</span> invited you to
+                    join <span class="font-medium">{company()}</span>
+                    <span class="text-muted-foreground"> as {inv.role}</span>
+                  </p>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={respondInvite.isPending}
+                      onClick={() =>
+                        respondToInvite(inv.companyID, true, company())
+                      }
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={respondInvite.isPending}
+                      onClick={() =>
+                        respondToInvite(inv.companyID, false, company())
+                      }
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
 
       <UpgradeHandleSection />
 

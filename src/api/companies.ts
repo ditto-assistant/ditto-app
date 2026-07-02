@@ -72,6 +72,22 @@ export type CompanySubscriberMetrics = z.infer<
   typeof CompanySubscriberMetricsSchema
 >
 
+// CompanyInvitation is an INCOMING invite shown to the invitee ("{inviter}
+// invited you to join {company}") with accept/decline.
+export const CompanyInvitationSchema = z.object({
+  companyID: z.string(),
+  companySlug: z.string().default(""),
+  companyName: z.string().default(""),
+  role: z.string().default("member"),
+  inviterUsername: z.string().default(""),
+  inviterEmail: z.string().default(""),
+  createdAt: z.string().default(""),
+})
+export type CompanyInvitation = z.infer<typeof CompanyInvitationSchema>
+export const CompanyInvitationsListSchema = z.object({
+  invitations: z.array(CompanyInvitationSchema).default([]),
+})
+
 const enc = encodeURIComponent
 
 export function createCompany(input: { name: string; slug?: string }) {
@@ -132,6 +148,22 @@ export function addCompanyMember(
     `/api/v5/companies/${enc(companyId)}/members`,
     AddMemberResultSchema,
     { method: "POST", body: input }
+  )
+}
+
+export function acceptCompanyMembership(companyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/membership/accept`,
+    z.unknown(),
+    { method: "POST" }
+  )
+}
+
+export function declineCompanyMembership(companyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/membership/decline`,
+    z.unknown(),
+    { method: "POST" }
   )
 }
 

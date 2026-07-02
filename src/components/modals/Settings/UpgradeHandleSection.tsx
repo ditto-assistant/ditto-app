@@ -4,7 +4,7 @@ import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { useUpgradeHandleToCompany } from "@/hooks/useCompanies"
+import { useCompanies, useUpgradeHandleToCompany } from "@/hooks/useCompanies"
 import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { getErrorMessage } from "@/types/errors"
@@ -17,12 +17,22 @@ const HERO_TIER = 3
 // their existing main KG (keeps all current subscribers) or starts an empty graph.
 export default function UpgradeHandleSection() {
   const user = useUser()
+  const companies = useCompanies()
   const upgrade = useUpgradeHandleToCompany()
 
   const oldHandle = createMemo(() => {
     if (user.isLoading) return ""
     const u = user.data
     return (u?.handle?.trim() || u?.username?.trim() || "").replace(/^@/, "")
+  })
+  // Don't pitch "turn @x into a company" when @x is ALREADY a company you own
+  // (e.g. a backfilled dev org whose slug equals your handle) — that's redundant.
+  const handleAlreadyCompany = createMemo(() => {
+    if (companies.isLoading) return false
+    const h = oldHandle().toLowerCase()
+    return (companies.data?.companies ?? []).some(
+      (c) => c.slug.toLowerCase() === h
+    )
   })
   const isHero = createMemo(
     () => !user.isLoading && effectivePlanTier(user.data) >= HERO_TIER
@@ -64,7 +74,7 @@ export default function UpgradeHandleSection() {
   }
 
   return (
-    <Show when={oldHandle() !== ""}>
+    <Show when={oldHandle() !== "" && !handleAlreadyCompany()}>
       <div class="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
         <div class="flex items-start gap-2">
           <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />

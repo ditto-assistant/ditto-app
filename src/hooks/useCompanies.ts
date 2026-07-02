@@ -1,12 +1,15 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import {
+  acceptCompanyMembership,
   addCompanyDomain,
   addCompanyMember,
   type Company,
   CompaniesListSchema,
   type CompanyDomain,
   CompanyDomainsListSchema,
+  type CompanyInvitation,
+  CompanyInvitationsListSchema,
   type CompanyInvite,
   CompanyInvitesListSchema,
   type CompanyMember,
@@ -14,6 +17,7 @@ import {
   type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
   createCompany,
+  declineCompanyMembership,
   deleteCompanyDomain,
   removeCompanyMember,
   revokeCompanyInvite,
@@ -31,6 +35,34 @@ export function useCompanies() {
     fallback: { companies: [] as Company[] },
     staleTime: 30 * 1000,
   })
+}
+
+// useMyCompanyInvitations: the caller's INCOMING pending company invites.
+export function useMyCompanyInvitations() {
+  return useDittoQuery({
+    queryKey: "companyInvitations",
+    url: "/api/v5/company-invitations",
+    schema: CompanyInvitationsListSchema,
+    fallback: { invitations: [] as CompanyInvitation[] },
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useRespondToCompanyInvitation() {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { companyId: string; accept: boolean }) => {
+      const r = input.accept
+        ? await acceptCompanyMembership(input.companyId)
+        : await declineCompanyMembership(input.companyId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companyInvitations"] })
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+    },
+  }))
 }
 
 export function useCompanyMembers(companyId: Accessor<string>) {
