@@ -330,6 +330,22 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     exampleQueries: ["delete my account", "close my account"],
     howTo: ["Open Settings → Danger Zone", "Follow the deletion flow"],
   },
+  {
+    tab: "admin",
+    category: "account",
+    summary:
+      "Staff-only app review — approve, reject, and moderate developer app publish requests before they reach the store.",
+    exampleQueries: [
+      "review pending apps",
+      "approve an app submission",
+      "open app review",
+    ],
+    howTo: [
+      "Open Settings → Admin",
+      "Work the pending publish-request queue and approve or reject each app",
+    ],
+    keywords: ["review", "app review", "staff", "moderation", "approve"],
+  },
 ]
 
 /**

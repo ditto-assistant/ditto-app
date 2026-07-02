@@ -1,6 +1,7 @@
 import { toast } from "sonner-solid"
 import {
   createEffect,
+  createMemo,
   For,
   JSX,
   Match,
@@ -9,6 +10,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { useUser } from "@/hooks/useUser"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
@@ -24,6 +26,9 @@ import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGra
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
+import AdminReviewTabContent, {
+  isOmniauraEmail,
+} from "@/components/modals/Settings/AdminReviewTabContent"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
@@ -180,6 +185,8 @@ function useSettingsContent() {
         return mcpTabContent
       case "developer":
         return <AdminTabContent />
+      case "admin":
+        return <AdminReviewTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
@@ -209,6 +216,15 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const content = useSettingsContent()
+  // Staff-only tabs (omniauraOnly) are hidden from the nav for everyone else;
+  // their content also self-guards so a deep link can't bypass this.
+  const user = useUser()
+  const isStaff = createMemo(
+    () => !user.isLoading && isOmniauraEmail(user.data?.email)
+  )
+  const visibleNavItems = createMemo(() =>
+    settingsNavItems().filter((item) => !item.omniauraOnly || isStaff())
+  )
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -246,7 +262,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
-    const items = settingsNavItems()
+    const items = visibleNavItems()
     const currentIndex = items.findIndex(
       (item) => item.id === settingsSurfaceTab()
     )
@@ -292,7 +308,7 @@ export function SettingsSurfaceContent(props: {
           aria-label="Settings sections"
           onKeyDown={handleTabListKeyDown}
         >
-          <For each={settingsNavItems()}>
+          <For each={visibleNavItems()}>
             {(item) => (
               <button
                 id={settingsTabId(item.id)}
@@ -372,6 +388,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "developer"}>
               {content.tabContent("developer")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "admin"}>
+              {content.tabContent("admin")}
             </Match>
             <Match when={settingsSurfaceTab() === "import"}>
               {content.tabContent("import")}
