@@ -188,14 +188,15 @@ const fetchBinaryArtifact = async (
 /** Resolve the raw bytes for a single project artifact. */
 const resolveArtifactBytes = async (
   artifact: AgentArtifact,
-  agentId: string
+  agentId: string,
+  kg?: string
 ): Promise<Uint8Array> => {
   if (isBinaryContentType(artifact.contentType)) {
     const bytes = await fetchBinaryArtifact(artifact)
     if (bytes) return bytes
   }
   // Text / code: read authoritative full content, then unwrap the fence wrapper.
-  const result = await readAgentArtifact(agentId, artifact.id)
+  const result = await readAgentArtifact(agentId, artifact.id, kg)
   const content = isWrappedCodeFile(artifact)
     ? unwrapFencedContent(result.content)
     : result.content
@@ -233,6 +234,12 @@ export interface DownloadProjectAsZipInput {
   projectDir: string
   /** All artifacts whose path begins with `${projectDir}/`. */
   artifacts: AgentArtifact[]
+  /**
+   * The active knowledge graph ("" / omitted = main). Threaded into each
+   * artifact read so a subscribed/shared graph's files resolve against the
+   * OWNER's scope (read-only) rather than the viewer's main workspace.
+   */
+  kg?: string
 }
 
 export interface DownloadProjectAsZipResult {
@@ -247,7 +254,7 @@ export interface DownloadProjectAsZipResult {
 export const downloadProjectAsZip = async (
   input: DownloadProjectAsZipInput
 ): Promise<DownloadProjectAsZipResult> => {
-  const { projectDir, artifacts } = input
+  const { projectDir, artifacts, kg } = input
   if (artifacts.length === 0) {
     throw new Error("This project has no files to download.")
   }
@@ -258,7 +265,8 @@ export const downloadProjectAsZip = async (
       try {
         const data = await resolveArtifactBytes(
           artifact,
-          normalizeAgentId(artifact.agentId)
+          normalizeAgentId(artifact.agentId),
+          kg
         )
         return { name: sanitizeZipEntryPath(artifact.path), data }
       } catch (error) {

@@ -156,6 +156,7 @@ import {
   setRequestedEditWithDitto,
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
@@ -4683,6 +4684,10 @@ export const ArtifactsWorkspace: Component<{
   hippiusBucket?: HippiusStorageBucket | null
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
+  // The active knowledge graph ("" = main). Scopes artifact reads + the artifact
+  // assistant prompt to the active workspace, so a subscribed/shared graph reads
+  // the OWNER's artifacts (read-only) just like SendMessage.
+  const activeKgID = useActiveGraphKgID()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
@@ -4989,6 +4994,7 @@ export const ArtifactsWorkspace: Component<{
         page,
         pageSize: 1000,
         compact: true,
+        kg: activeKgID(),
       })
       files.push(...result.items)
       const loaded = files.length
@@ -5014,6 +5020,7 @@ export const ArtifactsWorkspace: Component<{
         path,
         pageSize: 1,
         compact: true,
+        kg: activeKgID(),
       })
       if (result.items.length > 0) return result.items[0]
     }
@@ -5164,7 +5171,11 @@ export const ArtifactsWorkspace: Component<{
     let lastError: unknown
     for (const candidateAgentId of candidates) {
       try {
-        const result = await readAgentArtifact(candidateAgentId, link.id)
+        const result = await readAgentArtifact(
+          candidateAgentId,
+          link.id,
+          activeKgID()
+        )
         const url =
           getArtifactPreviewURL(result.artifact) ||
           getArtifactOpenURL(result.artifact)
@@ -6860,6 +6871,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || agentId(),
+        kgID: activeKgID(),
         source: "artifact_image_edit",
         inputSummary: [
           {
@@ -6947,6 +6959,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
+        kgID: activeKgID(),
         source: isGeneratedPdfArtifact(artifact)
           ? "artifact_pdf_source_edit"
           : "artifact_edit",
@@ -10627,6 +10640,7 @@ function ProjectCardList(props: {
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
+  const activeKgID = useActiveGraphKgID()
   const projects = createMemo(() => props.projects)
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
@@ -10680,6 +10694,7 @@ function ProjectCardList(props: {
         projectName: project.name,
         projectDir: project.projectDir,
         artifacts: files,
+        kg: activeKgID(),
       })
       if (result.skipped > 0) {
         toast.warning(
