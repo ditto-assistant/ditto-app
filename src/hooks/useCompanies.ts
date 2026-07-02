@@ -21,6 +21,7 @@ import {
   deleteCompanyDomain,
   removeCompanyMember,
   revokeCompanyInvite,
+  updateCompany,
   updateCompanyMember,
   updateCompanySlug,
   upgradeHandleToCompany,
@@ -152,6 +153,25 @@ export function useUpgradeHandleToCompany() {
       // The user's handle changed and a new company exists — refresh both.
       queryClient.invalidateQueries({ queryKey: ["companies"] })
       queryClient.invalidateQueries({ queryKey: ["user"] })
+    },
+  }))
+}
+
+// useUpdateCompany edits the company's display name (and description). Separate
+// from useUpdateCompanySlug, which renames the @handle.
+export function useUpdateCompany(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: { name?: string; description?: string }) => {
+      const r = await updateCompany(companyId(), input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      // The name shows in the companies list and bridges into the Developer
+      // org placard (admin account), so refresh both.
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
     },
   }))
 }

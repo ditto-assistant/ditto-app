@@ -8,7 +8,8 @@ import {
   Trash2,
   X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { useSearchParams } from "@solidjs/router"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type {
   Company,
@@ -33,6 +34,7 @@ import {
   useRemoveCompanyMember,
   useRespondToCompanyInvitation,
   useRevokeCompanyInvite,
+  useUpdateCompany,
   useUpdateCompanySlug,
 } from "@/hooks/useCompanies"
 import { useUser } from "@/hooks/useUser"
@@ -54,6 +56,7 @@ function CompanyPanel(props: { company: Company }) {
   const addDomain = useAddCompanyDomain(companyId)
   const deleteDomain = useDeleteCompanyDomain(companyId)
   const updateSlug = useUpdateCompanySlug(companyId)
+  const updateCompany = useUpdateCompany(companyId)
   const metrics = useCompanyMetrics(companyId)
 
   const subscriberCount = () =>
@@ -70,9 +73,31 @@ function CompanyPanel(props: { company: Company }) {
   const [email, setEmail] = createSignal("")
   const [role, setRole] = createSignal("member")
   const [domain, setDomain] = createSignal("")
+  // Inline name editor (mirrors the handle editor below).
+  const [editingName, setEditingName] = createSignal(false)
+  const [nameDraft, setNameDraft] = createSignal("")
   // Inline handle editor.
   const [editingHandle, setEditingHandle] = createSignal(false)
   const [handleDraft, setHandleDraft] = createSignal("")
+
+  const beginEditName = () => {
+    setNameDraft(props.company.name)
+    setEditingName(true)
+  }
+  const saveName = async () => {
+    const next = nameDraft().trim()
+    if (!next || next === props.company.name) {
+      setEditingName(false)
+      return
+    }
+    try {
+      await updateCompany.mutateAsync({ name: next })
+      setEditingName(false)
+      toast.success(`Renamed to ${next}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
 
   const beginEditHandle = () => {
     setHandleDraft(props.company.slug)
@@ -147,6 +172,62 @@ function CompanyPanel(props: { company: Company }) {
 
   return (
     <div class="space-y-4 border-t border-border/60 pt-3">
+      {/* Editable name */}
+      <div>
+        <Label>Name</Label>
+        <Show
+          when={editingName()}
+          fallback={
+            <div class="flex items-center gap-2">
+              <span class="text-sm">{props.company.name}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                class="h-7 px-2"
+                onClick={beginEditName}
+                aria-label="Edit company name"
+              >
+                <Pencil size={14} />
+              </Button>
+            </div>
+          }
+        >
+          <div class="flex items-center gap-2">
+            <Input
+              class="h-8 max-w-[16rem]"
+              value={nameDraft()}
+              autofocus
+              onInput={(e) => setNameDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveName()
+                if (e.key === "Escape") setEditingName(false)
+              }}
+            />
+            <Button
+              size="sm"
+              class="h-8 px-2"
+              disabled={updateCompany.isPending}
+              onClick={saveName}
+              aria-label="Save name"
+            >
+              <Check size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 px-2"
+              onClick={() => setEditingName(false)}
+              aria-label="Cancel"
+            >
+              <X size={14} />
+            </Button>
+          </div>
+        </Show>
+        <p class="text-xs text-muted-foreground">
+          Your company's display name.
+        </p>
+      </div>
+
       {/* Editable handle */}
       <div>
         <Label>Handle</Label>
@@ -438,6 +519,29 @@ export default function CompaniesTabContent() {
   const [name, setName] = createSignal("")
   const [expandedId, setExpandedId] = createSignal("")
   const user = useUser()
+
+  // Deep-link: Settings → Developer (and other surfaces) link here with
+  // ?company=<companyId> to focus a specific company. On arrival we expand and
+  // scroll its card into view. The company ID is the canonical handle the
+  // Developer placard passes, matching company.id (a UUID).
+  const [searchParams] = useSearchParams()
+  const cardRefs = new Map<string, HTMLElement>()
+  // Apply once per distinct ?company= value so a user who manually collapses the
+  // card isn't fought by the effect re-expanding it.
+  let appliedCompanyParam = ""
+  createEffect(() => {
+    const target = searchParams.company ? String(searchParams.company) : ""
+    if (!target || target === appliedCompanyParam) return
+    if (companies.isLoading) return
+    if (!companyList().some((c) => c.id === target)) return
+    appliedCompanyParam = target
+    setExpandedId(target)
+    queueMicrotask(() =>
+      cardRefs
+        .get(target)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+    )
+  })
   const invitations = useMyCompanyInvitations()
   const respondInvite = useRespondToCompanyInvitation()
   const invitationList = () =>
@@ -614,7 +718,10 @@ export default function CompaniesTabContent() {
           }
         >
           {(c) => (
-            <div class="rounded-lg border border-border/60 p-3">
+            <div
+              ref={(el) => cardRefs.set(c.id, el)}
+              class="rounded-lg border border-border/60 p-3"
+            >
               <button
                 type="button"
                 class="flex w-full items-center gap-2 text-left"
