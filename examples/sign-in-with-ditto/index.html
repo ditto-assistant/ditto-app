@@ -165,13 +165,23 @@
           "</pre>"
       }
 
+      // Clients are per-issuer (a prod client_id is meaningless on staging and
+      // vice-versa), so key the saved client_id by issuer and reload it when the
+      // issuer changes.
+      const clientKey = () =>
+        "ditto_client_id:" + $("issuer").value.trim().replace(/\/$/, "")
+      const restoreClientId = () => {
+        $("clientId").value = localStorage.getItem(clientKey()) || ""
+      }
+      $("issuer").oninput = restoreClientId
+
       $("register").onclick = async () => {
         try {
           status("Registering client…")
           const a = auth()
           await a.registerClient({ clientName: "Sign in with Ditto — example" })
           $("clientId").value = a.clientId
-          localStorage.setItem("ditto_client_id", a.clientId)
+          localStorage.setItem(clientKey(), a.clientId)
           status("Registered client " + a.clientId, "ok")
         } catch (e) {
           status("Registration failed: " + e.message, "err")
@@ -212,7 +222,7 @@
 
       // Restore a previously-registered client_id, then let the SDK handle a
       // popup/redirect landing (forwards from the popup, or completes same-tab).
-      $("clientId").value = localStorage.getItem("ditto_client_id") || ""
+      restoreClientId()
       auth()
         .handleRedirect()
         .then((r) => {
