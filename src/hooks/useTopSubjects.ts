@@ -4,7 +4,7 @@ import { getTopSubjects } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { Subject } from "@/types/common"
 import { useAuth } from "@/hooks/useAuth"
-import { selectedKgAlias } from "@/hooks/useHomeScreen"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const PAGE_SIZE = 15
@@ -47,7 +47,7 @@ export function useTopSubjects(): TopSubjectsResult {
   const queryClient = useQueryClient()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["top-subjects", user()?.uid, selectedKgAlias()],
+    queryKey: ["top-subjects", user()?.uid, activeGraphAlias()],
     queryFn: async ({ pageParam = 0 }) => {
       if (!user()?.uid) {
         return {
@@ -59,7 +59,7 @@ export function useTopSubjects(): TopSubjectsResult {
       const result = await getTopSubjects({
         limit: PAGE_SIZE,
         offset: pageParam,
-        kg: selectedKgAlias(),
+        kg: activeGraphAlias(),
       })
       const subjects = result.results ?? []
       return {
@@ -101,7 +101,7 @@ export function useTopSubjects(): TopSubjectsResult {
     if (!uid) return
 
     queryClient.setQueryData(
-      ["top-subjects", uid, selectedKgAlias()],
+      ["top-subjects", uid, activeGraphAlias()],
       (
         oldData:
           | {

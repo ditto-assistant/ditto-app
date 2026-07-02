@@ -6,7 +6,7 @@ import {
   deleteAccessibleKnowledgeGraph,
   MAIN_KG_ALIAS,
 } from "@/api/accessibleKnowledgeGraphs"
-import { selectedKgAlias } from "@/hooks/useHomeScreen"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
@@ -47,7 +47,7 @@ export function useSelectedKgWritable() {
   return createMemo(() => {
     if (kgQuery.isLoading || kgQuery.isPending) return true
     const list = kgQuery.data?.knowledgeGraphs ?? []
-    const g = list.find((k) => k.alias === selectedKgAlias())
+    const g = list.find((k) => k.alias === activeGraphAlias())
     return g ? g.canWrite : true
   })
 }

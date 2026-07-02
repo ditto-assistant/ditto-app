@@ -1,10 +1,10 @@
 import { ChevronsUpDown, Database } from "lucide-solid"
 import { createMemo, For, Show } from "solid-js"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { selectedKgAlias, setSelectedKgAlias } from "@/hooks/useHomeScreen"
+import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
 
 // ActiveGraphSwitcher: the workspace's active knowledge graph. It writes the
-// `selectedKgAlias` signal, which GraphUrlSync mirrors into the URL (?graph=) and
+// `?graph=` URL param (the single source of truth) via setActiveGraphAlias, which
 // every surface reads — so switching rebinds the chat thread list, the prompt
 // save-target, AND the Memories surface in one move (graphs are isolated
 // workspaces). Driven by the SAME accessible-graphs list the Memories surface uses,
@@ -24,7 +24,7 @@ export default function ActiveGraphSwitcher() {
 
   // Keep the selection valid if the active graph is no longer in the list.
   const current = createMemo(() => {
-    const alias = selectedKgAlias()
+    const alias = activeGraphAlias()
     return graphs().some((g) => g.alias === alias) ? alias : "main"
   })
 
@@ -38,7 +38,7 @@ export default function ActiveGraphSwitcher() {
           <select
             class="w-full appearance-none rounded-md border border-border/60 bg-background py-2 pl-2.5 pr-8 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
             value={current()}
-            onChange={(e) => setSelectedKgAlias(e.currentTarget.value)}
+            onChange={(e) => setActiveGraphAlias(e.currentTarget.value)}
             aria-label="Active knowledge graph"
           >
             <For each={graphs()}>

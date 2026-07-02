@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import { InsightReport, listInsights } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
-import { selectedKgAlias } from "@/hooks/useHomeScreen"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
 
 const PAGE_SIZE = 5
 
@@ -15,12 +15,12 @@ export function useInsightHistory() {
   const { user } = useAuth()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["insight-history", user()?.uid, selectedKgAlias()],
+    queryKey: ["insight-history", user()?.uid, activeGraphAlias()],
     queryFn: async ({ pageParam = 0 }) => {
       const res = await listInsights({
         limit: PAGE_SIZE,
         offset: pageParam,
-        kg: selectedKgAlias(),
+        kg: activeGraphAlias(),
       })
       if (res.err) throw res.err
       const items = res.ok ?? []
