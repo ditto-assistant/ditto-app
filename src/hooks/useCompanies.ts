@@ -16,6 +16,7 @@ import {
   removeCompanyMember,
   revokeCompanyInvite,
   updateCompanyMember,
+  updateCompanySlug,
 } from "@/api/companies"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -79,6 +80,18 @@ export function useCreateCompany() {
   return useMutation(() => ({
     mutationFn: async (input: { name: string; slug?: string }) => {
       const r = await createCompany(input)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+  }))
+}
+
+export function useUpdateCompanySlug(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (slug: string) => {
+      const r = await updateCompanySlug(companyId(), slug)
       if (r.err) throw r.err
       return r.ok
     },
