@@ -1,8 +1,9 @@
 import { ChefHat, ChevronRight, Play, Plus, Trash2 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { Component, createMemo, For, Show } from "solid-js"
 import type { Recipe } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
+import { useDraftFormRoute } from "@/hooks/useDraftFormRoute"
 import {
   useDeleteRecipe,
   useRecipesList,
@@ -35,13 +36,19 @@ const RecipesSurface: Component = () => {
     setParams({ r: id ?? undefined, run: undefined }, { replace: true })
   const setSelectedRunId = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
-  // The form opens either for a brand-new recipe ("new") or to resume a specific
-  // draft (the Recipe row). null = show the list/detail instead.
-  const [formTarget, setFormTarget] = createSignal<Recipe | "new" | null>(null)
-  const openNew = () => setFormTarget("new")
-  const closeForm = () => setFormTarget(null)
+  // The open form lives in the URL too (?redit=new | <recipeId>) so autosaved
+  // draft progress survives a refresh. As autosave creates the draft row, the
+  // form reflects its new id here without remounting (see useDraftFormRoute).
+  const form = useDraftFormRoute<Recipe>({
+    paramKey: "redit",
+    clearParams: ["r", "run"],
+    find: (id) => query.data?.recipes.find((x) => x.id === id),
+    listReady: () => !query.isLoading,
+  })
+  const openNew = () => form.openNew()
+  const closeForm = () => form.close()
   const formRecipe = (): Recipe | undefined => {
-    const t = formTarget()
+    const t = form.target()
     return t && t !== "new" ? t : undefined
   }
 
@@ -76,8 +83,21 @@ const RecipesSurface: Component = () => {
         <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-4xl">
             <Show
-              when={formTarget() === null}
-              fallback={<RecipeForm recipe={formRecipe()} onDone={closeForm} />}
+              when={!form.hasRoute()}
+              fallback={
+                <Show
+                  when={!form.isResolving()}
+                  fallback={
+                    <p class="text-sm text-muted-foreground">Loading draft…</p>
+                  }
+                >
+                  <RecipeForm
+                    recipe={formRecipe()}
+                    onDone={closeForm}
+                    onDraftId={form.reflectCreatedId}
+                  />
+                </Show>
+              }
             >
               <Show
                 when={!selectedRunId()}
@@ -161,7 +181,7 @@ const RecipesSurface: Component = () => {
                                     class="min-w-0 flex-1 text-left"
                                     onClick={() =>
                                       r.status === "draft"
-                                        ? setFormTarget(r)
+                                        ? form.openExisting(r)
                                         : setSelectedId(r.id)
                                     }
                                   >

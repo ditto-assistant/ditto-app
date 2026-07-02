@@ -17,6 +17,10 @@ interface FormDraftConfig<
   create: (userId: string, spec: TSpec) => Promise<Result<TEntity>>
   // Update the existing draft row by id.
   update: (userId: string, id: string, spec: TSpec) => Promise<Result<TEntity>>
+  // Called once, the moment the first autosave creates the draft row and we learn
+  // its id. Lets the caller reflect that id into the URL so a refresh resumes the
+  // same in-progress form.
+  onDraftCreated?: (id: string) => void
   debounceMs?: number
 }
 
@@ -74,7 +78,10 @@ export function useFormDraft<
         await cfg.update(userId, id, body)
       } else {
         const res = await cfg.create(userId, body)
-        if (res.ok) setDraftId(res.ok.id)
+        if (res.ok) {
+          setDraftId(res.ok.id)
+          cfg.onDraftCreated?.(res.ok.id)
+        }
       }
     } finally {
       setSaving(false)

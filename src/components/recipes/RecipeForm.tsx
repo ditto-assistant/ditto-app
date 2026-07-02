@@ -269,6 +269,9 @@ export const RecipeForm: Component<{
   initialSpec?: RecipeWriteSpec
   onDone: () => void
   onCreated?: () => void
+  // Fired when autosave first creates the draft row, so the surface can reflect
+  // the new id into the URL and a refresh resumes this in-progress form.
+  onDraftId?: (id: string) => void
 }> = (props) => {
   // An existing live recipe is an "edit" (no autosave — don't mutate a live
   // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
@@ -294,6 +297,7 @@ export const RecipeForm: Component<{
   const draft = useFormDraft({
     create: createRecipe,
     update: updateRecipe,
+    onDraftCreated: (id) => props.onDraftId?.(id),
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).

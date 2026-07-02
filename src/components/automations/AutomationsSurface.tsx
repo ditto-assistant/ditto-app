@@ -8,9 +8,10 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { Component, createMemo, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
+import { useDraftFormRoute } from "@/hooks/useDraftFormRoute"
 import {
   useAutomationsList,
   useAutomationTools,
@@ -59,15 +60,19 @@ const AutomationsSurface: Component = () => {
     setParams({ a: id ?? undefined, run: undefined }, { replace: true })
   const setSelectedRunId = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
-  // The form opens either for a brand-new automation ("new") or to resume a
-  // specific draft (the Automation row). null = show the list/detail instead.
-  const [formTarget, setFormTarget] = createSignal<Automation | "new" | null>(
-    null
-  )
-  const openNew = () => setFormTarget("new")
-  const closeForm = () => setFormTarget(null)
+  // The open form lives in the URL too (?aedit=new | <automationId>) so autosaved
+  // draft progress survives a refresh. As autosave creates the draft row, the
+  // form reflects its new id here without remounting (see useDraftFormRoute).
+  const form = useDraftFormRoute<Automation>({
+    paramKey: "aedit",
+    clearParams: ["a", "run"],
+    find: (id) => query.data?.automations.find((x) => x.id === id),
+    listReady: () => !query.isLoading,
+  })
+  const openNew = () => form.openNew()
+  const closeForm = () => form.close()
   const formAutomation = (): Automation | undefined => {
-    const t = formTarget()
+    const t = form.target()
     return t && t !== "new" ? t : undefined
   }
 
@@ -127,12 +132,20 @@ const AutomationsSurface: Component = () => {
         <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-2xl">
             <Show
-              when={formTarget() === null}
+              when={!form.hasRoute()}
               fallback={
-                <AutomationForm
-                  automation={formAutomation()}
-                  onDone={closeForm}
-                />
+                <Show
+                  when={!form.isResolving()}
+                  fallback={
+                    <p class="text-sm text-muted-foreground">Loading draft…</p>
+                  }
+                >
+                  <AutomationForm
+                    automation={formAutomation()}
+                    onDone={closeForm}
+                    onDraftId={form.reflectCreatedId}
+                  />
+                </Show>
               }
             >
               <Show
@@ -224,7 +237,7 @@ const AutomationsSurface: Component = () => {
                                     class="min-w-0 flex-1 text-left"
                                     onClick={() =>
                                       a.status === "draft"
-                                        ? setFormTarget(a)
+                                        ? form.openExisting(a)
                                         : setSelectedId(a.id)
                                     }
                                   >

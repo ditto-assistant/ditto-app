@@ -284,6 +284,9 @@ export const AutomationForm: Component<{
   // Called after a successful create (distinct from onDone, which also fires on
   // cancel) so an embedding card can mark itself applied.
   onCreated?: () => void
+  // Fired when autosave first creates the draft row, so the surface can reflect
+  // the new id into the URL and a refresh resumes this in-progress form.
+  onDraftId?: (id: string) => void
 }> = (props) => {
   // An existing live automation is an "edit" (no autosave — don't mutate a live,
   // scheduled automation mid-edit). A draft passed in is being "resumed":
@@ -313,6 +316,7 @@ export const AutomationForm: Component<{
   const draft = useFormDraft({
     create: createAutomation,
     update: updateAutomation,
+    onDraftCreated: (id) => props.onDraftId?.(id),
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
