@@ -432,6 +432,26 @@ export default function CompaniesTabContent() {
   const invitationList = () =>
     invitations.isLoading ? [] : (invitations.data?.invitations ?? [])
 
+  // When the user's personal handle is ALSO a company they own, the company
+  // handle takes priority (it supersedes the personal handle in @-resolution).
+  // Surface that priority order so they can rehandle themselves if they want.
+  const myHandle = () =>
+    user.isLoading
+      ? ""
+      : (
+          user.data?.handle?.trim() ||
+          user.data?.username?.trim() ||
+          ""
+        ).replace(/^@/, "")
+  const supersededHandle = () => {
+    const h = myHandle().toLowerCase()
+    if (!h) return ""
+    const owned = (
+      companies.isLoading ? [] : (companies.data?.companies ?? [])
+    ).some((c) => c.slug.toLowerCase() === h)
+    return owned ? myHandle() : ""
+  }
+
   const respondToInvite = async (
     companyId: string,
     accept: boolean,
@@ -478,6 +498,16 @@ export default function CompaniesTabContent() {
           your whole team at once.
         </p>
       </div>
+
+      {/* Handle priority note when the personal handle doubles as a company handle. */}
+      <Show when={supersededHandle() !== ""}>
+        <p class="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
+          Heads up: <span class="font-medium">@{supersededHandle()}</span> is
+          also your company handle, which takes priority — a published company
+          graph at this handle supersedes your personal one. Change your
+          personal handle in Account settings if you want them to differ.
+        </p>
+      </Show>
 
       {/* Incoming invitations: "{inviter} invited you to join {company}" */}
       <Show when={invitationList().length > 0}>
