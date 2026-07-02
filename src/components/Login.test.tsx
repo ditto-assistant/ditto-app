@@ -1,4 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Login from "@/components/Login"
 
@@ -10,16 +11,19 @@ const mocks = vi.hoisted(() => ({
     providerData: unknown[]
   } | null,
   navigate: vi.fn(),
+  searchParams: {} as Record<string, string>,
   signOut: vi.fn(),
   createUserWithEmailAndPassword: vi.fn(),
   signInWithEmailAndPassword: vi.fn(),
+  signInWithPopup: vi.fn(),
   sendEmailVerification: vi.fn(),
   createUser: vi.fn(),
+  getUser: vi.fn(),
 }))
 
 vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
-  useSearchParams: () => [{}],
+  useSearchParams: () => [mocks.searchParams],
 }))
 
 vi.mock("@capacitor/core", () => ({
@@ -78,7 +82,7 @@ vi.mock("firebase/auth", () => ({
   signInWithCredential: vi.fn(),
   signInWithEmailAndPassword: (...args: unknown[]) =>
     mocks.signInWithEmailAndPassword(...args),
-  signInWithPopup: vi.fn(),
+  signInWithPopup: (...args: unknown[]) => mocks.signInWithPopup(...args),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -101,19 +105,37 @@ vi.mock("@/api/createUser", () => ({
 }))
 
 vi.mock("@/api/getUser", () => ({
-  getUser: vi.fn(),
+  getUser: (...args: unknown[]) => mocks.getUser(...args),
 }))
 
 vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
-  default: (props: { open: boolean | (() => boolean) }) => {
+  default: (props: {
+    open: boolean | (() => boolean)
+    onOpenChange?: (open: boolean) => void
+    onAccept?: () => void
+  }) => {
     const isOpen = () =>
       typeof props.open === "function" ? props.open() : props.open
 
-    return isOpen() ? (
-      <div role="dialog" aria-label="Terms of Service">
-        Terms of Service
-      </div>
-    ) : null
+    // Show keeps the open/closed branch reactive (a bare ternary in a mock
+    // factory is not reliably tracked), so setShowTOS(true) renders the gate.
+    return (
+      <Show when={isOpen()}>
+        <div role="dialog" aria-label="Terms of Service">
+          Terms of Service
+          <button
+            type="button"
+            onClick={() => {
+              // Mirror TermsOfServiceDialog.handleAccept: run onAccept, close.
+              props.onAccept?.()
+              props.onOpenChange?.(false)
+            }}
+          >
+            Accept Terms
+          </button>
+        </div>
+      </Show>
+    )
   },
 }))
 
@@ -126,12 +148,16 @@ function fillInput(label: string, value: string) {
 describe("Login", () => {
   beforeEach(() => {
     mocks.authUser = null
+    mocks.searchParams = {}
     mocks.navigate.mockReset()
     mocks.signOut.mockReset()
     mocks.createUserWithEmailAndPassword.mockReset()
     mocks.signInWithEmailAndPassword.mockReset()
+    mocks.signInWithPopup.mockReset()
     mocks.sendEmailVerification.mockReset()
     mocks.createUser.mockReset()
+    mocks.getUser.mockReset()
+    mocks.getUser.mockResolvedValue({ ok: { userID: "existing-user-1" } })
     mocks.signOut.mockImplementation(() => {
       mocks.authUser = null
       return Promise.resolve()
@@ -267,5 +293,66 @@ describe("Login", () => {
       screen.getByRole("button", { name: "Try again in a minute" })
     ).toBeDisabled()
     expect(mocks.sendEmailVerification).toHaveBeenCalledOnce()
+  })
+
+  it("keeps a new social user on the TOS gate instead of navigating away", async () => {
+    mocks.searchParams = { redirect: "/oauth/consent?client_id=cursor" }
+    // Brand-new social user: getUser reports no existing record.
+    mocks.getUser.mockResolvedValue({ err: "not found" })
+    mocks.createUser.mockResolvedValue({ ok: { userID: "social-user-1" } })
+    mocks.signInWithPopup.mockImplementation(() => {
+      // Mirror Firebase: onAuthStateChanged flips authUser to the new social
+      // user (non-password provider, email NOT verified) before the popup
+      // promise resolves.
+      mocks.authUser = {
+        uid: "social-user-1",
+        email: "social@example.com",
+        emailVerified: false,
+        providerData: [{ providerId: "google.com" }],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    // TOS gate must appear and the redirect effect must NOT have navigated.
+    expect(
+      await screen.findByRole("dialog", { name: "Terms of Service" })
+    ).toBeInTheDocument()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+  })
+
+  it("navigates a new social user to the captured destination after accepting TOS", async () => {
+    mocks.searchParams = { redirect: "/oauth/consent?client_id=cursor" }
+    mocks.getUser.mockResolvedValue({ err: "not found" })
+    mocks.createUser.mockResolvedValue({ ok: { userID: "social-user-1" } })
+    mocks.signInWithPopup.mockImplementation(() => {
+      mocks.authUser = {
+        uid: "social-user-1",
+        email: "social@example.com",
+        emailVerified: false,
+        providerData: [{ providerId: "google.com" }],
+      }
+      return Promise.resolve({ user: mocks.authUser })
+    })
+
+    render(() => <Login />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" })
+    )
+
+    await screen.findByRole("dialog", { name: "Terms of Service" })
+    expect(mocks.navigate).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept Terms" }))
+
+    expect(mocks.navigate).toHaveBeenCalledWith(
+      "/oauth/consent?client_id=cursor"
+    )
   })
 })
