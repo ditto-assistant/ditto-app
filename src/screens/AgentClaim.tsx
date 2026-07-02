@@ -2,7 +2,9 @@ import { useNavigate, useSearchParams } from "@solidjs/router"
 import { Bot, CheckCircle, KeyRound, Loader2, XCircle } from "lucide-solid"
 import {
   createEffect,
+  createMemo,
   createSignal,
+  For,
   Match,
   onMount,
   Show,
@@ -11,6 +13,11 @@ import {
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import {
+  type AccessibleKnowledgeGraph,
+  knowledgeGraphLabel,
+} from "@/api/accessibleKnowledgeGraphs"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useClaimAgentAccount } from "@/hooks/useAgentAccounts"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -77,6 +84,18 @@ export default function AgentClaim() {
   const [claimState, setClaimState] = createSignal<ClaimState>("idle")
   const [errorMessage, setErrorMessage] = createSignal("")
   const [claimedAgentUserID, setClaimedAgentUserID] = createSignal("")
+  // Destination graph for the agent's memories ("" = main). Picked from the
+  // user's OWN dedicated graphs so a CI/agent's saves land there, not main.
+  const [destGraph, setDestGraph] = createSignal("")
+
+  const kgQuery = useAccessibleKnowledgeGraphs()
+  const ownedGraphs = createMemo<AccessibleKnowledgeGraph[]>(() =>
+    kgQuery.isLoading || kgQuery.isPending
+      ? []
+      : (kgQuery.data?.knowledgeGraphs ?? []).filter(
+          (kg) => kg.owned && kg.canWrite && !kg.isMain
+        )
+  )
 
   const claim = async (rawValue: string) => {
     const token = tokenFromInput(rawValue)
@@ -90,7 +109,10 @@ export default function AgentClaim() {
     setClaimState("claiming")
     setErrorMessage("")
     try {
-      const result = await claimMutation.mutateAsync(token)
+      const result = await claimMutation.mutateAsync({
+        claimToken: token,
+        graph: destGraph() || undefined,
+      })
       setClaimedAgentUserID(result.userID)
       setClaimState("success")
     } catch (err) {
@@ -116,6 +138,14 @@ export default function AgentClaim() {
     if (autoClaimAttempted || isLoading() || !user()) return
     const token = urlToken()
     if (!token) return
+    // Wait for the graph list, then: if the user has dedicated graphs to choose
+    // from, DON'T auto-claim — let them pick a destination first (prefilled
+    // token). With no graphs to choose, keep the one-click claim-to-main path.
+    if (kgQuery.isLoading || kgQuery.isPending) return
+    if (ownedGraphs().length > 0) {
+      autoClaimAttempted = true
+      return
+    }
     autoClaimAttempted = true
     void claim(token)
   })
@@ -202,6 +232,33 @@ export default function AgentClaim() {
                     />
                   </div>
                 </div>
+                <Show when={ownedGraphs().length > 0}>
+                  <div class="space-y-2">
+                    <label for="agent-claim-graph" class="text-sm font-medium">
+                      Write memories to
+                    </label>
+                    <select
+                      id="agent-claim-graph"
+                      value={destGraph()}
+                      onChange={(e) => setDestGraph(e.currentTarget.value)}
+                      class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                      aria-label="Destination knowledge graph for this agent"
+                    >
+                      <option value="">Main memory</option>
+                      <For each={ownedGraphs()}>
+                        {(kg) => (
+                          <option value={kg.appID}>
+                            {knowledgeGraphLabel(kg)}
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                    <p class="text-xs text-muted-foreground">
+                      A dedicated graph keeps this agent's memories isolated
+                      from your main memory.
+                    </p>
+                  </div>
+                </Show>
                 <Button
                   type="submit"
                   class="w-full"

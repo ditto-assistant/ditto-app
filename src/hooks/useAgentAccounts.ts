@@ -6,6 +6,7 @@ import {
   AgentAccountListResponseSchema,
   AgentThreadsResponseSchema,
   claimAgentAccount,
+  moveThread,
   pauseAgentAccount,
   resumeAgentAccount,
   revokeAgentAccount,
@@ -30,9 +31,15 @@ export function useClaimAgentAccount() {
   const queryClient = useQueryClient()
 
   return useMutation(() => ({
-    mutationFn: async (claimToken: string) => {
+    mutationFn: async (
+      input: string | { claimToken: string; graph?: string }
+    ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await claimAgentAccount(claimToken)
+      const { claimToken, graph } =
+        typeof input === "string"
+          ? { claimToken: input, graph: undefined }
+          : input
+      const result = await claimAgentAccount(claimToken, graph)
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to claim agent account")
       }
@@ -46,6 +53,34 @@ export function useClaimAgentAccount() {
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to claim agent account")
+    },
+  }))
+}
+
+// useMoveThread moves a conversation thread's memories into a dedicated graph the
+// caller owns, re-routing its agent to write there. Invalidates sessions + the
+// Memories surfaces so the moved thread shows under the destination graph.
+export function useMoveThread() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation(() => ({
+    mutationFn: async (input: { sessionId: string; targetAppID: string }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await moveThread(input.sessionId, input.targetAppID)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to move thread")
+      }
+      return result.ok
+    },
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      queryClient.invalidateQueries({ queryKey: ["top-subjects"] })
+      queryClient.invalidateQueries({ queryKey: ["atlas-status"] })
+      toast.success(`Moved ${res.movingPairs} memories into the graph`)
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to move thread")
     },
   }))
 }

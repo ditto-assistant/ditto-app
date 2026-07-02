@@ -9,16 +9,46 @@ export const AgentClaimResponseSchema = z.object({
   agentCaller: z.string().optional(),
   claimedByUserID: z.string(),
   claimedAt: z.coerce.date().optional().nullable(),
+  // Set when the agent was claimed into a dedicated graph; its saves default there.
+  scopedKgID: z.string().optional().default(""),
 })
 
 export type AgentClaimResponse = z.infer<typeof AgentClaimResponseSchema>
 
+// claimAgentAccount claims an agent. Pass `graph` (a dedicated-graph app_id the
+// caller owns) to scope the agent's key to that graph so its saves default there
+// instead of the caller's main KG.
 export function claimAgentAccount(
-  claimToken: string
+  claimToken: string,
+  graph?: string
 ): Promise<Result<AgentClaimResponse>> {
   return fetchDittoAPI("/api/v5/agents/claim", AgentClaimResponseSchema, {
     method: "POST",
-    body: { claimToken },
+    body: graph ? { claimToken, graph } : { claimToken },
+  })
+}
+
+// --- Thread move (move a thread's memories into a dedicated graph) ---
+
+export const MoveThreadResponseSchema = z.object({
+  movingPairs: z.number().default(0),
+  subjectsMoved: z.number().default(0),
+  subjectsDuplicated: z.number().default(0),
+  subjectsMerged: z.number().default(0),
+  rekeyedKeyID: z.number().optional().default(0),
+})
+
+export type MoveThreadResponse = z.infer<typeof MoveThreadResponseSchema>
+
+// moveThread moves a conversation thread's memories into a dedicated graph the
+// caller owns (targetAppID), re-routing the thread's agent to write there.
+export function moveThread(
+  sessionId: string,
+  targetAppID: string
+): Promise<Result<MoveThreadResponse>> {
+  return fetchDittoAPI("/api/v5/threads/move", MoveThreadResponseSchema, {
+    method: "POST",
+    body: { sessionId, targetAppID },
   })
 }
 
