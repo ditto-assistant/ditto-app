@@ -50,8 +50,13 @@ export const AutomationDetail: Component<{
     return def ? `${def} (default)` : "default"
   }
 
+  // A one-time automation fires a single occurrence, so pause/resume is
+  // meaningless (there is no recurring schedule to suspend) — hide it and let
+  // Delete be the way to cancel a not-yet-fired one-shot.
+  const isOnce = () => a().triggerType === "once"
+
   const schedule = () =>
-    a().triggerType === "once"
+    isOnce()
       ? `Once${a().runAt ? ` at ${fmtDateTime(a().runAt)}` : ""}`
       : formatCron(a().cronExpr, a().timezone)
 
@@ -165,21 +170,23 @@ export const AutomationDetail: Component<{
             >
               <Run size={15} />
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              title={a().enabled ? "Pause" : "Resume"}
-              aria-label={
-                a().enabled ? "Pause automation" : "Resume automation"
-              }
-              onClick={() =>
-                setEnabled.mutate({ id: a().id, enabled: !a().enabled })
-              }
-            >
-              <Show when={a().enabled} fallback={<Play size={15} />}>
-                <Pause size={15} />
-              </Show>
-            </Button>
+            <Show when={!isOnce()}>
+              <Button
+                size="sm"
+                variant="ghost"
+                title={a().enabled ? "Pause" : "Resume"}
+                aria-label={
+                  a().enabled ? "Pause automation" : "Resume automation"
+                }
+                onClick={() =>
+                  setEnabled.mutate({ id: a().id, enabled: !a().enabled })
+                }
+              >
+                <Show when={a().enabled} fallback={<Play size={15} />}>
+                  <Pause size={15} />
+                </Show>
+              </Button>
+            </Show>
             <Button
               size="sm"
               variant="ghost"

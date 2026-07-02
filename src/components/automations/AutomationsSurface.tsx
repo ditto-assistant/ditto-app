@@ -321,29 +321,35 @@ const AutomationsSurface: Component = () => {
                                       >
                                         <Run size={15} />
                                       </Button>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        title={a.enabled ? "Pause" : "Resume"}
-                                        aria-label={
-                                          a.enabled
-                                            ? "Pause automation"
-                                            : "Resume automation"
-                                        }
-                                        onClick={() =>
-                                          setEnabled.mutate({
-                                            id: a.id,
-                                            enabled: !a.enabled,
-                                          })
-                                        }
-                                      >
-                                        <Show
-                                          when={a.enabled}
-                                          fallback={<Play size={15} />}
+                                      {/* One-time automations fire a single
+                                          occurrence, so pause/resume is
+                                          meaningless — hide it (Delete cancels a
+                                          not-yet-fired one-shot). */}
+                                      <Show when={a.triggerType !== "once"}>
+                                        <Button
+                                          size="sm"
+                                          variant="ghost"
+                                          title={a.enabled ? "Pause" : "Resume"}
+                                          aria-label={
+                                            a.enabled
+                                              ? "Pause automation"
+                                              : "Resume automation"
+                                          }
+                                          onClick={() =>
+                                            setEnabled.mutate({
+                                              id: a.id,
+                                              enabled: !a.enabled,
+                                            })
+                                          }
                                         >
-                                          <Pause size={15} />
-                                        </Show>
-                                      </Button>
+                                          <Show
+                                            when={a.enabled}
+                                            fallback={<Play size={15} />}
+                                          >
+                                            <Pause size={15} />
+                                          </Show>
+                                        </Button>
+                                      </Show>
                                     </Show>
                                     <Button
                                       size="sm"
