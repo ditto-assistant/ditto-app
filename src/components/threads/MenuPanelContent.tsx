@@ -10,7 +10,7 @@ import {
   SquarePen,
   X,
 } from "lucide-solid"
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createSignal, For, Match, Show, Switch } from "solid-js"
 
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
@@ -26,7 +26,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
 import {
   mainSurface,
   requestFiles,
@@ -69,7 +68,6 @@ const { modKey } = getPlatformInfo()
  * the mobile ThreadDrawer and the desktop left sidebar.
  */
 export function MenuPanelContent(props: MenuPanelContentProps) {
-  const { streamingAssistant } = useConversationHistory()
   const { setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
 
@@ -78,13 +76,8 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     HTMLElement | undefined
   >(undefined)
   let quickSearchButtonRef: HTMLButtonElement | undefined
-  const navigationLocked = createMemo(() => !!streamingAssistant())
-  const isSurfaceSwitchDisabled = (surface: ReturnType<typeof mainSurface>) =>
-    navigationLocked() && mainSurface() !== surface
-  const streamLockReason = "Wait for the current response to finish"
 
   const handleSettings = () => {
-    if (isSurfaceSwitchDisabled("settings")) return
     track("settings", { action: "view", entry: "drawer" })
     requestSettings()
   }
@@ -107,7 +100,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   }
 
   const openNewChat = () => {
-    if (isSurfaceSwitchDisabled("new-chat")) return
     track("threads", { action: "new_chat", entry: "sidebar_nav" })
     setActiveThreadId(null)
     requestNewChat()
@@ -115,7 +107,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   }
 
   const openArtifacts = () => {
-    if (isSurfaceSwitchDisabled("files")) return
     track("artifacts", { action: "view", entry: "sidebar_nav" })
     setRightSidebarOpen(false)
     requestFiles({ workspaceId: null })
@@ -123,7 +114,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
   }
 
   const openMemories = () => {
-    if (isSurfaceSwitchDisabled("memories")) return
     track("memories", { action: "view", entry: "sidebar_nav" })
     setActiveThreadId(null, { invalidateConversations: false })
     setRightSidebarOpen(false)
@@ -137,8 +127,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       icon: SquarePen,
       onClick: openNewChat,
       selected: mainSurface() === "new-chat",
-      disabled: isSurfaceSwitchDisabled("new-chat"),
-      disabledReason: streamLockReason,
     },
     {
       // Labeled simply "Files" by product decision. Agent Tasks are still hosted
@@ -148,8 +136,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       icon: Briefcase,
       onClick: openArtifacts,
       selected: mainSurface() === "files",
-      disabled: isSurfaceSwitchDisabled("files"),
-      disabledReason: streamLockReason,
       badge: runningJobCount(),
     },
     {
@@ -157,8 +143,6 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       icon: Brain,
       onClick: openMemories,
       selected: mainSurface() === "memories",
-      disabled: isSurfaceSwitchDisabled("memories"),
-      disabledReason: streamLockReason,
     },
     // Automations now lives under Settings → Automations (reach it from there).
   ]
@@ -264,19 +248,12 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 onClick={handleSettings}
                 class={cn(
                   "shrink-0 text-muted-foreground hover:text-foreground",
-                  isSurfaceSwitchDisabled("settings") &&
-                    "opacity-45 hover:text-muted-foreground",
                   props.compact
                     ? "h-10 w-10 rounded-md"
                     : "h-10 w-full justify-start rounded-md px-3"
                 )}
                 aria-label="Settings"
-                disabled={isSurfaceSwitchDisabled("settings")}
-                title={
-                  isSurfaceSwitchDisabled("settings")
-                    ? streamLockReason
-                    : "Settings"
-                }
+                title="Settings"
               >
                 <Settings class="h-4 w-4" />
                 <Show when={!props.compact}>

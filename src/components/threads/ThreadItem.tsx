@@ -1,5 +1,5 @@
-import { Archive, Bot, Pin, Plug2 } from "lucide-solid"
-import { Show } from "solid-js"
+import { Archive, Bot, LoaderCircle, Pin, Plug2 } from "lucide-solid"
+import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import {
@@ -16,6 +16,10 @@ interface ThreadItemProps {
   variant?: "chat" | "external"
   compact?: boolean
   disabled?: boolean
+  /** True while this agent's session has a live (local or background) stream. */
+  streaming?: boolean
+  /** Number of follow-ups queued behind the running stream for this agent. */
+  queuedCount?: number
   /** When true (read-only graph: Viewer role, subscribed KG), the pin and archive
    *  actions are hidden. The row itself remains fully interactive (click-to-open,
    *  keyboard navigation). */
@@ -23,6 +27,53 @@ interface ThreadItemProps {
   onSwitch: () => void
   onTogglePinned: () => void
   onArchive: () => void
+}
+
+/**
+ * Sidebar subtitle for an agent's background-stream state: "Streaming",
+ * "N queued", "Streaming, N queued", or null when the agent is idle (callers
+ * fall back to their default subtitle — a timestamp / "All conversations").
+ */
+export function agentStreamSubtitle(
+  streaming: boolean,
+  queuedCount: number
+): string | null {
+  const parts: string[] = []
+  if (streaming) parts.push("Streaming")
+  if (queuedCount > 0) parts.push(`${queuedCount} queued`)
+  return parts.length ? parts.join(", ") : null
+}
+
+/**
+ * Wraps an agent's icon with a spinning badge (while streaming) and a small
+ * queued-count pill. Shared by ThreadItem and the Main Agent row so both render
+ * background-stream state identically.
+ */
+export function AgentIconBadge(props: {
+  streaming?: boolean
+  queuedCount?: number
+  compact?: boolean
+  children: JSX.Element
+}) {
+  return (
+    <div class="relative flex-shrink-0">
+      {props.children}
+      <Show when={props.streaming}>
+        <LoaderCircle
+          class="absolute -bottom-1 -right-1 h-3 w-3 animate-spin text-primary"
+          aria-hidden="true"
+        />
+      </Show>
+      <Show when={props.compact && (props.queuedCount ?? 0) > 0}>
+        <span
+          class="absolute -top-1.5 -right-1.5 min-w-3.5 rounded-full bg-primary px-1 text-center text-[9px] font-semibold leading-[14px] text-primary-foreground"
+          aria-hidden="true"
+        >
+          {props.queuedCount}
+        </span>
+      </Show>
+    </div>
+  )
 }
 
 export function ThreadItem(props: ThreadItemProps) {
@@ -40,6 +91,9 @@ export function ThreadItem(props: ThreadItemProps) {
     if (diffDays < 7) return `${diffDays}d ago`
     return date.toLocaleDateString()
   }
+
+  const streamSubtitle = () =>
+    agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
 
   const renderItem = () => (
     <div
@@ -67,38 +121,56 @@ export function ThreadItem(props: ThreadItemProps) {
       aria-disabled={props.disabled ? "true" : undefined}
       aria-label={props.session.title || "Untitled Agent"}
     >
-      <Show
-        when={props.variant === "external"}
-        fallback={
-          <Bot
+      <AgentIconBadge
+        streaming={props.streaming}
+        queuedCount={props.queuedCount}
+        compact={props.compact}
+      >
+        <Show
+          when={props.variant === "external"}
+          fallback={
+            <Bot
+              class={cn(
+                props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+                "text-muted-foreground",
+                props.isActive && "text-primary"
+              )}
+            />
+          }
+        >
+          <Plug2
             class={cn(
               props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-              "flex-shrink-0 text-muted-foreground",
+              "text-primary/80",
               props.isActive && "text-primary"
             )}
           />
-        }
-      >
-        <Plug2
-          class={cn(
-            props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-            "flex-shrink-0 text-primary/80",
-            props.isActive && "text-primary"
-          )}
-        />
-      </Show>
+        </Show>
+      </AgentIconBadge>
       <Show when={!props.compact}>
         <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span
+              class={cn(
+                "text-sm truncate",
+                props.isActive && "font-medium text-foreground"
+              )}
+            >
+              {props.session.title || "Untitled Agent"}
+            </span>
+            <Show when={(props.queuedCount ?? 0) > 0}>
+              <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
+                {props.queuedCount}
+              </span>
+            </Show>
+          </div>
           <div
             class={cn(
-              "text-sm truncate",
-              props.isActive && "font-medium text-foreground"
+              "text-xs",
+              streamSubtitle() ? "text-primary" : "text-muted-foreground"
             )}
           >
-            {props.session.title || "Untitled Agent"}
-          </div>
-          <div class="text-xs text-muted-foreground">
-            {formatDate(props.session.updatedAt)}
+            {streamSubtitle() ?? formatDate(props.session.updatedAt)}
           </div>
         </div>
       </Show>
