@@ -48,6 +48,7 @@ const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
+const mockSetThreadWaiting = vi.fn()
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -252,6 +253,8 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setAudios: mockAudios[1],
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
+    setThreadWaiting: mockSetThreadWaiting,
+    isThreadWaiting: () => false,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],

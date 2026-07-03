@@ -7,16 +7,27 @@ import {
 } from "@/api/chatSocket"
 import {
   activeThreadChatTopic,
+  applyQueueMessageEvent,
+  applyQueueMessages,
+  applyQueueSummary,
   type ChatBridgeScope,
   chatEventInvalidations,
+  chatHistoryToQueueState,
+  chatQueueKey,
   type ComposerScope,
+  countQueuedMessages,
+  countRunningMessages,
   eventTargetsScope,
   isPairFinalizedEvent,
   kgOwnerUid,
   MAIN_SESSION_ID,
+  planQueueMessage,
+  planQueueSnapshot,
+  planStreamEvent,
   promptStatusAttribution,
   promptStatusComposerIntent,
   promptStatusIsStreaming,
+  promptStatusThreadWaiting,
 } from "./chatSocketBridge"
 
 // Mirror the socket layer: mocks keep module-scope firebase/fetch inert.
@@ -431,5 +442,474 @@ describe("chatEventInvalidations", () => {
     expect(
       chatEventInvalidations(finalizedOnActiveThread, scope({ selfUid: "" }))
     ).toEqual([])
+  })
+})
+
+describe("promptStatusThreadWaiting", () => {
+  it("maps a streaming status to its own session's waiting state", () => {
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: { isStreaming: true, sessionID: "t-1" },
+        })
+      )
+    ).toEqual({ sessionId: "t-1", waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: { isStreaming: false, sessionID: "t-1" },
+        })
+      )
+    ).toEqual({ sessionId: "t-1", waiting: false })
+  })
+
+  it("does NOT filter by author (background threads still light up)", () => {
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          data: { isStreaming: true, authorUID: OWNER, sessionID: "t-9" },
+        })
+      )
+    ).toEqual({ sessionId: "t-9", waiting: true })
+  })
+
+  it("falls back to the thread topic's threadID, then main", () => {
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "prompt.status",
+          topic: threadTopic(OWNER, "t-topic"),
+          data: { isStreaming: true },
+        })
+      )
+    ).toEqual({ sessionId: "t-topic", waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({ type: "prompt.status", data: { isStreaming: true } })
+      )
+    ).toEqual({ sessionId: MAIN_SESSION_ID, waiting: true })
+  })
+
+  it("ignores non-prompt.status and frames without a streaming flag", () => {
+    expect(
+      promptStatusThreadWaiting(event({ type: "stream.start" }))
+    ).toBeNull()
+    expect(
+      promptStatusThreadWaiting(event({ type: "prompt.status" }))
+    ).toBeNull()
+  })
+})
+
+describe("planStreamEvent", () => {
+  const idle = { isSessionStreaming: () => false }
+  const streaming = { isSessionStreaming: () => true }
+  const mainStream = (type: string) =>
+    event({ type, topic: threadTopic(SELF, MAIN_SESSION_ID) })
+
+  it("returns none for non-stream frames and non-thread topics", () => {
+    expect(planStreamEvent(event({ type: "message" }), idle)).toEqual({
+      kind: "none",
+    })
+    expect(
+      planStreamEvent(
+        event({ type: "stream.done", topic: userTopic(SELF) }),
+        idle
+      )
+    ).toEqual({ kind: "none" })
+  })
+
+  it("suppresses ANY stream frame when the session has a local pair (dedupe)", () => {
+    for (const type of [
+      "stream.start",
+      "stream.content",
+      "stream.done",
+      "stream.error",
+    ]) {
+      expect(planStreamEvent(mainStream(type), streaming)).toEqual({
+        kind: "suppress",
+      })
+    }
+  })
+
+  it("rehydrates a REMOTE stream's session on its terminal frame", () => {
+    expect(planStreamEvent(mainStream("stream.done"), idle)).toEqual({
+      kind: "rehydrate",
+      sessionId: MAIN_SESSION_ID,
+    })
+    expect(
+      planStreamEvent(
+        event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") }),
+        idle
+      )
+    ).toEqual({ kind: "rehydrate", sessionId: "t-1" })
+  })
+
+  it("ignores in-flight frames of a REMOTE stream (no durable write yet)", () => {
+    expect(planStreamEvent(mainStream("stream.start"), idle)).toEqual({
+      kind: "ignore",
+    })
+    expect(planStreamEvent(mainStream("stream.content"), idle)).toEqual({
+      kind: "ignore",
+    })
+  })
+
+  it("passes the resolved session id to isSessionStreaming", () => {
+    const seen: string[] = []
+    planStreamEvent(
+      event({ type: "stream.done", topic: threadTopic(OWNER, "t-5") }),
+      {
+        isSessionStreaming: (sessionId) => {
+          seen.push(sessionId)
+          return false
+        },
+      }
+    )
+    expect(seen).toEqual(["t-5"])
+  })
+})
+
+describe("chatQueueKey", () => {
+  it("keys per agent", () => {
+    expect(chatQueueKey("main")).toEqual(["chatQueue", "main"])
+  })
+})
+
+describe("queue message counts", () => {
+  const rows = [
+    event({ type: "message", id: "a", status: "queued" }),
+    event({ type: "message", id: "b", status: "running" }),
+    event({ type: "message", id: "c", status: "queued" }),
+    event({ type: "message", id: "d", status: "completed" }),
+  ]
+  it("counts queued and running rows", () => {
+    expect(countQueuedMessages(rows)).toBe(2)
+    expect(countRunningMessages(rows)).toBe(1)
+  })
+})
+
+describe("applyQueueMessages", () => {
+  it("builds fresh state from undefined and derives counts", () => {
+    const items = [
+      event({
+        type: "message",
+        id: "a",
+        status: "queued",
+        agentTitle: "Ditto",
+      }),
+      event({ type: "message", id: "b", status: "running" }),
+    ]
+    expect(applyQueueMessages(undefined, "main", items)).toEqual({
+      agentID: "main",
+      agentTitle: "Ditto",
+      items,
+      queuedCount: 1,
+      runningCount: 1,
+      lastActivityAt: "",
+    })
+  })
+
+  it("dedupes by stable key, keeping the LAST status at the first position", () => {
+    const first = event({ type: "message", id: "a", status: "queued" })
+    const later = event({ type: "message", id: "a", status: "running" })
+    const other = event({ type: "message", id: "b", status: "queued" })
+    const result = applyQueueMessages(undefined, "main", [first, other, later])
+    expect(result.items.map((m) => m.id)).toEqual(["a", "b"])
+    expect(result.items[0].status).toBe("running")
+    expect(result.queuedCount).toBe(1)
+    expect(result.runningCount).toBe(1)
+  })
+
+  it("replaces items (snapshot is authoritative) and preserves lastActivityAt", () => {
+    const prior = applyQueueSummary(undefined, {
+      agentID: "main",
+      agentTitle: "Ditto",
+      queuedCount: 5,
+      runningCount: 0,
+      lastActivityAt: "2026-07-03T00:00:00Z",
+    })
+    const result = applyQueueMessages(prior, "main", [
+      event({ type: "message", id: "z", status: "queued" }),
+    ])
+    expect(result.items.map((m) => m.id)).toEqual(["z"])
+    expect(result.queuedCount).toBe(1)
+    expect(result.lastActivityAt).toBe("2026-07-03T00:00:00Z")
+    // agentTitle from prior summary is kept when the rows carry none.
+    expect(result.agentTitle).toBe("Ditto")
+  })
+})
+
+describe("applyQueueSummary", () => {
+  it("sets authoritative counts while keeping existing message rows", () => {
+    const withItems = applyQueueMessages(undefined, "main", [
+      event({ type: "message", id: "a", status: "queued" }),
+    ])
+    const result = applyQueueSummary(withItems, {
+      agentID: "main",
+      agentTitle: "Ditto",
+      queuedCount: 7,
+      runningCount: 2,
+      lastActivityAt: "2026-07-03T01:00:00Z",
+    })
+    expect(result.items.map((m) => m.id)).toEqual(["a"])
+    expect(result.queuedCount).toBe(7)
+    expect(result.runningCount).toBe(2)
+    expect(result.agentTitle).toBe("Ditto")
+    expect(result.lastActivityAt).toBe("2026-07-03T01:00:00Z")
+  })
+})
+
+describe("chatHistoryToQueueState", () => {
+  it("wraps a REST chat-messages response", () => {
+    const state = chatHistoryToQueueState("main", {
+      items: [event({ type: "message", id: "a", status: "queued" })],
+    })
+    expect(state.agentID).toBe("main")
+    expect(state.queuedCount).toBe(1)
+  })
+})
+
+describe("planQueueSnapshot", () => {
+  it("returns null for non-snapshot frames", () => {
+    expect(planQueueSnapshot(event({ type: "message" }))).toBeNull()
+  })
+
+  it("patches one agent from a messages snapshot (data.items)", () => {
+    const patches = planQueueSnapshot(
+      event({
+        type: "queue.messages.snapshot",
+        agentID: "main",
+        data: {
+          items: [
+            { type: "message", id: "a", status: "queued" },
+            { type: "message", id: "b", status: "running" },
+          ],
+        },
+      })
+    )
+    expect(patches).toHaveLength(1)
+    const state = patches![0].apply(undefined)
+    expect(patches![0].agentID).toBe("main")
+    expect(state.items.map((m) => m.id)).toEqual(["a", "b"])
+    expect(state.queuedCount).toBe(1)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("accepts a bare-array messages snapshot payload", () => {
+    const patches = planQueueSnapshot(
+      event({
+        type: "queue.messages.snapshot",
+        agentID: "main",
+        data: [{ type: "message", id: "a", status: "queued" }],
+      })
+    )
+    expect(patches![0].apply(undefined).items.map((m) => m.id)).toEqual(["a"])
+  })
+
+  it("falls back to the topic's threadID for a messages snapshot agent id", () => {
+    const patches = planQueueSnapshot(
+      event({
+        type: "queue.messages.snapshot",
+        topic: threadTopic(SELF, "agent-7"),
+        data: { items: [] },
+      })
+    )
+    expect(patches![0].agentID).toBe("agent-7")
+  })
+
+  it("returns null for a messages snapshot with no resolvable agent id", () => {
+    expect(
+      planQueueSnapshot(
+        event({ type: "queue.messages.snapshot", data: { items: [] } })
+      )
+    ).toBeNull()
+  })
+
+  it("patches one agent per summary in a summary snapshot", () => {
+    const patches = planQueueSnapshot(
+      event({
+        type: "queue.summary.snapshot",
+        data: {
+          items: [
+            { agentID: "main", queuedCount: 2, runningCount: 1 },
+            { agentID: "other", queuedCount: 0, runningCount: 0 },
+          ],
+        },
+      })
+    )
+    expect(patches!.map((p) => p.agentID)).toEqual(["main", "other"])
+    const mainState = patches![0].apply(undefined)
+    expect(mainState.queuedCount).toBe(2)
+    expect(mainState.runningCount).toBe(1)
+  })
+
+  it("drops summaries without an agent id and returns null when none remain", () => {
+    expect(
+      planQueueSnapshot(
+        event({
+          type: "queue.summary.snapshot",
+          data: { items: [{ queuedCount: 3, runningCount: 0 }] },
+        })
+      )
+    ).toBeNull()
+  })
+})
+
+describe("applyQueueMessageEvent", () => {
+  const queued = (id: string, extra: Record<string, unknown> = {}) =>
+    event({ type: "message", id, status: "queued", ...extra })
+
+  it("inserts a new queued row and derives counts", () => {
+    const state = applyQueueMessageEvent(undefined, "main", queued("a"))
+    expect(state.items.map((m) => m.id)).toEqual(["a"])
+    expect(state.queuedCount).toBe(1)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("appends additional rows in arrival order", () => {
+    let state = applyQueueMessageEvent(undefined, "main", queued("a"))
+    state = applyQueueMessageEvent(state, "main", queued("b"))
+    expect(state.items.map((m) => m.id)).toEqual(["a", "b"])
+    expect(state.queuedCount).toBe(2)
+  })
+
+  it("upserts in place (last status wins, keeping position)", () => {
+    let state = applyQueueMessageEvent(undefined, "main", queued("a"))
+    state = applyQueueMessageEvent(state, "main", queued("b"))
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", id: "a", status: "running" })
+    )
+    expect(state.items.map((m) => m.id)).toEqual(["a", "b"])
+    expect(state.items[0].status).toBe("running")
+    expect(state.queuedCount).toBe(1)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("reconciles an optimistic clientMessageID row with the server row", () => {
+    // Optimistic echo carries only clientMessageID; the server row later adds a
+    // real id but keeps the same clientMessageID — must NOT duplicate.
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", clientMessageID: "cmid-1", status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({
+        type: "message",
+        id: "srv-1",
+        clientMessageID: "cmid-1",
+        status: "running",
+      })
+    )
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].status).toBe("running")
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("REMOVES the row on a terminal status", () => {
+    let state = applyQueueMessageEvent(undefined, "main", queued("a"))
+    state = applyQueueMessageEvent(state, "main", queued("b"))
+    for (const status of ["completed", "failed", "canceled"]) {
+      const removed = applyQueueMessageEvent(
+        state,
+        "main",
+        event({ type: "message", id: "a", status })
+      )
+      expect(removed.items.map((m) => m.id)).toEqual(["b"])
+      expect(removed.queuedCount).toBe(1)
+    }
+  })
+
+  it("is a no-op removal when the terminal row was never queued", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "gone", status: "completed" })
+    )
+    expect(state.items).toEqual([])
+    expect(state.queuedCount).toBe(0)
+  })
+
+  it("keeps the agent title across upserts when a later frame omits it", () => {
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      queued("a", { agentTitle: "Ditto" })
+    )
+    state = applyQueueMessageEvent(state, "main", queued("b"))
+    expect(state.agentTitle).toBe("Ditto")
+  })
+})
+
+describe("planQueueMessage", () => {
+  it("plans an upsert patch for a queued message frame", () => {
+    const patches = planQueueMessage(
+      event({
+        type: "message",
+        agentID: "main",
+        id: "a",
+        status: "queued",
+      })
+    )
+    expect(patches).toHaveLength(1)
+    expect(patches![0].agentID).toBe("main")
+    expect(patches![0].apply(undefined).items.map((m) => m.id)).toEqual(["a"])
+  })
+
+  it("falls back to the topic threadID for the agent id", () => {
+    const patches = planQueueMessage(
+      event({
+        type: "message",
+        topic: threadTopic(SELF, "agent-9"),
+        id: "a",
+        status: "running",
+      })
+    )
+    expect(patches![0].agentID).toBe("agent-9")
+  })
+
+  it("plans a removal patch for a terminal message frame", () => {
+    const patches = planQueueMessage(
+      event({ type: "message", agentID: "main", id: "a", status: "completed" })
+    )
+    const state = patches![0].apply(
+      applyQueueMessageEvent(
+        undefined,
+        "main",
+        event({ type: "message", id: "a", status: "queued" })
+      )
+    )
+    expect(state.items).toEqual([])
+  })
+
+  it("ignores messages without a queue-lifecycle status", () => {
+    expect(
+      planQueueMessage(event({ type: "message", agentID: "main", id: "a" }))
+    ).toBeNull()
+    expect(
+      planQueueMessage(
+        event({
+          type: "message",
+          agentID: "main",
+          id: "a",
+          status: "streaming",
+        })
+      )
+    ).toBeNull()
+  })
+
+  it("ignores non-message frames and rows with no resolvable agent id", () => {
+    expect(
+      planQueueMessage(event({ type: "stream.done", status: "queued" }))
+    ).toBeNull()
+    expect(
+      planQueueMessage(event({ type: "message", id: "a", status: "queued" }))
+    ).toBeNull()
   })
 })
