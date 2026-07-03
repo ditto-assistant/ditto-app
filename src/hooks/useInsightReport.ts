@@ -10,7 +10,7 @@ import {
   InsightScopeInput,
 } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { hasErrorStatus } from "@/types/errors"
 
 // While polling for a freshly-imported report (generated asynchronously by the
@@ -64,11 +64,15 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const queryClient = useQueryClient()
   const [generating, setGenerating] = createSignal(false)
   const startedAt = Date.now()
+  // Scope to the RESOLVED kg_id (not the ?graph= alias) so insights read the
+  // active graph's OWNER namespace — a transferred/company graph's reports live
+  // under the original owner's kg_id. See useAtlasStatus for the full rationale.
+  const activeKgID = useActiveGraphKgID()
 
   const query = useQuery(() => ({
-    queryKey: insightQueryKey(user()?.uid, activeGraphAlias()),
+    queryKey: insightQueryKey(user()?.uid, activeKgID()),
     queryFn: async (): Promise<InsightReport | null> => {
-      const res = await getLatestInsight(activeGraphAlias())
+      const res = await getLatestInsight(activeKgID())
       if (res.err) {
         if (hasErrorStatus(res.err, 404)) return null
         throw res.err
@@ -108,7 +112,7 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     if (generating()) return null
     // Capture the KG up front too, so the cache writes below target the graph
     // the report was generated for (not whatever is selected when they resolve).
-    const kg = activeGraphAlias()
+    const kg = activeKgID()
     setGenerating(true)
     try {
       const res = await generateInsight(scope, kg)

@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { toast } from "sonner-solid"
 import { getSubjectById } from "@/api/kg"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { getErrorMessage } from "@/types/errors"
 
@@ -20,6 +20,9 @@ export const subjectViewerData = activeSubject
 export function useSubjectViewer() {
   const modal = useModal()
   const open = modal.createOpenHandler(ModalId.subjectViewer)
+  // Resolve the active graph to its concrete kg_id (not the ?graph= alias) so a
+  // subject opened from a transferred/company graph reads the owner namespace.
+  const activeKgID = useActiveGraphKgID()
 
   const viewSubject = (subject: SubjectViewerData) => {
     setActiveSubject(subject)
@@ -31,7 +34,7 @@ export function useSubjectViewer() {
     try {
       const result = await getSubjectById({
         subjectId,
-        kg: activeGraphAlias(),
+        kg: activeKgID(),
       })
       if ("err" in result) {
         toast.error(`Failed to load subject: ${getErrorMessage(result.err)}`)
