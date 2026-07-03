@@ -1129,6 +1129,94 @@ const handleSimulatorRequest = (
     return { handled: true, status: override.status, body: override.body }
   }
 
+  // --- Agent chat realtime (chatSocket.ts) ---
+  // The simulator websocket client is a local stub, but the ticket mint and
+  // REST fallbacks still need routes so nothing falls through to the network.
+  if (
+    method === "POST" &&
+    /\/api\/v5\/agents\/chat\/ws-session(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { ticket: "simulator-ws-ticket", expiresAt: simulatorTimestamp },
+    }
+  }
+  if (
+    method === "GET" &&
+    /\/api\/v5\/agents\/chat\/queue-summary(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+  if (
+    method === "POST" &&
+    /\/api\/v5\/agents\/[^/?]+\/chat\/messages\/claim(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "no queued messages" },
+    }
+  }
+  const chatMessagesMatch = path.match(
+    /\/api\/v5\/agents\/([^/?]+)\/chat\/messages(?:\?|$)/
+  )
+  if (method === "GET" && chatMessagesMatch) {
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+  if (method === "POST" && chatMessagesMatch) {
+    const body = (options.body ?? {}) as {
+      clientMessageID?: string
+      content?: string
+      metadata?: Record<string, unknown>
+    }
+    const messageID = body.clientMessageID || "sim-chat-message-1"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        type: "message",
+        id: messageID,
+        messageID,
+        clientMessageID: body.clientMessageID ?? "",
+        agentID: decodeURIComponent(chatMessagesMatch[1]),
+        role: "user",
+        status: "queued",
+        content: body.content ?? "",
+        metadata: body.metadata,
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+  const chatMessageDetailMatch = path.match(
+    /\/api\/v5\/agents\/([^/?]+)\/chat\/messages\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "PATCH" && chatMessageDetailMatch) {
+    const body = (options.body ?? {}) as {
+      content?: string
+      status?: string
+      metadata?: Record<string, unknown>
+    }
+    const messageID = decodeURIComponent(chatMessageDetailMatch[2])
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        type: "message",
+        id: messageID,
+        messageID,
+        agentID: decodeURIComponent(chatMessageDetailMatch[1]),
+        role: "user",
+        status: body.status ?? "queued",
+        content: body.content ?? "",
+        metadata: body.metadata,
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+
   // --- Agent tasks (jobs + workflows) success scenario ---
   // Order matters: list/events patterns are checked before the bare-id detail
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
