@@ -1443,6 +1443,17 @@ export default function SendMessage(props: SendMessageProps) {
       setIsWaitingForResponse(true)
       setIsLocalStreamActive(true)
       blurTextareaOnMobile()
+      // Desktop: re-assert focus the instant we send so the composer keeps the
+      // caret and the user can immediately type/queue their next message — don't
+      // wait for the turn to finish (the completion-time refocus below is only a
+      // backstop, which left a whole-stream window with no focus if anything
+      // transiently blurred). Mobile is deliberately excluded — it was just
+      // blurred above so the soft keyboard drops while the response streams.
+      // scheduleTextareaFocus() is desktop-safe (no keyboard flap) and won't
+      // steal focus from another element the user intentionally clicked.
+      if (!isMobile) {
+        scheduleTextareaFocus()
+      }
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId

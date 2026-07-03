@@ -1,4 +1,3 @@
-import { debounce } from "perfect-debounce"
 import {
   Accessor,
   createContext,
@@ -81,8 +80,26 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
 
-  // Initialize with saved prompt data only once when promptData first loads
-  // Use createEffect to reactively wait for promptData to be available
+  // Drafts are per-agent (see usePromptStorage). When the active agent changes
+  // we RESET the "initialized" gate + typed guard and clear the composer so the
+  // next effect repopulates from the new agent's own draft — each agent keeps
+  // its own in-progress text. Tracks agentId ONLY (it writes the other signals
+  // but doesn't read them), so it re-runs on switches, not on typing.
+  let prevAgentId: string | null = null
+  createEffect(() => {
+    const agentId = promptStorage.agentId()
+    if (prevAgentId !== null && prevAgentId !== agentId) {
+      setLocalMessage("")
+      setUserHasTyped(false)
+      setIsInitialized(false)
+    }
+    prevAgentId = agentId
+  })
+
+  // Populate the composer with the active agent's saved draft once its query
+  // resolves. Runs on first load AND after an agent switch (the effect above
+  // reopens the gate). The user-typed / empty-message guards keep a fast typer's
+  // in-progress text from being clobbered by a late-arriving draft response.
   createEffect(() => {
     const data = promptStorage.promptData
     // Mark as initialized once we have a response (even if empty)
@@ -95,20 +112,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   })
 
-  // Debounced save function
-  const debouncedSave = debounce(
-    (text: string) => promptStorage.savePrompt(text),
-    500
-  )
-
-  // Custom setter that updates local state immediately and debounces storage
+  // Custom setter that updates local state immediately and persists the draft.
+  // Debouncing + per-agent keying live in usePromptStorage.savePrompt, which
+  // captures the active agent id synchronously — so we must NOT debounce here
+  // (a delayed save would read the agent id after a mid-typing switch).
   const setMessage = (msg: string) => {
     // Mark that user has typed - prevents draft from overwriting
     if (!userHasTyped() && msg !== "") {
       setUserHasTyped(true)
     }
     setLocalMessage(msg)
-    debouncedSave(msg)
+    promptStorage.savePrompt(msg)
   }
 
   // Function to append text to existing message
@@ -119,7 +133,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setUserHasTyped(true)
     }
     setLocalMessage(newMessage)
-    debouncedSave(newMessage)
+    promptStorage.savePrompt(newMessage)
   }
 
   // Store submit callback
