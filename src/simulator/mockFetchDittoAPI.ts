@@ -2353,10 +2353,11 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v3\/users\/[^/]+\/sessions/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
     return {
       handled: true,
       status: 200,
-      body: listSimulatorSessions(),
+      body: listSimulatorSessions(params),
     }
   }
 

@@ -1,4 +1,8 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import {
   Accessor,
   createContext,
@@ -15,13 +19,14 @@ import {
   SessionListSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 type SessionList = z.infer<typeof SessionListSchema>
+const SESSION_PAGE_SIZE = 50
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
@@ -38,6 +43,11 @@ interface ThreadContextType {
   isLoading: Accessor<boolean>
   /** Any fetch in progress (initial or background refetch) */
   isFetching: Accessor<boolean>
+  /** Fetching additional thread pages */
+  isFetchingNextPage: Accessor<boolean>
+  /** More thread pages are available */
+  hasNextPage: Accessor<boolean>
+  fetchNextPage: () => Promise<unknown>
   createThread: (params: CreateSessionParams) => Promise<Session>
   updateThread: (
     sessionId: string,
@@ -70,16 +80,40 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     )
   )
 
-  const sessionsQuery = useDittoQuery({
+  const sessionsQuery = useInfiniteQuery<SessionList, Error>(() => ({
     // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain array
     // would freeze the value at mount and the list would never swap on switch.
-    queryKey: () => ["sessions", activeKgID()],
-    url: (userId) =>
-      `/api/v3/users/${userId}/sessions?status=active&limit=50` +
-      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID())}` : ""),
-    schema: SessionListSchema,
+    queryKey: ["sessions", activeKgID(), user()?.uid],
+    queryFn: async ({ pageParam = "" }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Not authenticated")
+      const params = new URLSearchParams({
+        status: "active",
+        limit: String(SESSION_PAGE_SIZE),
+      })
+      if (pageParam) params.set("cursor", pageParam as string)
+      if (activeKgID()) params.set("kg", activeKgID())
+      return fetchDittoAPIOrThrow(
+        () => `/api/v3/users/${uid}/sessions?${params}`,
+        SessionListSchema
+      )
+    },
+    initialPageParam: "",
+    getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
+    enabled: !!user()?.uid,
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
+  }))
+
+  createEffect(() => {
+    if (
+      sessionsQuery.isPending ||
+      sessionsQuery.isFetchingNextPage ||
+      !sessionsQuery.hasNextPage
+    ) {
+      return
+    }
+    void sessionsQuery.fetchNextPage()
   })
 
   const setActiveThreadId = (
@@ -151,21 +185,45 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     // Must match the live cache key EXACTLY (setQueryData has no prefix match):
     // ["sessions", <activeGraph>, <uid>] — the kgID segment was added with the
     // active-graph switcher.
-    queryClient.setQueryData<SessionList>(
+    queryClient.setQueryData<InfiniteData<SessionList>>(
       ["sessions", activeKgID(), uid],
       (old) => {
         if (!old) return old
         return {
           ...old,
-          items: old.items.map((s) =>
-            s.id === sessionId
-              ? { ...s, updatedAt: new Date().toISOString() }
-              : s
-          ),
+          pages: old.pages.map((page) => ({
+            ...page,
+            items: page.items.map((s) =>
+              s.id === sessionId
+                ? { ...s, updatedAt: new Date().toISOString() }
+                : s
+            ),
+          })),
         }
       }
     )
   }
+
+  const flattenedSessions = () => {
+    if (sessionsQuery.isPending) return []
+    const seen = new Set<string>()
+    const items: Session[] = []
+    for (const page of sessionsQuery.data?.pages ?? []) {
+      for (const session of page.items) {
+        if (seen.has(session.id)) continue
+        seen.add(session.id)
+        items.push(session)
+      }
+    }
+    return items
+  }
+
+  const sortedSessions = () =>
+    [...flattenedSessions()].sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    )
 
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
@@ -190,19 +248,13 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         setActiveThreadId,
         editingSession,
         setEditingSession,
-        sessions: () => {
-          if (sessionsQuery.isPending) return []
-          const items = sessionsQuery.data?.items ?? []
-          // Keep pinned agents first, then sort by updated activity.
-          return [...items].sort(
-            (a, b) =>
-              Number(b.pinned) - Number(a.pinned) ||
-              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-          )
-        },
+        sessions: sortedSessions,
         isPending: () => sessionsQuery.isPending,
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
+        isFetchingNextPage: () => sessionsQuery.isFetchingNextPage,
+        hasNextPage: () => !!sessionsQuery.hasNextPage,
+        fetchNextPage: () => sessionsQuery.fetchNextPage(),
         createThread,
         updateThread,
         deleteThread,
