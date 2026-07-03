@@ -13,7 +13,7 @@ import {
   searchMemoriesWithDetails,
 } from "@/api/memories"
 import { Subject } from "@/types/common"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 
 interface UnifiedSearchState {
@@ -67,6 +67,9 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   // When the graph switches mid-flight a new search is kicked off; without this
   // guard whichever request resolves LAST would win and could display the wrong
   // graph's results.
+  // Resolved kg_id so search scopes to the graph OWNER's namespace on shared/
+  // transferred graphs (v4 search endpoints are owner/ACL-aware). "" = main.
+  const activeKgID = useActiveGraphKgID()
   let searchSeq = 0
 
   const search = async (term: string) => {
@@ -74,7 +77,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
 
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
-    const kg = activeGraphAlias()
+    const kg = activeKgID()
 
     // Claim a sequence number for this invocation; every setState below bails
     // if a newer search has since started.
@@ -228,7 +231,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
   // reflect the currently-selected KG. Deferred so it doesn't fire on mount.
   createEffect(
     on(
-      activeGraphAlias,
+      activeKgID,
       () => {
         const term = state.searchTerm
         if (term?.trim()) {

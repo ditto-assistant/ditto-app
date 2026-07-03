@@ -3,7 +3,7 @@ import { createEffect } from "solid-js"
 import { ConversationCountResponseSchema } from "@/api/userContent"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useDittoQuery } from "@/lib/useDittoQuery"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 
 interface MemoryCountData {
@@ -22,12 +22,16 @@ interface MemoryCountData {
 export function useMemoryCount(): MemoryCountData {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // Resolved kg_id (not the bare alias): a transferred/company graph keeps the
+  // ORIGINAL owner's kg_id, and the backend conversation-count is owner/ACL-aware
+  // when given a full kg_id (see backend #1778). "" for main → self-scoped, as before.
+  const activeKgID = useActiveGraphKgID()
 
   const query = useDittoQuery({
     // Function-form key so a graph switch re-keys (and refetches) the count.
-    queryKey: () => ["memory-count", activeGraphAlias()],
+    queryKey: () => ["memory-count", activeKgID()],
     url: (userId) => {
-      const kg = activeGraphAlias()
+      const kg = activeKgID()
       const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
       return `/api/v2/users/${userId}/conversation-count${suffix}`
     },
