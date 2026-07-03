@@ -447,6 +447,51 @@ export function synthesizeCodeModeScript(
   )
 }
 
+// Automation synthesis (POST .../automations/synthesize): compile a
+// plain-language description into a full automation draft — trigger schedule,
+// execution mode, and a goal or validated Code Mode script — for the form to
+// seed itself with before create.
+export const AutomationDraftSchema = z.object({
+  name: z.string().default(""),
+  description: z.string().default(""),
+  triggerType: z.enum(["cron", "once"]).default("cron"),
+  cronExpr: z.string().default(""),
+  timezone: z.string().default("UTC"),
+  runAt: z.string().default(""),
+  executionMode: z.enum(["agentic", "script"]).default("agentic"),
+  goal: z.string().default(""),
+  script: z.string().default(""),
+  allowedTools: z
+    .array(z.string())
+    .nullish()
+    .transform((v) => v ?? []),
+})
+export type AutomationDraft = z.infer<typeof AutomationDraftSchema>
+
+export const AutomationSynthesisSchema = z.object({
+  draft: AutomationDraftSchema,
+  issues: z
+    .array(CodeModeIssueSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  model: z.string().default(""),
+  attempts: z.number().default(0),
+  ok: z.boolean().default(false),
+})
+export type AutomationSynthesis = z.infer<typeof AutomationSynthesisSchema>
+
+export function synthesizeAutomation(
+  userId: string,
+  description: string,
+  model?: string
+): Promise<Result<AutomationSynthesis>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/automations/synthesize`,
+    AutomationSynthesisSchema,
+    { method: "POST", body: { description, model: model || undefined } }
+  )
+}
+
 // Code Mode inline completion (POST .../code-mode/complete): predict the code
 // being typed at the editor's cursor for ghost-text tab completion. Best-effort
 // and latency-sensitive — callers pass an AbortSignal and treat every error

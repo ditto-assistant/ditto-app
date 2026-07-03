@@ -24,6 +24,7 @@ import {
   type AutomationWriteSpec,
   completeCodeModeScript,
   createAutomation,
+  synthesizeAutomation,
   synthesizeCodeModeScript,
   updateAutomation,
 } from "@/api/automations"
@@ -424,6 +425,53 @@ export const AutomationForm: Component<{
     )
   }
 
+  // Whole-automation synthesis: describe the job and its timing once; the
+  // backend drafts the schedule, execution mode, and goal/script, and the form
+  // seeds itself with the result for review.
+  const [autoDescription, setAutoDescription] = createSignal("")
+  const [autoGenerating, setAutoGenerating] = createSignal(false)
+  const [autoGenNote, setAutoGenNote] = createSignal<string | null>(null)
+  const generateAutomation = async () => {
+    const uid = user()?.uid
+    const desc = autoDescription().trim()
+    if (!uid || !desc) return
+    setAutoGenerating(true)
+    setAutoGenNote(null)
+    const res = await synthesizeAutomation(uid, desc)
+    setAutoGenerating(false)
+    const data = res.ok
+    if (res.err || !data) {
+      setAutoGenNote(
+        res.err
+          ? `Couldn't generate: ${res.err}`
+          : "Couldn't generate a draft — try rephrasing."
+      )
+      return
+    }
+    const d = data.draft
+    if (d.name) set("name", d.name)
+    set("description", d.description)
+    set("triggerType", d.triggerType)
+    if (d.triggerType === "cron") {
+      set("cronExpr", d.cronExpr)
+      set("timezone", d.timezone || "UTC")
+    } else {
+      set("runAt", toLocalInput(d.runAt))
+    }
+    set("executionMode", d.executionMode)
+    set("goal", d.goal)
+    set("script", d.script)
+    set("allowedTools", d.allowedTools.join(", "))
+    const errs = data.issues.filter((i) => i.severity === "error")
+    setAutoGenNote(
+      errs.length > 0
+        ? `Drafted with ${errs.length} unresolved issue${errs.length === 1 ? "" : "s"} — review before saving: ${errs[0].message}`
+        : d.executionMode === "script"
+          ? "Drafted a deterministic script automation (no model cost per run) — review the schedule and script below."
+          : "Drafted an agentic automation — review the schedule and goal below."
+    )
+  }
+
   // Natural-language → Code Mode synthesis. Describe the task once; the backend
   // compiles a validated deterministic script (no per-run model cost).
   const [nlDescription, setNlDescription] = createSignal("")
@@ -608,6 +656,56 @@ export const AutomationForm: Component<{
             : "Your progress autosaves as a draft."}{" "}
           You can leave anytime and pick it back up from the list.
         </p>
+      </Show>
+
+      {/* Agentic authoring: describe the automation once and let the model
+          draft the schedule, mode, and goal/script. Create mode only. */}
+      <Show when={!isEdit() && !props.initialSpec}>
+        <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
+          <div class="flex items-center gap-1.5 text-sm font-medium text-foreground">
+            <Sparkles size={14} class="text-primary" />
+            Generate an automation from a description
+          </div>
+          <p class="mt-0.5 text-xs text-muted-foreground">
+            Describe what should happen and when; Ditto drafts the schedule and
+            the job — a free deterministic script where it can, an agentic goal
+            where it needs to reason. Review everything below before creating.
+          </p>
+          <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-stretch">
+            <Textarea
+              rows={2}
+              class="flex-1"
+              placeholder="e.g. Every weekday at 8am, check the web for news about my competitors and save a short briefing — but only when there's actually something new."
+              value={autoDescription()}
+              onInput={(e) => setAutoDescription(e.currentTarget.value)}
+            />
+            <Button
+              type="button"
+              class="shrink-0 sm:self-end"
+              onClick={generateAutomation}
+              disabled={autoGenerating() || !autoDescription().trim()}
+            >
+              <Show
+                when={autoGenerating()}
+                fallback={
+                  <>
+                    <Sparkles size={14} />{" "}
+                    {f.goal.trim() || f.script.trim()
+                      ? "Regenerate"
+                      : "Generate"}
+                  </>
+                }
+              >
+                <Loader2 size={14} class="animate-spin" /> Drafting…
+              </Show>
+            </Button>
+          </div>
+          <Show when={autoGenNote()}>
+            <p class="mt-1.5 text-[11px] text-muted-foreground">
+              {autoGenNote()}
+            </p>
+          </Show>
+        </div>
       </Show>
 
       <Show when={!isEdit() && !props.initialSpec}>
