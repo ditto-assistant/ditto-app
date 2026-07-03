@@ -101,6 +101,64 @@ export function promptStatusIsStreaming(
 }
 
 /**
+ * Author/session attribution riding on a prompt.status frame's payload
+ * (data checked first, metadata as a fallback). Missing fields come back as
+ * "" — callers treat absent attribution as a user-wide status (parity with
+ * the legacy /prompt/status poll, which had no attribution at all).
+ */
+export function promptStatusAttribution(event: ChatSocketEvent): {
+  authorUID: string
+  sessionID: string
+} {
+  let authorUID = ""
+  let sessionID = ""
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const record = container as Record<string, unknown>
+    if (!authorUID && typeof record.authorUID === "string")
+      authorUID = record.authorUID
+    if (!sessionID && typeof record.sessionID === "string")
+      sessionID = record.sessionID
+  }
+  return { authorUID, sessionID }
+}
+
+/** The local composer's identity + active-thread scope at event time. */
+export interface ComposerScope {
+  /** Authenticated (viewing) user's uid. */
+  selfUid: string
+  /** Active thread session id ("main" for the default thread). */
+  sessionId: string
+}
+
+/**
+ * Whether a prompt.status event should LOCK (true), UNLOCK (false), or not
+ * touch (null) the local composer's cross-device busy state.
+ *
+ * Scoping rule: only SAME-SESSION SELF-AUTHORED streams block the local
+ * composer. In a shared graph another member's stream must never lock this
+ * user's composer, and the user's own stream in a DIFFERENT thread doesn't
+ * block this thread's composer either. A missing attribution field widens
+ * the match (a user-topic status without sessionID behaves like the old
+ * user-wide poll) — the backend protocol always attaches authorUID +
+ * sessionID, so this is legacy-frame tolerance, not a real path.
+ */
+export function promptStatusComposerIntent(
+  event: ChatSocketEvent,
+  scope: ComposerScope
+): boolean | null {
+  if (event.type !== "prompt.status") return null
+  if (!scope.selfUid) return null
+  const isStreaming = promptStatusIsStreaming(event)
+  if (isStreaming === null) return null
+  const { authorUID, sessionID } = promptStatusAttribution(event)
+  if (authorUID && authorUID !== scope.selfUid) return null
+  if (sessionID && sessionID !== scope.sessionId) return null
+  return isStreaming
+}
+
+/**
  * True when the event signals a FINALIZED pair/message — the moments the REST
  * conversation feed has new durable rows worth refetching. Deliberately
  * excludes in-flight signals (stream.start/stream.content, queued/running

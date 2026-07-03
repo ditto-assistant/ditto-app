@@ -150,6 +150,43 @@ const mockQueryClient = {
   setQueryData: vi.fn(),
 }
 
+// Chat socket mock — status drives the poll-fallback gate; events emitted via
+// emitSocketEvent exercise the prompt.status → composer busy-state path.
+const mockSocketStatus = createSignal<
+  "idle" | "connecting" | "open" | "degraded"
+>("degraded")
+type SocketEventListener = (event: unknown) => void
+const socketEventListeners = new Set<SocketEventListener>()
+const mockSocketClient = {
+  onEvent: (listener: SocketEventListener) => {
+    socketEventListeners.add(listener)
+    return () => socketEventListeners.delete(listener)
+  },
+}
+function emitSocketEvent(event: Record<string, unknown>) {
+  for (const listener of [...socketEventListeners]) listener(event)
+}
+
+// Captured useQuery option thunks, so tests can evaluate reactive options
+// (e.g. the stream-status poll's `enabled`) under different socket states.
+type CapturedQueryOptions = () => {
+  queryKey: unknown[]
+  enabled?: boolean
+}
+const capturedUseQueryOptions: CapturedQueryOptions[] = []
+function findStreamStatusQueryOptions() {
+  for (const optionsFn of capturedUseQueryOptions) {
+    const options = optionsFn()
+    if (
+      Array.isArray(options.queryKey) &&
+      options.queryKey[0] === "stream-status"
+    ) {
+      return options
+    }
+  }
+  return null
+}
+
 const mockUploadImage = vi.fn(
   async (_image?: unknown, _options?: unknown) =>
     "https://example.com/uploaded-image.png"
@@ -179,6 +216,13 @@ type PromptCallbackArgs = {
 // ============================================================================
 // Module Mocks
 // ============================================================================
+
+vi.mock("@/contexts/ChatSocketContext", () => ({
+  useChatSocket: () => ({
+    status: mockSocketStatus[0],
+    client: () => mockSocketClient,
+  }),
+}))
 
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
@@ -486,13 +530,17 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
 
 // Mock @tanstack/solid-query — useQuery is called for stream status polling,
 // useMutation by useFusionModels (via the composer's Fusion indicator).
+// Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
-  useQuery: () => ({
-    data: { isStreaming: false },
-    isLoading: false,
-    isPlaceholderData: true,
-  }),
+  useQuery: (options: CapturedQueryOptions) => {
+    capturedUseQueryOptions.push(options)
+    return {
+      data: { isStreaming: false },
+      isLoading: false,
+      isPlaceholderData: true,
+    }
+  },
   useMutation: () => ({
     mutate: vi.fn(),
     isPending: false,
@@ -735,6 +783,9 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockSocketStatus[1]("degraded")
+  socketEventListeners.clear()
+  capturedUseQueryOptions.length = 0
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -1997,6 +2048,111 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // Stop Generation
   // --------------------------------------------------------------------------
+  describe("cross-device stream status (socket-first, poll fallback)", () => {
+    const SELF_UID = "test-user-123"
+    const promptStatus = (data: Record<string, unknown>) => ({
+      type: "prompt.status",
+      data,
+    })
+
+    it("disables the 4s stream-status poll while the socket is open", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      const options = findStreamStatusQueryOptions()
+      expect(options).not.toBeNull()
+      expect(options!.enabled).toBe(false)
+    })
+
+    it("re-enables the poll when the socket degrades", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      mockSocketStatus[1]("degraded")
+      expect(findStreamStatusQueryOptions()!.enabled).toBe(true)
+      mockSocketStatus[1]("connecting")
+      expect(findStreamStatusQueryOptions()!.enabled).toBe(true)
+    })
+
+    it("locks the composer on a same-session self-authored prompt.status stream", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
+    })
+
+    it("does NOT lock the composer for another member's stream in a shared graph", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: "other-member-uid",
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("does NOT lock the composer for the user's own stream in a different thread", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "some-other-thread",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("scopes the session check to the ACTIVE thread", () => {
+      mockActiveThreadId[1]("thread-42")
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "thread-42",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
+    })
+
+    it("unlocks the composer on stream completion without a local refetch", () => {
+      // The feed refresh for non-local completions rides the
+      // ChatSocketProvider bridge invalidation, not a refetch here.
+      mockIsWaitingForResponse[1](true)
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      mockSetIsWaitingForResponse.mockClear()
+      mockRefetchConversationHistory.mockClear()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: false,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      expect(mockRefetchConversationHistory).not.toHaveBeenCalled()
+    })
+
+    it("ignores frames without an isStreaming flag", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(promptStatus({ authorUID: SELF_UID, sessionID: "main" }))
+      emitSocketEvent({ type: "keepalive" })
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+  })
+
   describe("stop generation", () => {
     it("shows stop button when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
