@@ -84,6 +84,13 @@ export interface StreamingAssistant {
 interface ConversationContextType {
   messages: Accessor<Memory[]>
   streamingAssistant: Accessor<StreamingAssistant | null>
+  /**
+   * True while THIS device has an optimistic pending pair in the ACTIVE
+   * thread (streaming or awaiting finalize). External refresh triggers (chat
+   * socket bridge, focus refetch) must stay suppressed while this is true —
+   * a refetch would serve server data without the optimistic pair.
+   */
+  hasActivePendingMessage: Accessor<boolean>
   /** First load with no cached data, actively fetching */
   isLoading: Accessor<boolean>
   /** Currently fetching the next page of older messages */
@@ -1497,6 +1504,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const value = {
     messages,
     streamingAssistant,
+    hasActivePendingMessage,
     isLoading: () => query.isLoading && !hasActivePendingMessage(),
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
