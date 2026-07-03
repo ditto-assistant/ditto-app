@@ -22,6 +22,7 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import { ThemeProvider } from "@/components/theme-provider"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
+import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import { AuthProvider } from "@/hooks/useAuth"
@@ -144,41 +145,43 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                         <SettingsSidebarProvider>
                           <ThreadProvider>
                             <ConversationProvider>
-                              <LiveModeProvider>
-                                <ComposeProvider>
-                                  <ReadAloudProvider>
-                                    <MemoryNodeViewerProvider>
-                                      <ModalProvider registry={modalRegistry}>
-                                        <BookmarkProvider>
-                                          <SimulatorGateProvider>
-                                            <SimulatorController />
-                                            <MemoryLinkHandler />
-                                            <ComposeModal />
-                                            <Suspense
-                                              fallback={<AppSkeleton />}
-                                            >
-                                              <Layout class="main-layout simulator-layout">
-                                                <HomeScreen />
-                                              </Layout>
-                                            </Suspense>
-                                            <Portal
-                                              mount={getInteractiveOverlayRoot()}
-                                            >
-                                              <Toaster
-                                                position="top-center"
-                                                closeButton
-                                                richColors
-                                                offset={50}
-                                              />
-                                            </Portal>
-                                          </SimulatorGateProvider>
-                                        </BookmarkProvider>
-                                      </ModalProvider>
-                                    </MemoryNodeViewerProvider>
-                                  </ReadAloudProvider>
-                                </ComposeProvider>
-                                <LiveMode />
-                              </LiveModeProvider>
+                              <ChatSocketProvider>
+                                <LiveModeProvider>
+                                  <ComposeProvider>
+                                    <ReadAloudProvider>
+                                      <MemoryNodeViewerProvider>
+                                        <ModalProvider registry={modalRegistry}>
+                                          <BookmarkProvider>
+                                            <SimulatorGateProvider>
+                                              <SimulatorController />
+                                              <MemoryLinkHandler />
+                                              <ComposeModal />
+                                              <Suspense
+                                                fallback={<AppSkeleton />}
+                                              >
+                                                <Layout class="main-layout simulator-layout">
+                                                  <HomeScreen />
+                                                </Layout>
+                                              </Suspense>
+                                              <Portal
+                                                mount={getInteractiveOverlayRoot()}
+                                              >
+                                                <Toaster
+                                                  position="top-center"
+                                                  closeButton
+                                                  richColors
+                                                  offset={50}
+                                                />
+                                              </Portal>
+                                            </SimulatorGateProvider>
+                                          </BookmarkProvider>
+                                        </ModalProvider>
+                                      </MemoryNodeViewerProvider>
+                                    </ReadAloudProvider>
+                                  </ComposeProvider>
+                                  <LiveMode />
+                                </LiveModeProvider>
+                              </ChatSocketProvider>
                             </ConversationProvider>
                           </ThreadProvider>
                         </SettingsSidebarProvider>

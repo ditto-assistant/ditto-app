@@ -24,6 +24,7 @@ import LiveMode from "@/components/LiveMode"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
+import { ChatSocketProvider } from "@/contexts/ChatSocketContext"
 import { LiveModeProvider } from "@/contexts/LiveModeContext"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 import { ImageViewerProvider } from "@/hooks/useImageViewer"
@@ -227,209 +228,210 @@ const FullApp = () => {
       <ThreadProvider>
         <ConversationProvider>
           <AIDataConsentProvider>
-            <LiveModeProvider>
-              <ComposeProvider>
-                <ReadAloudProvider>
-                  <MemoryNodeViewerProvider>
-                    <ModalProvider registry={modalRegistry}>
-                      <BookmarkProvider>
-                        <SimulatorSnapshotController />
-                        <MemoryLinkHandler />
-                        <ComposeModal />
-                        <Router>
-                          <Route
-                            path="/"
-                            component={(props) => (
-                              <RouterErrorBoundary>
-                                <GraphParamProvider>
-                                  {props.children}
-                                </GraphParamProvider>
-                              </RouterErrorBoundary>
-                            )}
-                          >
+            <ChatSocketProvider>
+              <LiveModeProvider>
+                <ComposeProvider>
+                  <ReadAloudProvider>
+                    <MemoryNodeViewerProvider>
+                      <ModalProvider registry={modalRegistry}>
+                        <BookmarkProvider>
+                          <SimulatorSnapshotController />
+                          <MemoryLinkHandler />
+                          <ComposeModal />
+                          <Router>
                             <Route
-                              path="/login"
-                              component={() => (
-                                <Layout class="login-layout">
+                              path="/"
+                              component={(props) => (
+                                <RouterErrorBoundary>
+                                  <GraphParamProvider>
+                                    {props.children}
+                                  </GraphParamProvider>
+                                </RouterErrorBoundary>
+                              )}
+                            >
+                              <Route
+                                path="/login"
+                                component={() => (
+                                  <Layout class="login-layout">
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <Login />
+                                    </Suspense>
+                                  </Layout>
+                                )}
+                              />
+                              <Route
+                                path="/device"
+                                component={() => (
                                   <Suspense fallback={<FullScreenSpinner />}>
-                                    <Login />
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <DeviceAuth />
+                                      </Layout>
+                                    </AuthenticatedRoute>
                                   </Suspense>
-                                </Layout>
-                              )}
-                            />
-                            <Route
-                              path="/device"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <DeviceAuth />
+                                )}
+                              />
+                              <Route
+                                path="/cli-auth"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <CLIAuth />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/google/callback"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <GoogleOAuthCallback />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/github/callback"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <GitHubOAuthCallback />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/oauth/consent"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <Layout class="oauth-consent-layout">
+                                      <OAuthConsent />
                                     </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/cli-auth"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <CLIAuth />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/mcp"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <MCPSettings />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/mcp/newkey"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <MCPSettings autoOpenCreate />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/agent/claim"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <AgentClaim />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/apps/invite/:token"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <AppInviteAccept />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/companies/join/:token"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <CompanyInviteAccept />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/apps/tryout/:token"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <TryoutAccept />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/graphs/transfers"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <GraphTransfers />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/kg/claim/:token"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <AuthenticatedRoute>
+                                      <Layout class="device-auth-layout">
+                                        <KgKeyClaim />
+                                      </Layout>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/apps/consent/:id"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <Layout class="oauth-consent-layout">
+                                      <AppConsent />
                                     </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/google/callback"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <GoogleOAuthCallback />
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/github/callback"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <GitHubOAuthCallback />
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/oauth/consent"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <Layout class="oauth-consent-layout">
-                                    <OAuthConsent />
-                                  </Layout>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/mcp"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <MCPSettings />
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/mcp/newkey"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <MCPSettings autoOpenCreate />
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/agent/claim"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <AgentClaim />
-                                    </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/apps/invite/:token"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <AppInviteAccept />
-                                    </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/companies/join/:token"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <CompanyInviteAccept />
-                                    </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/apps/tryout/:token"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <TryoutAccept />
-                                    </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/graphs/transfers"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <GraphTransfers />
-                                    </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/kg/claim/:token"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <AuthenticatedRoute>
-                                    <Layout class="device-auth-layout">
-                                      <KgKeyClaim />
-                                    </Layout>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/apps/consent/:id"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <Layout class="oauth-consent-layout">
-                                    <AppConsent />
-                                  </Layout>
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/connect/openclaw"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <OpenClawConnect />
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/connect/hermes"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <HermesConnect />
-                                </Suspense>
-                              )}
-                            />
-                            <Route
-                              path="/connect/claude"
-                              component={() => (
-                                <Suspense fallback={<FullScreenSpinner />}>
-                                  <ClaudeConnect />
-                                </Suspense>
-                              )}
-                            />
-                            {/*
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/connect/openclaw"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <OpenClawConnect />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/connect/hermes"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <HermesConnect />
+                                  </Suspense>
+                                )}
+                              />
+                              <Route
+                                path="/connect/claude"
+                                component={() => (
+                                  <Suspense fallback={<FullScreenSpinner />}>
+                                    <ClaudeConnect />
+                                  </Suspense>
+                                )}
+                              />
+                              {/*
                               Catch-all renders the main app for "/" and every
                               surface path (/chat/:id, /files, /settings/:tab,
                               /memories/:tab, /agents). A single matched route
@@ -439,31 +441,34 @@ const FullApp = () => {
                               surface. ViewUrlSync maps the path <-> view state.
                               Specific routes above take precedence.
                             */}
-                            <Route
-                              path="*"
-                              component={() => (
-                                <Suspense fallback={<AppSkeleton />}>
-                                  <AuthenticatedRoute preserveRedirect={false}>
-                                    <RegionGate>
-                                      <Layout class="main-layout">
-                                        <ViewUrlSync />
-                                        <HomeScreen />
-                                      </Layout>
-                                    </RegionGate>
-                                  </AuthenticatedRoute>
-                                </Suspense>
-                              )}
-                            />
-                          </Route>
-                        </Router>
-                        <FeedbackCommentModalHost />
-                      </BookmarkProvider>
-                    </ModalProvider>
-                  </MemoryNodeViewerProvider>
-                </ReadAloudProvider>
-              </ComposeProvider>
-              <LiveMode />
-            </LiveModeProvider>
+                              <Route
+                                path="*"
+                                component={() => (
+                                  <Suspense fallback={<AppSkeleton />}>
+                                    <AuthenticatedRoute
+                                      preserveRedirect={false}
+                                    >
+                                      <RegionGate>
+                                        <Layout class="main-layout">
+                                          <ViewUrlSync />
+                                          <HomeScreen />
+                                        </Layout>
+                                      </RegionGate>
+                                    </AuthenticatedRoute>
+                                  </Suspense>
+                                )}
+                              />
+                            </Route>
+                          </Router>
+                          <FeedbackCommentModalHost />
+                        </BookmarkProvider>
+                      </ModalProvider>
+                    </MemoryNodeViewerProvider>
+                  </ReadAloudProvider>
+                </ComposeProvider>
+                <LiveMode />
+              </LiveModeProvider>
+            </ChatSocketProvider>
           </AIDataConsentProvider>
         </ConversationProvider>
       </ThreadProvider>
