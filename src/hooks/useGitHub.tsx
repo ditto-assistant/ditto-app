@@ -1,5 +1,12 @@
+import { App } from "@capacitor/app"
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
+import {
+  DefaultWebViewOptions,
+  InAppBrowser,
+  iOSViewStyle,
+} from "@capacitor/inappbrowser"
 import { createQuery, useQueryClient } from "@tanstack/solid-query"
-import { type Accessor, createSignal } from "solid-js"
+import { type Accessor, createSignal, onCleanup } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   disconnectGitHub,
@@ -9,6 +16,11 @@ import {
   listGitHubRepos,
 } from "@/api/github"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  getGitHubRedirectUri,
+  GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE,
+  parseGitHubOAuthCallbackURL,
+} from "@/lib/githubOAuth"
 
 export function useGitHubStatus() {
   const { user } = useAuth()
@@ -48,8 +60,213 @@ export function useGitHubOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [isConnecting, setIsConnecting] = createSignal(false)
+  let cleanupNativeFlow: (() => Promise<void>) | undefined
+
+  onCleanup(() => {
+    if (cleanupNativeFlow) {
+      void cleanupNativeFlow()
+    }
+  })
+
+  const invalidateGitHubQueries = (uid: string) => {
+    queryClient.invalidateQueries({
+      queryKey: ["github-status", uid],
+    })
+    queryClient.invalidateQueries({
+      queryKey: ["github-repos", uid],
+    })
+  }
+
+  const removeNativeListener = async (
+    handle: PluginListenerHandle | undefined
+  ) => {
+    try {
+      await handle?.remove()
+    } catch (err) {
+      console.warn("[GitHub OAuth] Failed to remove native listener", err)
+    }
+  }
+
+  const closeNativeBrowser = async () => {
+    try {
+      await InAppBrowser.close()
+    } catch (err) {
+      console.warn("[GitHub OAuth] Failed to close native browser", err)
+    }
+  }
+
+  const connectNative = async (uid: string) => {
+    const redirectUri = getGitHubRedirectUri(true, window.location.origin)
+    const { url, state } = await getGitHubAuthURL(uid, redirectUri)
+
+    let appUrlOpenHandle: PluginListenerHandle | undefined
+    let browserClosedHandle: PluginListenerHandle | undefined
+    let browserNavigationHandle: PluginListenerHandle | undefined
+    let isSettled = false
+
+    const cleanupListeners = async () => {
+      await Promise.all([
+        removeNativeListener(appUrlOpenHandle),
+        removeNativeListener(browserClosedHandle),
+        removeNativeListener(browserNavigationHandle),
+      ])
+      if (cleanupNativeFlow === cleanupListeners) {
+        cleanupNativeFlow = undefined
+      }
+    }
+
+    cleanupNativeFlow = cleanupListeners
+
+    const finish = async () => {
+      await cleanupListeners()
+      setIsConnecting(false)
+    }
+
+    const handleCallbackURL = async (callbackURL: string) => {
+      const callback = parseGitHubOAuthCallbackURL(callbackURL)
+      if (!callback || isSettled) return
+
+      isSettled = true
+      await closeNativeBrowser()
+
+      if (callback.error) {
+        toast.error(`GitHub sign-in failed: ${callback.error}`)
+        await finish()
+        return
+      }
+
+      if (!callback.code) {
+        toast.error("GitHub sign-in failed: missing authorization code")
+        await finish()
+        return
+      }
+
+      if (callback.state !== state) {
+        toast.error("GitHub sign-in failed: invalid OAuth state")
+        await finish()
+        return
+      }
+
+      try {
+        await exchangeGitHubCode(uid, callback.code, state, redirectUri)
+        invalidateGitHubQueries(uid)
+        toast.success("GitHub connected!")
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to connect GitHub"
+        )
+      }
+
+      await finish()
+    }
+
+    appUrlOpenHandle = await App.addListener("appUrlOpen", (event) => {
+      void handleCallbackURL(event.url)
+    })
+    browserNavigationHandle = await InAppBrowser.addListener(
+      "browserPageNavigationCompleted",
+      (event) => {
+        if (!event.url) return
+        void handleCallbackURL(event.url)
+      }
+    )
+    browserClosedHandle = await InAppBrowser.addListener(
+      "browserClosed",
+      () => {
+        if (isSettled) return
+        isSettled = true
+        void finish()
+      }
+    )
+
+    await InAppBrowser.openInWebView({
+      url,
+      options: {
+        ...DefaultWebViewOptions,
+        clearCache: false,
+        clearSessionCache: false,
+        closeButtonText: "Cancel",
+        showNavigationButtons: false,
+        android: {
+          ...DefaultWebViewOptions.android,
+          hardwareBack: true,
+        },
+        iOS: {
+          ...DefaultWebViewOptions.iOS,
+          viewStyle: iOSViewStyle.FULL_SCREEN,
+        },
+      },
+    })
+  }
+
+  const connectWeb = async (uid: string) => {
+    const redirectUri = getGitHubRedirectUri(false, window.location.origin)
+    const { url, state } = await getGitHubAuthURL(uid, redirectUri)
+
+    const width = 600
+    const height = 700
+    const left = window.screenX + (window.outerWidth - width) / 2
+    const top = window.screenY + (window.outerHeight - height) / 2
+    const popup = window.open(
+      url,
+      "github-oauth",
+      `width=${width},height=${height},left=${left},top=${top},popup=1`
+    )
+
+    if (!popup) {
+      toast.error("Popup blocked. Please allow popups for this site.")
+      setIsConnecting(false)
+      return
+    }
+
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      if (event.data?.type !== GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE) return
+
+      window.removeEventListener("message", handleMessage)
+      popup.close()
+
+      const { code, error, state: callbackState } = event.data
+      if (error) {
+        toast.error(`GitHub sign-in failed: ${error}`)
+        setIsConnecting(false)
+        return
+      }
+
+      if (callbackState !== state) {
+        toast.error("GitHub sign-in failed: invalid OAuth state")
+        setIsConnecting(false)
+        return
+      }
+
+      if (code) {
+        try {
+          await exchangeGitHubCode(uid, code, state, redirectUri)
+          invalidateGitHubQueries(uid)
+          toast.success("GitHub connected!")
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Failed to connect GitHub"
+          )
+        }
+      }
+      setIsConnecting(false)
+    }
+
+    window.addEventListener("message", handleMessage)
+
+    const pollTimer = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(pollTimer)
+        window.removeEventListener("message", handleMessage)
+        setIsConnecting(false)
+      }
+    }, 500)
+  }
 
   const connect = async () => {
+    if (isConnecting()) return
+
     const uid = user()?.uid
     if (!uid) {
       toast.error("Please sign in first")
@@ -58,68 +275,15 @@ export function useGitHubOAuth() {
 
     setIsConnecting(true)
     try {
-      const redirectUri = `${window.location.origin}/github/callback`
-      const { url, state } = await getGitHubAuthURL(uid, redirectUri)
-
-      const width = 600
-      const height = 700
-      const left = window.screenX + (window.outerWidth - width) / 2
-      const top = window.screenY + (window.outerHeight - height) / 2
-      const popup = window.open(
-        url,
-        "github-oauth",
-        `width=${width},height=${height},left=${left},top=${top},popup=1`
-      )
-
-      if (!popup) {
-        toast.error("Popup blocked. Please allow popups for this site.")
-        setIsConnecting(false)
-        return
+      if (Capacitor.isNativePlatform()) {
+        await connectNative(uid)
+      } else {
+        await connectWeb(uid)
       }
-
-      const handleMessage = async (event: MessageEvent) => {
-        if (event.origin !== window.location.origin) return
-        if (event.data?.type !== "github-oauth-callback") return
-
-        window.removeEventListener("message", handleMessage)
-        popup.close()
-
-        const { code, error } = event.data
-        if (error) {
-          toast.error(`GitHub sign-in failed: ${error}`)
-          setIsConnecting(false)
-          return
-        }
-
-        if (code) {
-          try {
-            await exchangeGitHubCode(uid, code, state, redirectUri)
-            queryClient.invalidateQueries({
-              queryKey: ["github-status", uid],
-            })
-            queryClient.invalidateQueries({
-              queryKey: ["github-repos", uid],
-            })
-            toast.success("GitHub connected!")
-          } catch (err) {
-            toast.error(
-              err instanceof Error ? err.message : "Failed to connect GitHub"
-            )
-          }
-        }
-        setIsConnecting(false)
-      }
-
-      window.addEventListener("message", handleMessage)
-
-      const pollTimer = setInterval(() => {
-        if (popup.closed) {
-          clearInterval(pollTimer)
-          window.removeEventListener("message", handleMessage)
-          setIsConnecting(false)
-        }
-      }, 500)
     } catch (err) {
+      if (cleanupNativeFlow) {
+        await cleanupNativeFlow()
+      }
       toast.error(
         err instanceof Error ? err.message : "Failed to start GitHub sign-in"
       )
@@ -132,8 +296,7 @@ export function useGitHubOAuth() {
     if (!uid) return
     try {
       await disconnectGitHub(uid)
-      queryClient.invalidateQueries({ queryKey: ["github-status", uid] })
-      queryClient.invalidateQueries({ queryKey: ["github-repos", uid] })
+      invalidateGitHubQueries(uid)
       toast.success("GitHub disconnected")
     } catch (err) {
       toast.error(
