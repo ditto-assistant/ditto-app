@@ -4831,6 +4831,11 @@ export const ArtifactsWorkspace: Component<{
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
+  // Set when an autosave fails with a 409 revision conflict (someone else
+  // saved a newer revision). While set, autosaves pause and the editor shows
+  // a banner with explicit resolve actions instead of silently dropping the
+  // local draft.
+  const [saveConflict, setSaveConflict] = createSignal(false)
   const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
     string | null
   >(null)
@@ -6141,6 +6146,12 @@ export const ArtifactsWorkspace: Component<{
     }
   })
 
+  // Conflicts are per-artifact: switching files clears any pending banner.
+  const conflictArtifactKey = createMemo(() => selectedArtifactId())
+  createEffect(
+    on(conflictArtifactKey, () => setSaveConflict(false), { defer: true })
+  )
+
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
     if (!artifact) return ""
@@ -6175,6 +6186,7 @@ export const ArtifactsWorkspace: Component<{
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
   const artifactSyncLabel = () => {
     if (isSaving()) return "Saving changes"
+    if (saveConflict()) return "Save conflict"
     if (isDirty()) return "Autosaving soon"
     return "Saved"
   }
@@ -6238,6 +6250,9 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     const signature = currentDraftSignature()
     if (!artifact || isSaving() || !isDirty()) return
+    // While a revision conflict is unresolved, autosaves pause; the conflict
+    // banner's explicit actions are the only way forward for silent saves.
+    if (options?.auto && saveConflict()) return
     if (contentIsDirty() && read?.truncated) {
       toast.error("Cannot save a truncated artifact window")
       return
@@ -6274,9 +6289,72 @@ export const ArtifactsWorkspace: Component<{
       }
 
       setLastSavedDraftSignature(signature)
+      setSaveConflict(false)
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
     } catch (error) {
+      if (hasErrorStatus(error, 409) && options?.auto) {
+        // A silent autosave hit a revision conflict: keep the local draft and
+        // surface a persistent banner instead of dropping the edits invisibly.
+        // (Manual saves already toast + refetch in the mutation's onError.)
+        setSaveConflict(true)
+        return
+      }
       console.error("Failed to save artifact:", error)
+    }
+  }
+
+  // "Reload their version": adopt the server's newer revision into the editor,
+  // discarding the local draft and clearing the conflict.
+  const resolveConflictReloadTheirs = async () => {
+    try {
+      const result = await readQuery.refetch()
+      const read = result.data
+      if (!read) {
+        throw result.error ?? new Error("Failed to load latest version")
+      }
+      if (read.artifact.id !== selectedArtifactId()) return
+      const signature = draftSignatureFor(
+        read.artifact.id,
+        read.artifact.title,
+        read.artifact.path,
+        read.content
+      )
+      batch(() => {
+        setDraftTitle(read.artifact.title)
+        setDraftPath(read.artifact.path)
+        setDraftContent(read.content)
+        setDraftSourceArtifactId(read.artifact.id)
+        setDraftSourceSignature(signature)
+        setLastSavedDraftSignature(signature)
+        setSaveConflict(false)
+      })
+      resetEditHistory({
+        artifactId: read.artifact.id,
+        title: read.artifact.title,
+        path: read.artifact.path,
+        content: read.content,
+      })
+    } catch (error) {
+      console.error("Failed to reload latest artifact version:", error)
+      toast.error("Failed to load their version")
+    }
+  }
+
+  // "Keep mine (overwrite)": refetch to get the fresh revision, then save the
+  // local draft on top of it.
+  const resolveConflictKeepMine = async () => {
+    try {
+      const result = await readQuery.refetch()
+      const read = result.data
+      if (!read) {
+        throw result.error ?? new Error("Failed to load latest revision")
+      }
+      if (read.artifact.id !== selectedArtifactId()) return
+      setSaveConflict(false)
+      await handleSave({ baseRevision: read.revision })
+    } catch (error) {
+      console.error("Failed to overwrite with local version:", error)
+      toast.error("Failed to save your version")
     }
   }
 
@@ -7053,7 +7131,8 @@ ${instruction}`
   }
 
   const flushAutosave = () => {
-    if (!isDirty() || isSaving() || selectedIsTruncated()) return
+    if (!isDirty() || isSaving() || selectedIsTruncated() || saveConflict())
+      return
     void handleSave({ auto: true })
   }
 
@@ -7067,6 +7146,7 @@ ${instruction}`
       !isDirty() ||
       isSaving() ||
       selectedIsTruncated() ||
+      saveConflict() ||
       !selectedArtifact()?.editable ||
       !selectedRead()
     ) {
@@ -8023,10 +8103,17 @@ ${instruction}`
                                     when={isSaving()}
                                     fallback={
                                       <Show
-                                        when={isDirty()}
-                                        fallback={<Check class="h-4 w-4" />}
+                                        when={saveConflict()}
+                                        fallback={
+                                          <Show
+                                            when={isDirty()}
+                                            fallback={<Check class="h-4 w-4" />}
+                                          >
+                                            <RefreshCw class="h-4 w-4" />
+                                          </Show>
+                                        }
                                       >
-                                        <RefreshCw class="h-4 w-4" />
+                                        <AlertCircle class="h-4 w-4 text-amber-500" />
                                       </Show>
                                     }
                                   >
@@ -8944,6 +9031,33 @@ ${instruction}`
                   </Show>
                 </div>
               </div>
+
+              <Show when={saveConflict()}>
+                <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+                  <span class="min-w-0 flex-1">
+                    Someone saved a newer version of this file. Your latest
+                    edits are kept here but not saved yet.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 shrink-0 px-2 text-xs"
+                    disabled={isSaving() || readQuery.isFetching}
+                    onClick={() => void resolveConflictReloadTheirs()}
+                  >
+                    Reload their version
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 shrink-0 px-2 text-xs"
+                    disabled={isSaving() || readQuery.isFetching}
+                    onClick={() => void resolveConflictKeepMine()}
+                  >
+                    Keep mine (overwrite)
+                  </Button>
+                </div>
+              </Show>
 
               <Show when={selectedIsTruncated()}>
                 <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">

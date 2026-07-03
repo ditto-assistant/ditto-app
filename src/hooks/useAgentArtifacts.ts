@@ -38,6 +38,7 @@ import {
 } from "@/api/shareAccess"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { hasErrorStatus } from "@/types/errors"
 import {
   type AgentArtifact,
   type AgentArtifactListResult,
@@ -592,10 +593,13 @@ export function useCreateAgentArtifact() {
 export function useUpdateAgentArtifactContent() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
+    // Scope writes to the active graph like reads, so saves in a
+    // shared/subscribed graph resolve to the owner's artifact rows.
     mutationFn: (input: UpdateAgentArtifactContentInput) =>
-      updateAgentArtifactContent(input),
+      updateAgentArtifactContent({ ...input, kg: input.kg ?? activeKgID() }),
     onSuccess: (artifact, input) => {
       const artifactForContent = artifactWithContentStats(
         artifact,
@@ -659,6 +663,20 @@ export function useUpdateAgentArtifactContent() {
     },
     onError: (error, input) => {
       console.error("Failed to save artifact:", error)
+      if (hasErrorStatus(error, 409)) {
+        // Revision conflict: someone else saved a newer version. Silent
+        // (autosave) callers surface their own conflict UI; manual saves get
+        // a toast plus a detail refetch so the next save uses the fresh
+        // revision. The editor keeps the local draft in both cases.
+        if (!input.silent) {
+          toast.error("Someone saved a newer version")
+          queryClient.invalidateQueries({
+            queryKey: ["agent-artifact"],
+            predicate: (query) => query.queryKey[2] === input.artifactId,
+          })
+        }
+        return
+      }
       if (!input.silent) {
         toast.error("Failed to save artifact")
       }
@@ -669,9 +687,11 @@ export function useUpdateAgentArtifactContent() {
 export function useRenameAgentArtifact() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
-    mutationFn: (input: RenameAgentArtifactInput) => renameAgentArtifact(input),
+    mutationFn: (input: RenameAgentArtifactInput) =>
+      renameAgentArtifact({ ...input, kg: input.kg ?? activeKgID() }),
     onSuccess: (artifact, input) => {
       if (input.silent) {
         queryClient.setQueryData<AgentArtifactReadResult>(
@@ -734,10 +754,15 @@ export function useRenameAgentArtifact() {
 
 export function useDeleteAgentArtifact() {
   const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
-    mutationFn: (input: { agentId: string; artifactId: string }) =>
-      deleteAgentArtifact(input.agentId, input.artifactId),
+    mutationFn: (input: { agentId: string; artifactId: string; kg?: string }) =>
+      deleteAgentArtifact(
+        input.agentId,
+        input.artifactId,
+        input.kg ?? activeKgID()
+      ),
     onMutate: async (input) => {
       const agentId = normalizedAgentId(input.agentId)
       await queryClient.cancelQueries({
