@@ -352,6 +352,7 @@ function SettingsSidebarNav(props: {
     "Account",
     "Personalization",
     "Memory & Graphs",
+    "Automation",
     "Integrations & Developer",
     "Advanced",
   ]
