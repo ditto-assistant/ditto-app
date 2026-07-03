@@ -64,6 +64,10 @@ import {
   useConversationHistory,
 } from "@/hooks/useConversationHistory"
 import { useScrollPreservation } from "@/hooks/useScrollPreservation"
+import {
+  type SenderResolver,
+  useSenderTagResolver,
+} from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import {
@@ -175,6 +179,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       : userQuery.data?.avatarURL || authUser()?.photoURL
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
+  // Group-chat sender attribution (shared/company graph feeds). Resolved ONCE
+  // here — internally guarded against pending queries — and passed down as a
+  // plain function so message rows never mount queries of their own.
+  const resolveSenderTag = useSenderTagResolver()
   let pendingMessageScrollRun = 0
   let surfaceEntryScrollRun = 0
   let surfaceEntryScrollFrame: number | undefined
@@ -610,6 +618,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     messages={displayMessages()}
                     streamingAssistant={streamingAssistant()}
                     userAvatarSrc={userAvatarSrc()}
+                    resolveSender={resolveSenderTag()}
                     isStreaming={!!streamingAssistant()}
                     isSummarizing={liveMode.isSummarizing()}
                   />
@@ -1262,6 +1271,7 @@ interface MessagesListProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  resolveSender: SenderResolver
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -1517,6 +1527,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         messages={props.messages}
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
+        resolveSender={props.resolveSender}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -1569,6 +1580,7 @@ interface ServerMessagesProps {
   messages: Memory[]
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  resolveSender: SenderResolver
 }
 
 // ----------------------------------------------------------------------------
@@ -1581,6 +1593,7 @@ interface MessageRowProps {
   message: Memory
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
+  resolveSender: SenderResolver
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -1588,6 +1601,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
     () => props.streamingAssistant?.pendingMessageId === props.message.id
+  )
+
+  // Group-chat attribution for the USER half of this pair: non-null only on a
+  // shared-graph feed when another member authored it (the resolver gates on
+  // shared feed + author != self; optimistic pairs have no authorUID = self).
+  const senderTag = createMemo(() =>
+    props.resolveSender(props.message.authorUID)
   )
 
   // Memoize the finalized outputParts array so that:
@@ -1643,6 +1663,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           timestamp={props.message.timestamp}
           isUser={true}
           userAvatarSrc={props.userAvatarSrc}
+          senderTag={senderTag()}
           menuProps={{
             id: props.message.id,
           }}
@@ -1729,6 +1750,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           message={messagesById().get(messageId)!}
           streamingAssistant={props.streamingAssistant}
           userAvatarSrc={props.userAvatarSrc}
+          resolveSender={props.resolveSender}
         />
       )}
     </For>

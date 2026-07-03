@@ -28,6 +28,11 @@ import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
+import SenderTag, {
+  senderHue,
+  type SenderIdentity,
+  senderInitials,
+} from "./SenderTag"
 import TypingIndicator from "./TypingIndicator"
 
 interface ChatMessageProps {
@@ -58,6 +63,13 @@ interface ChatMessageProps {
   feedbackComment?: string
   /** Profile avatar URL resolved once by the chat feed for user messages. */
   userAvatarSrc?: string | null
+  /**
+   * Group-chat attribution for SHARED (company) graph feeds. Set by the feed
+   * ONLY on user rows authored by ANOTHER member (never self, never Ditto);
+   * when present the row shows a colored sender chip + initials avatar instead
+   * of the viewer's own avatar.
+   */
+  senderTag?: SenderIdentity | null
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -72,6 +84,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   // Memoize the user avatar so streamed assistant tokens do not force image work.
   const avatar = createMemo(() => props.userAvatarSrc ?? DEFAULT_USER_AVATAR)
+  // Another member's user row in a shared-graph group chat (never self/Ditto —
+  // the feed only sets senderTag for those rows, and we re-gate on isUser here).
+  const senderIdentity = createMemo(() =>
+    props.isUser ? (props.senderTag ?? null) : null
+  )
   const { confirmMemoryDeletion } = createMemoryDeletion()
 
   const onDelete = () => {
@@ -346,21 +363,43 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           props.isUser ? "flex-row-reverse" : "flex-row"
         )}
       >
-        {/* Avatar */}
+        {/* Avatar. Other-author rows (shared-graph group chat) get colored
+            initials — we don't have the author's photo, and showing the
+            VIEWER's avatar on someone else's message would be wrong. */}
         <div
           class="shrink-0"
           role="img"
-          aria-label={props.isUser ? "User message" : "Ditto assistant message"}
+          aria-label={
+            !props.isUser
+              ? "Ditto assistant message"
+              : senderIdentity()?.resolved
+                ? `Message from ${senderIdentity()!.label}`
+                : "User message"
+          }
         >
           <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={props.isUser ? avatar() : DITTO_AVATAR}
-              alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
-              class="object-cover"
-              draggable={false}
-            />
-            <AvatarFallback aria-hidden="true">
-              {props.isUser ? "U" : "AI"}
+            <Show when={!senderIdentity()}>
+              <AvatarImage
+                src={props.isUser ? avatar() : DITTO_AVATAR}
+                alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
+                class="object-cover"
+                draggable={false}
+              />
+            </Show>
+            <AvatarFallback
+              aria-hidden="true"
+              class={senderIdentity() ? "sender-avatar-fallback" : undefined}
+              style={
+                senderIdentity()
+                  ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
+                  : undefined
+              }
+            >
+              {senderIdentity()
+                ? senderInitials(senderIdentity()!)
+                : props.isUser
+                  ? "U"
+                  : "AI"}
             </AvatarFallback>
           </Avatar>
         </div>
@@ -372,6 +411,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
             props.isUser ? "flex-row-reverse" : "flex-row"
           )}
         >
+          {/* Group-chat sender chip — shared-graph rows from OTHER members only */}
+          <Show when={senderIdentity()}>
+            {(identity) => <SenderTag identity={identity()} />}
+          </Show>
           <div class="text-xs opacity-70 shrink-0">
             {formatChatTimestamp(props.timestamp)}
           </div>
