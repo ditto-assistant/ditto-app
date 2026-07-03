@@ -817,9 +817,11 @@ export const AutomationForm: Component<{
                 variant="outline"
                 size="sm"
                 class="self-start"
-                onClick={() => setDocsOpen(true)}
+                aria-expanded={docsOpen()}
+                onClick={() => setDocsOpen((o) => !o)}
               >
-                <BookOpen size={13} /> Docs &amp; tool reference
+                <BookOpen size={13} />{" "}
+                {docsOpen() ? "Hide docs" : "Docs & tool reference"}
               </Button>
               <CodeModeDocsPanel
                 open={docsOpen()}
