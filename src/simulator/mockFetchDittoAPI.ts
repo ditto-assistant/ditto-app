@@ -1773,6 +1773,18 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Companies + member roster — the chat feed's sender-tag resolver (group-chat
+  // attribution on shared graphs) mounts these on the chat hot path. The
+  // simulator user has no companies, so sender tags stay off and the scroll
+  // harness never escapes to a real backend. MOST-SPECIFIC FIRST: members
+  // before any future bare /companies handlers.
+  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/members$/.test(path)) {
+    return { handled: true, status: 200, body: { members: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/companies") {
+    return { handled: true, status: 200, body: { companies: [] } }
+  }
+
   // App Store surfaces — the simulator has no apps/invites, so these render
   // their empty states. The publish-request 404 = "never submitted".
   if (method === "GET" && path === "/api/v5/apps") {

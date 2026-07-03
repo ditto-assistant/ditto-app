@@ -61,6 +61,11 @@ export interface ContentV2 {
 export interface Memory {
   id: string
   timestamp: Date
+  // UID of the member who authored this turn. Populated by the v2 conversations
+  // feed on kg-scoped SHARED (company) feeds so group chats can attribute each
+  // message; absent ("" / undefined) means the feed owner authored it (legacy
+  // rows and personal feeds).
+  authorUID?: string
   // Source identifies the origin of this memory (e.g. "realtime" for live mode summaries)
   source?: string
   // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)
