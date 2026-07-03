@@ -386,17 +386,32 @@ const CALLING_CONVENTION = `tools.search_web({ queries: ["…"] })   // built-in
 tools.github.create_issue({ … })       // connected server
 tools.call("github__create_issue", {}) // any tool by raw name`
 
-const EXAMPLE_SCRIPT = `// Find recent memories, summarize them, save an artifact.
+const EXAMPLE_SCRIPT = `// A script is a real program: gather once, then let JavaScript
+// filter, branch, group, and format — logic is free, tool calls are not.
 const found = tools.search_memories({ queries: ["this week"] })
-console.log("found", found.length, "memories")
+const items = (Array.isArray(found) ? found : []).filter(
+  (m) => m && (m.content || m.text)
+)
+if (items.length === 0) return "Nothing new this week — skipped the digest."
 
-const lines = found.map((m) => "- " + (m.content ?? m.text ?? "")).join("\\n")
-const result = tools.save_artifact({
-  path: "digests/weekly.md",
-  content: "# Weekly digest\\n\\n" + lines,
-})
+// Group into themes with plain code (regex rules, object maps, loops).
+const themes = { work: [], ideas: [], other: [] }
+for (const m of items) {
+  const text = m.content || m.text
+  if (/meeting|standup|review/i.test(text)) themes.work.push(text)
+  else if (/idea|maybe|what if/i.test(text)) themes.ideas.push(text)
+  else themes.other.push(text)
+}
+
+let body = "# Weekly digest (" + items.length + " memories)\\n"
+for (const name of Object.keys(themes)) {
+  if (!themes[name].length) continue
+  body += "\\n## " + name + " (" + themes[name].length + ")\\n"
+  for (const t of themes[name]) body += "- " + t + "\\n"
+}
+
+const result = tools.save_artifact({ path: "digests/weekly.md", content: body })
 if (result.error) throw new Error(result.error)
-
-return "Saved digest with " + found.length + " memories"`
+return "Saved digest: " + items.length + " memories"`
 
 export default CodeModeReference

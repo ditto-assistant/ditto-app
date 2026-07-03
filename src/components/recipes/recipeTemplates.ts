@@ -699,6 +699,57 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
   },
 
   {
+    // Pure-script showcase: scoring, ranking, and formatting are all code the
+    // user can tweak (keywords, weights, top-N) — the recipe never touches a
+    // model, so it runs for free at any frequency.
+    category: "Research",
+    label: "Ranked link scoreboard (pure script)",
+    description:
+      "Search several angles, score and rank every result by rules you control in code, and save a top-10 table — zero model cost.",
+    spec: {
+      name: "Ranked link scoreboard",
+      description: "Score, rank, and save the best links on a topic — free",
+      steps: [
+        {
+          name: "Search, score, rank & save",
+          kind: "script",
+          script: `// Tune the queries, keywords, and weights — the ranking is yours.
+const queries = ["<your topic> breakthroughs", "<your topic> best writing this week"]
+const keywords = ["<keyword you care about>", "<another keyword>"]
+const results = tools.search_web({ queries: queries })
+const flat = []
+for (const r of (Array.isArray(results) ? results : [])) {
+  if (Array.isArray(r)) flat.push(...r)
+  else if (r) flat.push(r)
+}
+const seen = {}
+const scored = []
+for (let i = 0; i < flat.length; i++) {
+  const r = flat[i]
+  if (!r || !r.url || seen[r.url]) continue
+  seen[r.url] = true
+  const title = String(r.title || "")
+  let score = Math.max(0, 10 - i) // earlier results rank a bit higher
+  for (const k of keywords) {
+    if (title.toLowerCase().indexOf(k.toLowerCase()) >= 0) score += 5
+  }
+  scored.push({ url: r.url, title: title || r.url, score: score })
+}
+if (scored.length === 0) return "No results this run."
+scored.sort((a, b) => b.score - a.score)
+const top = scored.slice(0, 10)
+let body = "# Link scoreboard\\n\\n| # | Score | Link |\\n| --- | --- | --- |\\n"
+for (let i = 0; i < top.length; i++) {
+  body += "| " + (i + 1) + " | " + top[i].score + " | [" + top[i].title + "](" + top[i].url + ") |\\n"
+}
+const stamp = new Date().toISOString().slice(0, 10)
+tools.save_artifact({ path: "research/scoreboard-" + stamp + ".md", content: body })
+return "Saved top " + top.length + " of " + scored.length + " links"`,
+        },
+      ],
+    },
+  },
+  {
     category: "Research",
     label: "Run a data-analysis job",
     description:
@@ -953,15 +1004,27 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
         description: "Prioritized digest of PRs awaiting your review",
         steps: [
           {
-            name: "Find PRs awaiting my review",
+            // Pre-compute the facts in code (wait-days, ordering) so the
+            // agentic step reasons over enriched data instead of raw JSON.
+            name: "Find PRs and compute wait times",
             kind: "script",
-            script: `const prs = tools.${tool("search_pull_requests")}({ query: "is:open is:pr review-requested:@me" })\nreturn prs`,
+            script: `const res = tools.call("${tool("search_pull_requests")}", { query: "is:open is:pr review-requested:@me" })
+const list = Array.isArray(res) ? res : res && Array.isArray(res.items) ? res.items : []
+if (list.length === 0) return { prs: [], note: "review queue is empty" }
+const dayMs = 24 * 60 * 60 * 1000
+const prs = list.map((pr) => ({
+  title: pr.title || "",
+  url: pr.html_url || pr.url || "",
+  waitDays: pr.updated_at ? Math.floor((Date.now() - new Date(pr.updated_at).getTime()) / dayMs) : null,
+}))
+prs.sort((a, b) => (b.waitDays || 0) - (a.waitDays || 0))
+return { prs: prs, oldestDays: prs[0].waitDays }`,
             outputKey: "prs",
           },
           {
             name: "Prioritize the queue",
             kind: "agentic",
-            goal: "From these pull requests awaiting my review, list them most-urgent first with a one-line reason each (size, how long it's been waiting, whether it blocks a release). Keep it short.",
+            goal: "These pull requests await my review, already sorted by wait time (prs.prs, each with waitDays). List them most-urgent first with a one-line reason each (size, wait time, whether it blocks a release). Keep it short.",
             outputKey: "queue",
           },
           saveArtifact(
@@ -989,7 +1052,7 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
           {
             name: "Find my open issues",
             kind: "script",
-            script: `const issues = tools.${tool("search_issues")}({ query: "is:open is:issue assignee:@me" })\nreturn issues`,
+            script: `const issues = tools.call("${tool("search_issues")}", { query: "is:open is:issue assignee:@me" })\nreturn issues`,
             outputKey: "issues",
           },
           {
@@ -1009,6 +1072,46 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
     })
   }
 
+  // Pure-script showcase: the whole recipe is ONE free goja run — fetch,
+  // compute ages with Date math, filter by a threshold, sort, early-return
+  // when the queue is clean, and format a markdown table in a loop.
+  if (has("search_pull_requests")) {
+    out.push({
+      category: "GitHub",
+      label: "Stale PR sweep (pure script)",
+      description:
+        "Flag open PRs untouched for over a week — computed, ranked, and saved entirely in code with zero model cost.",
+      spec: {
+        name: "Stale PR sweep",
+        description: "A free, computed report of PRs going stale",
+        steps: [
+          {
+            name: "Compute & save the stale list",
+            kind: "script",
+            script: `const res = tools.call("${tool("search_pull_requests")}", { query: "is:open is:pr repo:<owner>/<repo>" })
+const list = Array.isArray(res) ? res : res && Array.isArray(res.items) ? res.items : []
+const dayMs = 24 * 60 * 60 * 1000
+const stale = list
+  .map((pr) => ({
+    title: pr.title || "",
+    url: pr.html_url || pr.url || "",
+    days: pr.updated_at ? Math.floor((Date.now() - new Date(pr.updated_at).getTime()) / dayMs) : 0,
+  }))
+  .filter((pr) => pr.days >= 7)
+  .sort((a, b) => b.days - a.days)
+if (stale.length === 0) return "No stale PRs — the queue is clean."
+
+let body = "# Stale PRs (" + stale.length + ")\\n\\n| Days idle | PR |\\n| --- | --- |\\n"
+for (const pr of stale) body += "| " + pr.days + " | [" + pr.title + "](" + pr.url + ") |\\n"
+const stamp = new Date().toISOString().slice(0, 10)
+tools.save_artifact({ path: "github/stale-prs-" + stamp + ".md", content: body })
+return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
+          },
+        ],
+      },
+    })
+  }
+
   // Read: recently-merged PRs → user-facing changelog draft.
   if (has("search_pull_requests")) {
     out.push({
@@ -1023,7 +1126,7 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
           {
             name: "Find recently merged PRs",
             kind: "script",
-            script: `const merged = tools.${tool("search_pull_requests")}({ query: "is:pr is:merged repo:<owner>/<repo> merged:>=<start-date>" })\nreturn merged`,
+            script: `const merged = tools.call("${tool("search_pull_requests")}", { query: "is:pr is:merged repo:<owner>/<repo> merged:>=<start-date>" })\nreturn merged`,
             outputKey: "merged",
           },
           {
@@ -1057,7 +1160,7 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
           {
             name: "Fetch notifications",
             kind: "script",
-            script: `const notifs = tools.${tool("list_notifications")}({})\nreturn notifs`,
+            script: `const notifs = tools.call("${tool("list_notifications")}", {})\nreturn notifs`,
             outputKey: "notifs",
           },
           {
@@ -1120,7 +1223,7 @@ export function buildGithubTemplates(catalog: CatalogTool[]): RecipeTemplate[] {
           {
             name: "Find ready issues",
             kind: "script",
-            script: `const issues = tools.${tool("search_issues")}({ query: "is:open is:issue label:ready repo:<owner>/<repo>" })\nreturn issues`,
+            script: `const issues = tools.call("${tool("search_issues")}", { query: "is:open is:issue label:ready repo:<owner>/<repo>" })\nreturn issues`,
             outputKey: "issues",
           },
           {
@@ -1154,5 +1257,7 @@ export const RECIPE_TIPS: string[] = [
   "Do all gathering in ONE script step — search, read links, and recall memory in a single run that returns everything the next step needs. Avoid chaining several script steps in a row.",
   "Watch the projected cost: one cheap gather script, a single agentic synthesis, one script to save — the deep-research templates show the pattern.",
   "Pin a cheaper model per agentic step when the reasoning is light; the per-step cost updates live as you choose.",
+  "Script steps are real JavaScript: filter, sort, group, and count with array methods, compute ages and thresholds with Date and Math, and early-return a clear message when nothing qualifies — the run stays free and the output honest.",
+  'Branch between steps with a sentinel: a script returns "SKIP" (or { skip: true }) and the next script checks it first before doing anything expensive — see the Issue → implementation PR template.',
   'Timestamp saved artifact paths (e.g. "notes/digest-" + new Date().toISOString().slice(0,10) + ".md") — a fixed path fails to save on the second run, so recurring recipes need a unique filename each run.',
 ]
