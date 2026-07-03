@@ -35,7 +35,7 @@ export type SettingsSection =
   | "Account"
   | "Personalization"
   | "Memory & Graphs"
-  | "Automation"
+  | "Workflows"
   | "Integrations & Developer"
   | "Advanced"
 
@@ -44,7 +44,7 @@ export const SETTINGS_SECTION_ORDER: SettingsSection[] = [
   "Account",
   "Personalization",
   "Memory & Graphs",
-  "Automation",
+  "Workflows",
   "Integrations & Developer",
   "Advanced",
 ]
@@ -82,12 +82,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "preferences",
-    label: "Personalize",
-    pageTitle: "Personalize",
+    label: "Interface",
+    pageTitle: "Interface",
     icon: <Palette size={16} />,
     section: "Personalization",
     aliases: [
       "preferences",
+      "personalize",
+      "personalization",
       "customize",
       "appearance",
       "theme",
@@ -140,14 +142,14 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "automations",
     label: "Automations",
     icon: <CalendarClock size={16} />,
-    section: "Automation",
+    section: "Workflows",
     aliases: ["scheduled", "workflows", "cron"],
   },
   {
     id: "recipes",
     label: "Recipes",
     icon: <ChefHat size={16} />,
-    section: "Automation",
+    section: "Workflows",
     aliases: ["flows", "orchestration", "steps", "pipelines"],
   },
   {
@@ -155,7 +157,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Code Mode",
     pageTitle: "Code Mode",
     icon: <Code2 size={16} />,
-    section: "Automation",
+    section: "Workflows",
     aliases: [
       "script",
       "scripting",

@@ -272,7 +272,7 @@ describe("SettingsSurfaceContent", () => {
       name: "Settings sections",
     })
     const accountTab = screen.getByRole("tab", { name: "Account" })
-    const preferencesTab = screen.getByRole("tab", { name: "Personalize" })
+    const preferencesTab = screen.getByRole("tab", { name: "Interface" })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
     expect(accountTab).toHaveAttribute(
