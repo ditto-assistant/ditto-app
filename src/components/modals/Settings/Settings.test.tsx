@@ -29,6 +29,9 @@ vi.mock("lucide-solid", () => {
     Archive: Icon,
     Bot: Icon,
     Building2: Icon,
+    CalendarClock: Icon,
+    ChefHat: Icon,
+    Code2: Icon,
     FlaskConical: Icon,
     Handshake: Icon,
     HardDrive: Icon,
@@ -269,7 +272,7 @@ describe("SettingsSurfaceContent", () => {
       name: "Settings sections",
     })
     const accountTab = screen.getByRole("tab", { name: "Account" })
-    const preferencesTab = screen.getByRole("tab", { name: "Personalize" })
+    const preferencesTab = screen.getByRole("tab", { name: "Interface" })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
     expect(accountTab).toHaveAttribute(

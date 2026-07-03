@@ -160,6 +160,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       disabled: isSurfaceSwitchDisabled("memories"),
       disabledReason: streamLockReason,
     },
+    // Automations now lives under Settings → Automations (reach it from there).
   ]
 
   const closeControl = () => {
@@ -351,6 +352,7 @@ function SettingsSidebarNav(props: {
     "Account",
     "Personalization",
     "Memory & Graphs",
+    "Workflows",
     "Integrations & Developer",
     "Advanced",
   ]

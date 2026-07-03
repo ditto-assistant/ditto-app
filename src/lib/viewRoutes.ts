@@ -78,6 +78,24 @@ export function parsePathToView(pathname: string): ParsedView {
         settingsTab: null,
         memoriesTab: null,
       }
+    case "automations":
+      // Back-compat: the Code Mode docs page used to live at
+      // /automations/code-mode. It is now the Settings → Code Mode tab, so send
+      // the old path there. Automations itself is /settings/automations.
+      if (sub === "code-mode") {
+        return {
+          surface: "settings",
+          threadId: null,
+          settingsTab: "code-mode",
+          memoriesTab: null,
+        }
+      }
+      return {
+        surface: "new-chat",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
     default:
       // "" (root) and any unrecognized path resolve to the home surface.
       return {

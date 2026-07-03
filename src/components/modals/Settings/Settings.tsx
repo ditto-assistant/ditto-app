@@ -15,6 +15,9 @@ import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
+import AutomationsSurface from "@/components/automations/AutomationsSurface"
+import RecipesSurface from "@/components/recipes/RecipesSurface"
+import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
@@ -175,6 +178,12 @@ function useSettingsContent() {
         return <AppsTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
+      case "automations":
+        return <AutomationsSurface />
+      case "recipes":
+        return <RecipesSurface />
+      case "code-mode":
+        return <CodeModeDocsSurface />
       case "archived":
         return <ArchivedTabContent />
       case "ditto-code":
@@ -397,6 +406,15 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "agents"}>
               {content.tabContent("agents")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "automations"}>
+              {content.tabContent("automations")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "recipes"}>
+              {content.tabContent("recipes")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "code-mode"}>
+              {content.tabContent("code-mode")}
             </Match>
             <Match when={settingsSurfaceTab() === "archived"}>
               {content.tabContent("archived")}
