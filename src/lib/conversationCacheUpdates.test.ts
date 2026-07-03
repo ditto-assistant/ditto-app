@@ -1,0 +1,168 @@
+import { describe, expect, it } from "vitest"
+import type { Memory } from "@/api/memories"
+import {
+  type ConversationInfiniteData,
+  finalizePendingPairOutput,
+  insertPendingPair,
+  mapPendingPairInput,
+  removeMemoryFromAllPages,
+  removePendingPairFromFirstPage,
+  swapPendingPairId,
+} from "./conversationCacheUpdates"
+
+function mem(id: string, extra: Partial<Memory> = {}): Memory {
+  return {
+    id,
+    input: [{ type: "text", content: `in-${id}` }],
+    output: [],
+    timestamp: new Date(0),
+    score: 0,
+    vector_distance: 0,
+    depth: 0,
+    ...extra,
+  }
+}
+
+function data(
+  pages: Array<{ items: Memory[]; nextCursor: string }>
+): ConversationInfiniteData {
+  return { pages, pageParams: pages.map(() => "") }
+}
+
+describe("insertPendingPair", () => {
+  it("creates the first page when the cache is empty (undefined)", () => {
+    const pending = mem("pending-1")
+    const result = insertPendingPair(undefined, pending)
+    expect(result).toEqual({
+      pages: [{ items: [pending], nextCursor: "" }],
+      pageParams: [""],
+    })
+  })
+
+  it("creates a first page when pages is empty but object exists", () => {
+    const pending = mem("pending-1")
+    const result = insertPendingPair(data([]), pending)
+    expect(result.pages).toEqual([{ items: [pending], nextCursor: "" }])
+  })
+
+  it("prepends to page 0 and leaves later pages untouched", () => {
+    const existing = mem("a")
+    const older = mem("b")
+    const pending = mem("pending-1")
+    const input = data([
+      { items: [existing], nextCursor: "c1" },
+      { items: [older], nextCursor: "" },
+    ])
+    const result = insertPendingPair(input, pending)
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["pending-1", "a"])
+    expect(result.pages[0].nextCursor).toBe("c1")
+    // Later page kept by reference (no needless churn).
+    expect(result.pages[1]).toBe(input.pages[1])
+  })
+})
+
+describe("removePendingPairFromFirstPage", () => {
+  it("removes only from page 0, keeping same-id rows on later pages", () => {
+    const input = data([
+      { items: [mem("pending-1"), mem("a")], nextCursor: "c1" },
+      { items: [mem("pending-1")], nextCursor: "" },
+    ])
+    const result = removePendingPairFromFirstPage(input, "pending-1")!
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["a"])
+    // Page 1 kept by reference and untouched.
+    expect(result.pages[1]).toBe(input.pages[1])
+  })
+
+  it("passes undefined through", () => {
+    expect(removePendingPairFromFirstPage(undefined, "x")).toBeUndefined()
+  })
+})
+
+describe("removeMemoryFromAllPages", () => {
+  it("removes the id from every page", () => {
+    const input = data([
+      { items: [mem("del"), mem("a")], nextCursor: "c1" },
+      { items: [mem("b"), mem("del")], nextCursor: "" },
+    ])
+    const result = removeMemoryFromAllPages(input, "del")!
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["a"])
+    expect(result.pages[1].items.map((m) => m.id)).toEqual(["b"])
+  })
+
+  it("passes undefined through", () => {
+    expect(removeMemoryFromAllPages(undefined, "x")).toBeUndefined()
+  })
+})
+
+describe("mapPendingPairInput", () => {
+  it("re-maps only the matching pair's input on page 0", () => {
+    const input = data([
+      { items: [mem("pending-1"), mem("a")], nextCursor: "" },
+    ])
+    const result = mapPendingPairInput(input, "pending-1", (parts) =>
+      parts.map((p) => ({ ...p, safety: { flagged: true } }))
+    )!
+    expect(result.pages[0].items[0].input?.[0]).toMatchObject({
+      safety: { flagged: true },
+    })
+    // Non-matching row untouched by reference.
+    expect(result.pages[0].items[1]).toBe(input.pages[0].items[1])
+  })
+
+  it("passes undefined through", () => {
+    expect(mapPendingPairInput(undefined, "x", (p) => p)).toBeUndefined()
+  })
+})
+
+describe("finalizePendingPairOutput", () => {
+  it("creates a first page when cache is empty", () => {
+    const finalized = mem("pending-1", {
+      output: [{ type: "text", content: "hi" }],
+    })
+    const result = finalizePendingPairOutput(undefined, "pending-1", finalized)
+    expect(result.pages).toEqual([{ items: [finalized], nextCursor: "" }])
+  })
+
+  it("writes output in place and KEEPS the temp id (DOM stability)", () => {
+    const input = data([
+      { items: [mem("pending-1"), mem("a")], nextCursor: "" },
+    ])
+    const finalized = mem("pending-1", {
+      output: [{ type: "text", content: "answer" }],
+    })
+    const result = finalizePendingPairOutput(input, "pending-1", finalized)
+    // Id unchanged in phase 1.
+    expect(result.pages[0].items[0].id).toBe("pending-1")
+    expect(result.pages[0].items[0].output).toEqual([
+      { type: "text", content: "answer" },
+    ])
+    // Sibling row untouched by reference.
+    expect(result.pages[0].items[1]).toBe(input.pages[0].items[1])
+  })
+
+  it("prepends the finalized message when the pending pair is gone", () => {
+    const input = data([{ items: [mem("a")], nextCursor: "" }])
+    const finalized = mem("pending-1", {
+      output: [{ type: "text", content: "answer" }],
+    })
+    const result = finalizePendingPairOutput(input, "pending-1", finalized)
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["pending-1", "a"])
+  })
+})
+
+describe("swapPendingPairId", () => {
+  it("swaps temp id to the real pair id on page 0 only", () => {
+    const input = data([
+      { items: [mem("pending-1"), mem("a")], nextCursor: "" },
+      { items: [mem("pending-1")], nextCursor: "" },
+    ])
+    const result = swapPendingPairId(input, "pending-1", "real-42")!
+    expect(result.pages[0].items.map((m) => m.id)).toEqual(["real-42", "a"])
+    // Later page never rewritten.
+    expect(result.pages[1]).toBe(input.pages[1])
+  })
+
+  it("passes undefined through", () => {
+    expect(swapPendingPairId(undefined, "x", "y")).toBeUndefined()
+  })
+})
