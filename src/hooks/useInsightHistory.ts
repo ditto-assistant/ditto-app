@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from "@tanstack/solid-query"
 import { InsightReport, listInsights } from "@/api/insights"
 import { useAuth } from "@/hooks/useAuth"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 const PAGE_SIZE = 5
 
@@ -13,14 +13,17 @@ const PAGE_SIZE = 5
  */
 export function useInsightHistory() {
   const { user } = useAuth()
+  // Scope to the RESOLVED kg_id (not the ?graph= alias) so history reads the
+  // active graph's owner namespace. See useAtlasStatus for the full rationale.
+  const activeKgID = useActiveGraphKgID()
 
   const query = useInfiniteQuery(() => ({
-    queryKey: ["insight-history", user()?.uid, activeGraphAlias()],
+    queryKey: ["insight-history", user()?.uid, activeKgID()],
     queryFn: async ({ pageParam = 0 }) => {
       const res = await listInsights({
         limit: PAGE_SIZE,
         offset: pageParam,
-        kg: activeGraphAlias(),
+        kg: activeKgID(),
       })
       if (res.err) throw res.err
       const items = res.ok ?? []
