@@ -91,7 +91,10 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
 
   const mcpURL = getCurrentMCPURL()
   const ghCmd = () =>
-    `gh secret set ${shq(name())} --repo ${shq(repo() || "<owner>/<repo>")} --body ${shq(key())}`
+    // The <owner>/<repo> placeholder must stay unicode-escaped: vite-plugin-solid's
+    // dev source annotator mistakes a literal "<repo>" in this string for JSX and
+    // injects data-solid-source into it, producing unparseable code.
+    `gh secret set ${shq(name())} --repo ${shq(repo() || "\u003cowner\u003e/\u003crepo\u003e")} --body ${shq(key())}`
   const awsCmd = () =>
     `aws secretsmanager create-secret --name ${shq(name())} --secret-string ${shq(key())}`
   const gcloudCmd = () =>
