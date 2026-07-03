@@ -95,6 +95,7 @@ import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   MAIN_SESSION_ID,
   promptStatusComposerIntent,
+  promptStatusThreadWaiting,
 } from "@/lib/chatSocketBridge"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
@@ -530,6 +531,7 @@ export default function SendMessage(props: SendMessageProps) {
     setDocuments,
     audios,
     setAudios,
+    setThreadWaiting,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
@@ -782,6 +784,16 @@ export default function SendMessage(props: SendMessageProps) {
     const dispose = client.onEvent((event) => {
       // Socket callbacks run outside any reactive scope; these signal reads
       // are point-in-time snapshots, not subscriptions.
+
+      // Per-thread ("agent") waiting: reflect ANY author's stream on the frame's
+      // own session so background threads light up their "Streaming" pill even
+      // while the user views a different thread. Independent of the local
+      // composer lock below (which filters to same-session self-authored).
+      const threadWaiting = promptStatusThreadWaiting(event)
+      if (threadWaiting) {
+        setThreadWaiting(threadWaiting.sessionId, threadWaiting.waiting)
+      }
+
       const intent = promptStatusComposerIntent(event, {
         selfUid: authUser()?.uid ?? "",
         sessionId: activeThreadId() ?? MAIN_SESSION_ID,

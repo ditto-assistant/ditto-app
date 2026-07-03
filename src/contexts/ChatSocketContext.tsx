@@ -9,11 +9,14 @@
  * - Keeps the topic set aligned with the app's focus: always the user's own
  *   topic, plus the ACTIVE thread's topic derived from the active graph's
  *   kg namespace owner + active thread id.
- * - Bridges server events to solid-query INVALIDATIONS ONLY (no cache writes
- *   this wave — the chat scroll surface anchors on cached pages, so refetch
- *   is the safe refresh primitive). Mapping logic is pure and lives in
- *   src/lib/chatSocketBridge.ts; invalidation is suppressed while this device
- *   has its own optimistic pending pair in flight.
+ * - Bridges server events to solid-query via three tiers (mapping logic is pure
+ *   in src/lib/chatSocketBridge.ts): (1) queue snapshots WRITE the per-agent
+ *   ["chatQueue", agentID] cache, wrapped in chat-scroll capture/restore; (2)
+ *   stream frames drive a per-thread PLAN — suppress echoes of this device's own
+ *   in-flight turn, rehydrate a remote stream's feed on its terminal frame; (3)
+ *   everything else falls back to INVALIDATION (the safe refresh primitive for
+ *   the scroll-anchored feed), suppressed while this device has its own
+ *   optimistic pending pair in flight.
  *
  * In simulator builds createChatSocketClient returns the no-network stub, and
  * the ws-session endpoint is mocked in src/simulator/mockFetchDittoAPI.ts, so
@@ -30,8 +33,10 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
+import { toast } from "sonner-solid"
 import {
   type ChatSocketClient,
+  type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
   userTopic,
@@ -41,9 +46,19 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import {
+  captureChatScrollState,
+  restoreReaderScrollAfterLayout,
+} from "@/lib/chat-scroll"
+import {
   activeThreadChatTopic,
   chatEventInvalidations,
+  chatQueueKey,
+  type ChatQueueState,
   MAIN_SESSION_ID,
+  planQueueMessage,
+  planQueueSnapshot,
+  planStreamEvent,
+  type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
 
 interface ChatSocketContextValue {
@@ -87,6 +102,33 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
 
+  // Write a batch of per-agent queue patches, wrapped in the chat-scroll
+  // capture/restore so a panel reflow never steals a mid-history reader's spot.
+  function applyQueuePatches(patches: QueueSnapshotPatch[]) {
+    const scrollSnapshot = captureChatScrollState()
+    for (const patch of patches) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(patch.agentID),
+        (old) => patch.apply(old)
+      )
+    }
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+  }
+
+  // Surface a server `error` frame. Prefer the human-readable `error` string,
+  // falling back to a payload message, then a generic line.
+  function surfaceChatError(event: ChatSocketEvent) {
+    const fromData =
+      event.data && typeof event.data === "object" && !Array.isArray(event.data)
+        ? (event.data as Record<string, unknown>).message
+        : undefined
+    const message =
+      event.error ||
+      (typeof fromData === "string" ? fromData : "") ||
+      "Something went wrong with the chat connection."
+    toast.error(message)
+  }
+
   function teardownClient() {
     disposeStatus?.()
     disposeStatus = null
@@ -115,6 +157,52 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeEvents = next.onEvent((event) => {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
+
+      // 0. Error frames → surface the failure. Enqueue/update rejections for a
+      // specific clientMessageID are also observed by the composer's own ack
+      // listener (which rejects its pending promise); this toast covers the
+      // rest and gives a visible signal even when nothing is awaiting.
+      if (event.type === "error") {
+        surfaceChatError(event)
+        return
+      }
+
+      // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
+      // the queued-messages panel + sidebar read. Cache writes are wrapped in
+      // the chat-scroll capture/restore so a panel-driven reflow never steals a
+      // mid-history reader's position.
+      //  - queue.*.snapshot frames REPLACE the queue (authoritative) → return.
+      //  - a live `message` frame UPSERTS/REMOVES a single row; a terminal one
+      //    also finalizes the feed, so it must fall through to invalidation.
+      const snapshotPatches = planQueueSnapshot(event)
+      if (snapshotPatches) {
+        applyQueuePatches(snapshotPatches)
+        return
+      }
+      const messagePatches = planQueueMessage(event)
+      if (messagePatches) {
+        applyQueuePatches(messagePatches)
+      }
+
+      // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
+      // device's own in-flight turn (the local optimistic/finalize path owns
+      // them); rehydrate a REMOTE stream's feed on its terminal frame.
+      const streamPlan = planStreamEvent(event, {
+        isSessionStreaming: (sessionId) =>
+          conversation.isSessionStreaming(sessionId),
+      })
+      if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
+        return
+      }
+      if (streamPlan.kind === "rehydrate") {
+        conversation.invalidateConversation(streamPlan.sessionId)
+        // Refresh thread-list ordering (a completed stream bumps updatedAt).
+        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        return
+      }
+
+      // 3. Fallback: invalidation bridge for events without a dedicated reducer
+      // (finalized `message`, prompt.status, sync.required).
       const queryKeys = chatEventInvalidations(event, {
         selfUid: uid,
         kgID: activeKgID(),
