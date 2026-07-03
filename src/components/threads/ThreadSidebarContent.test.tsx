@@ -23,6 +23,7 @@ const threadState = {
   isLoading: false,
   isFetching: false,
   streamingAssistant: false,
+  streamingSessionId: null as string | null,
   mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
 }
 
@@ -83,7 +84,28 @@ vi.mock("@/components/ui/skeleton", () => ({
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     streamingAssistant: () => threadState.streamingAssistant,
+    isSessionStreaming: (id: string) => id === threadState.streamingSessionId,
   }),
+}))
+
+// The per-agent stream indicator reads these; stub them so the sidebar renders
+// without the ComposeProvider / auth. The queue query stays disabled (no routes),
+// so no network + no chatQueue cache reads happen.
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({
+    isThreadWaiting: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "test-uid" }),
+  }),
+}))
+
+vi.mock("@/api/chatSocket", () => ({
+  chatSocketRoutesAvailable: () => false,
+  listChatMessagesREST: vi.fn().mockResolvedValue({ items: [] }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -122,8 +144,21 @@ vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
 
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import type { JSX as SolidJSX } from "solid-js"
 import { toast } from "sonner-solid"
 import { ThreadSidebarContent } from "@/components/threads/ThreadSidebarContent"
+
+// Each named row + the Main Agent item mount a (disabled) chatQueue useQuery, so
+// renders need a QueryClient in scope.
+const renderSidebar = (ui: () => SolidJSX.Element) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(() => (
+    <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
+  ))
+}
 
 describe("ThreadSidebarContent", () => {
   beforeEach(() => {
@@ -133,6 +168,7 @@ describe("ThreadSidebarContent", () => {
     threadState.isLoading = false
     threadState.isFetching = false
     threadState.streamingAssistant = false
+    threadState.streamingSessionId = null
     threadState.mainSurface = "chat"
     mockCreateOpenHandler.mockClear()
     mockOpenNewThread.mockClear()
@@ -146,7 +182,7 @@ describe("ThreadSidebarContent", () => {
   })
 
   it("keeps the full empty-state guidance in expanded mode", () => {
-    render(() => <ThreadSidebarContent />)
+    renderSidebar(() => <ThreadSidebarContent />)
 
     expect(screen.getByText("No agents yet")).toBeInTheDocument()
     expect(
@@ -158,7 +194,9 @@ describe("ThreadSidebarContent", () => {
   })
 
   it("uses the compact header action instead of cramped empty-state copy", () => {
-    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+    renderSidebar(() => (
+      <ThreadSidebarContent compact={true} persistent={true} />
+    ))
 
     expect(screen.queryByText("No agents yet")).not.toBeInTheDocument()
     expect(
@@ -186,7 +224,9 @@ describe("ThreadSidebarContent", () => {
       },
     ]
 
-    render(() => <ThreadSidebarContent compact={true} persistent={true} />)
+    renderSidebar(() => (
+      <ThreadSidebarContent compact={true} persistent={true} />
+    ))
 
     expect(
       screen.getByRole("button", { name: "New agent" })
@@ -204,7 +244,7 @@ describe("ThreadSidebarContent", () => {
       },
     ]
 
-    render(() => <ThreadSidebarContent />)
+    renderSidebar(() => <ThreadSidebarContent />)
 
     expect(screen.queryByLabelText("Edit agent")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Delete agent")).not.toBeInTheDocument()
@@ -236,7 +276,7 @@ describe("ThreadSidebarContent", () => {
       },
     ]
 
-    render(() => <ThreadSidebarContent />)
+    renderSidebar(() => <ThreadSidebarContent />)
 
     fireEvent.click(screen.getByLabelText("Archive agent"))
     await waitFor(() =>
@@ -265,5 +305,48 @@ describe("ThreadSidebarContent", () => {
         pinned: true,
       })
     )
+  })
+
+  it("shows a Streaming subtitle for a streaming agent", () => {
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+    threadState.streamingSessionId = "agent-1"
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("Streaming")).toBeInTheDocument()
+  })
+
+  it("does not render the backend 'main' session as a named row", () => {
+    threadState.sessions = [
+      {
+        id: "main",
+        title: "Main",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    // The fixed Main Agent item is present; the synthetic "main" session row is
+    // filtered out (so it does not appear as a second, duplicate row).
+    expect(screen.getByLabelText("Main Agent")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Main" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
   })
 })
