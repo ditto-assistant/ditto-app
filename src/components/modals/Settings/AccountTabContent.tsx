@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   Camera,
+  Check,
   Edit3,
   ExternalLink,
   Link as LinkIcon,
@@ -10,6 +11,7 @@ import {
   ShieldCheck,
   Trash2,
   UserCircle,
+  UserPlus,
   X,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
@@ -594,6 +596,7 @@ const AvatarControls: Component<AvatarControlsProps> = (props) => {
 
 interface AccountTabContentProps {
   onLogout: () => void
+  onAddAccount?: () => void
 }
 
 interface EditingProfile {
@@ -602,7 +605,14 @@ interface EditingProfile {
 }
 
 const AccountTabContent: Component<AccountTabContentProps> = (props) => {
-  const { user: authUser } = useAuth()
+  const {
+    user: authUser,
+    accountSessions,
+    activeAccountID,
+    addAccount,
+    switchAccount,
+    removeAccount,
+  } = useAuth()
   const aiDataConsent = useAIDataConsent()
   const userQuery = useUser()
   const authAvatar = useUserAvatar()
@@ -620,6 +630,14 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
     }
     return authUser()?.displayName || "No name"
   }
+  const accountLabel = (account: {
+    displayName: string | null
+    email: string | null
+  }) => account.displayName || account.email || "Ditto account"
+  const accountInitial = (account: {
+    displayName: string | null
+    email: string | null
+  }) => accountLabel(account).trim().charAt(0).toUpperCase() || "D"
   const aiConsentAcceptedAt = () => {
     if (aiDataConsent.isLoading()) return ""
     const value = aiDataConsent.status().acceptedAt
@@ -650,6 +668,30 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
   }
 
   const stopEditingProfile = () => setEditingProfile(null)
+
+  const currentPath = () =>
+    `${window.location.pathname}${window.location.search}${window.location.hash}`
+
+  const handleAddAccount = async () => {
+    await addAccount()
+    if (props.onAddAccount) {
+      props.onAddAccount()
+    } else {
+      window.location.assign(
+        `/login?redirect=${encodeURIComponent(currentPath())}`
+      )
+    }
+  }
+
+  const handleSwitchAccount = async (accountID: string) => {
+    await switchAccount(accountID)
+    toast.success("Switched account")
+  }
+
+  const handleRemoveAccount = async (accountID: string) => {
+    await removeAccount(accountID)
+    toast.success("Account removed")
+  }
 
   return (
     <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
@@ -692,6 +734,91 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
                     <LogOut class="h-4 w-4" />
                     Log Out
                   </Button>
+                </div>
+
+                <div class="border-t pt-4">
+                  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-sm font-medium">Signed in accounts</p>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleAddAccount()}
+                    >
+                      <UserPlus class="h-4 w-4" />
+                      Add account
+                    </Button>
+                  </div>
+                  <div class="space-y-2">
+                    <For each={accountSessions()}>
+                      {(account) => {
+                        const isActive = () => account.id === activeAccountID()
+                        return (
+                          <div
+                            class="flex items-center gap-2 rounded-md border border-border bg-background p-2"
+                            classList={{
+                              "border-primary/40 bg-primary/5": isActive(),
+                            }}
+                          >
+                            <button
+                              type="button"
+                              class="flex min-w-0 flex-1 items-center gap-3 rounded-md p-1 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() =>
+                                void handleSwitchAccount(account.id)
+                              }
+                              aria-current={isActive() ? "true" : undefined}
+                            >
+                              <Show
+                                when={account.photoURL}
+                                fallback={
+                                  <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">
+                                    {accountInitial(account)}
+                                  </div>
+                                }
+                              >
+                                {(photoURL) => (
+                                  <img
+                                    src={photoURL()}
+                                    alt=""
+                                    class="h-9 w-9 shrink-0 rounded-full object-cover"
+                                  />
+                                )}
+                              </Show>
+                              <span class="min-w-0">
+                                <span class="block truncate text-sm font-medium text-foreground">
+                                  {accountLabel(account)}
+                                </span>
+                                <span class="block truncate text-xs text-muted-foreground">
+                                  {account.email || account.uid}
+                                </span>
+                              </span>
+                            </button>
+                            <Show when={isActive()}>
+                              <Badge
+                                variant="outline"
+                                class="hidden gap-1 sm:inline-flex"
+                              >
+                                <Check class="h-3 w-3" />
+                                Current
+                              </Badge>
+                            </Show>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              class="h-8 w-8 p-0"
+                              onClick={() =>
+                                void handleRemoveAccount(account.id)
+                              }
+                              aria-label={`Remove ${accountLabel(account)}`}
+                            >
+                              <X class="h-4 w-4" />
+                            </Button>
+                          </div>
+                        )
+                      }}
+                    </For>
+                  </div>
                 </div>
 
                 <Show when={user()}>

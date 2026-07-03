@@ -1,4 +1,5 @@
 import { toast } from "sonner-solid"
+import { useNavigate } from "@solidjs/router"
 import {
   createEffect,
   createMemo,
@@ -79,12 +80,18 @@ function ShowDesktopSettingsSidebar(props: {
 }
 
 function useSettingsContent() {
+  const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
 
   const handleLogout = () => {
     signOut()
+  }
+
+  const handleAddAccount = () => {
+    const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    navigate(`/login?redirect=${encodeURIComponent(currentPath)}`)
   }
 
   const handleDeleteAccount = async () => {
@@ -130,7 +137,10 @@ function useSettingsContent() {
   // Create the account tab content.
   const generalTabContent = (
     <div class="h-full">
-      <AccountTabContent onLogout={handleLogout} />
+      <AccountTabContent
+        onLogout={handleLogout}
+        onAddAccount={handleAddAccount}
+      />
     </div>
   )
 

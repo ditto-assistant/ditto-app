@@ -14,6 +14,7 @@ const { auth, mockFetch } = vi.hoisted(() => {
   const auth = {
     currentUser: null as MockUser | null,
     onAuthStateChanged: vi.fn(),
+    app: { name: "[DEFAULT]" },
   }
   const mockFetch = vi.fn()
   return { auth, mockFetch }
@@ -28,7 +29,7 @@ vi.mock("./platform", () => ({
   getPlatformString: vi.fn(() => "web"),
 }))
 
-vi.mock("@/lib/firebase", () => ({ auth }))
+vi.mock("@/lib/firebase", () => ({ auth, getActiveAuth: () => auth }))
 
 // Replace global fetch with our mock
 globalThis.fetch = mockFetch as unknown as typeof fetch
