@@ -1,6 +1,6 @@
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
-import type { Recipe } from "@/api/recipes"
+import type { Recipe, StepCondition } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import {
   useDeleteRecipe,
@@ -18,6 +18,27 @@ import { RecipeForm } from "./RecipeForm"
  * RecipeDetail shows one recipe's steps and run history, with Run now / Edit /
  * Delete. Selecting a run opens RecipeRunDetail (via onSelectRun).
  */
+// conditionSummary renders a step's run-only-if gate as a compact one-liner,
+// e.g. `if spec ≠ "SKIP" → skip step` or `if gathered.count > 0 → stop run`.
+function conditionSummary(c: StepCondition): string {
+  const glyphs: Record<string, string> = {
+    equals: "=",
+    not_equals: "≠",
+    contains: "contains",
+    not_contains: "lacks",
+    exists: "exists",
+    not_exists: "missing",
+    gt: ">",
+    lt: "<",
+    truthy: "is truthy",
+    falsy: "is falsy",
+  }
+  const op = glyphs[c.op] ?? c.op
+  const value = c.value ? ` "${c.value}"` : ""
+  const otherwise = c.otherwise === "stop" ? "stop run" : "skip step"
+  return `if ${c.key} ${op}${value} · else ${otherwise}`
+}
+
 export const RecipeDetail: Component<{
   recipe: Recipe
   onBack: () => void
@@ -110,6 +131,13 @@ export const RecipeDetail: Component<{
                         </span>
                       </Show>
                     </div>
+                    <Show when={s.condition}>
+                      {(c) => (
+                        <p class="mt-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400">
+                          {conditionSummary(c())}
+                        </p>
+                      )}
+                    </Show>
                     <p class="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                       {s.kind === "agentic" ? s.goal : s.script}
                     </p>

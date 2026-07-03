@@ -22,14 +22,18 @@ import {
 import { createStore, produce } from "solid-js/store"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
+  CONDITION_OPS,
+  type ConditionOp,
   createRecipe,
   type Recipe,
   type RecipeStepDraft,
   type RecipeStepSpec,
   type RecipeSynthesis,
   type RecipeWriteSpec,
+  type StepCondition,
   synthesizeRecipe,
   updateRecipe,
+  VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
@@ -106,6 +110,45 @@ const csv = (s: string) =>
     .map((t) => t.trim())
     .filter(Boolean)
 
+// The per-step "Run only if" gate as edited in the form. `enabled` stands in
+// for the spec's nullability so the Solid store never branches on null.
+interface ConditionForm {
+  enabled: boolean
+  key: string
+  op: ConditionOp
+  value: string
+  otherwise: "skip" | "stop"
+}
+
+const blankCondition = (): ConditionForm => ({
+  enabled: false,
+  key: "",
+  op: "equals",
+  value: "",
+  otherwise: "skip",
+})
+
+const conditionToForm = (c: StepCondition | null | undefined): ConditionForm =>
+  c
+    ? {
+        enabled: true,
+        key: c.key ?? "",
+        op: (c.op as ConditionOp) ?? "equals",
+        value: c.value ?? "",
+        otherwise: c.otherwise === "stop" ? "stop" : "skip",
+      }
+    : blankCondition()
+
+const conditionToSpec = (c: ConditionForm): StepCondition | undefined =>
+  c.enabled && c.key.trim()
+    ? {
+        key: c.key.trim(),
+        op: c.op,
+        value: VALUELESS_CONDITION_OPS.has(c.op) ? "" : c.value,
+        otherwise: c.otherwise,
+      }
+    : undefined
+
 interface StepForm {
   name: string
   kind: "agentic" | "script"
@@ -116,6 +159,7 @@ interface StepForm {
   autoApproveTools: string
   inputMapping: string
   outputKey: string
+  condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
 }
@@ -137,6 +181,7 @@ function blankStep(index: number): StepForm {
     autoApproveTools: "",
     inputMapping: "",
     outputKey: "",
+    condition: blankCondition(),
     onError: "stop",
     open: true,
   }
@@ -166,6 +211,7 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       autoApproveTools: (s.autoApproveTools ?? []).join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
+      condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
       open: true,
     })),
@@ -188,6 +234,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
       autoApproveTools: "",
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
+      condition: conditionToForm(s.condition),
       onError: s.onError,
       open: i === 0,
     })),
@@ -203,6 +250,7 @@ function blankStepSpec(): RecipeStepDraft {
     outputKey: "",
     allowedTools: [],
     onError: "stop",
+    condition: null,
   }
 }
 
@@ -220,6 +268,7 @@ function recipeToForm(r: Recipe): FormState {
       autoApproveTools: s.autoApproveTools.join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
+      condition: conditionToForm(s.condition),
       onError: s.onError,
       open: i === 0,
     })),
@@ -236,6 +285,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     allowedTools: csv(s.allowedTools),
     autoApproveTools: csv(s.autoApproveTools),
     outputKey: s.outputKey.trim(),
+    condition: conditionToSpec(s.condition),
     onError: s.onError,
   }
   const mapping = s.inputMapping.trim()
@@ -456,6 +506,15 @@ export const RecipeForm: Component<{
         } catch {
           return `${label}: input mapping must be valid JSON.`
         }
+      }
+      if (s.condition.enabled) {
+        if (!s.condition.key.trim())
+          return `${label}: the run-only-if condition needs a context key.`
+        if (
+          !VALUELESS_CONDITION_OPS.has(s.condition.op) &&
+          !s.condition.value.trim()
+        )
+          return `${label}: the run-only-if condition needs a value to compare against.`
       }
     }
     return null
@@ -828,6 +887,14 @@ const StepCard: Component<{
           <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
             {s().kind}
           </span>
+          <Show when={s().condition.enabled}>
+            <span
+              class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400"
+              title={`Runs only if ${s().condition.key || "…"} ${s().condition.op}${s().condition.value ? ` "${s().condition.value}"` : ""}`}
+            >
+              if
+            </span>
+          </Show>
           <span class="hidden shrink-0 text-[10px] text-muted-foreground sm:inline">
             {stepCostLabel(s(), props.models, props.defaultModelId)}
           </span>
@@ -1008,6 +1075,12 @@ const StepCard: Component<{
             </Field>
           </Grid>
 
+          <StepConditionEditor
+            condition={s().condition}
+            priorKeys={props.priorKeys}
+            onChange={(c) => props.onField("condition", c)}
+          />
+
           <Show when={props.priorKeys.length > 0}>
             <Field
               label="Input mapping (optional)"
@@ -1067,6 +1140,137 @@ const StepCard: Component<{
 // price-labeled summary of the model this step will run on, with a searchable
 // ModelPicker on demand. `value` is the pinned model name ("" = the backend
 // default); onSelect("") clears back to default.
+// Friendly operator labels for the condition builder.
+const CONDITION_OP_LABELS: Record<ConditionOp, string> = {
+  equals: "equals",
+  not_equals: "does not equal",
+  contains: "contains",
+  not_contains: "does not contain",
+  exists: "exists",
+  not_exists: "does not exist",
+  gt: "is greater than",
+  lt: "is less than",
+  truthy: "is truthy (non-empty)",
+  falsy: "is falsy (empty)",
+}
+
+// StepConditionEditor is the per-step "Run only if" builder: a prior step's
+// output key (dotted paths reach into objects), an operator, a value (hidden
+// for presence/truthiness checks), and what to do otherwise — skip the step or
+// stop the whole run gracefully.
+const StepConditionEditor: Component<{
+  condition: ConditionForm
+  priorKeys: string[]
+  onChange: (c: ConditionForm) => void
+}> = (props) => {
+  const c = () => props.condition
+  const set = (patch: Partial<ConditionForm>) =>
+    props.onChange({ ...c(), ...patch })
+  const listId = createUniqueId()
+  return (
+    <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+      <label class="flex cursor-pointer items-center gap-2 text-sm">
+        <input
+          type="checkbox"
+          checked={c().enabled}
+          onChange={(e) => set({ enabled: e.currentTarget.checked })}
+        />
+        <span class="font-medium">Run only if…</span>
+        <span class="text-xs text-muted-foreground">
+          gate this step on a prior step's output
+        </span>
+      </label>
+      <Show when={c().enabled}>
+        <Grid>
+          <Field
+            label="Context key"
+            hint={
+              props.priorKeys.length > 0
+                ? `Prior keys: ${props.priorKeys.join(", ")}. Dotted paths reach into objects (e.g. gathered.count).`
+                : "A prior step's output key. Dotted paths reach into objects (e.g. gathered.count)."
+            }
+          >
+            {(id) => (
+              <>
+                <Input
+                  id={id}
+                  list={listId}
+                  value={c().key}
+                  onInput={(e) => set({ key: e.currentTarget.value })}
+                  placeholder={props.priorKeys[0] ?? "e.g. spec"}
+                />
+                <datalist id={listId}>
+                  <For each={props.priorKeys}>
+                    {(k) => <option value={k} />}
+                  </For>
+                </datalist>
+              </>
+            )}
+          </Field>
+          <Field label="Operator">
+            {(id) => (
+              <select
+                id={id}
+                class={selectClass}
+                value={c().op}
+                onChange={(e) =>
+                  set({ op: e.currentTarget.value as ConditionOp })
+                }
+              >
+                <For each={CONDITION_OPS}>
+                  {(op) => (
+                    <option class={optionClass} value={op}>
+                      {CONDITION_OP_LABELS[op]}
+                    </option>
+                  )}
+                </For>
+              </select>
+            )}
+          </Field>
+        </Grid>
+        <Grid>
+          <Show when={!VALUELESS_CONDITION_OPS.has(c().op)}>
+            <Field
+              label="Value"
+              hint="Text comparisons ignore case; greater/less than compare numbers."
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  value={c().value}
+                  onInput={(e) => set({ value: e.currentTarget.value })}
+                  placeholder="e.g. SKIP"
+                />
+              )}
+            </Field>
+          </Show>
+          <Field label="Otherwise" hint="When the condition is not met.">
+            {(id) => (
+              <select
+                id={id}
+                class={selectClass}
+                value={c().otherwise}
+                onChange={(e) =>
+                  set({
+                    otherwise: e.currentTarget.value as "skip" | "stop",
+                  })
+                }
+              >
+                <option class={optionClass} value="skip">
+                  Skip just this step
+                </option>
+                <option class={optionClass} value="stop">
+                  Stop the recipe (run completes)
+                </option>
+              </select>
+            )}
+          </Field>
+        </Grid>
+      </Show>
+    </div>
+  )
+}
+
 const StepModelField: Component<{
   value: string
   models: LLMModel[]

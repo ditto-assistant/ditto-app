@@ -11,6 +11,40 @@ import {
 // are ordered multi-step flows; each step is agentic (an LLM goal) or script
 // (Code Mode), with each step's output threaded into later steps.
 
+// Per-step "Run only if" gate: the runner compares a prior step's output (by
+// output key; dotted paths reach into JSON objects) before running the step.
+// When not met, `otherwise` decides: skip just the step, or stop the run
+// gracefully.
+export const CONDITION_OPS = [
+  "equals",
+  "not_equals",
+  "contains",
+  "not_contains",
+  "exists",
+  "not_exists",
+  "gt",
+  "lt",
+  "truthy",
+  "falsy",
+] as const
+export type ConditionOp = (typeof CONDITION_OPS)[number]
+
+// Presence/truthiness operators compare nothing — the value input is hidden.
+export const VALUELESS_CONDITION_OPS: ReadonlySet<string> = new Set([
+  "exists",
+  "not_exists",
+  "truthy",
+  "falsy",
+])
+
+export const StepConditionSchema = z.object({
+  key: z.string().default(""),
+  op: z.enum(CONDITION_OPS).default("equals"),
+  value: z.string().default(""),
+  otherwise: z.enum(["skip", "stop"]).default("skip"),
+})
+export type StepCondition = z.infer<typeof StepConditionSchema>
+
 export const RecipeStepSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
@@ -31,6 +65,7 @@ export const RecipeStepSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().default(""),
   outputSchema: z.unknown().optional(),
+  condition: StepConditionSchema.nullish().transform((v) => v ?? null),
   onError: z.enum(["stop", "continue"]).default("stop"),
   timeoutSeconds: z.number().default(180),
   maxToolCalls: z.number().default(64),
@@ -171,6 +206,7 @@ export interface RecipeStepSpec {
   inputMapping?: unknown
   outputKey?: string
   outputSchema?: unknown
+  condition?: StepCondition | null
   onError?: "stop" | "continue"
   timeoutSeconds?: number
   maxToolCalls?: number
@@ -345,6 +381,7 @@ export const RecipeStepDraftSchema = z.object({
     .transform((v) => v ?? []),
   onError: z.enum(["stop", "continue"]).default("stop"),
   inputMapping: z.record(z.string(), z.string()).nullable().optional(),
+  condition: StepConditionSchema.nullish().transform((v) => v ?? null),
 })
 export type RecipeStepDraft = z.infer<typeof RecipeStepDraftSchema>
 

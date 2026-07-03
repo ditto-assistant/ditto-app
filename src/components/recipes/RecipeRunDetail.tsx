@@ -222,7 +222,16 @@ const StepRunCard: Component<{ step: RecipeStepRun }> = (props) => {
         </Show>
       </div>
       <Show when={s().errorMessage}>
-        <p class="mt-1 text-xs text-destructive">{s().errorMessage}</p>
+        {/* A skipped step's message is the run-only-if explanation, not an error. */}
+        <p
+          class={
+            s().status === "skipped"
+              ? "mt-1 text-xs text-muted-foreground"
+              : "mt-1 text-xs text-destructive"
+          }
+        >
+          {s().errorMessage}
+        </p>
       </Show>
       <Show when={outputText()}>
         <button

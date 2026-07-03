@@ -286,8 +286,16 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
         {
           name: "Dispatch the coding agent",
           kind: "script",
+          // First-class control flow: this step only runs when the scoping
+          // step found something safe (it returns SKIP otherwise).
+          condition: {
+            key: "taskPrompt",
+            op: "not_equals",
+            value: "SKIP",
+            otherwise: "stop",
+          },
           script:
-            'if (String(context.taskPrompt).trim() === "SKIP") { return "nothing safe to do this run" }\nconst job = tools.execute_agent_job({ prompt: context.taskPrompt })\nreturn job',
+            "const job = tools.execute_agent_job({ prompt: context.taskPrompt })\nreturn job",
           inputMapping: { taskPrompt: "taskPrompt" },
           onError: "continue",
         },
@@ -1235,8 +1243,16 @@ return stale.length + " stale PRs, oldest idle " + stale[0].days + " days"`,
           {
             name: "Implement and open a PR",
             kind: "script",
+            // Runs only when the scoping step produced a spec (not SKIP);
+            // otherwise the recipe stops gracefully.
+            condition: {
+              key: "spec",
+              op: "not_equals",
+              value: "SKIP",
+              otherwise: "stop",
+            },
             script:
-              'if (String(context.spec).trim() === "SKIP") { return "no suitable issue this run" }\nconst job = tools.execute_agent_job({ prompt: "Repository https://github.com/<owner>/<repo>. Implement this GitHub issue and open a pull request that references it. Add or update tests and make sure the suite passes. Spec: " + context.spec, repo_url: "https://github.com/<owner>/<repo>" })\nreturn job',
+              'const job = tools.execute_agent_job({ prompt: "Repository https://github.com/<owner>/<repo>. Implement this GitHub issue and open a pull request that references it. Add or update tests and make sure the suite passes. Spec: " + context.spec, repo_url: "https://github.com/<owner>/<repo>" })\nreturn job',
             inputMapping: { spec: "spec" },
             onError: "continue",
           },
@@ -1258,6 +1274,6 @@ export const RECIPE_TIPS: string[] = [
   "Watch the projected cost: one cheap gather script, a single agentic synthesis, one script to save — the deep-research templates show the pattern.",
   "Pin a cheaper model per agentic step when the reasoning is light; the per-step cost updates live as you choose.",
   "Script steps are real JavaScript: filter, sort, group, and count with array methods, compute ages and thresholds with Date and Math, and early-return a clear message when nothing qualifies — the run stays free and the output honest.",
-  'Branch between steps with a sentinel: a script returns "SKIP" (or { skip: true }) and the next script checks it first before doing anything expensive — see the Issue → implementation PR template.',
+  'Gate a step with "Run only if": compare a prior output key (dotted paths like gathered.count reach into objects) and either skip just that step or stop the whole run gracefully. An agentic step that may find nothing can return exactly SKIP, and the next step runs only if its output ≠ SKIP — see the Issue → implementation PR template.',
   'Timestamp saved artifact paths (e.g. "notes/digest-" + new Date().toISOString().slice(0,10) + ".md") — a fixed path fails to save on the second run, so recurring recipes need a unique filename each run.',
 ]

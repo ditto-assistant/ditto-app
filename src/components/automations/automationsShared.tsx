@@ -27,6 +27,8 @@ function variantForStatus(status: string): BadgeVariant {
       return "outline"
     case "rejected":
     case "expired":
+    // A step gated off by its run-only-if condition — informational, not bad.
+    case "skipped":
       return "secondary"
     case "running":
     case "pending":
