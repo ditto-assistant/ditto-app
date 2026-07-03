@@ -68,6 +68,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
@@ -91,6 +92,10 @@ import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
+import {
+  MAIN_SESSION_ID,
+  promptStatusComposerIntent,
+} from "@/lib/chatSocketBridge"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -757,15 +762,58 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Track if THIS device has an active SSE stream
   // Different from isWaitingForResponse which is UI state (loading indicator)
+  // (distinct-boolean-states doctrine: local SSE ownership vs UI busy state)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
-  // Check stream status using query with placeholder data (non-blocking)
-  // Only disabled when THIS device is streaming (has SSE connection)
-  // Other devices need to keep polling to detect stream completion
+
+  // Realtime channel for cross-device prompt status. While the socket is OPEN
+  // the server pushes prompt.status frames and the 4s poll below stays
+  // disabled; on degraded/connecting/idle sockets the poll is the fallback.
+  const chatSocket = useChatSocket()
+  const socketHealthy = () => chatSocket.status() === "open"
+
+  // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
+  // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
+  // block — another member's stream in a shared graph must NOT lock this
+  // composer, and neither must the user's own stream in a different thread.
+  createEffect(() => {
+    const client = chatSocket.client()
+    if (!client) return
+    const dispose = client.onEvent((event) => {
+      // Socket callbacks run outside any reactive scope; these signal reads
+      // are point-in-time snapshots, not subscriptions.
+      const intent = promptStatusComposerIntent(event, {
+        selfUid: authUser()?.uid ?? "",
+        sessionId: activeThreadId() ?? MAIN_SESSION_ID,
+      })
+      if (intent === null) return
+      if (isArtifactAssistantStreamActive()) return
+      if (intent) {
+        // Same-session self-authored stream running (this or another device).
+        if (!isWaitingForResponse()) setIsWaitingForResponse(true)
+        return
+      }
+      // Stream finished. Unlock only when no LOCAL stream owns the state —
+      // the local SSE finalize path resets it (and refreshes the feed)
+      // itself. The feed refresh for NON-local completions rides the
+      // ChatSocketProvider bridge invalidation of this same event, so no
+      // explicit refetch here (the poll path below keeps its own refetch
+      // because no bridge event accompanies a poll transition).
+      if (isWaitingForResponse() && !isLocalStreamActive()) {
+        setIsWaitingForResponse(false)
+      }
+    })
+    onCleanup(dispose)
+  })
+
+  // FALLBACK poll — check stream status using query with placeholder data
+  // (non-blocking). Enabled only when the socket can't deliver prompt.status
+  // pushes (degraded/connecting/idle) AND this device isn't streaming (local
+  // SSE owns the state then; other devices' streams still need detection).
   const streamStatusQuery = useQuery(() => ({
     queryKey: ["stream-status", authUser()?.uid],
     queryFn: () => getStreamStatus(authUser()!.uid),
-    enabled: !!authUser()?.uid && !isLocalStreamActive(),
+    enabled: !!authUser()?.uid && !isLocalStreamActive() && !socketHealthy(),
     placeholderData: { isStreaming: false }, // Non-blocking fallback
     refetchInterval: 4000, // Poll for cross-device stream detection
     refetchIntervalInBackground: false, // Don't poll when tab is hidden
