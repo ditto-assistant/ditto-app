@@ -37,7 +37,9 @@ function type(view: EditorView, text: string) {
 describe("ghostText", () => {
   it("fetches a completion after debounced typing and shows/accepts it on Tab", async () => {
     vi.useFakeTimers()
-    const fetcher = vi.fn(async () => 'arch_web({ query: "news" })')
+    const fetcher = vi.fn<GhostTextFetcher>(
+      async () => 'arch_web({ query: "news" })'
+    )
     const view = makeView(fetcher)
 
     type(view, "const r = tools.se")
