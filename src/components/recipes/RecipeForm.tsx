@@ -1,5 +1,6 @@
 import {
   ArrowLeft,
+  BookOpen,
   ChevronDown,
   GripVertical,
   Loader2,
@@ -31,7 +32,7 @@ import {
   updateRecipe,
 } from "@/api/recipes"
 import { useFormDraft } from "@/hooks/useFormDraft"
-import type { AutomationTool } from "@/api/automations"
+import { type AutomationTool, completeCodeModeScript } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -42,6 +43,7 @@ import {
   useRecipeTools,
   useUpdateRecipe,
 } from "@/hooks/useRecipes"
+import { CodeModeDocsPanel } from "@/components/automations/CodeModeDocsPanel"
 import { CodeModeEditor } from "@/components/automations/CodeModeEditor"
 import { CodeModeValidator } from "@/components/automations/CodeModeValidator"
 import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
@@ -298,6 +300,29 @@ export const RecipeForm: Component<{
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
   const queryClient = useQueryClient()
+
+  // Predictive ghost-text completion for script-step editors. stepContext
+  // carries the step's own name so the model knows what this step is for;
+  // errors and aborts resolve to null (no ghost shown).
+  const requestStepCompletion = async (
+    prefix: string,
+    suffix: string,
+    signal: AbortSignal,
+    stepContext: string
+  ): Promise<string | null> => {
+    const uid = user()?.uid
+    if (!uid) return null
+    const context = [f.name, f.description, stepContext]
+      .map((v) => v.trim())
+      .filter(Boolean)
+      .join(" — ")
+    const res = await completeCodeModeScript(
+      uid,
+      { prefix, suffix, context: context || undefined },
+      signal
+    )
+    return res.err ? null : res.ok.completion || null
+  }
   // Autosave is on unless a card embedding this form opts out.
   const autosaveEnabled = () => props.autosave !== false
 
@@ -730,6 +755,7 @@ export const RecipeForm: Component<{
               onRemove={() => removeStep(i())}
               onMove={(dir) => moveStep(i(), dir)}
               onToggle={() => set("steps", i(), "open", (o) => !o)}
+              onCompleteScript={requestStepCompletion}
             />
           )}
         </For>
@@ -774,8 +800,15 @@ const StepCard: Component<{
   onRemove: () => void
   onMove: (dir: -1 | 1) => void
   onToggle: () => void
+  onCompleteScript: (
+    prefix: string,
+    suffix: string,
+    signal: AbortSignal,
+    stepContext: string
+  ) => Promise<string | null>
 }> = (props) => {
   const s = () => props.step
+  const [docsOpen, setDocsOpen] = createSignal(false)
   return (
     <div class="rounded-lg border border-border">
       <div class="flex items-center gap-2 px-3 py-2">
@@ -899,19 +932,30 @@ const StepCard: Component<{
             >
               <div class="flex flex-col gap-2">
                 {/* Recipes reuse the same Code Mode runtime + tool catalog as
-                    automations, so the reference/docs page is shared. */}
-                <a
-                  href="/settings/code-mode"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  class="cursor-pointer self-start text-xs font-medium text-primary underline-offset-2 hover:underline"
+                    automations, so the reference/docs panel is shared. */}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="self-start"
+                  onClick={() => setDocsOpen(true)}
                 >
-                  Open Code Mode docs &amp; tool reference ↗
-                </a>
+                  <BookOpen size={13} /> Docs &amp; tool reference
+                </Button>
+                <CodeModeDocsPanel
+                  open={docsOpen()}
+                  onClose={() => setDocsOpen(false)}
+                  catalog={props.catalog}
+                  loading={props.toolsLoading}
+                  error={props.toolsError}
+                />
                 <CodeModeEditor
                   value={s().script}
                   onChange={(v) => props.onField("script", v)}
                   catalog={props.catalog}
+                  onRequestCompletion={(prefix, suffix, signal) =>
+                    props.onCompleteScript(prefix, suffix, signal, s().name)
+                  }
                   placeholder={`const w = context.weather\nreturn "It is " + w.temp + "°"`}
                 />
                 <CodeModeValidator

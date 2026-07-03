@@ -13,6 +13,7 @@ import { tags } from "@lezer/highlight"
 import { basicSetup } from "codemirror"
 import { Component, createEffect, onCleanup, onMount } from "solid-js"
 import type { AutomationTool, JSONSchema } from "@/api/automations"
+import { ghostText, type GhostTextFetcher } from "./ghostText"
 
 // JS globals that exist in the Code Mode goja sandbox (the dangerous ones —
 // fetch/Promise/setTimeout/require/process — are deleted and intentionally
@@ -274,6 +275,12 @@ const editorTheme = EditorView.theme({
   },
   ".cm-activeLineGutter": { backgroundColor: "transparent" },
   ".cm-placeholder": { color: "var(--muted-foreground)" },
+  ".cm-ghostText": {
+    color: "var(--muted-foreground)",
+    opacity: "0.65",
+    fontStyle: "italic",
+    whiteSpace: "pre",
+  },
   ".cm-gutters": {
     backgroundColor: "transparent",
     border: "none",
@@ -324,6 +331,11 @@ export const CodeModeEditor: Component<{
   onChange: (v: string) => void
   catalog: AutomationTool[]
   placeholder?: string
+  /**
+   * When provided, enables predictive inline ghost text (accepted with Tab)
+   * fetched from this callback. Must be stable for the component's lifetime.
+   */
+  onRequestCompletion?: GhostTextFetcher
 }> = (props) => {
   let host: HTMLDivElement | undefined
   let view: EditorView | undefined
@@ -349,6 +361,11 @@ export const CodeModeEditor: Component<{
             })
           ),
           autocompletion({ activateOnTyping: true }),
+          // Ghost text registers its Tab/Escape keymap at the highest
+          // precedence, falling through to indentWithTab when no ghost shows.
+          ...(props.onRequestCompletion
+            ? [ghostText(props.onRequestCompletion)]
+            : []),
           keymap.of([indentWithTab]),
           placeholder(props.placeholder ?? ""),
           editorTheme,

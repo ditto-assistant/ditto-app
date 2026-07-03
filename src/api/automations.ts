@@ -446,3 +446,25 @@ export function synthesizeCodeModeScript(
     { method: "POST", body: { description, model: model || undefined } }
   )
 }
+
+// Code Mode inline completion (POST .../code-mode/complete): predict the code
+// being typed at the editor's cursor for ghost-text tab completion. Best-effort
+// and latency-sensitive — callers pass an AbortSignal and treat every error
+// (including 429) as "no suggestion".
+export const CodeModeCompletionSchema = z.object({
+  completion: z.string().default(""),
+  model: z.string().default(""),
+})
+export type CodeModeCompletion = z.infer<typeof CodeModeCompletionSchema>
+
+export function completeCodeModeScript(
+  userId: string,
+  body: { prefix: string; suffix: string; context?: string },
+  signal?: AbortSignal
+): Promise<Result<CodeModeCompletion>> {
+  return fetchDittoAPI(
+    `${userBase(userId)}/code-mode/complete`,
+    CodeModeCompletionSchema,
+    { method: "POST", body, signal }
+  )
+}

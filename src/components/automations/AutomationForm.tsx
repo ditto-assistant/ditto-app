@@ -1,4 +1,10 @@
-import { ArrowLeft, ChevronDown, Loader2, Sparkles } from "lucide-solid"
+import {
+  ArrowLeft,
+  BookOpen,
+  ChevronDown,
+  Loader2,
+  Sparkles,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -16,6 +22,7 @@ import {
   type Automation,
   type AutomationTool,
   type AutomationWriteSpec,
+  completeCodeModeScript,
   createAutomation,
   synthesizeCodeModeScript,
   updateAutomation,
@@ -38,6 +45,7 @@ import {
 } from "@/components/model-preferences/ModelPicker"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
+import { CodeModeDocsPanel } from "./CodeModeDocsPanel"
 import { CodeModeEditor } from "./CodeModeEditor"
 import { CodeModeValidator } from "./CodeModeValidator"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
@@ -352,6 +360,28 @@ export const AutomationForm: Component<{
   // Natural-language → Code Mode synthesis. Describe the task once; the backend
   // compiles a validated deterministic script (no per-run model cost).
   const [nlDescription, setNlDescription] = createSignal("")
+
+  // Predictive ghost-text completion for the script editor. Errors (including
+  // 429 back-pressure and aborts) resolve to null — the ghost simply doesn't
+  // appear. Reads reactive state lazily so the closure itself stays stable.
+  const requestCompletion = async (
+    prefix: string,
+    suffix: string,
+    signal: AbortSignal
+  ): Promise<string | null> => {
+    const uid = user()?.uid
+    if (!uid) return null
+    const context = [f.name, f.description, nlDescription()]
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .join(" — ")
+    const res = await completeCodeModeScript(
+      uid,
+      { prefix, suffix, context: context || undefined },
+      signal
+    )
+    return res.err ? null : res.ok.completion || null
+  }
   const [synthesizing, setSynthesizing] = createSignal(false)
   const [synthNote, setSynthNote] = createSignal<string | null>(null)
   const generateScript = async () => {
@@ -411,6 +441,7 @@ export const AutomationForm: Component<{
   )
   // The model picker fetches the full model catalog, so keep it collapsed until
   // the user actually wants to change the model — the form renders instantly.
+  const [docsOpen, setDocsOpen] = createSignal(false)
   const [showModelPicker, setShowModelPicker] = createSignal(false)
   let modelFieldRef: HTMLDivElement | undefined
   // Tool access: "all" (default) vs "specific". Stored as a UI mode so the
@@ -781,18 +812,27 @@ export const AutomationForm: Component<{
                 </div>
               </div>
 
-              <a
-                href="/settings/code-mode"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="cursor-pointer self-start text-xs font-medium text-primary underline-offset-2 hover:underline"
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="self-start"
+                onClick={() => setDocsOpen(true)}
               >
-                Open Code Mode docs &amp; tool reference ↗
-              </a>
+                <BookOpen size={13} /> Docs &amp; tool reference
+              </Button>
+              <CodeModeDocsPanel
+                open={docsOpen()}
+                onClose={() => setDocsOpen(false)}
+                catalog={toolCatalog()}
+                loading={toolsQuery.isLoading}
+                error={toolsQuery.isError}
+              />
               <CodeModeEditor
                 value={f.script}
                 onChange={(v) => set("script", v)}
                 catalog={toolCatalog()}
+                onRequestCompletion={requestCompletion}
                 placeholder={`const found = tools.search_memories({ queries: ["this week"] })\nconst body = "# Weekly digest\\n\\n" + JSON.stringify(found)\ntools.save_artifact({ path: "digests/weekly.md", content: body })\nreturn "Saved weekly digest"`}
               />
               <CodeModeValidator script={f.script} catalog={toolCatalog()} />
