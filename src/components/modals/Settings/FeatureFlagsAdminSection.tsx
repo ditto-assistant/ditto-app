@@ -8,14 +8,29 @@ import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { UsernameAutocomplete } from "@/components/UsernameAutocomplete"
 import {
   type AdminFeatureFlag,
   deleteFeatureFlagOverride,
+  type FeatureFlagOverride,
   listAdminFeatureFlags,
   setFeatureFlagOverride,
   updateFeatureFlag,
 } from "@/api/features"
+import { useCompanySearch } from "@/hooks/useAppStore"
 import { getErrorMessage } from "@/types/errors"
+
+// Human-friendly label for an override row: prefer the backend's display
+// enrichment (@username/email for users, name/slug for companies) and fall
+// back to the raw subjectId for old rows without it.
+function overrideLabel(o: FeatureFlagOverride): string {
+  if (o.subjectType === "user") {
+    if (o.username) return `@${o.username}`
+    return o.email || o.subjectId
+  }
+  if (o.name) return o.slug ? `${o.name} (${o.slug})` : o.name
+  return o.slug || o.subjectId
+}
 
 // FeatureFlagsAdminSection is the OmniAura-staff control panel for the gradual
 // rollout: per-flag global toggle + rollout % + min-tier, and per-user/company
@@ -71,9 +86,11 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
   const [enabled, setEnabled] = createSignal(props.flag.enabled)
   const [rollout, setRollout] = createSignal(props.flag.rolloutPct)
   const [minTier, setMinTier] = createSignal(props.flag.minPlanTier)
-  // Override editor.
+  // Override editor. subjectInput holds whatever the admin typed/picked — a
+  // @handle, email, uid, or company slug/uuid — sent as the `subject` field
+  // for the backend to resolve.
   const [subjectType, setSubjectType] = createSignal<"user" | "company">("user")
-  const [subjectId, setSubjectId] = createSignal("")
+  const [subjectInput, setSubjectInput] = createSignal("")
   const [overrideState, setOverrideState] = createSignal(true)
 
   const save = createMutation(() => ({
@@ -95,18 +112,23 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
 
   const addOverride = createMutation(() => ({
     mutationFn: async () => {
-      const id = subjectId().trim()
-      if (!id) throw new Error("Enter a uid or company id")
+      const subject = subjectInput().trim()
+      if (!subject)
+        throw new Error(
+          subjectType() === "user"
+            ? "Enter a @handle, email, or uid"
+            : "Enter a company @handle or id"
+        )
       const r = await setFeatureFlagOverride(props.flag.key, {
         subjectType: subjectType(),
-        subjectId: id,
+        subject,
         state: overrideState(),
       })
       if (r.err) throw r.err
       return r.ok
     },
     onSuccess: () => {
-      setSubjectId("")
+      setSubjectInput("")
       toast.success("Override saved")
       props.onChange()
     },
@@ -183,8 +205,8 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
           <For each={props.flag.overrides}>
             {(o) => (
               <div class="flex items-center justify-between gap-2 text-xs">
-                <span class="min-w-0 truncate font-mono">
-                  {o.subjectType}:{o.subjectId} →{" "}
+                <span class="min-w-0 truncate font-mono" title={o.subjectId}>
+                  {o.subjectType}:{overrideLabel(o)} →{" "}
                   <span class={o.state ? "text-green-500" : "text-red-500"}>
                     {o.state ? "on" : "off"}
                   </span>
@@ -210,19 +232,40 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
         <select
           class="h-8 rounded-md border border-input bg-background px-2 text-xs"
           value={subjectType()}
-          onChange={(e) =>
+          onChange={(e) => {
             setSubjectType(e.currentTarget.value as "user" | "company")
+            setSubjectInput("")
+          }}
+        >
+          <option value="user">user</option>
+          <option value="company">company</option>
+        </select>
+        {/* The autocomplete's suggestion source is fixed for its lifetime, so
+            user vs company are two separate instances. Both accept free text
+            (email, uid, slug, uuid) — the backend resolves it. */}
+        <Show
+          when={subjectType() === "company"}
+          fallback={
+            <UsernameAutocomplete
+              placeholder="@username, email, or uid"
+              value={subjectInput()}
+              onInput={setSubjectInput}
+              onSelect={(u) => setSubjectInput(`@${u}`)}
+              onEnter={() => addOverride.mutate()}
+              class="max-w-[18rem]"
+            />
           }
         >
-          <option value="user">user (uid)</option>
-          <option value="company">company (id)</option>
-        </select>
-        <Input
-          class="h-8 max-w-[18rem] flex-1"
-          placeholder="firebase uid or company id"
-          value={subjectId()}
-          onInput={(e) => setSubjectId(e.currentTarget.value)}
-        />
+          <UsernameAutocomplete
+            placeholder="@company-handle or id"
+            value={subjectInput()}
+            onInput={setSubjectInput}
+            onSelect={(slug) => setSubjectInput(slug)}
+            onEnter={() => addOverride.mutate()}
+            useSuggestions={useCompanySearch}
+            class="max-w-[18rem]"
+          />
+        </Show>
         <select
           class="h-8 rounded-md border border-input bg-background px-2 text-xs"
           value={overrideState() ? "on" : "off"}

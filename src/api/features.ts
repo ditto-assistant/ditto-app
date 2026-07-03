@@ -20,7 +20,15 @@ export const FeatureFlagOverrideSchema = z.object({
   subjectType: z.string(), // 'user' | 'company'
   subjectId: z.string(),
   state: z.boolean(),
+  // Optional display enrichment (newer backends): user subjects get
+  // email/username, company subjects get slug/name. Older rows/backends omit
+  // them, so renderers must fall back to the raw subjectId.
+  email: z.string().optional(),
+  username: z.string().optional(),
+  slug: z.string().optional(),
+  name: z.string().optional(),
 })
+export type FeatureFlagOverride = z.infer<typeof FeatureFlagOverrideSchema>
 export const AdminFeatureFlagSchema = z.object({
   key: z.string(),
   description: z.string().default(""),
@@ -57,14 +65,38 @@ export function updateFeatureFlag(
   )
 }
 
+// PUT an override. Prefer `subject` (a @handle, email, uid, or company
+// slug/uuid — the server resolves it, 404ing with a message when it can't);
+// `subjectId` is the legacy raw-id field. Exactly one should be provided, and
+// when `subject` is used subjectId is omitted from the payload entirely.
+export type SetFeatureFlagOverrideInput = {
+  subjectType: "user" | "company"
+  state: boolean
+} & (
+  | { subject: string; subjectId?: never }
+  | { subjectId: string; subject?: never }
+)
+
 export function setFeatureFlagOverride(
   key: string,
-  input: { subjectType: "user" | "company"; subjectId: string; state: boolean }
+  input: SetFeatureFlagOverrideInput
 ) {
+  const body =
+    input.subject !== undefined
+      ? {
+          subjectType: input.subjectType,
+          subject: input.subject,
+          state: input.state,
+        }
+      : {
+          subjectType: input.subjectType,
+          subjectId: input.subjectId,
+          state: input.state,
+        }
   return fetchDittoAPI(
     `/api/v5/admin/feature-flags/${encodeURIComponent(key)}/overrides`,
     z.object({ ok: z.boolean() }),
-    { method: "PUT", body: input }
+    { method: "PUT", body }
   )
 }
 
