@@ -28,6 +28,7 @@ function overrideLabel(o: FeatureFlagOverride): string {
     if (o.username) return `@${o.username}`
     return o.email || o.subjectId
   }
+  if (o.subjectType === "domain") return `@${o.subjectId} (everyone)`
   if (o.name) return o.slug ? `${o.name} (${o.slug})` : o.name
   return o.slug || o.subjectId
 }
@@ -89,7 +90,9 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
   // Override editor. subjectInput holds whatever the admin typed/picked — a
   // @handle, email, uid, or company slug/uuid — sent as the `subject` field
   // for the backend to resolve.
-  const [subjectType, setSubjectType] = createSignal<"user" | "company">("user")
+  const [subjectType, setSubjectType] = createSignal<
+    "user" | "company" | "domain"
+  >("user")
   const [subjectInput, setSubjectInput] = createSignal("")
   const [overrideState, setOverrideState] = createSignal(true)
 
@@ -117,7 +120,9 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
         throw new Error(
           subjectType() === "user"
             ? "Enter a @handle, email, or uid"
-            : "Enter a company @handle or id"
+            : subjectType() === "company"
+              ? "Enter a company @handle or id"
+              : "Enter an email domain like theminos.ai"
         )
       const r = await setFeatureFlagOverride(props.flag.key, {
         subjectType: subjectType(),
@@ -233,12 +238,15 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
           class="h-8 rounded-md border border-input bg-background px-2 text-xs"
           value={subjectType()}
           onChange={(e) => {
-            setSubjectType(e.currentTarget.value as "user" | "company")
+            setSubjectType(
+              e.currentTarget.value as "user" | "company" | "domain"
+            )
             setSubjectInput("")
           }}
         >
           <option value="user">user</option>
           <option value="company">company</option>
+          <option value="domain">domain</option>
         </select>
         {/* The autocomplete's suggestion source is fixed for its lifetime, so
             user vs company are two separate instances. Both accept free text
@@ -246,14 +254,32 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
         <Show
           when={subjectType() === "company"}
           fallback={
-            <UsernameAutocomplete
-              placeholder="@username, email, or uid"
-              value={subjectInput()}
-              onInput={setSubjectInput}
-              onSelect={(u) => setSubjectInput(`@${u}`)}
-              onEnter={() => addOverride.mutate()}
-              class="max-w-[18rem]"
-            />
+            <Show
+              when={subjectType() === "domain"}
+              fallback={
+                <UsernameAutocomplete
+                  placeholder="@username, email, or uid"
+                  value={subjectInput()}
+                  onInput={setSubjectInput}
+                  onSelect={(u) => setSubjectInput(`@${u}`)}
+                  onEnter={() => addOverride.mutate()}
+                  class="max-w-[18rem]"
+                />
+              }
+            >
+              {/* A domain pins every VERIFIED email at that domain — plain
+                  input, nothing to autocomplete against. */}
+              <Input
+                placeholder="theminos.ai"
+                value={subjectInput()}
+                onInput={(e) => setSubjectInput(e.currentTarget.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") addOverride.mutate()
+                }}
+                class="h-8 max-w-[18rem] text-xs"
+                aria-label="Email domain"
+              />
+            </Show>
           }
         >
           <UsernameAutocomplete

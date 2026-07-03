@@ -17,7 +17,7 @@ export type FeaturesResponse = z.infer<typeof FeaturesResponseSchema>
 // ===== Staff admin (Settings → Admin) =====
 
 export const FeatureFlagOverrideSchema = z.object({
-  subjectType: z.string(), // 'user' | 'company'
+  subjectType: z.string(), // 'user' | 'company' | 'domain'
   subjectId: z.string(),
   state: z.boolean(),
   // Optional display enrichment (newer backends): user subjects get
@@ -70,7 +70,7 @@ export function updateFeatureFlag(
 // `subjectId` is the legacy raw-id field. Exactly one should be provided, and
 // when `subject` is used subjectId is omitted from the payload entirely.
 export type SetFeatureFlagOverrideInput = {
-  subjectType: "user" | "company"
+  subjectType: "user" | "company" | "domain"
   state: boolean
 } & (
   | { subject: string; subjectId?: never }
