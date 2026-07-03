@@ -1158,6 +1158,28 @@ const handleSimulatorRequest = (
       body: { error: "no queued messages" },
     }
   }
+  const chatSteerMatch = path.match(
+    /\/api\/v5\/agents\/([^/?]+)\/chat\/messages\/steer(?:\?|$)/
+  )
+  if (method === "POST" && chatSteerMatch) {
+    const body = (options.body ?? {}) as { messageID?: string }
+    const messageID = body.messageID || "sim-chat-message-1"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        type: "message",
+        id: messageID,
+        messageID,
+        agentID: decodeURIComponent(chatSteerMatch[1]),
+        role: "user",
+        status: "running",
+        content: "",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
   const chatMessagesMatch = path.match(
     /\/api\/v5\/agents\/([^/?]+)\/chat\/messages(?:\?|$)/
   )

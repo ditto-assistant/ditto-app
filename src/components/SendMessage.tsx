@@ -6,6 +6,7 @@ import {
   Bot,
   Camera,
   Coins,
+  CornerDownRight,
   FileText,
   Image,
   KeyRound,
@@ -13,9 +14,11 @@ import {
   Loader2,
   Mic,
   Paperclip,
+  Pencil,
   SendHorizonal,
   Sparkles,
   Square,
+  Trash2,
   X,
 } from "lucide-solid"
 import {
@@ -33,6 +36,13 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import {
+  type ChatSocketClient,
+  type ChatSocketEvent,
+  chatSocketRoutesAvailable,
+  listChatMessagesREST,
+  newClientMessageID,
+} from "@/api/chatSocket"
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
@@ -93,6 +103,10 @@ import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
+  activeThreadChatTopic,
+  chatHistoryToQueueState,
+  chatQueueKey,
+  type ChatQueueState,
   MAIN_SESSION_ID,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
@@ -294,6 +308,52 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
   return remainingCount > 0
     ? `${failures.length} files failed to upload: ${preview}, +${remainingCount} more`
     : `${failures.length} files failed to upload: ${preview}`
+}
+
+/** Max time to wait for the server to ack an enqueue before treating it failed. */
+const ENQUEUE_ACK_TIMEOUT_MS = 10_000
+
+/**
+ * Resolve when the server ACKS an enqueue for `clientMessageID` (its `message`
+ * echo arrives), reject on a matching `error` frame or after a timeout. The
+ * socket's `enqueue` only reports that the frame was written locally — it never
+ * reflects a server-side rejection — so the composer waits on this before
+ * claiming success. Registered BEFORE the enqueue is sent so a fast echo isn't
+ * missed.
+ */
+function waitForEnqueueAck(
+  client: ChatSocketClient,
+  clientMessageID: string,
+  timeoutMs = ENQUEUE_ACK_TIMEOUT_MS
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let dispose: (() => void) | undefined
+    const finish = (run: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      dispose?.()
+      run()
+    }
+    const timer = setTimeout(
+      () =>
+        finish(() =>
+          reject(new Error("Timed out waiting for the server to confirm."))
+        ),
+      timeoutMs
+    )
+    dispose = client.onEvent((event) => {
+      if (event.clientMessageID !== clientMessageID) return
+      if (event.type === "error") {
+        finish(() =>
+          reject(new Error(event.error || "The server rejected your message."))
+        )
+        return
+      }
+      if (event.type === "message") finish(resolve)
+    })
+  })
 }
 
 interface SendMessageProps {
@@ -532,6 +592,7 @@ export default function SendMessage(props: SendMessageProps) {
     audios,
     setAudios,
     setThreadWaiting,
+    isThreadWaiting,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
@@ -773,6 +834,64 @@ export default function SendMessage(props: SendMessageProps) {
   // disabled; on degraded/connecting/idle sockets the poll is the fallback.
   const chatSocket = useChatSocket()
   const socketHealthy = () => chatSocket.status() === "open"
+
+  // The active thread == the active "agent" for queue purposes. The chatQueue
+  // cache and the thread topic are both keyed by this id ("main" for default).
+  const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // "Is the active agent busy?" — the composer's Send button becomes Queue and
+  // handleSubmit auto-enqueues while this is true. isWaitingForResponse covers
+  // the immediate LOCAL send (set synchronously at submit, before the backend
+  // echoes a prompt.status frame); isThreadWaiting covers cross-device/background
+  // streams for this agent. Either one means the active agent is streaming.
+  const isActiveAgentStreaming = createMemo(
+    () => isWaitingForResponse() || isThreadWaiting(activeAgentId())
+  )
+  const composerHasText = () => message().trim().length > 0
+
+  // Latches true once we know the active agent has a queue, so the fetch gate
+  // can keep the panel alive between turns even if the socket briefly degrades.
+  // Updated from the query data below (kept as a signal to avoid a TDZ cycle
+  // with chatQueueQuery's own enable gate).
+  const [hasKnownQueue, setHasKnownQueue] = createSignal(false)
+
+  // Per-agent queued/running messages, seeded from the REST chat-messages GET
+  // and then patched in place by the ChatSocketProvider queue reducers (both
+  // write chatQueueKey(agentID)). Enable is RELAXED from the streaming-only gate
+  // (#1845 starved the cache): a backlog can outlive the running turn, so keep
+  // it visible BETWEEN turns. Fetch whenever the socket is healthy, while the
+  // agent is streaming, or once a queue is already known — so the panel doesn't
+  // vanish the moment a turn finishes.
+  const chatQueueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeAgentId()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentId()).then((history) =>
+        chatHistoryToQueueState(activeAgentId(), history)
+      ),
+    enabled:
+      !!authUser()?.uid &&
+      chatSocketRoutesAvailable() &&
+      (socketHealthy() || isActiveAgentStreaming() || hasKnownQueue()),
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  const activeQueueState = createMemo<ChatQueueState | undefined>(() =>
+    chatQueueQuery.isPending ? undefined : chatQueueQuery.data
+  )
+  const activeQueuedMessages = createMemo(() =>
+    (activeQueueState()?.items ?? []).filter(
+      (item) => item.status === "queued" || item.status === "running"
+    )
+  )
+  const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
+  // Feed the enable-gate latch: once a queue is known, keep fetching it.
+  createEffect(() => setHasKnownQueue(activeQueuedCount() > 0))
+  const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
+  const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
+
+  const queueRowID = (row: ChatSocketEvent) =>
+    row.id || row.messageID || row.clientMessageID
+  const activeThreadTopic = () =>
+    activeThreadChatTopic(activeKgID(), authUser()?.uid ?? "", activeThreadId())
 
   // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
   // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
@@ -1066,8 +1185,216 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  // Auto-queue a follow-up while the active agent is streaming. Mirrors the
+  // normal send's consent + upload preflight, then hands the message to the
+  // socket's enqueue verb instead of the /prompt path. The backend picks it up
+  // when the in-flight turn finishes; the queue-snapshot bridge reflects it in
+  // the panel. Content rides as text; the full input array (incl. attachments)
+  // travels in metadata so the queued turn replays exactly like a direct send.
+  const queueFollowupMessage = async () => {
+    const userID = authUser()?.uid
+    if (!userID) {
+      toast.error("Please log in to send a message")
+      return
+    }
+    if (
+      message() === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    )
+      return
+    const client = chatSocket.client()
+    if (!client) {
+      toast.error("Reconnecting to chat — try again in a moment.")
+      return
+    }
+    const messageText = message()
+    try {
+      const consentGranted = await ensureAIDataConsent("chat_send")
+      if (!consentGranted) {
+        toast.info("AI processing permission is required before sending.")
+        return
+      }
+      const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
+        await uploadFiles({
+          images: images(),
+          documents: documents(),
+          audios: audios(),
+          sessionId: activeAgentId(),
+        })
+      const hasAttachments =
+        uploadedImageURIs.length > 0 ||
+        uploadedDocURIs.length > 0 ||
+        uploadedAudioURIs.length > 0
+      const defaultText = "Please see the attached files in this message"
+      const input: PromptV2Content[] = []
+      if (messageText.trim().length > 0) {
+        input.push({ type: "text", content: messageText })
+      } else if (hasAttachments) {
+        input.push({ type: "text", content: defaultText })
+      }
+      input.push(
+        ...uploadedImageURIs.map((u) => ({
+          type: "image" as const,
+          content: u,
+        })),
+        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType,
+          content: url,
+          originalFilename,
+        })),
+        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
+          type: contentType as AudioMimeType,
+          content: url,
+          originalFilename,
+        }))
+      )
+      const content =
+        input.find((item) => item.type === "text")?.content ?? messageText
+      // Register the ack listener BEFORE sending so a fast echo isn't missed.
+      const clientMessageID = newClientMessageID()
+      const ackPromise = waitForEnqueueAck(client, clientMessageID)
+      const enqueued = client.enqueue(activeThreadTopic(), {
+        clientMessageID,
+        content,
+        metadata: { input },
+      })
+      if (!enqueued) {
+        // Nothing was sent — no ack will come, so don't leak the listener.
+        ackPromise.catch(() => {})
+        toast.error("Couldn't queue your message. Try again.")
+        return
+      }
+      // Optimistically clear the composer; the panel row appears via the
+      // queue-snapshot reducer on the server's `message` echo.
+      setMessage("")
+      blobUrlsRef.forEach((url) => {
+        URL.revokeObjectURL(url)
+      })
+      blobUrlsRef.clear()
+      setImages([])
+      setDocuments([])
+      setAudios([])
+      // The SUCCESS toast must wait for a real server ack: a socket write that
+      // is never acked (or gets an error frame) must NOT look successful.
+      try {
+        await ackPromise
+        toast.success("Queued for this agent")
+        void chatQueueQuery.refetch?.()
+      } catch (ackError) {
+        console.error("Enqueue was not acknowledged:", ackError)
+        toast.error(
+          ackError instanceof Error && ackError.message
+            ? ackError.message
+            : "Failed to queue message"
+        )
+        // Restore the text so the user can retry (uploads already succeeded).
+        if (!message().trim()) setMessage(messageText)
+      }
+    } catch (error) {
+      console.error("Failed to queue follow-up message:", error)
+      toast.error("Failed to queue message")
+    }
+  }
+
+  // Preserve any non-text attachments in a queued message's metadata.input while
+  // swapping in the edited text (the inline editor is text-only).
+  const queueEditMetadata = (
+    row: ChatSocketEvent | undefined,
+    content: string
+  ): Record<string, unknown> => {
+    const base =
+      row?.metadata && typeof row.metadata === "object"
+        ? { ...(row.metadata as Record<string, unknown>) }
+        : {}
+    const input = Array.isArray(base.input) ? base.input : []
+    let replaced = false
+    const nextInput = input.map((item) => {
+      if (
+        replaced ||
+        !item ||
+        typeof item !== "object" ||
+        (item as { type?: unknown }).type !== "text"
+      ) {
+        return item
+      }
+      replaced = true
+      return { ...(item as Record<string, unknown>), content }
+    })
+    base.input = replaced ? nextInput : [{ type: "text", content }, ...input]
+    return base
+  }
+
+  const startEditQueuedMessage = (row: ChatSocketEvent) => {
+    setEditingQueueMessageID(queueRowID(row))
+    setEditingQueueMessageText(row.content)
+  }
+
+  const cancelQueueEdit = () => {
+    setEditingQueueMessageID("")
+    setEditingQueueMessageText("")
+  }
+
+  const saveQueuedMessageEdit = (row: ChatSocketEvent) => {
+    const content = editingQueueMessageText().trim()
+    if (!content) {
+      toast.error("Queued message can't be empty")
+      return
+    }
+    const client = chatSocket.client()
+    if (!client) {
+      toast.error("Reconnecting to chat — try again in a moment.")
+      return
+    }
+    client.update(activeThreadTopic(), queueRowID(row), {
+      content,
+      metadata: queueEditMetadata(row, content),
+    })
+    cancelQueueEdit()
+    void chatQueueQuery.refetch?.()
+  }
+
+  const cancelQueuedMessage = (row: ChatSocketEvent) => {
+    const client = chatSocket.client()
+    if (!client) {
+      toast.error("Reconnecting to chat — try again in a moment.")
+      return
+    }
+    client.sendStatus(activeThreadTopic(), queueRowID(row), "canceled")
+    if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
+    void chatQueueQuery.refetch?.()
+  }
+
+  // Interrupt the running turn and run THIS queued message now (the `steer`
+  // verb). Only valid on a queued row; the running turn is preempted server-side.
+  const steerQueuedMessage = (row: ChatSocketEvent) => {
+    const client = chatSocket.client()
+    if (!client) {
+      toast.error("Reconnecting to chat — try again in a moment.")
+      return
+    }
+    if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
+    client.steer(activeThreadTopic(), queueRowID(row))
+    void chatQueueQuery.refetch?.()
+  }
+
+  const refreshQueue = () => {
+    const client = chatSocket.client()
+    // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
+    // refetch pulls the authoritative REST state in parallel.
+    client?.subscribe(activeThreadTopic())
+    void chatQueueQuery.refetch?.()
+  }
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
+    // While the active agent is streaming, Send becomes Queue: enqueue the
+    // follow-up instead of starting a new /prompt turn.
+    if (isActiveAgentStreaming()) {
+      await queueFollowupMessage()
+      return
+    }
     if (isWaitingForResponse() || submitInFlight) return
     if (
       message() === "" &&
@@ -2301,6 +2628,133 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
+              {/* Queued follow-ups for the active agent (auto-queue UX) */}
+              <Show when={activeQueuedCount() > 0}>
+                <div
+                  data-testid="chat-queue-panel"
+                  class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
+                >
+                  <div class="mb-2 flex items-center justify-between gap-2">
+                    <span class="text-xs font-medium text-muted-foreground">
+                      {activeQueuedCount()} queued
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      class="h-7 px-2 text-xs"
+                      onClick={refreshQueue}
+                      aria-label="Refresh queue"
+                    >
+                      Refresh
+                    </Button>
+                  </div>
+                  <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                    <For each={activeQueuedMessages()}>
+                      {(row) => (
+                        <div class="group flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                          <Show
+                            when={
+                              editingQueueMessageID() === queueRowID(row) &&
+                              row.status === "queued"
+                            }
+                            fallback={
+                              <>
+                                <div class="min-w-0 flex-1">
+                                  <div class="line-clamp-2 text-sm">
+                                    {row.content}
+                                  </div>
+                                  <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                    <Show when={row.status === "running"}>
+                                      <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
+                                    </Show>
+                                    {row.status}
+                                  </div>
+                                </div>
+                                {/* A running row is executing — no actions.
+                                    Queued rows reveal steer/edit/trash on hover
+                                    (focus-within keeps them keyboard-reachable). */}
+                                <Show when={row.status === "queued"}>
+                                  <div class="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      class="h-7 w-7"
+                                      disabled={row.status !== "queued"}
+                                      onClick={() => steerQueuedMessage(row)}
+                                      aria-label="Run this message now"
+                                      title="Run now (interrupt current turn)"
+                                    >
+                                      <CornerDownRight class="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      class="h-7 w-7"
+                                      disabled={row.status !== "queued"}
+                                      onClick={() =>
+                                        startEditQueuedMessage(row)
+                                      }
+                                      aria-label="Edit queued message"
+                                    >
+                                      <Pencil class="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      class="h-7 w-7 text-destructive hover:text-destructive"
+                                      disabled={row.status !== "queued"}
+                                      onClick={() => cancelQueuedMessage(row)}
+                                      aria-label="Cancel queued message"
+                                    >
+                                      <Trash2 class="h-3.5 w-3.5" />
+                                    </Button>
+                                  </div>
+                                </Show>
+                              </>
+                            }
+                          >
+                            <input
+                              class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                              value={editingQueueMessageText()}
+                              aria-label="Edit queued message text"
+                              // eslint-disable-next-line jsx-a11y/no-autofocus
+                              autofocus
+                              onInput={(event) =>
+                                setEditingQueueMessageText(
+                                  event.currentTarget.value
+                                )
+                              }
+                              onKeyDown={(event) => {
+                                if (event.key === "Enter") {
+                                  event.preventDefault()
+                                  saveQueuedMessageEdit(row)
+                                } else if (event.key === "Escape") {
+                                  event.preventDefault()
+                                  cancelQueueEdit()
+                                }
+                              }}
+                            />
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              class="h-7 px-2"
+                              onClick={() => saveQueuedMessageEdit(row)}
+                            >
+                              Save
+                            </Button>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                </div>
+              </Show>
+
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
@@ -2323,8 +2777,12 @@ export default function SendMessage(props: SendMessageProps) {
                   }}
                   onBlur={() => setIsTextareaFocused(false)}
                   placeholder={
-                    isWaitingForResponse()
-                      ? "Ditto is typing..."
+                    isActiveAgentStreaming()
+                      ? composerHasText()
+                        ? "Queue a follow-up..."
+                        : activeQueuedCount() > 0
+                          ? `${activeQueuedCount()} queued`
+                          : "Ditto is typing..."
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
@@ -2334,7 +2792,7 @@ export default function SendMessage(props: SendMessageProps) {
                       effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isWaitingForResponse()
+                      : isActiveAgentStreaming() && !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -2623,11 +3081,14 @@ export default function SendMessage(props: SendMessageProps) {
                       </TooltipContent>
                     </Tooltip>
 
-                    {/* Send/Stop button */}
+                    {/* Send / Stop / Queue button. Stop only shows while the
+                        active agent streams AND the composer is empty; a typed
+                        follow-up during a stream turns Send into Queue (same
+                        icon, handleSubmit auto-enqueues). */}
                     <Tooltip>
                       <TooltipTrigger asChild>
                         <Show
-                          when={isWaitingForResponse()}
+                          when={isActiveAgentStreaming() && !composerHasText()}
                           fallback={
                             <Button
                               variant="ghost"
@@ -2643,7 +3104,9 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : "Send message"
+                                    : isActiveAgentStreaming()
+                                      ? "Queue message"
+                                      : "Send message"
                               }
                               class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={handleSendPointerDown}
@@ -2671,8 +3134,15 @@ export default function SendMessage(props: SendMessageProps) {
                           </Match>
                           <Match when={isAuthLoading()}>Signing in...</Match>
                           <Match when={isUploading()}>Uploading files...</Match>
-                          <Match when={isWaitingForResponse()}>
+                          <Match
+                            when={
+                              isActiveAgentStreaming() && !composerHasText()
+                            }
+                          >
                             Stop generation
+                          </Match>
+                          <Match when={isActiveAgentStreaming()}>
+                            Queue message
                           </Match>
                         </Switch>
                       </TooltipContent>

@@ -346,6 +346,13 @@ export interface ChatSocketClient {
     messageID: string,
     status: ChatMessageTerminalStatus
   ): boolean
+  /**
+   * Interrupt the in-flight turn and run an ALREADY-QUEUED message now. Unlike
+   * sendStatus/update (which mutate a queued row in place) this preempts the
+   * running turn, so it needs its own verb. Returns whether the frame was
+   * sent/buffered (mirrors enqueue).
+   */
+  steer(topic: string, messageID: string): boolean
 }
 
 const PERSIST_DEBOUNCE_MS = 250
@@ -764,6 +771,9 @@ export function createChatSocketClient(
         status: statusValue,
       })
     },
+    steer(topic, messageID) {
+      return sendFrame({ type: "steer", topic, messageID })
+    },
   }
 }
 
@@ -854,6 +864,18 @@ function createSimulatorChatSocketClient(
     claim: () => true,
     update: () => true,
     sendStatus: () => true,
+    steer(topic, messageID) {
+      // Echo the steered row as running so simulator panels reflect the promote.
+      emit({
+        type: "message",
+        topic,
+        id: messageID,
+        messageID,
+        status: "running",
+        role: "user",
+      })
+      return true
+    },
   }
 }
 
@@ -934,6 +956,21 @@ export function updateChatMessageStatusREST(
 
 export function cancelChatMessageREST(agentID: string, messageID: string) {
   return updateChatMessageStatusREST(agentID, messageID, "canceled")
+}
+
+/**
+ * REST fallback for the socket `steer` verb: interrupt the running turn and run
+ * an already-queued message now. Used when the socket isn't open.
+ */
+export function steerChatMessageREST(agentID: string, messageID: string) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `/api/v5/agents/${encodeURIComponent(
+        agentID || "main"
+      )}/chat/messages/steer`,
+    ChatSocketEventSchema,
+    { method: "POST", body: { messageID } }
+  )
 }
 
 export async function listChatQueueSummariesREST(): Promise<ChatQueueSummaryList> {
