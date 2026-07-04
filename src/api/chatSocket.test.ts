@@ -192,8 +192,13 @@ describe("createChatSocketClient", () => {
     sockets[0].open()
 
     expect(sockets[0].sentFrames()).toEqual([
-      { type: "subscribe", topic: "user:u1", sinceEventID: "42" },
-      { type: "subscribe", topic: "thread:u1\x00t1", sinceEventID: "7" },
+      {
+        type: "subscribe",
+        topics: [
+          { topic: "user:u1", sinceEventID: "42" },
+          { topic: "thread:u1\x00t1", sinceEventID: "7" },
+        ],
+      },
     ])
     expect(client.status()).toBe("open")
     client.close()
@@ -217,7 +222,7 @@ describe("createChatSocketClient", () => {
     sockets[0].open()
 
     expect(sockets[0].sentFrames()).toEqual([
-      { type: "subscribe", topic: "user:u1" },
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
       {
         type: "enqueue",
         topic: "user:u1",
@@ -334,7 +339,7 @@ describe("createChatSocketClient", () => {
 
     sockets[1].open()
     expect(sockets[1].sentFrames()).toEqual([
-      { type: "subscribe", topic: "user:u1", sinceEventID: "12" },
+      { type: "subscribe", topics: [{ topic: "user:u1", sinceEventID: "12" }] },
     ])
     expect(client.status()).toBe("open")
     client.close()
