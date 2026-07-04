@@ -194,6 +194,21 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           conversation.isLocalSessionStreaming(sessionId),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
       })
+      // TEMP DIAGNOSTIC (remove before merge): trace queued-message stream frames.
+      if (event.type.startsWith("stream.") || event.type === "message") {
+        console.log(
+          "[QSTREAM]",
+          event.type,
+          "topic=",
+          event.topic,
+          "active=",
+          activeThreadId() ?? MAIN_SESSION_ID,
+          "kind=",
+          streamPlan.kind,
+          "clen=",
+          (event.content ?? "").length
+        )
+      }
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
         return
       }
