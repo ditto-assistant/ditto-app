@@ -104,7 +104,7 @@ export function useAtlasStatus(): UseAtlasStatusResult {
     pendingCount: () => (settled() ? (query.data?.pendingCount ?? 0) : 0),
     isPending: () => (settled() ? (query.data?.pendingCount ?? 0) > 0 : false),
     lastBuiltAt: () => (settled() ? (query.data?.lastBuiltAt ?? null) : null),
-    isLoading: () => query.isLoading,
+    isLoading: () => query.isLoading || query.isPending,
     refetch: () => query.refetch(),
   }
 }
