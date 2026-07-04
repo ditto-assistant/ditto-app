@@ -13,6 +13,7 @@ import {
   deleteAgentJob,
   getAgentJobArtifacts,
 } from "@/api/agentJobs"
+import { chatSocketConnected } from "@/api/chatSocket"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
@@ -35,8 +36,18 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
-    refetchInterval: 15_000,
-    staleTime: 0,
+    // Poll as a FALLBACK. The realtime chat socket keeps the app live while it's
+    // healthy, so back the cadence WAY off when connected (30s safety net) and
+    // keep the tighter 15s poll only when the socket is degraded/unavailable.
+    // `chatSocketConnected` defaults to false, so a disconnected session (or an
+    // isolated test render) keeps the original 15s cadence — no regression.
+    refetchInterval: () => (chatSocketConnected() ? 30_000 : 15_000),
+    // Was 0: every mount refetched. The app shell can remount several consumers
+    // of this list (sidebar badge in ChatFeed / DesktopLayout / MenuPanel) in a
+    // burst, and staleTime:0 made each remount fire its own network refetch —
+    // the amplified agent/jobs flood. A short staleTime lets those remounts
+    // serve cache instead, while the poll above still keeps the list fresh.
+    staleTime: 10_000,
   })
   return query
 }
