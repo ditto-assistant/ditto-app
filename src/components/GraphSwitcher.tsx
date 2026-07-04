@@ -21,7 +21,11 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import {
+  activeGraphAlias,
+  graphAliasMatches,
+  setActiveGraphAlias,
+} from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useFeature } from "@/hooks/useFeatures"
 import { FLAG_COMPANIES, FLAG_DEDICATED_GRAPHS } from "@/api/features"
@@ -151,7 +155,10 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
 
   const activeGraph = createMemo(() => {
     const alias = activeGraphAlias()
-    return list().find((g) => g.alias === alias)
+    return (
+      list().find((g) => g.alias === alias) ??
+      list().find((g) => graphAliasMatches(g.alias, alias))
+    )
   })
   const activeIsReadOnly = createMemo(() => {
     const g = activeGraph()

@@ -1,6 +1,6 @@
 import { type Accessor, createMemo } from "solid-js"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 
 // The active knowledge graph is identified by an ALIAS ("main", or a graph/app id
 // like "feedback-triager"). It lives in the URL as ?graph= (absent or "main" =
@@ -45,7 +45,9 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       return { alias, kgID: "", status: "loading", ready: false }
     }
     const list = accessible.data?.knowledgeGraphs ?? []
-    const match = list.find((g) => g.alias === alias)
+    const match =
+      list.find((g) => g.alias === alias) ??
+      list.find((g) => graphAliasMatches(g.alias, alias))
     if (!match) {
       return { alias, kgID: "", status: "missing", ready: false }
     }

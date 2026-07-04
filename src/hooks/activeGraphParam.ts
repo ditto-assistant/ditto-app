@@ -39,3 +39,19 @@ export const activeGraphAlias = (): string => aliasSignal()
 
 /** Set the active graph by writing `?graph=` (main clears the param). */
 export const setActiveGraphAlias = (alias: string): void => writeParam(alias)
+
+export function normalizeGraphAliasForCompare(alias: string): string {
+  const trimmed = alias.trim()
+  return trimmed.startsWith("@") ? trimmed.slice(1) : trimmed
+}
+
+export function graphAliasMatches(
+  candidate: string,
+  requested: string
+): boolean {
+  if (candidate === requested) return true
+  return (
+    normalizeGraphAliasForCompare(candidate) ===
+    normalizeGraphAliasForCompare(requested)
+  )
+}
