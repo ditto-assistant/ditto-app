@@ -285,22 +285,42 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   dedupes by keeping the local optimistic/finalize path the sole writer (a
  *   double-write would clobber the in-flight pair). Parity with
  *   chatEventInvalidations' hasActivePendingMessage suppression.
- * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream (no
- *   local pair): nothing durable to write yet; the terminal frame rehydrates.
+ * - `stream`   — an in-flight (start/content) frame for a REMOTE stream on the
+ *   session the user is CURRENTLY VIEWING (the active thread). Drives a
+ *   per-session streaming slot so a dequeued queued message renders its tokens
+ *   live, exactly like the local turn does. `phase` mirrors the frame type and
+ *   `content` is the per-frame DELTA (append semantics).
+ * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream on a
+ *   session the user is NOT viewing: nothing to render live on an off-screen
+ *   feed, and nothing durable to write yet; the terminal frame rehydrates.
  * - `rehydrate`— a terminal (done/error) frame for a REMOTE stream: refetch that
- *   session's feed to pull the durable pair the backend saved. This is FE-1's
- *   sanctioned background-completion path (no live two-phase swap on a feed the
- *   user may not be viewing).
+ *   session's feed to pull the durable pair the backend saved. Finalizes both
+ *   the live-rendered active thread (the caller also clears its live slot) and
+ *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
 export type StreamEventPlan =
   | { kind: "none" }
   | { kind: "suppress" }
   | { kind: "ignore" }
+  | {
+      kind: "stream"
+      sessionId: string
+      phase: "start" | "content"
+      content: string
+    }
   | { kind: "rehydrate"; sessionId: string }
 
 export interface StreamPlanScope {
-  /** Whether the given resolved session id has a local optimistic pair. */
-  isSessionStreaming: (sessionId: string) => boolean
+  /**
+   * Whether the session has a LOCAL (SSE-driven) optimistic pair — this is the
+   * suppression signal. It must EXCLUDE remote WS-stream slots: a remote stream
+   * is driven by these very frames, so suppressing it would drop every
+   * stream.content after the first (startRemoteStream sets a pendingMessageId,
+   * which the broader "is streaming" check would then treat as a local echo).
+   */
+  isLocalSessionStreaming: (sessionId: string) => boolean
+  /** Resolved session id of the thread the user is currently viewing. */
+  activeSessionId: string
 }
 
 export function planStreamEvent(
@@ -311,9 +331,19 @@ export function planStreamEvent(
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   if (!parsed) return { kind: "none" }
   const sessionId = parsed.threadID || MAIN_SESSION_ID
-  if (scope.isSessionStreaming(sessionId)) return { kind: "suppress" }
+  if (scope.isLocalSessionStreaming(sessionId)) return { kind: "suppress" }
   if (event.type === "stream.done" || event.type === "stream.error") {
     return { kind: "rehydrate", sessionId }
+  }
+  // In-flight (start/content) REMOTE frame: render live only on the thread the
+  // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
+  if (sessionId === scope.activeSessionId) {
+    return {
+      kind: "stream",
+      sessionId,
+      phase: event.type === "stream.start" ? "start" : "content",
+      content: event.content,
+    }
   }
   return { kind: "ignore" }
 }
