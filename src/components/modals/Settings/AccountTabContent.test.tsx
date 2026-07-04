@@ -29,6 +29,20 @@ const mocks = vi.hoisted(() => ({
   persistentAvatarSource: undefined as
     | (() => string | null | undefined)
     | undefined,
+  accountSessions: [
+    {
+      id: "default",
+      uid: "user-123",
+      email: "test@example.com",
+      displayName: "Test User",
+      photoURL: null,
+      lastActiveAt: 1,
+    },
+  ],
+  activeAccountID: "default",
+  addAccount: vi.fn(),
+  switchAccount: vi.fn(),
+  removeAccount: vi.fn(),
   deleteProfileAvatar: vi.fn(),
   setDittoHandle: vi.fn(),
   updateProfileDetails: vi.fn(),
@@ -42,6 +56,11 @@ vi.mock("@/hooks/useAuth", () => ({
     user: () => mocks.authUser,
     isLoading: () => false,
     error: () => null,
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    addAccount: mocks.addAccount,
+    switchAccount: mocks.switchAccount,
+    removeAccount: mocks.removeAccount,
     signOut: vi.fn(),
     getToken: vi.fn(),
   }),
@@ -151,6 +170,20 @@ describe("AccountTabContent", () => {
     mocks.avatarURL = "https://example.com/avatar.png"
     mocks.persistentAvatarURL = "blob:account-avatar"
     mocks.persistentAvatarSource = undefined
+    mocks.accountSessions = [
+      {
+        id: "default",
+        uid: "user-123",
+        email: "test@example.com",
+        displayName: "Test User",
+        photoURL: null,
+        lastActiveAt: 1,
+      },
+    ]
+    mocks.activeAccountID = "default"
+    mocks.addAccount.mockReset()
+    mocks.switchAccount.mockReset()
+    mocks.removeAccount.mockReset()
     mocks.deleteProfileAvatar.mockReset()
     mocks.deleteProfileAvatar.mockResolvedValue({ ok: makeUser() })
     mocks.setDittoHandle.mockReset()
@@ -180,7 +213,7 @@ describe("AccountTabContent", () => {
   it("keeps profile controls read-only until display-name edit mode is active", () => {
     renderAccount()
 
-    expect(screen.getAllByText("test@example.com")).toHaveLength(1)
+    expect(screen.getAllByText("test@example.com")).toHaveLength(2)
     expect(screen.getByText("@test_user")).toBeInTheDocument()
     expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(

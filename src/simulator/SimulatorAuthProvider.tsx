@@ -5,6 +5,7 @@
  */
 
 import { Accessor, createContext, JSX, useContext } from "solid-js"
+import type { DittoAccountSession } from "@/lib/firebase"
 import {
   SIMULATOR_DISPLAY_NAME,
   SIMULATOR_EMAIL,
@@ -43,6 +44,12 @@ type AuthContextType = {
   user: Accessor<any>
   isLoading: Accessor<boolean>
   error: Accessor<Error | null>
+  accountSessions: Accessor<DittoAccountSession[]>
+  activeAccountID: Accessor<string>
+  accountScopedStateVersion: Accessor<number>
+  addAccount: () => Promise<void>
+  switchAccount: (accountID: string) => Promise<void>
+  removeAccount: (accountID: string) => Promise<void>
   signOut: () => Promise<void>
   getToken: () => Promise<string | undefined>
 }
@@ -62,10 +69,27 @@ interface AuthProviderProps {
 }
 
 export const AuthProvider = (props: AuthProviderProps) => {
+  const accountSessions: DittoAccountSession[] = [
+    {
+      id: "default",
+      uid: SIMULATOR_USER_ID,
+      email: SIMULATOR_EMAIL,
+      displayName: SIMULATOR_DISPLAY_NAME,
+      photoURL: null,
+      lastActiveAt: 0,
+    },
+  ]
+
   const value: AuthContextType = {
     user: () => fakeUser,
     isLoading: () => false,
     error: () => null,
+    accountSessions: () => accountSessions,
+    activeAccountID: () => "default",
+    accountScopedStateVersion: () => 0,
+    addAccount: async () => {},
+    switchAccount: async () => {},
+    removeAccount: async () => {},
     signOut: async () => {},
     getToken: async () => SIMULATOR_TOKEN,
   }

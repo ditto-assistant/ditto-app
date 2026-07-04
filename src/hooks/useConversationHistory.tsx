@@ -211,13 +211,20 @@ const appendTextOutput = (output: ContentV2[], text: string) => {
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
   const queryClient = useQueryClient()
   const { activeThreadId, touchSession } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const currentConversationSessionId = () => activeThreadId() ?? "main"
+  const currentConversationScopeKey = () =>
+    [
+      accountScopedStateVersion(),
+      user()?.uid ?? "",
+      activeKgID(),
+      currentConversationSessionId(),
+    ].join(":")
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
@@ -287,6 +294,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clearModerationRevealTimer()
     deferredFinalizePairId = undefined
   }
+
+  const resetStreamingState = () => {
+    setStreamingArgs(new Map())
+    resetModerationRevealState()
+    setStreamingStore({
+      pendingMessageId: null,
+      pendingSessionId: null,
+      pendingInput: [],
+      output: [],
+      pendingModerationText: "",
+      approvedModerationText: "",
+      generatedImagePartial: undefined,
+      rollbackData: null,
+    })
+  }
+
+  createEffect(
+    on(
+      () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      () => {
+        resetStreamingState()
+      },
+      { defer: true }
+    )
+  )
 
   const runModerationRevealTick = () => {
     moderationRevealTimer = undefined
@@ -403,11 +435,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // not a fire-once onMount: on a cold relaunch the ConversationProvider mounts
   // before Firebase auth resolves (user() is null), so an onMount no-op would skip
   // the refresh entirely and the reopen-fresh fix would silently regress.
-  let didInitialRefresh = false
+  let initialRefreshScopeKey: string | undefined
   createEffect(() => {
     const uid = user()?.uid
-    if (!uid || didInitialRefresh) return
-    didInitialRefresh = true
+    const scopeKey = `${accountScopedStateVersion()}:${uid ?? ""}`
+    if (!uid || initialRefreshScopeKey === scopeKey) return
+    initialRefreshScopeKey = scopeKey
     void queryClient.invalidateQueries({
       queryKey: conversationKeys.list(
         uid,
@@ -420,14 +453,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)
 
-  // Reset visiblePageCount when user changes
+  // Reset page reveal when the account, graph, or thread changes.
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setVisiblePageCount(1)
-      }
-    )
+    on(currentConversationScopeKey, () => {
+      setVisiblePageCount(1)
+    })
   )
 
   // Access query.data inside createMemo, only including visible pages.
@@ -438,14 +468,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return visiblePages.flatMap((page) => page.items)
   })
 
-  const [stableMessagesSessionId, setStableMessagesSessionId] = createSignal(
-    currentConversationSessionId()
+  const [stableMessagesScopeKey, setStableMessagesScopeKey] = createSignal(
+    currentConversationScopeKey()
   )
   const [stableMessages, setStableMessages] = createSignal<Memory[]>([])
 
   createEffect(
-    on(currentConversationSessionId, (sessionId) => {
-      setStableMessagesSessionId(sessionId)
+    on(currentConversationScopeKey, (scopeKey) => {
+      setStableMessagesScopeKey(scopeKey)
       setStableMessages([])
     })
   )
@@ -454,21 +484,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (query.isLoading || query.isPending) return
     if (
       !query.data &&
-      stableMessagesSessionId() === currentConversationSessionId() &&
+      stableMessagesScopeKey() === currentConversationScopeKey() &&
       stableMessages().length > 0
     ) {
       return
     }
-    setStableMessagesSessionId(currentConversationSessionId())
+    setStableMessagesScopeKey(currentConversationScopeKey())
     setStableMessages(rawMessages())
   })
 
   const messages = createMemo(() => {
     const currentSessionId = currentConversationSessionId()
+    const currentScopeKey = currentConversationScopeKey()
     const isQueryPending = query.isLoading || query.isPending
     const items =
       isQueryPending &&
-      stableMessagesSessionId() === currentSessionId &&
+      stableMessagesScopeKey() === currentScopeKey &&
       stableMessages().length > 0
         ? stableMessages()
         : isQueryPending

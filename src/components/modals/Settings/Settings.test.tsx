@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn((tab: string) => {
     mocks.settingsTab = tab
   }),
+  navigate: vi.fn(),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -57,6 +58,10 @@ vi.mock("lucide-solid", () => {
 
 vi.mock("@/api/userContent", () => ({
   deleteUserAccount: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
 }))
 
 vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({

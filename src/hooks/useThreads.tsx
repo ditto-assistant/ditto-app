@@ -2,8 +2,10 @@ import { useQueryClient } from "@tanstack/solid-query"
 import {
   Accessor,
   createContext,
+  createEffect,
   createSignal,
   JSX,
+  on,
   useContext,
 } from "solid-js"
 import { z } from "zod"
@@ -54,8 +56,19 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   )
   const [editingSession, setEditingSession] = createSignal<Session | null>(null)
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
+
+  createEffect(
+    on(
+      accountScopedStateVersion,
+      () => {
+        setActiveThreadIdSignal(null)
+        setEditingSession(null)
+      },
+      { defer: true }
+    )
+  )
 
   const sessionsQuery = useDittoQuery({
     // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain array
