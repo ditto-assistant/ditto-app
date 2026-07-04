@@ -350,25 +350,36 @@ const setupOfflineOnlineHandler = (
   }
 }
 
+// Error patterns emitted when a lazy chunk fails to load because a deploy
+// rotated the content-hashed filenames out from under the running shell.
+const CHUNK_ERROR_PATTERNS = [
+  "Loading chunk",
+  "Failed to fetch dynamically imported module",
+  "error loading dynamically imported module",
+  "Importing a module script failed",
+  "Unexpected token",
+  "Failed to import",
+  "Failed to fetch",
+  "ChunkLoadError",
+]
+
+// Pure predicate: is this error a stale-chunk / outdated-version load failure?
+// Side-effect free, so error boundaries can branch on it during render.
+export const isOutdatedChunkError = (error: unknown): boolean => {
+  const err = error as { message?: string; name?: string }
+  return (
+    (!!err?.message &&
+      CHUNK_ERROR_PATTERNS.some((pattern) => err.message?.includes(pattern))) ||
+    err?.name === "ChunkLoadError"
+  )
+}
+
 // Handle lazy loading errors by checking if they are related to outdated app version
 export const handleLazyLoadError = (error: Error | unknown): boolean => {
   // Cast error to a type with potential message property
   const err = error as { message?: string; name?: string; stack?: string }
 
-  // Common error patterns when chunks fail to load due to version mismatch
-  const chunkErrorPatterns = [
-    "Loading chunk",
-    "Failed to fetch dynamically imported module",
-    "Unexpected token",
-    "Failed to import",
-    "Failed to fetch",
-    "ChunkLoadError",
-  ]
-
-  const isChunkError =
-    (err?.message &&
-      chunkErrorPatterns.some((pattern) => err.message?.includes(pattern))) ||
-    err?.name === "ChunkLoadError"
+  const isChunkError = isOutdatedChunkError(error)
 
   if (isChunkError) {
     state.status = "outdated"

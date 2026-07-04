@@ -1,0 +1,613 @@
+/**
+ * Pure bridge logic between chat-socket server events and solid-query cache.
+ * Kept free of Solid/context imports so ChatSocketContext / SendMessage can stay
+ * thin wiring layers and this logic stays unit-testable.
+ *
+ * The bridge has two tiers:
+ * - CACHE-WRITE reducers (this wave): queue-snapshot patchers for the
+ *   ["chatQueue", agentID] cache, a per-thread stream-event PLAN
+ *   (suppress-local-echo / rehydrate-remote-terminal), and per-thread waiting
+ *   extraction from prompt.status. All are pure; the caller owns the actual
+ *   setQueryData / scroll-anchor capture-restore side effects.
+ * - INVALIDATION fallback (earlier wave): chatEventInvalidations maps the events
+ *   WITHOUT a dedicated reducer (finalized `message`, prompt.status, and
+ *   sync.required) to the query keys to refetch. It stays the safe refresh
+ *   primitive for the scroll-anchored conversation feed.
+ */
+
+import type { QueryKey } from "@tanstack/solid-query"
+import {
+  type ChatQueueSummary,
+  ChatQueueSummarySchema,
+  type ChatSocketEvent,
+  ChatSocketEventSchema,
+  parseThreadTopic,
+  threadTopic,
+  userTopic,
+} from "@/api/chatSocket"
+
+/** Session id used for the default ("main") thread, matching useThreads. */
+export const MAIN_SESSION_ID = "main"
+
+// ---------------------------------------------------------------------------
+// KG namespace → owner uid
+// ---------------------------------------------------------------------------
+
+/**
+ * Derive the thread-topic owner uid from a kg_id. Thread topics are namespaced
+ * by the kg OWNER's uid (the backend stores threads under the namespace
+ * owner), which for shared graphs is not necessarily the viewer:
+ * - ""                     → main graph → self
+ * - "user_memories_<uid>"  → dedicated/user graph owned by <uid>
+ * - "app_<appID>_<uid>"    → app graph owned by <uid> (uids never contain "_",
+ *   so the LAST underscore-separated segment is the uid even when the appID
+ *   itself contains underscores)
+ * - anything else          → self (defensive fallback)
+ */
+export function kgOwnerUid(kgID: string, selfUid: string): string {
+  if (!kgID) return selfUid
+  if (kgID.startsWith("user_memories_")) {
+    const uid = kgID.slice("user_memories_".length)
+    return uid || selfUid
+  }
+  if (kgID.startsWith("app_")) {
+    const sep = kgID.lastIndexOf("_")
+    // Require a segment AFTER "app_": "app_x" has no owner suffix.
+    const uid = sep > "app_".length - 1 ? kgID.slice(sep + 1) : ""
+    return uid || selfUid
+  }
+  return selfUid
+}
+
+/** The socket topic for the active thread in the active graph. */
+export function activeThreadChatTopic(
+  kgID: string,
+  selfUid: string,
+  activeThreadId: string | null
+): string {
+  return threadTopic(
+    kgOwnerUid(kgID, selfUid),
+    activeThreadId ?? MAIN_SESSION_ID
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Event → invalidation intents
+// ---------------------------------------------------------------------------
+
+/** Snapshot of the local device's active chat scope at event time. */
+export interface ChatBridgeScope {
+  /** Authenticated (viewing) user's uid — owns the conversations query. */
+  selfUid: string
+  /** Active graph kg_id ("" = main graph). */
+  kgID: string
+  /** Active thread session id ("main" for the default thread). */
+  sessionId: string
+  /**
+   * True while THIS device has an optimistic pending pair in the active
+   * thread (streaming or awaiting finalize). Invalidation is suppressed then:
+   * a refetch mid-stream would replace the cache with server data that does
+   * not yet contain the optimistic pair and make it flicker out. The local
+   * finalize path already invalidates when the stream ends.
+   */
+  hasActivePendingMessage: boolean
+}
+
+const TERMINAL_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
+  "completed",
+  "failed",
+  "canceled",
+])
+
+/**
+ * Extract isStreaming from a prompt.status event. The flag rides in the
+ * event's data payload (metadata checked as a fallback); null = not present.
+ */
+export function promptStatusIsStreaming(
+  event: ChatSocketEvent
+): boolean | null {
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const value = (container as Record<string, unknown>).isStreaming
+    if (typeof value === "boolean") return value
+  }
+  return null
+}
+
+/**
+ * Author/session attribution riding on a prompt.status frame's payload
+ * (data checked first, metadata as a fallback). Missing fields come back as
+ * "" — callers treat absent attribution as a user-wide status (parity with
+ * the legacy /prompt/status poll, which had no attribution at all).
+ */
+export function promptStatusAttribution(event: ChatSocketEvent): {
+  authorUID: string
+  sessionID: string
+} {
+  let authorUID = ""
+  let sessionID = ""
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const record = container as Record<string, unknown>
+    if (!authorUID && typeof record.authorUID === "string")
+      authorUID = record.authorUID
+    if (!sessionID && typeof record.sessionID === "string")
+      sessionID = record.sessionID
+  }
+  return { authorUID, sessionID }
+}
+
+/** The local composer's identity + active-thread scope at event time. */
+export interface ComposerScope {
+  /** Authenticated (viewing) user's uid. */
+  selfUid: string
+  /** Active thread session id ("main" for the default thread). */
+  sessionId: string
+}
+
+/**
+ * Whether a prompt.status event should LOCK (true), UNLOCK (false), or not
+ * touch (null) the local composer's cross-device busy state.
+ *
+ * Scoping rule: only SAME-SESSION SELF-AUTHORED streams block the local
+ * composer. In a shared graph another member's stream must never lock this
+ * user's composer, and the user's own stream in a DIFFERENT thread doesn't
+ * block this thread's composer either. A missing attribution field widens
+ * the match (a user-topic status without sessionID behaves like the old
+ * user-wide poll) — the backend protocol always attaches authorUID +
+ * sessionID, so this is legacy-frame tolerance, not a real path.
+ */
+export function promptStatusComposerIntent(
+  event: ChatSocketEvent,
+  scope: ComposerScope
+): boolean | null {
+  if (event.type !== "prompt.status") return null
+  if (!scope.selfUid) return null
+  const isStreaming = promptStatusIsStreaming(event)
+  if (isStreaming === null) return null
+  const { authorUID, sessionID } = promptStatusAttribution(event)
+  if (authorUID && authorUID !== scope.selfUid) return null
+  if (sessionID && sessionID !== scope.sessionId) return null
+  return isStreaming
+}
+
+/**
+ * True when the event signals a FINALIZED pair/message — the moments the REST
+ * conversation feed has new durable rows worth refetching. Deliberately
+ * excludes in-flight signals (stream.start/stream.content, queued/running
+ * message states): invalidating mid-stream would refetch a feed that doesn't
+ * contain the finished pair yet.
+ */
+export function isPairFinalizedEvent(event: ChatSocketEvent): boolean {
+  switch (event.type) {
+    case "message":
+      return TERMINAL_MESSAGE_STATUSES.has(event.status)
+    case "stream.done":
+    case "stream.error":
+      return true
+    case "prompt.status":
+      return promptStatusIsStreaming(event) === false
+    default:
+      return false
+  }
+}
+
+/**
+ * True when the event's topic concerns the local device's active chat scope:
+ * the user's own topic, the active thread's topic, or (for sync.required
+ * only) a topic-less broadcast. Events for OTHER threads are ignored this
+ * wave — we only subscribe to the active thread, and invalidating the active
+ * feed off a foreign thread's event would be wrong.
+ */
+export function eventTargetsScope(
+  event: ChatSocketEvent,
+  scope: ChatBridgeScope
+): boolean {
+  if (!event.topic) return event.type === "sync.required"
+  if (event.topic === userTopic(scope.selfUid)) return true
+  return (
+    event.topic ===
+    activeThreadChatTopic(scope.kgID, scope.selfUid, scope.sessionId)
+  )
+}
+
+/**
+ * Map a server event to the query keys to invalidate (possibly none).
+ * Triggers: finalized pair/message events and sync.required (missed events →
+ * rehydrate via REST). Suppressed entirely while the local device has an
+ * active pending message (see ChatBridgeScope.hasActivePendingMessage).
+ */
+export function chatEventInvalidations(
+  event: ChatSocketEvent,
+  scope: ChatBridgeScope
+): QueryKey[] {
+  if (!scope.selfUid) return []
+  if (event.type !== "sync.required" && !isPairFinalizedEvent(event)) return []
+  if (!eventTargetsScope(event, scope)) return []
+  if (scope.hasActivePendingMessage) return []
+  return [
+    // Active conversation feed — must match conversationKeys.list exactly.
+    ["conversations", scope.selfUid, scope.kgID, scope.sessionId],
+    // Sessions list for the active graph (prefix-matches ["sessions", kgID,
+    // uid] — useDittoQuery appends the uid segment).
+    ["sessions", scope.kgID],
+  ]
+}
+
+// ---------------------------------------------------------------------------
+// prompt.status → per-thread waiting
+// ---------------------------------------------------------------------------
+
+/**
+ * Map a prompt.status frame to a per-thread ("agent") waiting update for
+ * ComposeContext.setThreadWaiting, or null when the frame carries no streaming
+ * flag / isn't a prompt.status.
+ *
+ * Unlike promptStatusComposerIntent (which gates the LOCAL composer and so
+ * filters to same-session self-authored streams), this drives the background
+ * per-thread indicators: it reflects ANY author's stream on the frame's OWN
+ * session, so another member's stream in a shared graph — or the user's own
+ * stream in a background thread — still lights up that thread's "Streaming" pill.
+ * The session id comes from the frame's attribution, falling back to the thread
+ * topic's threadID, then the default "main" thread.
+ */
+export function promptStatusThreadWaiting(
+  event: ChatSocketEvent
+): { sessionId: string; waiting: boolean } | null {
+  if (event.type !== "prompt.status") return null
+  const isStreaming = promptStatusIsStreaming(event)
+  if (isStreaming === null) return null
+  const { sessionID } = promptStatusAttribution(event)
+  const parsed = event.topic ? parseThreadTopic(event.topic) : null
+  const sessionId = sessionID || parsed?.threadID || MAIN_SESSION_ID
+  return { sessionId, waiting: isStreaming }
+}
+
+// ---------------------------------------------------------------------------
+// Stream events → per-thread streaming-store plan
+// ---------------------------------------------------------------------------
+
+const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "stream.start",
+  "stream.content",
+  "stream.done",
+  "stream.error",
+])
+
+/**
+ * What the caller should do with a stream.* frame for a given thread topic:
+ * - `none`     — not a stream frame (or not a thread topic): fall through to the
+ *   invalidation bridge.
+ * - `suppress` — this frame is an echo of THIS device's own in-flight LOCAL
+ *   optimistic turn (matched PER-TURN by clientMessageID, not per-session).
+ *   Dropping it keeps the local optimistic/SSE/finalize path the sole writer for
+ *   that turn (a double-write would clobber the in-flight pair). Crucially this
+ *   is scoped to the one turn: a DIFFERENT turn's frames on the same session
+ *   (e.g. a rapidly-queued follow-up that runs on the worker) carry a different
+ *   clientMessageID and fall through to `stream`/`ignore` so they still render.
+ * - `stream`   — an in-flight (start/content) frame for a REMOTE stream on the
+ *   session the user is CURRENTLY VIEWING (the active thread). Drives a
+ *   per-session streaming slot so a dequeued queued message renders its tokens
+ *   live, exactly like the local turn does. `phase` mirrors the frame type and
+ *   `content` is the per-frame DELTA (append semantics).
+ * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream on a
+ *   session the user is NOT viewing: nothing to render live on an off-screen
+ *   feed, and nothing durable to write yet; the terminal frame rehydrates.
+ * - `rehydrate`— a terminal (done/error) frame for a REMOTE stream: refetch that
+ *   session's feed to pull the durable pair the backend saved. Finalizes both
+ *   the live-rendered active thread (the caller also clears its live slot) and
+ *   the sanctioned background-completion path (a feed the user isn't viewing).
+ */
+export type StreamEventPlan =
+  | { kind: "none" }
+  | { kind: "suppress" }
+  | { kind: "ignore" }
+  | {
+      kind: "stream"
+      sessionId: string
+      phase: "start" | "content"
+      content: string
+    }
+  | { kind: "rehydrate"; sessionId: string }
+
+export interface StreamPlanScope {
+  /**
+   * Whether this frame is the echo of THIS device's own in-flight LOCAL
+   * optimistic turn on the given session — matched PER-TURN by the frame's
+   * clientMessageID, NOT merely "the session has any local pair". This is the
+   * suppression signal. Keying it per-turn (rather than per-session) is what
+   * lets two near-simultaneous sends on ONE session coexist: the second turn
+   * takes the local slot while the first turn's frames (a different
+   * clientMessageID) still render live instead of being dropped.
+   *
+   * It must EXCLUDE remote WS-stream slots: a remote stream is driven by these
+   * very frames, so treating it as an echo would drop every stream.content
+   * after the first (startRemoteStream sets a `remote-*` pendingMessageId).
+   */
+  isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
+  /** Resolved session id of the thread the user is currently viewing. */
+  activeSessionId: string
+}
+
+export function planStreamEvent(
+  event: ChatSocketEvent,
+  scope: StreamPlanScope
+): StreamEventPlan {
+  if (!STREAM_EVENT_TYPES.has(event.type)) return { kind: "none" }
+  const parsed = event.topic ? parseThreadTopic(event.topic) : null
+  if (!parsed) return { kind: "none" }
+  const sessionId = parsed.threadID || MAIN_SESSION_ID
+  if (scope.isLocalEcho(sessionId, event.clientMessageID))
+    return { kind: "suppress" }
+  if (event.type === "stream.done" || event.type === "stream.error") {
+    return { kind: "rehydrate", sessionId }
+  }
+  // In-flight (start/content) REMOTE frame: render live only on the thread the
+  // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
+  if (sessionId === scope.activeSessionId) {
+    return {
+      kind: "stream",
+      sessionId,
+      phase: event.type === "stream.start" ? "start" : "content",
+      content: event.content,
+    }
+  }
+  return { kind: "ignore" }
+}
+
+// ---------------------------------------------------------------------------
+// Queue snapshots → ["chatQueue", agentID] cache
+// ---------------------------------------------------------------------------
+
+/** Query key for a single agent's queued/running chat messages. */
+export const chatQueueKey = (agentID: string) => ["chatQueue", agentID] as const
+
+/**
+ * The ["chatQueue", agentID] cache: the queued/running messages for one agent
+ * plus authoritative counts. Fed initially by GET /api/v5/agents/{id}/chat/
+ * messages (via chatHistoryToQueueState) and then patched in place by the two
+ * queue-snapshot socket frames. The queued-messages panel + sidebar read it.
+ */
+export interface ChatQueueState {
+  agentID: string
+  agentTitle: string
+  items: ChatSocketEvent[]
+  queuedCount: number
+  runningCount: number
+  lastActivityAt: string
+}
+
+/** Stable identity for a queued message row across snapshots. */
+function queueMessageKey(message: ChatSocketEvent): string {
+  return message.id || message.messageID || message.clientMessageID
+}
+
+/** Every identifier a queue row may be addressed by (server id, messageID, clientMessageID). */
+function queueMessageIdentifiers(message: ChatSocketEvent): string[] {
+  return [message.id, message.messageID, message.clientMessageID].filter(
+    Boolean
+  )
+}
+
+/**
+ * Whether two queue rows are the SAME logical message. Matches on ANY shared
+ * non-empty identifier so an optimistic clientMessageID-only row is reconciled
+ * with the server row that later carries a real id/messageID (and clientMessageID).
+ */
+function isSameQueueMessage(a: ChatSocketEvent, b: ChatSocketEvent): boolean {
+  const aIds = new Set(queueMessageIdentifiers(a))
+  if (aIds.size === 0) return false
+  return queueMessageIdentifiers(b).some((id) => aIds.has(id))
+}
+
+/**
+ * Queue-lifecycle statuses a live `message` frame can carry. Only these rows
+ * belong in the ["chatQueue"] cache; a plain assistant/user `message` with no
+ * lifecycle status (or a stream row) never touches it.
+ */
+const QUEUE_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
+  "queued",
+  "running",
+  "completed",
+  "failed",
+  "canceled",
+])
+
+/**
+ * Dedupe a snapshot's message list by stable key, keeping each key's LAST
+ * occurrence (a later status wins) at its FIRST-seen position (stable order).
+ */
+function dedupeQueueMessages(items: ChatSocketEvent[]): ChatSocketEvent[] {
+  const indexByKey = new Map<string, number>()
+  const result: ChatSocketEvent[] = []
+  for (const item of items) {
+    const key = queueMessageKey(item)
+    const existing = indexByKey.get(key)
+    if (existing === undefined) {
+      indexByKey.set(key, result.length)
+      result.push(item)
+    } else {
+      result[existing] = item
+    }
+  }
+  return result
+}
+
+export function countQueuedMessages(items: ChatSocketEvent[]): number {
+  return items.reduce((n, item) => (item.status === "queued" ? n + 1 : n), 0)
+}
+
+export function countRunningMessages(items: ChatSocketEvent[]): number {
+  return items.reduce((n, item) => (item.status === "running" ? n + 1 : n), 0)
+}
+
+function firstAgentTitle(items: ChatSocketEvent[]): string {
+  for (const item of items) if (item.agentTitle) return item.agentTitle
+  return ""
+}
+
+/**
+ * Replace an agent's queued messages from a messages snapshot (authoritative),
+ * recomputing counts. Also the initializer: pass `undefined` state to build a
+ * fresh ChatQueueState (used by chatHistoryToQueueState for the GET response).
+ */
+export function applyQueueMessages(
+  state: ChatQueueState | undefined,
+  agentID: string,
+  items: ChatSocketEvent[]
+): ChatQueueState {
+  const deduped = dedupeQueueMessages(items)
+  return {
+    agentID,
+    agentTitle: firstAgentTitle(deduped) || state?.agentTitle || "",
+    items: deduped,
+    queuedCount: countQueuedMessages(deduped),
+    runningCount: countRunningMessages(deduped),
+    lastActivityAt: state?.lastActivityAt ?? "",
+  }
+}
+
+/**
+ * Patch an agent's counts/title from a summary snapshot (authoritative for
+ * counts even when the message rows haven't been fetched), keeping any existing
+ * message rows in place.
+ */
+export function applyQueueSummary(
+  state: ChatQueueState | undefined,
+  summary: ChatQueueSummary
+): ChatQueueState {
+  return {
+    agentID: summary.agentID,
+    agentTitle: summary.agentTitle || state?.agentTitle || "",
+    items: state?.items ?? [],
+    queuedCount: summary.queuedCount,
+    runningCount: summary.runningCount,
+    lastActivityAt: summary.lastActivityAt || state?.lastActivityAt || "",
+  }
+}
+
+/** Build the initial ChatQueueState from the REST chat-messages response. */
+export function chatHistoryToQueueState(
+  agentID: string,
+  history: { items: ChatSocketEvent[] }
+): ChatQueueState {
+  return applyQueueMessages(undefined, agentID, history.items)
+}
+
+/** Snapshot payloads ride in `event.data` as a bare array or `{ items: [...] }`. */
+function readSnapshotItems(data: unknown): unknown[] {
+  if (Array.isArray(data)) return data
+  if (data && typeof data === "object") {
+    const items = (data as Record<string, unknown>).items
+    if (Array.isArray(items)) return items
+  }
+  return []
+}
+
+function agentIDForEvent(event: ChatSocketEvent): string {
+  if (event.agentID) return event.agentID
+  return (event.topic ? parseThreadTopic(event.topic)?.threadID : "") || ""
+}
+
+/**
+ * A single per-agent patch to apply to the ["chatQueue", agentID] cache. The
+ * caller loops these and runs setQueryData(chatQueueKey(agentID), apply).
+ */
+export interface QueueSnapshotPatch {
+  agentID: string
+  apply: (state: ChatQueueState | undefined) => ChatQueueState
+}
+
+/**
+ * Turn a queue-snapshot frame into the per-agent cache patches to apply, or null
+ * when the frame is not a queue snapshot. A messages snapshot yields one patch
+ * (the frame's agent); a summary snapshot yields one patch per agent in its list.
+ */
+export function planQueueSnapshot(
+  event: ChatSocketEvent
+): QueueSnapshotPatch[] | null {
+  if (event.type === "queue.messages.snapshot") {
+    const agentID = agentIDForEvent(event)
+    if (!agentID) return null
+    const items = readSnapshotItems(event.data)
+      .map((raw) => ChatSocketEventSchema.safeParse(raw))
+      .flatMap((parsed) => (parsed.success ? [parsed.data] : []))
+    return [
+      { agentID, apply: (state) => applyQueueMessages(state, agentID, items) },
+    ]
+  }
+  if (event.type === "queue.summary.snapshot") {
+    const summaries = readSnapshotItems(event.data)
+      .map((raw) => ChatQueueSummarySchema.safeParse(raw))
+      .flatMap((parsed) => (parsed.success ? [parsed.data] : []))
+    const patches = summaries
+      .filter((summary) => summary.agentID)
+      .map((summary) => ({
+        agentID: summary.agentID,
+        apply: (state: ChatQueueState | undefined) =>
+          applyQueueSummary(state, summary),
+      }))
+    return patches.length > 0 ? patches : null
+  }
+  return null
+}
+
+/**
+ * Upsert a single LIVE `message` frame into an agent's queue state:
+ * - queued/running   → upsert the row (match by any shared identifier,
+ *   last-status-wins, keep first-seen position).
+ * - completed/failed/canceled (terminal) → REMOVE the row (it left the queue).
+ * Recomputes counts. Also an initializer when `state` is undefined.
+ */
+export function applyQueueMessageEvent(
+  state: ChatQueueState | undefined,
+  agentID: string,
+  message: ChatSocketEvent
+): ChatQueueState {
+  const prevItems = state?.items ?? []
+  const index = prevItems.findIndex((row) => isSameQueueMessage(row, message))
+  const isTerminal = TERMINAL_MESSAGE_STATUSES.has(message.status)
+  let items: ChatSocketEvent[]
+  if (isTerminal) {
+    items = index >= 0 ? prevItems.filter((_, i) => i !== index) : prevItems
+  } else if (index >= 0) {
+    items = prevItems.slice()
+    items[index] = message
+  } else {
+    items = [...prevItems, message]
+  }
+  return {
+    agentID,
+    agentTitle: message.agentTitle || state?.agentTitle || "",
+    items,
+    queuedCount: countQueuedMessages(items),
+    runningCount: countRunningMessages(items),
+    lastActivityAt:
+      message.updatedAt || message.createdAt || state?.lastActivityAt || "",
+  }
+}
+
+/**
+ * Turn a live `message` frame into a per-agent ["chatQueue"] patch, or null when
+ * the frame is not a queue-lifecycle message (no recognized status, or no
+ * resolvable agent id). Unlike the snapshots this is an INCREMENTAL upsert —
+ * the enqueue echo makes a row appear (optimistically) and terminal frames make
+ * it disappear. A terminal frame ALSO finalizes the feed, so the caller must
+ * still let it flow to the invalidation fallback.
+ */
+export function planQueueMessage(
+  event: ChatSocketEvent
+): QueueSnapshotPatch[] | null {
+  if (event.type !== "message") return null
+  if (!QUEUE_MESSAGE_STATUSES.has(event.status)) return null
+  const agentID = agentIDForEvent(event)
+  if (!agentID) return null
+  return [
+    {
+      agentID,
+      apply: (state) => applyQueueMessageEvent(state, agentID, event),
+    },
+  ]
+}

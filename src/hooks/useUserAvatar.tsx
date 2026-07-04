@@ -8,6 +8,25 @@ const hasServiceWorker = "serviceWorker" in navigator && "caches" in window
 
 // Create a global cache for avatars to avoid repeated requests
 const avatarCache = new Map<string, string>()
+const avatarFailureCache = new Map<string, number>()
+const AVATAR_FAILURE_TTL_MS = 1000 * 60 * 60
+
+const hasRecentAvatarFailure = (url: string) => {
+  const retryAfter = avatarFailureCache.get(url)
+  if (!retryAfter) return false
+  if (retryAfter > Date.now()) return true
+  avatarFailureCache.delete(url)
+  return false
+}
+
+const markAvatarLoaded = (url: string) => {
+  avatarFailureCache.delete(url)
+  avatarCache.set(url, url)
+}
+
+const markAvatarFailed = (url: string) => {
+  avatarFailureCache.set(url, Date.now() + AVATAR_FAILURE_TTL_MS)
+}
 
 /**
  * Custom hook to fetch and cache user avatars with built-in error handling.
@@ -18,12 +37,19 @@ const avatarCache = new Map<string, string>()
  */
 // Helper to preload avatars in the background
 export const preloadAvatar = (photoURL: string | null | undefined) => {
-  if (!photoURL || avatarCache.has(photoURL)) return
+  if (
+    !photoURL ||
+    avatarCache.has(photoURL) ||
+    hasRecentAvatarFailure(photoURL)
+  )
+    return
 
   const img = new Image()
-  img.crossOrigin = "anonymous"
-  img.onload = () => avatarCache.set(photoURL, photoURL)
-  img.onerror = () => console.debug("Preload avatar failed:", photoURL)
+  img.onload = () => markAvatarLoaded(photoURL)
+  img.onerror = () => {
+    markAvatarFailed(photoURL)
+    console.debug("Preload avatar failed:", photoURL)
+  }
   img.src = photoURL
 }
 
@@ -48,6 +74,10 @@ export function useUserAvatar(
         return fallbackAvatar
       }
 
+      if (hasRecentAvatarFailure(url)) {
+        return fallbackAvatar
+      }
+
       try {
         // First try to get the image from the service worker cache if available
         if (hasServiceWorker) {
@@ -57,7 +87,7 @@ export function useUserAvatar(
             const cachedResponse = await cache.match(url)
 
             if (cachedResponse && cachedResponse.ok) {
-              avatarCache.set(url, url)
+              markAvatarLoaded(url)
               return url
             }
           } catch (cacheError) {
@@ -78,29 +108,7 @@ export function useUserAvatar(
           // Set up handlers before setting src to avoid race conditions
           img.onload = () => {
             clearTimeout(timeout)
-            avatarCache.set(url, url)
-
-            // Store in service worker cache for future requests
-            if (hasServiceWorker) {
-              caches
-                .open("images")
-                .then((cache) => {
-                  // Create a response object to store in the cache
-                  fetch(url, {
-                    method: "GET",
-                    headers: {
-                      "Cache-Control": "max-age=86400", // 24 hours
-                    },
-                  })
-                    .then((response) => cache.put(url, response))
-                    .catch((err) =>
-                      console.debug("Failed to cache avatar:", err)
-                    )
-                })
-                .catch((err) =>
-                  console.debug("Failed to open image cache:", err)
-                )
-            }
+            markAvatarLoaded(url)
 
             resolve(url)
           }
@@ -110,12 +118,11 @@ export function useUserAvatar(
             reject(new Error("Failed to load avatar"))
           }
 
-          // Set crossOrigin before src to avoid CORS issues on cached images
-          img.crossOrigin = "anonymous"
           img.src = url
         })
       } catch (error) {
-        console.warn("Avatar failed to load:", error)
+        markAvatarFailed(url)
+        console.debug("Avatar failed to load:", error)
         return fallbackAvatar
       }
     },

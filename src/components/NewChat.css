@@ -23,33 +23,6 @@
   transform-style: preserve-3d;
 }
 
-.new-chat-cosmos::before {
-  background:
-    radial-gradient(
-      circle at 50% 42%,
-      color-mix(in oklch, var(--primary) 18%, transparent) 0,
-      transparent 23rem
-    ),
-    radial-gradient(
-      circle at 46% 56%,
-      oklch(74% 0.12 315 / 18%) 0,
-      transparent 18rem
-    ),
-    radial-gradient(
-      circle at 58% 62%,
-      oklch(82% 0.1 190 / 16%) 0,
-      transparent 20rem
-    ),
-    radial-gradient(
-      circle at 50% 88%,
-      oklch(92% 0.06 82 / 48%) 0,
-      transparent 26rem
-    );
-  filter: blur(24px);
-  opacity: 0.96;
-  transform: translateZ(-160px);
-}
-
 .new-chat-cosmos::after {
   background-image:
     radial-gradient(circle, var(--foreground) 0 0.8px, transparent 1px),

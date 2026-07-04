@@ -3,6 +3,8 @@ import { createSignal } from "solid-js"
 export type FilesSurfaceSelection = {
   title: string
   kind: string
+  artifactId?: string | null
+  agentId?: string | null
 }
 
 const [filesSurfaceSelection, setFilesSurfaceSelection] =
@@ -13,7 +15,7 @@ const [filesSurfaceWorkspaceId, setFilesSurfaceWorkspaceId] = createSignal<
 
 const filesSurfaceSelectionTitle = () => filesSurfaceSelection().title
 const setFilesSurfaceSelectionTitle = (title: string) =>
-  setFilesSurfaceSelection({ title, kind: "" })
+  setFilesSurfaceSelection({ title, kind: "", artifactId: null, agentId: null })
 
 export {
   filesSurfaceSelection,

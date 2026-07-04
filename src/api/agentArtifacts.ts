@@ -22,6 +22,8 @@ export const AgentArtifactSchema = z.object({
   messageRole: z.string().optional().default(""),
   contentIndex: z.number().optional().nullable(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  // The DittoCode run (agent job) that produced this artifact, when applicable.
+  jobID: z.string().optional(),
   revision: z.number(),
   editable: z.boolean(),
   sizeBytes: z.number(),
@@ -97,6 +99,9 @@ export interface UpdateAgentArtifactContentInput {
   title?: string
   baseRevision?: number
   silent?: boolean
+  // The active knowledge graph ("" = main). Writes must be scoped like reads
+  // so a shared/subscribed graph resolves to the OWNER's artifact rows.
+  kg?: string
 }
 
 export interface RenameAgentArtifactInput {
@@ -106,6 +111,8 @@ export interface RenameAgentArtifactInput {
   title?: string
   baseRevision?: number
   silent?: boolean
+  // See UpdateAgentArtifactContentInput.kg.
+  kg?: string
 }
 
 export interface ListAgentArtifactsOptions {
@@ -115,6 +122,24 @@ export interface ListAgentArtifactsOptions {
   fileType?: string
   contentType?: string
   path?: string
+  // When true, the server returns only artifacts that belong to a project
+  // (metadata.projectDir is set). Keeps the Projects view from downloading the
+  // entire artifact corpus and filtering client-side.
+  project?: boolean
+  // When set, returns only the files of a single project (exact match on
+  // metadata.projectDir). Used to lazily load one project's files on demand
+  // (preview / zip download) instead of up front.
+  projectDir?: string
+  // Restricts results to media artifacts of a kind server-side, so the
+  // Images/Audio views load only what they show instead of scanning the corpus.
+  kind?: "image" | "audio"
+  // When true, the server skips preview presigning and allows a larger page
+  // size (up to 1000). Tree/folder views set this so a big project loads in one
+  // request; previews are presigned on the per-artifact read instead.
+  compact?: boolean
+  // The active knowledge graph ("" = main). Scopes the list to that workspace and,
+  // for a subscribed/shared graph, lets the server read the OWNER's artifacts.
+  kg?: string
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -124,6 +149,8 @@ const artifactsPath = (agentId: string) =>
 
 const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
+
+const kgQuery = (kg?: string) => (kg ? `?kg=${encodeURIComponent(kg)}` : "")
 
 export function listAgentArtifactsPage(
   agentId: string,
@@ -139,6 +166,11 @@ export function listAgentArtifactsPage(
   if (options.fileType) params.set("fileType", options.fileType)
   if (options.contentType) params.set("contentType", options.contentType)
   if (options.path) params.set("path", options.path)
+  if (options.project) params.set("project", "true")
+  if (options.projectDir) params.set("projectDir", options.projectDir)
+  if (options.kind) params.set("kind", options.kind)
+  if (options.compact) params.set("compact", "true")
+  if (options.kg) params.set("kg", options.kg)
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
@@ -146,9 +178,51 @@ export function listAgentArtifactsPage(
   )
 }
 
-export function readAgentArtifact(agentId: string, artifactId: string) {
+const projectsPath = (agentId: string) =>
+  `/api/v5/agents/${encodeURIComponent(normalizeAgentId(agentId))}/projects`
+
+export const AgentProjectSchema = z.object({
+  projectDir: z.string(),
+  name: z.string(),
+  description: z.string().optional().default(""),
+  projectType: z.string().optional().default("app"),
+  entrypoint: z.string().optional().default("index.html"),
+  // The server omits/nulls repos for non-repo projects; tolerate both.
+  repos: z
+    .array(z.string())
+    .nullish()
+    .transform((value) => value ?? []),
+  serviceURL: z.string().optional().default(""),
+  fileCount: z.number().optional().default(0),
+  hasBackend: z.boolean().optional().default(false),
+  createdAt: z.string().optional().default(""),
+  updatedAt: z.string().optional().default(""),
+})
+
+export type AgentProject = z.infer<typeof AgentProjectSchema>
+
+export const AgentProjectsResponseSchema = z.object({
+  projects: z.array(AgentProjectSchema).optional().default([]),
+})
+
+// listAgentProjectsPage returns one aggregated row per DittoCode project for the
+// agent, so the Projects view never has to page through every file artifact.
+export function listAgentProjectsPage(agentId: string, kg?: string) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () => `${projectsPath(agentId)}${qs}`,
+    AgentProjectsResponseSchema
+  )
+}
+
+export function readAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
+  return fetchDittoAPIOrThrow(
+    () => `${artifactPath(agentId, artifactId)}${qs}`,
     AgentArtifactReadResultSchema
   )
 }
@@ -177,7 +251,8 @@ export function updateAgentArtifactContent(
   input: UpdateAgentArtifactContentInput
 ) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(input.agentId, input.artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
       method: "PATCH",
@@ -195,7 +270,8 @@ export function updateAgentArtifactContent(
 
 export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(input.agentId, input.artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
       method: "PATCH",
@@ -210,9 +286,13 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   )
 }
 
-export function deleteAgentArtifact(agentId: string, artifactId: string) {
+export function deleteAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () => `${artifactPath(agentId, artifactId)}${kgQuery(kg)}`,
     z.void(),
     {
       method: "DELETE",

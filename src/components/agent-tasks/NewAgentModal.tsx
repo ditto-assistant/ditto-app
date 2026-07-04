@@ -11,11 +11,13 @@ import {
 import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { queryClient } from "@/lib/queryClient"
 import { addRecentRepo, deriveRepoFullName } from "@/lib/recentRepos"
+import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 
 // Three starter templates per mode. Small set: enough to teach the
 // distinction (write code vs orchestrate parallel work) without burying
@@ -63,7 +65,10 @@ export function NewAgentModal() {
   const { user } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
-  const close = modal.createCloseHandler(ModalId.newAgent)
+  const rawClose = modal.createCloseHandler(ModalId.newAgent)
+  const close = () => {
+    withScrollPreservationSync(rawClose, { durationMs: 1800 })
+  }
 
   return (
     <Modal
@@ -71,6 +76,7 @@ export function NewAgentModal() {
       title="New Agent Task"
       initialSize={{ width: 640, height: 720 }}
       fixedCentered={isWidescreen()}
+      onRequestClose={close}
       persistTabKey="new-agent-modal-tab"
       tabs={[
         {
@@ -98,6 +104,9 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
   >("ditto_tokens")
   const [submitting, setSubmitting] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // Run the job in the active graph ("" = main). The server gates write access
+  // and tags the job + its artifacts so they stay scoped to that workspace.
+  const activeKgID = useActiveGraphKgID()
 
   const canSubmit = () => prompt().trim().length > 0 && !!props.userId
 
@@ -111,6 +120,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
         prompt: prompt().trim(),
         billingMode: billingMode(),
         repoUrl: repo || undefined,
+        kgID: activeKgID() || undefined,
       })
       if (repo) {
         addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
@@ -208,6 +218,9 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
   >("ditto_tokens")
   const [planned, setPlanned] = createSignal<AgentWorkflow | undefined>()
   const [errorMsg, setErrorMsg] = createSignal("")
+  // Run the workflow in the active graph ("" = main). The server gates write
+  // access and tags the workflow + child jobs so they stay scoped to it.
+  const activeKgID = useActiveGraphKgID()
 
   const canPlan = () =>
     goal().trim().length > 0 && !!props.userId && stage() === "compose"
@@ -220,6 +233,7 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
       goal: goal().trim(),
       billingMode: billingMode(),
       maxParallel: maxParallel(),
+      kgID: activeKgID() || undefined,
     })
     if (res.err) {
       setErrorMsg(res.err.message)
@@ -391,8 +405,8 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
 
   return (
     <>
-      <div class="rounded-md border border-blue-200 bg-blue-50 p-3 dark:border-blue-800 dark:bg-blue-950/20">
-        <div class="text-xs font-medium text-blue-700 dark:text-blue-300">
+      <div class="rounded-md border border-(--chart-5)/25 bg-(--chart-5)/10 p-3 dark:border-(--chart-5)/25 dark:bg-(--chart-5)/10">
+        <div class="text-xs font-medium text-(--chart-5)">
           Planned: {subtasks().length} parallel sub-agent
           {subtasks().length === 1 ? "" : "s"}
         </div>
@@ -415,7 +429,7 @@ function PlannedPreview(props: { workflow: AgentWorkflow }) {
             {(st) => (
               <li class="rounded-md border border-border/60 bg-muted/20 p-2.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="rounded bg-blue-400/10 px-1.5 py-0.5 font-mono text-[10px] text-blue-400">
+                  <span class="rounded bg-(--chart-5)/10 px-1.5 py-0.5 font-mono text-[11px] text-(--chart-5)">
                     {st.label}
                   </span>
                   <Show when={st.estimate?.costMillicents}>

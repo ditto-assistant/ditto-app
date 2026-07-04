@@ -36,8 +36,9 @@ describe("persistent avatar sources", () => {
     const avatarUrl = "https://cdn.example.com/avatar.png"
     const fetchMock = vi.fn(() =>
       Promise.resolve(
-        new Response(new Blob(["avatar"], { type: "image/png" }), {
+        new Response("avatar", {
           status: 200,
+          headers: { "Content-Type": "image/png" },
         })
       )
     )
@@ -72,8 +73,9 @@ describe("persistent avatar sources", () => {
       "https://cdn.example.com/users/1/avatar.png?X-Amz-Date=20260531T010000Z&X-Amz-Signature=second"
     const fetchMock = vi.fn(() =>
       Promise.resolve(
-        new Response(new Blob(["avatar"], { type: "image/png" }), {
+        new Response("avatar", {
           status: 200,
+          headers: { "Content-Type": "image/png" },
         })
       )
     )
@@ -101,8 +103,9 @@ describe("persistent avatar sources", () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(
-        new Response(new Blob(["avatar-1"], { type: "image/png" }), {
+        new Response("avatar-1", {
           status: 200,
+          headers: { "Content-Type": "image/png" },
         })
       )
       .mockImplementationOnce(
@@ -140,8 +143,9 @@ describe("persistent avatar sources", () => {
       expect(avatarSrc!()).toBe("blob:first-avatar")
 
       resolveSecondFetch!(
-        new Response(new Blob(["avatar-2"], { type: "image/png" }), {
+        new Response("avatar-2", {
           status: 200,
+          headers: { "Content-Type": "image/png" },
         })
       )
 

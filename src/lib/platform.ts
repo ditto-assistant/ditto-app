@@ -16,6 +16,10 @@ export function isNativePlatform(): boolean {
   return Capacitor.isNativePlatform()
 }
 
+export function isNativeIOSPlatform(): boolean {
+  return isNativePlatform() && Capacitor.getPlatform() === "ios"
+}
+
 interface PlatformInfo {
   isMobile: boolean
   isTablet: boolean

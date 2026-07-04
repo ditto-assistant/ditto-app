@@ -105,6 +105,7 @@ export const STAGING_API_BASE_OPTIONS = DEV_API_BASE_OPTIONS.filter((option) =>
 
 const MODE = import.meta.env.MODE
 const IS_VITE_DEV_SERVER = import.meta.env.DEV
+const BUILD_BACKEND_ALIAS = import.meta.env.VITE_DITTO_BACKEND_ALIAS
 const DEFAULT_STAGING_API_BASE_URL =
   DEV_API_BASE_OPTIONS.find((option) => option.id === "staging-4")?.url ??
   DEV_API_BASE_OPTIONS[0].url
@@ -123,25 +124,76 @@ API_BASE_ALIASES.set("default", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("staging", DEFAULT_STAGING_API_BASE_URL)
 API_BASE_ALIASES.set("production", "https://api.heyditto.ai")
 
-export function isDevAPIBaseSelectionEnabled(mode = MODE) {
-  return mode === "development" || mode === "staging"
+export function getBuildAPIBaseURL(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  const normalized = normalizeDevAPIBaseURL(buildBackendAlias)
+  if (!normalized) return null
+  if (mode === "production" && normalized !== "https://api.heyditto.ai") {
+    return null
+  }
+  return normalized
+}
+
+export function isBuildAPIBasePinned(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  return getBuildAPIBaseURL(mode, buildBackendAlias) !== null
+}
+
+export function isDevAPIBaseSelectionEnabled(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  return !isBuildAPIBasePinned(mode, buildBackendAlias)
+}
+
+// Whether the Dev settings tab (which shows / lets you switch the backend the
+// build talks to) should be present at all. It's visible in every NON-production
+// context — local dev, staging, and pinned staging previews (e.g.
+// `[backend:staging-1]`), where the api-base selector is read-only but you still
+// need to SEE which backend is wired in. It's hidden only for a real production
+// build (unpinned production, or pinned to the production backend). Note this is
+// distinct from isDevAPIBaseSelectionEnabled, which gates whether the selector is
+// EDITABLE (unpinned only) — a pinned staging preview shows the tab read-only.
+export function isDevSettingsTabVisible(
+  mode = MODE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
+) {
+  const pinned = getBuildAPIBaseURL(mode, buildBackendAlias)
+  if (pinned === null) return mode !== "production"
+  return pinned !== "https://api.heyditto.ai"
 }
 
 export function getDefaultAPIBaseURL(
   mode = MODE,
-  isViteDevServer = IS_VITE_DEV_SERVER
+  isViteDevServer = IS_VITE_DEV_SERVER,
+  envAPIBaseURL = import.meta.env.VITE_DITTO_API_BASE,
+  allowEnvAPIBaseOverride = import.meta.env.VITE_ALLOW_DITTO_API_BASE_OVERRIDE,
+  buildBackendAlias = BUILD_BACKEND_ALIAS
 ) {
+  const buildAPIBaseURL = getBuildAPIBaseURL(mode, buildBackendAlias)
+  if (buildAPIBaseURL) return buildAPIBaseURL
+
+  const configuredDefault =
+    mode !== "production" && allowEnvAPIBaseOverride === "true"
+      ? normalizeDevAPIBaseURL(envAPIBaseURL)
+      : null
+  if (configuredDefault) return configuredDefault
+
   switch (mode) {
     case "simulator":
       return import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
     case "development":
       return isViteDevServer
         ? "http://localhost:3400"
-        : DEFAULT_STAGING_API_BASE_URL
+        : "https://api.heyditto.ai"
     case "production":
       return "https://api.heyditto.ai"
     case "staging":
-      return DEFAULT_STAGING_API_BASE_URL
+      return "https://api.heyditto.ai"
     default:
       return "https://api.heyditto.ai"
   }
@@ -207,6 +259,9 @@ export function getConfiguredDevAPIBaseURL() {
 }
 
 export function setConfiguredDevAPIBaseURL(url: string) {
+  if (!isDevAPIBaseSelectionEnabled()) {
+    throw new Error("This Ditto build is pinned to its backend")
+  }
   const normalized = normalizeDevAPIBaseURL(url)
   if (!normalized) {
     throw new Error("Unsupported Ditto API backend")

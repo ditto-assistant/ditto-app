@@ -918,9 +918,9 @@ const MemoryMapView: Component = () => {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col">
+    <div class="memory-map-view flex h-full min-h-0 flex-col">
       {/* Toolbar */}
-      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+      <div class="memory-map-toolbar flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
         <div class="relative max-w-xs flex-1">
           <Search class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
@@ -941,7 +941,7 @@ const MemoryMapView: Component = () => {
             </span>
           </Show>
         </div>
-        <div class="flex-1" />
+        <div class="memory-map-toolbar-spacer flex-1" />
         <Show when={(data()?.nodes.length ?? 0) > 0}>
           <span class="hidden whitespace-nowrap text-xs text-muted-foreground md:block">
             {data()!.nodes.length} subjects · {renderedEdgeCount()} links
@@ -976,7 +976,7 @@ const MemoryMapView: Component = () => {
 
           {/* Graph view */}
           <Match when={(data()?.nodes.length ?? 0) > 0}>
-            <div class="flex h-full">
+            <div class="memory-map-graph-shell flex h-full">
               <div class="relative h-full min-w-0 flex-1">
                 <div
                   ref={setContainerEl}
@@ -985,11 +985,11 @@ const MemoryMapView: Component = () => {
                   class="h-full w-full"
                 />
                 {/* Top-left controls: edge filter + layout toggle */}
-                <div class="absolute left-3 top-3 flex flex-col gap-1.5">
+                <div class="memory-map-floating-controls absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
                     role="group"
                     aria-label="Filter connections"
-                    class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+                    class="memory-map-control-group flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
                   >
                     <For each={EDGE_FILTERS}>
                       {(f) => (
@@ -1019,7 +1019,7 @@ const MemoryMapView: Component = () => {
                   <div
                     role="group"
                     aria-label="Layout"
-                    class="flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
+                    class="memory-map-control-group flex items-center gap-0.5 rounded-md border border-border bg-background/90 p-0.5 text-xs shadow-sm backdrop-blur"
                   >
                     <button
                       type="button"
@@ -1034,7 +1034,7 @@ const MemoryMapView: Component = () => {
                       )}
                     >
                       <Orbit class="h-3 w-3" />
-                      Clustered
+                      <span class="memory-map-layout-label">Clustered</span>
                     </button>
                     <button
                       type="button"
@@ -1049,7 +1049,7 @@ const MemoryMapView: Component = () => {
                       )}
                     >
                       <Workflow class="h-3 w-3" />
-                      Organic
+                      <span class="memory-map-layout-label">Organic</span>
                     </button>
                   </div>
                 </div>
@@ -1058,7 +1058,7 @@ const MemoryMapView: Component = () => {
                 <Show when={progressiveOn() && !query().trim()}>
                   <div
                     aria-live="polite"
-                    class="pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
+                    class="memory-map-lod-hint pointer-events-none absolute right-3 top-3 rounded-md border border-border bg-background/90 px-2.5 py-1 text-[11px] text-muted-foreground shadow-sm backdrop-blur"
                   >
                     Showing top {visibleNodes().toLocaleString()} of{" "}
                     {data()!.nodes.length.toLocaleString()} · zoom in for more
@@ -1066,9 +1066,9 @@ const MemoryMapView: Component = () => {
                 </Show>
 
                 {/* Legend */}
-                <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[10px] text-muted-foreground shadow-sm backdrop-blur">
+                <div class="memory-map-legend pointer-events-none absolute bottom-3 left-3 flex flex-col gap-1 rounded-md border border-border bg-background/80 px-2.5 py-1.5 text-[11px] text-muted-foreground shadow-sm backdrop-blur">
                   <div class="flex items-center gap-1.5">
-                    <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-amber-400" />
+                    <span class="inline-block h-2.5 w-2.5 rounded-full bg-primary/70 ring-2 ring-(--status-warning)" />
                     Key subject
                   </div>
                   <div class="flex items-center gap-1.5">
@@ -1092,7 +1092,7 @@ const MemoryMapView: Component = () => {
                 </div>
 
                 {/* Bottom-right: zoom controls */}
-                <div class="absolute bottom-3 right-3 flex flex-col gap-1">
+                <div class="memory-map-zoom-controls absolute bottom-3 right-3 flex flex-col gap-1">
                   <button
                     type="button"
                     onClick={() => zoom("in")}
@@ -1130,7 +1130,7 @@ const MemoryMapView: Component = () => {
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setSelected(null)
                     }}
-                    class="flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
+                    class="memory-map-reading-panel flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
                   >
                     <div class="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
                       <div class="flex min-w-0 items-start gap-2">
@@ -1210,7 +1210,7 @@ const MemoryMapView: Component = () => {
                                     <span class="flex shrink-0 items-center gap-1">
                                       <Show when={link.semantic != null}>
                                         <span
-                                          class="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums"
+                                          class="rounded bg-muted px-1 py-0.5 text-[11px] tabular-nums"
                                           style={{ color: SEMANTIC_SWATCH }}
                                           title="Semantic similarity"
                                         >
@@ -1219,7 +1219,7 @@ const MemoryMapView: Component = () => {
                                       </Show>
                                       <Show when={link.shared}>
                                         <span
-                                          class="rounded bg-muted px-1 py-0.5 text-[10px] tabular-nums"
+                                          class="rounded bg-muted px-1 py-0.5 text-[11px] tabular-nums"
                                           style={{ color: COOCCUR_SWATCH }}
                                           title="Shared memories"
                                         >

@@ -180,10 +180,6 @@ describe("file type helpers", () => {
     )
   })
 
-  it("infers SVG MIME type from filename", () => {
-    expect(inferMimeTypeFromFilename("logo.svg")).toBe("image/svg+xml")
-  })
-
   it("returns null for filenames without a known extension", () => {
     expect(inferMimeTypeFromFilename("attachment")).toBeNull()
   })
@@ -212,13 +208,6 @@ describe("file type helpers", () => {
     })
 
     expect(getEffectiveFileType(file)).toBe("image/png")
-    expect(isImageFile(file)).toBe(true)
-  })
-
-  it("detects SVG files as images when MIME type is missing", () => {
-    const file = new File(["<svg />"], "diagram.svg", { type: "" })
-
-    expect(getEffectiveFileType(file)).toBe("image/svg+xml")
     expect(isImageFile(file)).toBe(true)
   })
 

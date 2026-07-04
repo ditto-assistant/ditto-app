@@ -23,6 +23,8 @@ export interface FetchDittoAPIOptions {
   headers?: Record<string, string>
   /** Browser HTTP cache mode for this request */
   cache?: RequestCache
+  /** Abort signal so latency-sensitive callers can cancel in-flight requests */
+  signal?: AbortSignal
 }
 
 /**
@@ -67,6 +69,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const response = await fetchWithDittoHeaders(resolvedUrl, {
       method: options.method ?? "GET",
       cache: options.cache,
+      signal: options.signal,
       headers: {
         "Content-Type": "application/json",
         ...options.headers,
@@ -157,7 +160,16 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
   return result.ok
 }
 
-function parseDittoErrorResponse(response: Response, text: string): Error {
+/**
+ * Map a non-OK Response + body text to a typed Ditto error. Exported so
+ * raw-fetch call sites (multipart uploads, blob downloads) can produce the
+ * same error shapes as fetchDittoAPI instead of opaque `HTTP 4xx: {…}`
+ * strings.
+ */
+export function parseDittoErrorResponse(
+  response: Response,
+  text: string
+): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
 

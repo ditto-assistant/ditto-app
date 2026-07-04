@@ -127,6 +127,10 @@ export const ANDROID_MODERATION_BLOCKED_CATEGORIES = [
   "self-harm",
   "self-harm/intent",
   "self-harm/instructions",
+  "hate",
+  "hate/threatening",
+  "harassment",
+  "harassment/threatening",
 ] as const
 
 export type AndroidModerationBlockedCategory =
@@ -137,6 +141,8 @@ export interface ModerationBlockedPayload {
   message?: string
   detail?: string
   code?: string
+  generatedOutput?: boolean
+  generated_output?: boolean
   pairID?: string
   pairId?: string
   blockedCategories?: string[]
@@ -290,6 +296,21 @@ export function getModerationBlockedPairID(value: unknown): string {
     asRecord(record.problem)?.pairId,
     asRecord(record.problem)?.pair_id
   )
+}
+
+export function isGeneratedOutputModerationBlock(value: unknown): boolean {
+  const record = asRecord(value)
+  if (!record) return false
+
+  const candidates = [
+    record.generatedOutput,
+    record.generated_output,
+    asRecord(record.error)?.generatedOutput,
+    asRecord(record.error)?.generated_output,
+    asRecord(record.problem)?.generatedOutput,
+    asRecord(record.problem)?.generated_output,
+  ]
+  return candidates.some((candidate) => candidate === true)
 }
 
 function hasModerationBlockedCode(value: unknown): boolean {

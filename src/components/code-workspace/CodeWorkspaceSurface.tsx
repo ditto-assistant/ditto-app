@@ -179,7 +179,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
     () => isRunnableStatus(selectedJob())
   )
   const events = createMemo(() =>
-    eventsQuery.isLoading ? [] : (eventsQuery.data?.events ?? [])
+    eventsQuery.isLoading() ? [] : eventsQuery.events()
   )
   const fileChanges = createMemo(() =>
     selectedJob()
@@ -384,11 +384,11 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                       <div class="flex min-w-0 items-center gap-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                         <History class="h-3.5 w-3.5 shrink-0" />
                         <span>Tasks</span>
-                        <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px]">
+                        <span class="rounded bg-muted px-1.5 py-0.5 font-mono text-[11px]">
                           {jobs().length}
                         </span>
                         <Show when={runningJobCount() > 0}>
-                          <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                          <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-primary">
                             {runningJobCount()} live
                           </span>
                         </Show>
@@ -399,7 +399,7 @@ export function CodeWorkspaceSurface(props: { embedded?: boolean }) {
                             type="button"
                             onClick={openAgentTaskModal}
                             title="Dispatch Ditto Code against a repo using the existing task flow."
-                            aria-label="New Agent Task: Dispatch Ditto Code against a repo using the existing task flow."
+                            aria-label="New Agent Task"
                             class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-border bg-background px-2 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/35"
                           >
                             <Play class="h-3.5 w-3.5 text-primary" />
@@ -863,12 +863,12 @@ function MemoryContextPanel(props: {
                     <span class="truncate text-xs font-medium text-foreground">
                       {subject.subjectText}
                     </span>
-                    <span class="shrink-0 font-mono text-[10px] text-muted-foreground">
+                    <span class="shrink-0 font-mono text-[11px] text-muted-foreground">
                       {subject.pairCount ?? 0}
                     </span>
                   </div>
                   <Show when={subject.description}>
-                    <div class="mt-0.5 truncate text-[10px] text-muted-foreground">
+                    <div class="mt-0.5 truncate text-[11px] text-muted-foreground">
                       {subject.description}
                     </div>
                   </Show>
@@ -896,7 +896,7 @@ function MemoryContextPanel(props: {
 function ContextMetric(props: { label: string; value: string | number }) {
   return (
     <div class="px-2.5 py-2">
-      <div class="truncate text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div class="truncate text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         {props.label}
       </div>
       <div class="mt-0.5 truncate text-xs font-semibold tabular-nums text-foreground">
@@ -927,7 +927,7 @@ function RepositoryDetailPanel(props: {
               GitHub
             </span>
           </div>
-          <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground">
+          <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[11px] font-semibold text-muted-foreground">
             {props.statusLabel}
           </span>
         </div>
@@ -972,7 +972,7 @@ function ActivityDetailPanel(props: { events: AgentJobEvent[] }) {
   return (
     <div class="code-workspace-inspector-body code-workspace-activity-body">
       <div class="code-workspace-detail-section">
-        <div class="flex items-center gap-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+        <div class="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
           <Terminal class="h-3.5 w-3.5 text-primary" />
           Recent Events
         </div>
@@ -1039,7 +1039,7 @@ function DiffStatLabel(props: {
       <Show when={props.showParentheses}>
         <span class="text-muted-foreground/70">(</span>
       </Show>
-      <span class="text-emerald-500">+{props.additions}</span>
+      <span class="text-(--status-positive)">+{props.additions}</span>
       <span class="mx-0.5 text-muted-foreground/70">/</span>
       <span class="text-destructive">-{props.deletions}</span>
       <Show when={props.showParentheses}>
@@ -1087,7 +1087,7 @@ function RunButton(props: {
     >
       <div class="flex items-center justify-between gap-2">
         <StatusBadge status={props.job.status} />
-        <span class="text-[10px] text-muted-foreground">
+        <span class="text-[11px] text-muted-foreground">
           {formatTimeAgo(props.job.updatedAt)}
         </span>
       </div>
@@ -1102,7 +1102,7 @@ function RunButton(props: {
       <Show when={props.job.repoUrl}>
         <div
           class={cn(
-            "truncate font-mono text-[10px] text-muted-foreground",
+            "truncate font-mono text-[11px] text-muted-foreground",
             props.compact ? "mt-1" : "mt-2"
           )}
         >
@@ -1297,7 +1297,7 @@ function RepoList(props: {
               >
                 <Github class="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span class="min-w-0 flex-1 truncate">{repo.label}</span>
-                <span class="shrink-0 text-[10px] text-muted-foreground">
+                <span class="shrink-0 text-[11px] text-muted-foreground">
                   {repo.meta}
                 </span>
               </a>

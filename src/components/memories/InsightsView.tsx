@@ -58,12 +58,12 @@ const InsightsView: Component = () => {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col">
-      <div class="flex shrink-0 items-center justify-center border-b border-border px-3 py-2">
+    <div class="insights-view flex h-full min-h-0 flex-col">
+      <div class="insights-subtab-header flex shrink-0 items-center justify-center border-b border-border px-3 py-2">
         <div
           role="tablist"
           aria-label="Insights views"
-          class="flex items-center gap-1 rounded-lg bg-muted/60 p-1"
+          class="insights-subtabs flex items-center gap-1 rounded-lg bg-muted/60 p-1"
         >
           <For each={SUB_TABS}>
             {(tab) => (
@@ -75,7 +75,7 @@ const InsightsView: Component = () => {
                 aria-selected={insightsSubTab() === tab.id}
                 onClick={() => selectSubTab(tab.id)}
                 class={cn(
-                  "flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
+                  "insights-subtab flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
                   insightsSubTab() === tab.id
                     ? "bg-background text-foreground shadow-sm ring-1 ring-border/70"
                     : "text-muted-foreground hover:text-foreground"

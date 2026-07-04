@@ -1,21 +1,46 @@
-import { debounce } from "perfect-debounce"
 import {
   Accessor,
   createContext,
   createEffect,
   createSignal,
   JSX,
+  Setter,
   useContext,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
 interface ComposeContextType {
   message: Accessor<string>
   setMessage: (message: string) => void
   appendToMessage: (textToAppend: string) => void
+  // Pending attachments live here (not in SendMessage) so they survive a
+  // composer remount — e.g. when LayoutSelector swaps Mobile/Desktop layouts on a
+  // viewport change. Local signals would reset and "throw out the image"; the
+  // message text already persisted here, the attachments now do too.
+  images: Accessor<Array<string | File>>
+  setImages: Setter<Array<string | File>>
+  documents: Accessor<File[]>
+  setDocuments: Setter<File[]>
+  audios: Accessor<File[]>
+  setAudios: Setter<File[]>
   handleSubmit: () => void
+  /**
+   * Back-compat single "is the active composer waiting" flag. Left as a global
+   * boolean so existing consumers (SendMessage, ChatFeed, ComposeModal) keep
+   * their exact behavior. Prefer the per-thread accessors below for anything
+   * background-stream aware.
+   */
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
+  /**
+   * Per-thread ("agent") waiting state. Keyed by thread/agent id ("main" for
+   * the default thread). Foundation for background-stream awareness where
+   * several agents can be waiting/streaming at once while the user views a
+   * different thread. `isThreadWaiting(id)` is reactive.
+   */
+  setThreadWaiting: (id: string, waiting: boolean) => void
+  isThreadWaiting: (id: string) => boolean
   registerSubmitCallback: (callback: () => void) => void
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -36,14 +61,45 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const promptStorage = usePromptStorage()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+  // Per-thread waiting map — see ComposeContextType.setThreadWaiting.
+  const [waitingByAgentId, setWaitingByAgentId] = createStore<
+    Record<string, boolean>
+  >({})
+  const setThreadWaiting = (id: string, waiting: boolean) => {
+    setWaitingByAgentId(id, waiting)
+  }
+  const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
   // Track if user has typed - prevents draft API response from overwriting user input
   const [userHasTyped, setUserHasTyped] = createSignal(false)
+  // Pending attachments — hoisted from SendMessage so they survive a composer
+  // remount (see ComposeContextType.images).
+  const [images, setImages] = createSignal<Array<string | File>>([])
+  const [documents, setDocuments] = createSignal<File[]>([])
+  const [audios, setAudios] = createSignal<File[]>([])
 
-  // Initialize with saved prompt data only once when promptData first loads
-  // Use createEffect to reactively wait for promptData to be available
+  // Drafts are per-agent (see usePromptStorage). When the active agent changes
+  // we RESET the "initialized" gate + typed guard and clear the composer so the
+  // next effect repopulates from the new agent's own draft — each agent keeps
+  // its own in-progress text. Tracks agentId ONLY (it writes the other signals
+  // but doesn't read them), so it re-runs on switches, not on typing.
+  let prevAgentId: string | null = null
+  createEffect(() => {
+    const agentId = promptStorage.agentId()
+    if (prevAgentId !== null && prevAgentId !== agentId) {
+      setLocalMessage("")
+      setUserHasTyped(false)
+      setIsInitialized(false)
+    }
+    prevAgentId = agentId
+  })
+
+  // Populate the composer with the active agent's saved draft once its query
+  // resolves. Runs on first load AND after an agent switch (the effect above
+  // reopens the gate). The user-typed / empty-message guards keep a fast typer's
+  // in-progress text from being clobbered by a late-arriving draft response.
   createEffect(() => {
     const data = promptStorage.promptData
     // Mark as initialized once we have a response (even if empty)
@@ -56,20 +112,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   })
 
-  // Debounced save function
-  const debouncedSave = debounce(
-    (text: string) => promptStorage.savePrompt(text),
-    500
-  )
-
-  // Custom setter that updates local state immediately and debounces storage
+  // Custom setter that updates local state immediately and persists the draft.
+  // Debouncing + per-agent keying live in usePromptStorage.savePrompt, which
+  // captures the active agent id synchronously — so we must NOT debounce here
+  // (a delayed save would read the agent id after a mid-typing switch).
   const setMessage = (msg: string) => {
     // Mark that user has typed - prevents draft from overwriting
     if (!userHasTyped() && msg !== "") {
       setUserHasTyped(true)
     }
     setLocalMessage(msg)
-    debouncedSave(msg)
+    promptStorage.savePrompt(msg)
   }
 
   // Function to append text to existing message
@@ -80,7 +133,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setUserHasTyped(true)
     }
     setLocalMessage(newMessage)
-    debouncedSave(newMessage)
+    promptStorage.savePrompt(newMessage)
   }
 
   // Store submit callback
@@ -120,9 +173,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         message: localMessage,
         setMessage,
         appendToMessage,
+        images,
+        setImages,
+        documents,
+        setDocuments,
+        audios,
+        setAudios,
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
+        setThreadWaiting,
+        isThreadWaiting,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

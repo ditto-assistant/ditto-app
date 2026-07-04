@@ -132,11 +132,11 @@ export const WorkflowApprovalCard: Component<{
   }
 
   return (
-    <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
+    <div class="rounded-md border border-(--chart-5)/25 bg-(--chart-5)/10 dark:border-(--chart-5)/25 dark:bg-(--chart-5)/10">
       <div class="flex items-start gap-2 p-3">
-        <Layers size={16} class="mt-0.5 text-blue-600 dark:text-blue-400" />
+        <Layers size={16} class="mt-0.5 text-(--chart-5)" />
         <div class="min-w-0 flex-1 text-left">
-          <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
+          <div class="text-sm font-medium text-(--chart-5)">
             <Show when={local() === "applied"} fallback="Multi-agent workflow">
               Workflow approved
             </Show>
@@ -154,7 +154,7 @@ export const WorkflowApprovalCard: Component<{
       </div>
 
       <Show when={subtasks().length > 0}>
-        <div class="space-y-1.5 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
+        <div class="space-y-1.5 border-t border-(--chart-5)/15 px-3 py-2 dark:border-(--chart-5)/15">
           <div class="text-xs font-medium text-muted-foreground">
             {subtasks().length} parallel sub-agent
             {subtasks().length === 1 ? "" : "s"}
@@ -163,7 +163,7 @@ export const WorkflowApprovalCard: Component<{
             <For each={subtasks()}>
               {(st) => (
                 <li class="flex items-start gap-2 text-sm">
-                  <span class="rounded bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] text-blue-700 dark:bg-blue-900/40 dark:text-blue-300">
+                  <span class="rounded bg-(--chart-5)/15 px-1.5 py-0.5 font-mono text-[11px] text-(--chart-5) dark:bg-(--chart-5)/15 dark:text-(--chart-5)">
                     {st.label}
                   </span>
                   <span class="line-clamp-1 flex-1 text-foreground">
@@ -181,7 +181,7 @@ export const WorkflowApprovalCard: Component<{
         </div>
       </Show>
 
-      <div class="flex items-center justify-between gap-2 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
+      <div class="flex items-center justify-between gap-2 border-t border-(--chart-5)/15 px-3 py-2 dark:border-(--chart-5)/15">
         <div class="text-sm">
           <span class="text-muted-foreground">Est. cost:</span>{" "}
           <span class="font-medium text-foreground">

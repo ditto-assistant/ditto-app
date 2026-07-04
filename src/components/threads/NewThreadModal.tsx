@@ -383,7 +383,7 @@ export function NewThreadModal() {
               <div class="flex flex-wrap gap-1.5 p-2.5 bg-muted/30 rounded-lg border border-border/50">
                 <For each={subjects()}>
                   {(item, i) => (
-                    <span class="flex items-center gap-1 px-2 py-0.5 bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/20 rounded-full text-xs font-medium">
+                    <span class="flex items-center gap-1 px-2 py-0.5 bg-(--status-warning)/15 text-(--status-warning) border border-(--status-warning)/20 rounded-full text-xs font-medium">
                       <Tag class="h-2.5 w-2.5" />
                       {item.label}
                       <button
@@ -402,7 +402,7 @@ export function NewThreadModal() {
                 </For>
                 <For each={memories()}>
                   {(item, i) => (
-                    <span class="flex items-center gap-1 px-2 py-0.5 bg-purple-500/15 text-purple-700 dark:text-purple-400 border border-purple-500/20 rounded-full text-xs font-medium max-w-[200px]">
+                    <span class="flex items-center gap-1 px-2 py-0.5 bg-(--chart-2)/15 text-(--chart-2) border border-(--chart-2)/20 rounded-full text-xs font-medium max-w-[200px]">
                       <Brain class="h-2.5 w-2.5 flex-shrink-0" />
                       <span class="truncate">{item.label}</span>
                       <button
@@ -447,7 +447,7 @@ export function NewThreadModal() {
             <Show when={!searchTerm()}>
               <div class="space-y-2">
                 <div class="flex items-center gap-1.5">
-                  <Lightbulb class="h-3.5 w-3.5 text-amber-500" />
+                  <Lightbulb class="h-3.5 w-3.5 text-(--status-warning)" />
                   <span class="text-xs font-medium text-muted-foreground">
                     Your top subjects
                   </span>
@@ -471,7 +471,7 @@ export function NewThreadModal() {
                           <button
                             onClick={() => addSubjectFromResult(s)}
                             disabled={isAdded()}
-                            class="px-2.5 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-xs font-medium hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-amber-500/15"
+                            class="px-2.5 py-1 bg-(--status-warning)/10 text-(--status-warning) rounded-full text-xs font-medium hover:bg-(--status-warning)/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-(--status-warning)/15"
                           >
                             {s.subjectText}
                           </button>
@@ -509,7 +509,7 @@ export function NewThreadModal() {
                     <Show when={search.subjects.length > 0}>
                       <div class="p-3 space-y-2">
                         <div class="flex items-center gap-1.5">
-                          <Lightbulb class="h-3 w-3 text-amber-500" />
+                          <Lightbulb class="h-3 w-3 text-(--status-warning)" />
                           <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                             Subjects
                           </span>
@@ -526,7 +526,7 @@ export function NewThreadModal() {
                                 <button
                                   onClick={() => addSubjectFromResult(s)}
                                   disabled={isAdded()}
-                                  class="px-2.5 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-xs font-medium hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-amber-500/15"
+                                  class="px-2.5 py-1 bg-(--status-warning)/10 text-(--status-warning) rounded-full text-xs font-medium hover:bg-(--status-warning)/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-(--status-warning)/15"
                                 >
                                   {s.subjectText}
                                 </button>
@@ -550,7 +550,7 @@ export function NewThreadModal() {
                     <Show when={search.memories.length > 0}>
                       <div class="p-3 space-y-2">
                         <div class="flex items-center gap-1.5">
-                          <Brain class="h-3 w-3 text-purple-500" />
+                          <Brain class="h-3 w-3 text-(--chart-2)" />
                           <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                             Memories
                           </span>
@@ -592,7 +592,7 @@ export function NewThreadModal() {
                                     <div class="flex flex-wrap gap-1 mb-1">
                                       <For each={subjectTags()}>
                                         {(tag) => (
-                                          <span class="px-1.5 py-0.5 bg-purple-500/10 text-purple-700 dark:text-purple-400 rounded text-[10px] font-medium border border-purple-500/15">
+                                          <span class="px-1.5 py-0.5 bg-(--chart-2)/10 text-(--chart-2) rounded text-[11px] font-medium border border-(--chart-2)/15">
                                             {tag}
                                           </span>
                                         )}
@@ -604,7 +604,7 @@ export function NewThreadModal() {
                                       {description()}
                                     </p>
                                   </Show>
-                                  <p class="text-[10px] text-muted-foreground/60 mt-0.5">
+                                  <p class="text-[11px] text-muted-foreground/60 mt-0.5">
                                     {detail()?.timestampFormatted || ""}
                                   </p>
                                 </button>

@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
@@ -20,6 +21,8 @@ export const AgentJobSchema = z.object({
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
+  // Short flash-lite-generated title for the task header; absent/"" until generated.
+  title: z.string().optional(),
   model: z.string(),
   billingMode: z.string(),
   timeoutSeconds: z.number(),
@@ -51,8 +54,16 @@ export const AgentJobSchema = z.object({
     .optional()
     .transform((v) => v ?? 1),
   workspaceArchiveUrl: z.string().nullable().optional(),
+  // Cloud Run execution status (PENDING/RUNNING/SUCCEEDED/FAILED). Drives the
+  // "provisioning compute" step of the startup stepper during the cold-start
+  // window before the runner emits its own startup_phase events.
+  cloudRunStatus: z.string().nullable().optional(),
   createdAt: z.string(),
   startedAt: z.string().nullable().optional(),
+  // Stamped when the agent emits its first work event — i.e. it has actually
+  // booted and started producing output. Used to gate the steer/ask input so a
+  // message can't be sent (and lost) before the agent's event store exists.
+  firstEventAt: z.string().nullable().optional(),
   completedAt: z.string().nullable().optional(),
   updatedAt: z.string(),
 })
@@ -83,16 +94,66 @@ export const AgentJobEventsResponseSchema = z.object({
     .transform((v) => v ?? []),
 })
 
+// One row of the run's file manifest: every file a run produced and what
+// happened to it. `persisted` files also appear in `artifacts`; the others
+// (skipped_*, repo_placeholder, failed) are listed here with a reason so the
+// run's full output is accountable even when a file wasn't saved as an artifact.
+export const AgentJobArtifactManifestEntrySchema = z.object({
+  sourcePath: z.string(),
+  disposition: z.string(),
+  artifactPath: z.string().optional().default(""),
+  artifactId: z.string().optional().default(""),
+  reason: z.string().optional().default(""),
+  sizeBytes: z.number().optional().nullable(),
+})
+export type AgentJobArtifactManifestEntry = z.infer<
+  typeof AgentJobArtifactManifestEntrySchema
+>
+
+export const AgentJobArtifactsResponseSchema = z.object({
+  artifacts: z
+    .array(AgentArtifactSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+  total: z.number(),
+  limit: z.number().optional().default(0),
+  offset: z.number().optional().default(0),
+  truncated: z.boolean().optional().default(false),
+  manifest: z
+    .array(AgentJobArtifactManifestEntrySchema)
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  manifestTotal: z.number().optional().default(0),
+  manifestLimit: z.number().optional().default(0),
+  manifestOffset: z.number().optional().default(0),
+  manifestTruncated: z.boolean().optional().default(false),
+})
+export type AgentJobArtifactsResponse = z.infer<
+  typeof AgentJobArtifactsResponseSchema
+>
+
+/** Pagination params for one page of a run's artifacts + manifest. */
+export interface AgentJobArtifactsPageParams {
+  limit?: number
+  offset?: number
+  manifestLimit?: number
+  manifestOffset?: number
+}
+
 // --- API Functions ---
 
 export async function listAgentJobs(
   userId: string,
-  options?: { status?: string; limit?: number; offset?: number }
+  options?: { status?: string; limit?: number; offset?: number; kg?: string }
 ): Promise<AgentJobListResponse> {
   const params = new URLSearchParams()
   if (options?.status) params.set("status", options.status)
   if (options?.limit) params.set("limit", String(options.limit))
   if (options?.offset) params.set("offset", String(options.offset))
+  // The active knowledge graph ("" = main). Scopes the list to that workspace
+  // and, for a subscribed/shared graph, lets the server read the OWNER's jobs.
+  if (options?.kg) params.set("kg", options.kg)
   const qs = params.toString()
   const url = `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs${qs ? `?${qs}` : ""}`
   return fetchDittoAPIOrThrow(url, AgentJobListResponseSchema)
@@ -100,10 +161,12 @@ export async function listAgentJobs(
 
 export async function getAgentJob(
   userId: string,
-  jobId: string
+  jobId: string,
+  kg?: string
 ): Promise<AgentJob> {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}`,
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}${qs}`,
     AgentJobSchema
   )
 }
@@ -115,6 +178,9 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // The active knowledge graph to run in ("" / omitted = main). The server
+  // gates a non-empty graph by write access and tags the job + its artifacts.
+  kgID?: string
 }
 
 /**
@@ -151,6 +217,48 @@ export async function cancelAgentJob(
 ): Promise<void> {
   await fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/cancel`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}
+
+/**
+ * sendAgentJobMessage sends a message to a running Ditto Code agent.
+ * kind "steer" (default) redirects the work; "ask" is answered inline as a
+ * question without derailing the task.
+ */
+export async function sendAgentJobMessage(
+  userId: string,
+  jobId: string,
+  message: string,
+  kind: "steer" | "ask" = "steer"
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/message`,
+    z.object({ status: z.string() }),
+    { method: "POST", body: { message, kind } }
+  )
+}
+
+/** pauseAgentJob halts the running agent's loop (the timeout keeps ticking). */
+export async function pauseAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/pause`,
+    z.object({ status: z.string() }),
+    { method: "POST" }
+  )
+}
+
+/** resumeAgentJob resumes a paused agent. */
+export async function resumeAgentJob(
+  userId: string,
+  jobId: string
+): Promise<void> {
+  await fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/resume`,
     z.object({ status: z.string() }),
     { method: "POST" }
   )
@@ -199,6 +307,35 @@ export async function listAgentJobEvents(
     AgentJobEventsResponseSchema
   )
   return res.events
+}
+
+/**
+ * Fetch everything a run produced: the persisted artifacts plus the full file
+ * manifest (including files that were skipped or failed, with a reason). This is
+ * the canonical "view all artifacts from this DittoCode run" surface.
+ */
+export async function getAgentJobArtifacts(
+  userId: string,
+  jobId: string,
+  params: AgentJobArtifactsPageParams = {},
+  kg?: string
+): Promise<AgentJobArtifactsResponse> {
+  const qs = new URLSearchParams()
+  if (params.limit != null) qs.set("limit", String(params.limit))
+  if (params.offset != null) qs.set("offset", String(params.offset))
+  if (params.manifestLimit != null)
+    qs.set("manifestLimit", String(params.manifestLimit))
+  if (params.manifestOffset != null)
+    qs.set("manifestOffset", String(params.manifestOffset))
+  // The active knowledge graph ("" = main). Scopes the read to that workspace
+  // so a subscribed/shared graph reads the OWNER's run artifacts (read-only).
+  // URLSearchParams.set already percent-encodes the value.
+  if (kg) qs.set("kg", kg)
+  const q = qs.toString()
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/artifacts${q ? `?${q}` : ""}`,
+    AgentJobArtifactsResponseSchema
+  )
 }
 
 export async function deleteAgentApp(

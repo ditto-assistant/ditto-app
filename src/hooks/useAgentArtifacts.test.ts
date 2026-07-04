@@ -3,7 +3,10 @@ import type {
   AgentArtifact,
   AgentArtifactListResult,
 } from "@/api/agentArtifacts"
-import { mergeAgentArtifactListPages } from "./useAgentArtifacts"
+import {
+  getAgentArtifactsNextPageParam,
+  mergeAgentArtifactListPages,
+} from "./useAgentArtifacts"
 
 const artifact = (
   id: string,
@@ -82,5 +85,97 @@ describe("mergeAgentArtifactListPages", () => {
 
     expect(merged.nextPage).toBe(2)
     expect(merged.total).toBe(3)
+  })
+})
+
+describe("getAgentArtifactsNextPageParam", () => {
+  // Drives the infinite query exactly like Solid Query would: fetch a page,
+  // ask for the next param, repeat until it returns undefined. Throws if it
+  // exceeds `cap` so a non-terminating resolver fails the test loudly.
+  const drive = (
+    fetchPage: (pageNumber: number) => AgentArtifactListResult,
+    cap = 500
+  ): number => {
+    const allPages: AgentArtifactListResult[] = []
+    let next: number | undefined = 1
+    let requests = 0
+    while (next !== undefined) {
+      if (++requests > cap) {
+        throw new Error(`pagination did not terminate within ${cap} requests`)
+      }
+      allPages.push(fetchPage(next))
+      next = getAgentArtifactsNextPageParam(
+        allPages[allPages.length - 1],
+        allPages
+      )
+    }
+    return requests
+  }
+
+  it("pages through an honest backend then stops", () => {
+    const all = Array.from({ length: 25 }, (_, i) =>
+      artifact(`a-${i}`, "main", "2026-05-01T00:00:00.000Z")
+    )
+    const requests = drive((pageNumber) => {
+      const start = (pageNumber - 1) * 10
+      const items = all.slice(start, start + 10)
+      return page(items, {
+        page: pageNumber,
+        total: all.length,
+        ...(start + items.length < all.length
+          ? { nextPage: pageNumber + 1 }
+          : {}),
+      })
+    })
+    expect(requests).toBe(3)
+  })
+
+  it("stops when a page is empty even if the backend still advertises nextPage", () => {
+    // Reproduces the spam bug: a stale/over-counted total keeps `nextPage` set
+    // on pages that return no rows. The progress guard must terminate anyway.
+    const requests = drive((pageNumber) =>
+      pageNumber === 1
+        ? page([artifact("only", "main", "2026-05-01T00:00:00.000Z")], {
+            page: 1,
+            total: 9999,
+            nextPage: 2,
+          })
+        : page([], { page: pageNumber, total: 9999, nextPage: pageNumber + 1 })
+    )
+    expect(requests).toBe(2)
+  })
+
+  it("stops when pages keep repeating the same artifacts (no forward progress)", () => {
+    const requests = drive((pageNumber) =>
+      page([artifact("dup", "main", "2026-05-01T00:00:00.000Z")], {
+        page: pageNumber,
+        total: 9999,
+        nextPage: pageNumber + 1,
+      })
+    )
+    expect(requests).toBe(2)
+  })
+
+  it("stops when the merged total is over-counted relative to real rows", () => {
+    // All-agents mode: merged total is the SUM of per-agent counts, which can
+    // exceed the number of distinct rows actually returnable. Must not loop.
+    const distinct = [
+      artifact("m1", "main", "2026-05-01T00:00:00.000Z"),
+      artifact("a1", "agent-1", "2026-05-01T00:00:00.000Z"),
+    ]
+    const requests = drive((pageNumber) =>
+      pageNumber === 1
+        ? page(distinct, { page: 1, total: 100, nextPage: 2 })
+        : page([], { page: pageNumber, total: 100, nextPage: pageNumber + 1 })
+    )
+    expect(requests).toBe(2)
+  })
+
+  it("returns undefined immediately for an empty first page", () => {
+    expect(
+      getAgentArtifactsNextPageParam(page([], { total: 50, nextPage: 2 }), [
+        page([], { total: 50, nextPage: 2 }),
+      ])
+    ).toBeUndefined()
   })
 })

@@ -122,14 +122,14 @@
   color: var(--primary-foreground);
   padding: 2px 6px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
 
 .premium-badge .crown-icon {
-  font-size: 10px;
+  font-size: 11px;
 }
 
 .upgrade-tooltip {

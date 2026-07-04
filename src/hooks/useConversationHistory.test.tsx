@@ -1,0 +1,142 @@
+/// <reference lib="dom" />
+import { cleanup, render } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  ConversationProvider,
+  useConversationHistory,
+} from "./useConversationHistory"
+
+// Keep module-scope firebase/network inert; the query feeds off the mock below.
+vi.mock("@/firebaseConfig", () => ({
+  getAPIBaseURL: () => "https://staging-api.heyditto.ai",
+}))
+
+const fetchMock = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: fetchMock,
+  fetchDittoAPI: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ uid: "user-1" }),
+    accountScopedStateVersion: () => 0,
+  }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("./useThreads", () => ({
+  useThreads: () => ({
+    activeThreadId: () => "main",
+    touchSession: vi.fn(),
+  }),
+}))
+
+// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
+vi.mock("@/lib/chat-scroll", () => ({
+  captureChatScrollState: () => null,
+  restoreChatScrollState: vi.fn(),
+  restoreReaderScrollAfterLayout: vi.fn(),
+}))
+
+vi.mock("@/lib/memoryEvents", () => ({
+  onMemoryUpdated: () => () => {},
+}))
+
+vi.mock("@/api/LLM", () => ({
+  cancelPrompt: vi.fn(),
+}))
+
+type ConversationContext = ReturnType<typeof useConversationHistory>
+
+let queryClient: QueryClient
+
+function renderProvider() {
+  let ctx!: ConversationContext
+  const Harness = () => {
+    ctx = useConversationHistory()
+    return null
+  }
+  render(() => (
+    <QueryClientProvider client={queryClient}>
+      <ConversationProvider>
+        <Harness />
+      </ConversationProvider>
+    </QueryClientProvider>
+  ))
+  return () => ctx
+}
+
+beforeEach(() => {
+  fetchMock.mockReset()
+  fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+  queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+})
+
+afterEach(() => {
+  cleanup()
+})
+
+describe("remote stream ingestion", () => {
+  it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
+    const get = renderProvider()
+
+    // start → a slot exists and renders through streamingAssistant()
+    get().startRemoteStream("main")
+    expect(get().streamingAssistant()).not.toBeNull()
+    expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
+    expect(get().isSessionStreaming("main")).toBe(true)
+
+    // content deltas append into a single text block (mirrors the local turn)
+    get().appendRemoteStream("main", "Hello")
+    get().appendRemoteStream("main", " world")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Hello world" },
+    ])
+
+    // The synthetic feed row for the slot carries EMPTY input, so MessageRow
+    // renders no duplicate user bubble (the durable server row supplies it).
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+    const syntheticRow = get()
+      .messages()
+      .find((m) => m.id === pendingId)
+    expect(syntheticRow).toBeDefined()
+    expect(syntheticRow!.input).toEqual([])
+
+    // terminal → slot cleared, no lingering ghost assistant
+    get().clearRemoteStream("main")
+    expect(get().streamingAssistant()).toBeNull()
+    expect(get().isSessionStreaming("main")).toBe(false)
+    expect(
+      get()
+        .messages()
+        .some((m) => m.id === pendingId)
+    ).toBe(false)
+  })
+
+  it("invalidates the active feed on start so the durable user row appears", () => {
+    const spy = vi.spyOn(queryClient, "invalidateQueries")
+    const get = renderProvider()
+    spy.mockClear()
+
+    get().startRemoteStream("main")
+    expect(spy).toHaveBeenCalledWith({
+      queryKey: ["conversations", "user-1", "", "main"],
+    })
+  })
+
+  it("does not append to a session with no live slot", () => {
+    const get = renderProvider()
+    get().appendRemoteStream("main", "orphan")
+    expect(get().streamingAssistant()).toBeNull()
+  })
+})

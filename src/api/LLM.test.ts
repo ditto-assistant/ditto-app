@@ -42,6 +42,13 @@ vi.mock("@/lib/fetch-event-source", () => ({
   fetchEventSource: (...args: unknown[]) => mockFetchEventSource(...args),
 }))
 
+const mockGetNativeEventSourceFetch = vi.fn(
+  (): typeof fetch | undefined => undefined
+)
+vi.mock("@/lib/nativeStreamingFetch", () => ({
+  getNativeEventSourceFetch: () => mockGetNativeEventSourceFetch(),
+}))
+
 vi.mock("@/lib/fetch", () => ({
   fetchWithDittoHeaders: vi.fn(),
 }))
@@ -265,6 +272,7 @@ describe("prompt", () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
     mockGetToken.mockResolvedValue(tokenSuccess())
     simulateSSE([])
     const mod = await import("./LLM")
@@ -360,6 +368,43 @@ describe("prompt", () => {
     expect(init.openWhenHidden).toBe(true)
   })
 
+  it("uses the native streaming fetch adapter when available", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.fetch).toBe(nativeFetch)
+  })
+
+  it("opts native Android streaming into backend-owned obfuscated moderation", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("android")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("android")
+    expect(init.headers["X-Ditto-Android-Streaming-Moderation"]).toBe(
+      "obfuscated-v1"
+    )
+    expect(init.headers["X-Ditto-Android-Moderation-Debug"]).toBeUndefined()
+  })
+
+  it("does not opt iOS native streaming into Android segmented moderation", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("ios")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    expect(init.headers["X-Platform"]).toBe("ios")
+    expect(init.headers["X-Ditto-Android-Streaming-Moderation"]).toBeUndefined()
+  })
+
   it("sends method POST", async () => {
     await promptFn({ input: [makeInput()] })
 
@@ -394,6 +439,8 @@ describe("prompt SSE events", () => {
   beforeEach(async () => {
     vi.clearAllMocks()
     mockGetToken.mockResolvedValue(tokenSuccess())
+    mockGetPlatformString.mockReturnValue("web")
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
     const mod = await import("./LLM")
     promptFn = mod.prompt
   })
@@ -426,6 +473,109 @@ describe("prompt SSE events", () => {
     expect(textCallback).toHaveBeenCalledTimes(2)
     expect(textCallback).toHaveBeenCalledWith("chunk1")
     expect(textCallback).toHaveBeenCalledWith("chunk2")
+  })
+
+  it("routes native Android obfuscated pending and approved chunks separately", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("android")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    const pendingTextCallback = vi.fn()
+    const approvedTextCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "chat.content.pending",
+        data: JSON.stringify({ data: "hidden " }),
+      },
+      {
+        event: "chat.content.approved",
+        data: JSON.stringify({ data: "hidden " }),
+      },
+      {
+        event: "chat.content.pending",
+        data: JSON.stringify({ data: "tail" }),
+      },
+      {
+        event: "chat.content.approved",
+        data: JSON.stringify({ data: "tail" }),
+      },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      pendingTextCallback,
+      approvedTextCallback,
+    })
+
+    expect(result).toBe("hidden tail")
+    expect(pendingTextCallback.mock.calls.map(([chunk]) => chunk)).toEqual([
+      "hidden ",
+      "tail",
+    ])
+    expect(approvedTextCallback.mock.calls.map(([chunk]) => chunk)).toEqual([
+      "hidden ",
+      "tail",
+    ])
+  })
+
+  it("reveals full native Android obfuscated content after final moderation passes", async () => {
+    const nativeFetch = vi.fn() as unknown as typeof fetch
+    mockGetPlatformString.mockReturnValue("android")
+    mockGetNativeEventSourceFetch.mockReturnValue(nativeFetch)
+
+    const pendingTextCallback = vi.fn()
+    const approvedTextCallback = vi.fn()
+    const revealTextCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "chat.content.pending",
+        data: JSON.stringify({ data: "maybe " }),
+      },
+      {
+        event: "chat.content.reveal_all",
+        data: JSON.stringify({ data: "maybe safe" }),
+      },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      pendingTextCallback,
+      approvedTextCallback,
+      revealTextCallback,
+    })
+
+    expect(result).toBe("maybe safe")
+    expect(pendingTextCallback).toHaveBeenCalledWith("maybe ")
+    expect(approvedTextCallback).not.toHaveBeenCalled()
+    expect(revealTextCallback).toHaveBeenCalledWith("maybe safe")
+  })
+
+  it("surfaces prompt.moderation without failing the stream", async () => {
+    const inputModerationCallback = vi.fn()
+    simulateSSE([
+      {
+        event: "prompt.moderation",
+        data: JSON.stringify({
+          message: "Blocked by Android safety checks",
+          data: {
+            code: "moderation_blocked",
+            blockedCategories: ["sexual"],
+          },
+        }),
+      },
+      { event: "chat.content", data: JSON.stringify({ data: "Safe answer" }) },
+    ])
+
+    const result = await promptFn({
+      input: [makeInput()],
+      inputModerationCallback,
+    })
+
+    expect(result).toBe("Safe answer")
+    expect(inputModerationCallback).toHaveBeenCalledWith({
+      code: "moderation_blocked",
+      blockedCategories: ["sexual"],
+    })
   })
 
   it("handles chat.content with empty data field", async () => {

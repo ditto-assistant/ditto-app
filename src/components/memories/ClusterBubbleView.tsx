@@ -69,7 +69,7 @@ const ClusterBubbleView: Component<ClusterBubbleViewProps> = (props) => {
                     {region.label}
                   </span>
                   <Show when={region.terms.length > 1}>
-                    <span class="mt-0.5 line-clamp-2 px-1 text-[10px] leading-tight text-white/80">
+                    <span class="mt-0.5 line-clamp-2 px-1 text-[11px] leading-tight text-white/80">
                       {region.terms.slice(1, 4).join(" · ")}
                     </span>
                   </Show>

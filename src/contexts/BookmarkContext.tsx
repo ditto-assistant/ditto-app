@@ -7,12 +7,15 @@ import {
   useDeleteAgentArtifact,
 } from "@/hooks/useAgentArtifacts"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { requestArtifactWorkspaceMode } from "@/hooks/useArtifactViewer"
+import {
+  requestArtifactWorkspaceMode,
+  setRightSidebarOpen,
+} from "@/hooks/useArtifactViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useThreads } from "@/hooks/useThreads"
-import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { withScrollPreservation } from "@/lib/scroll-preservation"
 
 interface BookmarkContextType {
   /** Check if a conversation pair is bookmarked (reactive, guarded by isLoading) */
@@ -44,7 +47,9 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   const openBookmarksLibrary = () => {
     if (isWidescreen()) {
       requestArtifactWorkspaceMode("bookmarks")
-      setWorkspacePanel("files")
+      withScrollPreservation(() => {
+        setRightSidebarOpen(true)
+      })
       return
     }
     modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
@@ -69,14 +74,14 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   const isBookmarked = (pairId: string): boolean => {
-    if (artifactsQuery.isLoading) return false
+    if (artifactsQuery.isLoading || artifactsQuery.isPending) return false
     return bookmarkArtifacts().some(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )
   }
 
   const getBookmarkId = (pairId: string): string | null => {
-    if (artifactsQuery.isLoading) return null
+    if (artifactsQuery.isLoading || artifactsQuery.isPending) return null
     const bookmark = bookmarkArtifacts().find(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )

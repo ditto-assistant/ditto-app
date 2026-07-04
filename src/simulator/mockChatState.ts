@@ -55,6 +55,7 @@ export const simulatorSessions: Session[] = [
     type: "chat",
     title: "Founder Ops",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: simulatorTimestamp,
     updatedAt: simulatorTimestamp,
@@ -64,6 +65,7 @@ export const simulatorSessions: Session[] = [
     type: "chat",
     title: "Image Gallery QA",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: "2026-04-29T19:00:00.000Z",
     updatedAt: "2026-04-30T01:10:00.000Z",
@@ -73,6 +75,7 @@ export const simulatorSessions: Session[] = [
     type: "chat",
     title: "Launch",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
@@ -256,10 +259,18 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   ],
 ])
 
-export const listSimulatorSessions = () => ({
-  items: simulatorSessions.filter((session) => session.status === "active"),
-  nextCursor: "",
-})
+export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  const status = params.get("status") ?? "active"
+  const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
+  const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
+  const items = simulatorSessions.filter((session) => session.status === status)
+  const pageItems = items.slice(cursor, cursor + limit)
+  const nextCursor =
+    cursor + pageItems.length < items.length
+      ? String(cursor + pageItems.length)
+      : ""
+  return { items: pageItems, nextCursor }
+}
 
 export const createSimulatorSession = (params: {
   title?: string
@@ -271,6 +282,7 @@ export const createSimulatorSession = (params: {
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",
+    pinned: false,
     metadata: null,
     createdAt: now,
     updatedAt: now,

@@ -28,7 +28,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
   return (
     <Show when={props.visible && (props.isLoading || filtered().length > 0)}>
       <div class="absolute bottom-full left-0 right-0 mb-1 z-50 max-h-[300px] overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-lg">
-        <div class="px-2 py-1 text-[10px] text-muted-foreground">
+        <div class="px-2 py-1 text-[11px] text-muted-foreground">
           Repositories
         </div>
         <Show
@@ -58,14 +58,14 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
               >
                 <FolderGit2 class="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
                 <span class="truncate font-medium">{repo.name}</span>
-                <span class="text-[10px] text-muted-foreground truncate">
+                <span class="text-[11px] text-muted-foreground truncate">
                   {repo.fullName.split("/")[0]}
                 </span>
                 <Show when={repo.private}>
-                  <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+                  <Lock class="h-3 w-3 text-(--status-warning)/70 flex-shrink-0" />
                 </Show>
                 <Show when={repo.language}>
-                  <span class="text-[9px] text-muted-foreground/70 flex-shrink-0 ml-auto">
+                  <span class="text-[11px] text-muted-foreground/70 flex-shrink-0 ml-auto">
                     {repo.language}
                   </span>
                 </Show>

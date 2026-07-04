@@ -106,13 +106,13 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
       </div>
 
       {/* Mobile: single panel */}
-      <div class="h-full overflow-y-auto md:hidden">
+      <div class="subject-mobile-panel h-full overflow-y-auto md:hidden">
         <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
           <Show when={props.onBack}>
             <button
               type="button"
               onClick={props.onBack}
-              class="flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
+              class="subject-mobile-back flex items-center gap-1 px-4 pt-3 text-sm text-muted-foreground hover:text-foreground"
             >
               <ArrowLeft class="h-4 w-4" />
               All subjects
@@ -143,7 +143,7 @@ const SubjectList: Component = () => {
   })
 
   return (
-    <div class="flex h-full flex-col">
+    <div class="subject-list flex h-full flex-col">
       {/* Search filter */}
       <div class="shrink-0 p-3">
         <div class="relative">
@@ -214,7 +214,7 @@ const SubjectList: Component = () => {
                           {subject.subjectText}
                         </span>
                         <Show when={subject.pairCount != null}>
-                          <span class="shrink-0 text-[10px] text-muted-foreground/70">
+                          <span class="shrink-0 text-[11px] text-muted-foreground/70">
                             {subject.pairCount}
                           </span>
                         </Show>
@@ -367,7 +367,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   })
 
   return (
-    <div class="px-6 py-5">
+    <div class="subject-detail px-6 py-5">
       {/* Editable subject name */}
       <div class="flex items-start gap-2 mb-1 group">
         <Hash class="mt-0.5 h-4 w-4 shrink-0 text-primary/80" />
@@ -506,14 +506,14 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
             >
               Cancel
             </Button>
-            <span class="text-[10px] text-muted-foreground ml-auto">
+            <span class="text-[11px] text-muted-foreground ml-auto">
               {navigator.platform.includes("Mac") ? "⌘" : "Ctrl"}+Enter to save
             </span>
           </div>
         </div>
       </Show>
 
-      <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div class="mb-3 mt-4 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
         Memories
         <Show when={!memoriesQuery.isLoading && memories().length > 0}>
           {" "}
@@ -583,7 +583,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
                       </div>
                     </Show>
                     <Show when={memory.timestampFormatted}>
-                      <span class="pl-5.5 text-[10px] text-muted-foreground/80">
+                      <span class="pl-5.5 text-[11px] text-muted-foreground/80">
                         {memory.timestampFormatted}
                       </span>
                     </Show>

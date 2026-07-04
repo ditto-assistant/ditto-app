@@ -42,6 +42,10 @@ export interface ContentV2 {
   annotations?: unknown
   id?: string
   originalFilename?: string
+  // artifactId links a file/attachment part to its materialized agent artifact
+  // (set by the backend on read), so the app can open it as an editable artifact
+  // instead of a download-only file.
+  artifactId?: string
   // image-specific properties
   alt?: string
   // reasoning-specific properties
@@ -57,8 +61,15 @@ export interface ContentV2 {
 export interface Memory {
   id: string
   timestamp: Date
+  // UID of the member who authored this turn. Populated by the v2 conversations
+  // feed on kg-scoped SHARED (company) feeds so group chats can attribute each
+  // message; absent ("" / undefined) means the feed owner authored it (legacy
+  // rows and personal feeds).
+  authorUID?: string
   // Source identifies the origin of this memory (e.g. "realtime" for live mode summaries)
   source?: string
+  // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)
+  sourceContext?: string
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]

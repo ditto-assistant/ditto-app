@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   mainSurface: "settings",
   onClose: vi.fn(),
   requestFiles: vi.fn(),
+  requestCodeWorkspace: vi.fn(),
+  requestMemories: vi.fn(),
   requestNewChat: vi.fn(),
   requestSettings: vi.fn(),
   returnFromSettings: vi.fn(),
@@ -29,7 +31,10 @@ vi.mock("lucide-solid", () => {
     Brain: Icon,
     PanelLeftClose: Icon,
     PanelLeftOpen: Icon,
+    Code2: Icon,
     Moon: Icon,
+    Network: Icon,
+    MessageSquare: Icon,
     Plus: Icon,
     Search: Icon,
     Settings: Icon,
@@ -79,6 +84,13 @@ vi.mock("@/components/ui/tooltip", () => ({
   TooltipTrigger: (props: { children: JSX.Element }) => <>{props.children}</>,
 }))
 
+vi.mock("@/components/theme-provider", () => ({
+  useTheme: () => ({
+    effectiveTheme: () => "dark",
+    setTheme: vi.fn(),
+  }),
+}))
+
 vi.mock("@/components/threads/ThreadSidebarContent", () => ({
   ThreadSidebarContent: () => <div>Threads</div>,
 }))
@@ -120,6 +132,8 @@ vi.mock("@/hooks/useConversationHistory", () => ({
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => mocks.mainSurface,
   requestFiles: mocks.requestFiles,
+  requestCodeWorkspace: mocks.requestCodeWorkspace,
+  requestMemories: mocks.requestMemories,
   requestNewChat: mocks.requestNewChat,
   requestSettings: mocks.requestSettings,
   returnFromSettings: mocks.returnFromSettings,
@@ -187,5 +201,17 @@ describe("MenuPanelContent settings navigation", () => {
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("agents")
     expect(mocks.onClose).not.toHaveBeenCalled()
+  })
+
+  it("can hide primary destination navigation for the mobile drawer", () => {
+    mocks.mainSurface = "new-chat"
+
+    render(() => (
+      <MenuPanelContent onClose={mocks.onClose} hidePrimaryNavigation />
+    ))
+
+    expect(screen.queryByRole("button", { name: "Files" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Memories" })).toBeNull()
+    expect(screen.getByText("Threads")).toBeInTheDocument()
   })
 })

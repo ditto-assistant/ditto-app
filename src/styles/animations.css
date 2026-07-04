@@ -99,7 +99,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  background-color: rgba(0, 0, 0, 0.5);
+  background: transparent;
 }
 
 .loading-spinner-overlay {
@@ -112,15 +112,16 @@
   position: fixed;
   top: 0;
   left: 0;
-  background-color: rgba(40, 44, 52, 0.8);
+  gap: 14px;
+  background: var(--glass-sheen), var(--app-background, var(--background));
   z-index: 9999;
 }
 
 .loading-spinner-text {
-  margin-top: 20px;
-  color: var(--primary);
-  font-size: 1.5rem;
-  font-weight: bold;
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+  font-weight: 500;
+  letter-spacing: 0;
 }
 
 .spinner-ring {
@@ -141,21 +142,21 @@
 .spinner-ring:nth-child(2) {
   width: calc(var(--spinner-size) * 0.85);
   height: calc(var(--spinner-size) * 0.85);
-  border-top-color: var(--interactive-normal);
+  border-top-color: color-mix(in oklch, var(--primary) 58%, transparent);
   animation: spin 1s linear infinite reverse;
 }
 
 .spinner-ring:nth-child(3) {
   width: calc(var(--spinner-size) * 0.7);
   height: calc(var(--spinner-size) * 0.7);
-  border-top-color: var(--background-tertiary);
+  border-top-color: color-mix(in oklch, var(--foreground) 24%, transparent);
   animation: spin 0.75s linear infinite;
 }
 
 .spinner-ring:nth-child(4) {
   width: calc(var(--spinner-size) * 0.55);
   height: calc(var(--spinner-size) * 0.55);
-  border-top-color: var(--status-positive);
+  border-top-color: color-mix(in oklch, var(--primary) 38%, transparent);
   animation: spin 0.5s linear infinite reverse;
 }
 

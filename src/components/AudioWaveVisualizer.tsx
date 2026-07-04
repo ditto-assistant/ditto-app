@@ -11,9 +11,9 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
     switch (props.state) {
       case "connecting":
         return {
-          inner: "bg-amber-400/80",
-          mid: "bg-amber-400/40",
-          outer: "bg-amber-400/20",
+          inner: "bg-(--status-warning)/80",
+          mid: "bg-(--status-warning)/40",
+          outer: "bg-(--status-warning)/20",
           glow: "shadow-amber-400/50",
         }
       case "listening":
@@ -25,9 +25,9 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
         }
       case "speaking":
         return {
-          inner: "bg-emerald-500/80",
-          mid: "bg-emerald-500/40",
-          outer: "bg-emerald-500/20",
+          inner: "bg-(--status-positive)/80",
+          mid: "bg-(--status-positive)/40",
+          outer: "bg-(--status-positive)/20",
           glow: "shadow-emerald-500/50",
         }
       case "tool_calling":

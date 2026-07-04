@@ -2,8 +2,8 @@ import {
   Briefcase,
   Check,
   ChevronDown,
-  FilePlus2,
   FolderOpen,
+  ListFilter,
 } from "lucide-solid"
 import { type Component, createSignal, For, onMount, Show } from "solid-js"
 
@@ -20,13 +20,64 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+
+export type FileSourceFilter = "all" | "generated" | "uploaded"
+
+const fileSourceFilterOptions: Array<{
+  id: FileSourceFilter
+  label: string
+  description: string
+}> = [
+  {
+    id: "all",
+    label: "All files",
+    description: "Show generated and uploaded files.",
+  },
+  {
+    id: "generated",
+    label: "Generated",
+    description: "Show files created by Ditto.",
+  },
+  {
+    id: "uploaded",
+    label: "Uploaded",
+    description: "Show files you added.",
+  },
+]
 
 export const FilesSurface: Component<{
   initialWorkspaceId: string | null
   sessions: Session[]
   embedded?: boolean
+  sourceFilter?: FileSourceFilter
+  onSourceFilterChange?: (value: FileSourceFilter) => void
+  browserPanePortalEnabled?: boolean
+  browserPanePortalTargetId?: string
+  browserPaneEnabled?: boolean
+  viewerExpanded?: boolean
+  onToggleViewerExpanded?: () => void
+  sidebarBrowserOnly?: boolean
 }> = (props) => {
   const [searchQuery, setSearchQuery] = createSignal("")
+  const [localSourceFilter, setLocalSourceFilter] =
+    createSignal<FileSourceFilter>("all")
+  const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
+    createSignal(false)
+  const sourceFilter = () => props.sourceFilter ?? localSourceFilter()
+  const setSourceFilter = (value: FileSourceFilter) => {
+    props.onSourceFilterChange?.(value)
+    if (props.sourceFilter === undefined) setLocalSourceFilter(value)
+  }
+  const sourceFilterLabel = () =>
+    fileSourceFilterOptions.find((option) => option.id === sourceFilter())
+      ?.label ?? "All files"
   onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
 
   const workspaceName = (threadId: string | null) => {
@@ -36,6 +87,61 @@ export const FilesSurface: Component<{
       "Agent"
     )
   }
+  const sidebarHeader = () => (
+    <div class="files-sidebar-header">
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          class={cn(
+            "files-sidebar-workspace-trigger",
+            "focus:outline-none focus:ring-2 focus:ring-primary/35"
+          )}
+          aria-label="Select file workspace"
+        >
+          <span class="files-sidebar-workspace-label">
+            <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
+            <span class="min-w-0 truncate">
+              {workspaceName(filesSurfaceWorkspaceId())}
+            </span>
+          </span>
+          <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent class="w-64">
+          <DropdownMenuItem
+            onClick={() => setFilesSurfaceWorkspaceId(null)}
+            class="flex cursor-pointer items-center justify-between gap-2"
+          >
+            <span class="min-w-0 truncate">All conversations</span>
+            <Check
+              class={cn(
+                "h-4 w-4 shrink-0 text-primary",
+                filesSurfaceWorkspaceId() === null ? "opacity-100" : "opacity-0"
+              )}
+            />
+          </DropdownMenuItem>
+          <For each={props.sessions}>
+            {(session) => (
+              <DropdownMenuItem
+                onClick={() => setFilesSurfaceWorkspaceId(session.id)}
+                class="flex cursor-pointer items-center justify-between gap-2"
+              >
+                <span class="min-w-0 truncate">
+                  {workspaceName(session.id)}
+                </span>
+                <Check
+                  class={cn(
+                    "h-4 w-4 shrink-0 text-primary",
+                    filesSurfaceWorkspaceId() === session.id
+                      ? "opacity-100"
+                      : "opacity-0"
+                  )}
+                />
+              </DropdownMenuItem>
+            )}
+          </For>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
 
   return (
     <section
@@ -56,7 +162,21 @@ export const FilesSurface: Component<{
                 Files
               </div>
             </div>
-            <div class="flex min-w-0 flex-1 items-center justify-center">
+            <div class="flex min-w-0 flex-1 items-center justify-center gap-1.5">
+              <button
+                type="button"
+                class={cn(
+                  "inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  sourceFilter() !== "all" &&
+                    "border-primary/50 text-foreground"
+                )}
+                aria-label={`Filter files by source: ${sourceFilterLabel()}`}
+                aria-pressed={sourceFilter() !== "all"}
+                title="Filter files"
+                onClick={() => setSourceFilterDialogOpen(true)}
+              >
+                <ListFilter class="h-3.5 w-3.5" />
+              </button>
               <DropdownMenu>
                 <DropdownMenuTrigger
                   class={cn(
@@ -110,37 +230,90 @@ export const FilesSurface: Component<{
                 </DropdownMenuContent>
               </DropdownMenu>
             </div>
-            <div class="flex min-w-0 shrink-0 items-center justify-end">
-              <button
-                type="button"
-                class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-border bg-muted/10 px-1.5 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="New Doc"
-                title="New Doc"
-                onClick={() =>
-                  window.dispatchEvent(
-                    new CustomEvent("ditto:open-new-artifact-document")
-                  )
-                }
-              >
-                <FilePlus2 class="h-3.5 w-3.5" />
-                <span>New Doc</span>
-              </button>
-            </div>
           </div>
         </div>
       </Show>
       <div class="main-surface-body">
         <ArtifactsWorkspace
-          context="modal"
+          context={props.sidebarBrowserOnly ? "sidebar" : "modal"}
           variant="workspace"
           agentId={filesSurfaceWorkspaceId()}
           threadTitle={workspaceName(filesSurfaceWorkspaceId())}
           searchQuery={searchQuery()}
           onSearchQueryChange={setSearchQuery}
+          sourceFilter={sourceFilter()}
+          onSourceFilterChange={setSourceFilter}
+          browserPaneHeader={
+            props.browserPanePortalEnabled || props.sidebarBrowserOnly
+              ? sidebarHeader()
+              : undefined
+          }
+          showSourceFilterTabs={false}
+          browserPaneControlsVariant={
+            props.browserPanePortalEnabled || props.sidebarBrowserOnly
+              ? "sidebar"
+              : "default"
+          }
           hideBrowserTitle
+          hideSearchInput={
+            props.browserPanePortalEnabled || props.sidebarBrowserOnly
+          }
           browserPaneWidth={props.embedded ? "w-[380px]" : "w-[460px]"}
+          browserPaneEnabled={props.browserPaneEnabled}
+          browserPanePortalEnabled={props.browserPanePortalEnabled}
+          browserPanePortalTargetId={props.browserPanePortalTargetId}
+          browserOnly={props.sidebarBrowserOnly}
+          viewerExpanded={props.viewerExpanded}
+          onToggleViewerExpanded={props.onToggleViewerExpanded}
         />
       </div>
+      <Dialog
+        open={sourceFilterDialogOpen()}
+        onOpenChange={setSourceFilterDialogOpen}
+      >
+        <DialogContent class="max-w-xs">
+          <DialogHeader>
+            <DialogTitle>Filter files</DialogTitle>
+            <DialogDescription>
+              Choose whether Files shows generated or uploaded items.
+            </DialogDescription>
+          </DialogHeader>
+          <div class="space-y-1">
+            <For each={fileSourceFilterOptions}>
+              {(option) => (
+                <button
+                  type="button"
+                  class={cn(
+                    "flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    sourceFilter() === option.id
+                      ? "border-primary/50 bg-muted/50 text-foreground"
+                      : "border-border bg-transparent text-muted-foreground hover:bg-muted/35 hover:text-foreground"
+                  )}
+                  onClick={() => {
+                    setSourceFilter(option.id)
+                    setSourceFilterDialogOpen(false)
+                  }}
+                >
+                  <Check
+                    class={cn(
+                      "mt-0.5 h-4 w-4 shrink-0 text-primary",
+                      sourceFilter() === option.id ? "opacity-100" : "opacity-0"
+                    )}
+                  />
+                  <span class="min-w-0">
+                    <span class="block text-sm font-medium">
+                      {option.label}
+                    </span>
+                    <span class="mt-0.5 block text-xs text-muted-foreground">
+                      {option.description}
+                    </span>
+                  </span>
+                </button>
+              )}
+            </For>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   )
 }

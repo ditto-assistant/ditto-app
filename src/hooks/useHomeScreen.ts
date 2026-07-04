@@ -9,15 +9,34 @@ export type MainSurface =
   | "memories"
   | "code"
 type SettingsReturnSurface = Exclude<MainSurface, "settings">
+type FilesReturnSurface = Exclude<MainSurface, "files">
+
+export interface RequestFilesOptions {
+  workspaceId?: string | null
+}
 
 const [mainSurface, setMainSurface] = createSignal<MainSurface>("new-chat")
 const [settingsReturnSurface, setSettingsReturnSurface] =
   createSignal<SettingsReturnSurface>("new-chat")
+const [filesReturnSurface, setFilesReturnSurface] =
+  createSignal<FilesReturnSurface>("new-chat")
+const [requestedFilesWorkspaceId, setRequestedFilesWorkspaceId] = createSignal<
+  string | null | undefined
+>(undefined)
 const isHomeVisible = () => mainSurface() === "new-chat"
 
 const requestNewChat = () => setMainSurface("new-chat")
 const requestMainAgent = () => setMainSurface("chat")
-const requestFiles = () => setMainSurface("files")
+const requestFiles = (options: RequestFilesOptions = {}) => {
+  const currentSurface = mainSurface()
+  if (currentSurface !== "files") {
+    setFilesReturnSurface(currentSurface)
+  }
+  setRequestedFilesWorkspaceId(
+    "workspaceId" in options ? options.workspaceId : undefined
+  )
+  setMainSurface("files")
+}
 const requestSettings = () => {
   const currentSurface = mainSurface()
   if (currentSurface !== "settings") {
@@ -26,8 +45,17 @@ const requestSettings = () => {
   setMainSurface("settings")
 }
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
-const requestAgentTasks = () => setMainSurface("code")
-const requestMemories = () => setMainSurface("memories")
+const returnFromFiles = () => setMainSurface(filesReturnSurface())
+const requestAgentTasks = () => setMainSurface("agent-tasks")
+// Automations lives as a Settings tab; opening it selects that tab.
+const requestAutomations = () => {
+  setSettingsSurfaceTab("automations")
+  requestSettings()
+}
+const requestMemories = () => {
+  setMemoriesTab("today")
+  setMainSurface("memories")
+}
 const requestCodeWorkspace = () => setMainSurface("code")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -61,13 +89,26 @@ export { activeSubjectData }
 export type SettingsSurfaceTab =
   | "general"
   | "preferences"
+  | "friends"
+  | "graphs"
   | "usage"
   | "apps"
   | "agents"
+  | "automations"
+  | "recipes"
+  | "code-mode"
+  | "archived"
+  | "ditto-code"
   | "models"
   | "memory"
   | "voice"
+  | "storage"
   | "mcp"
+  | "developer"
+  | "admin"
+  | "companies"
+  | "import"
+  | "passport"
   | "dev"
   | "about"
   | "danger"
@@ -78,19 +119,34 @@ export const normalizeSettingsSurfaceTab = (
   switch (value) {
     case "general":
     case "preferences":
+    case "friends":
+    case "graphs":
     case "usage":
     case "apps":
     case "agents":
+    case "automations":
+    case "recipes":
+    case "code-mode":
+    case "archived":
+    case "ditto-code":
     case "models":
     case "memory":
     case "voice":
+    case "storage":
     case "mcp":
+    case "developer":
+    case "admin":
+    case "companies":
+    case "import":
+    case "passport":
     case "dev":
     case "about":
     case "danger":
       return value
     case "account":
       return "general"
+    case "code-mode-docs":
+      return "code-mode"
     // Personality moved out of Settings into the Memories → Insights tab; send
     // any lingering deep-link to the closest surviving Settings tab.
     case "personality":
@@ -98,6 +154,9 @@ export const normalizeSettingsSurfaceTab = (
     case "api-keys":
     case "billing":
       return "usage"
+    case "hippius":
+    case "private-storage":
+      return "storage"
     default:
       return null
   }
@@ -130,12 +189,17 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights"
+export type MemoriesTab = "today" | "map" | "subjects" | "insights"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
 ): MemoriesTab | null =>
-  value === "map" || value === "subjects" || value === "insights" ? value : null
+  value === "today" ||
+  value === "map" ||
+  value === "subjects" ||
+  value === "insights"
+    ? value
+    : null
 
 const readMemoriesTab = (): MemoriesTab => {
   if (typeof window === "undefined") return "map"
@@ -147,7 +211,7 @@ const readMemoriesTab = (): MemoriesTab => {
   } catch {
     // localStorage not available
   }
-  return "map"
+  return "today"
 }
 
 const [memoriesTab, setMemoriesTabSignal] =
@@ -163,11 +227,23 @@ const setMemoriesTab = (tab: MemoriesTab) => {
   }
 }
 
+export type SubjectsFilter = "all" | "ingesting"
+
+const [subjectsFilter, setSubjectsFilter] = createSignal<SubjectsFilter>("all")
+
+const showIngestingSubjects = () => {
+  setSubjectsFilter("ingesting")
+  setMemoriesTab("subjects")
+}
+
 export {
   isHomeVisible,
   mainSurface,
   memoriesTab,
+  normalizeMemoriesTab,
+  requestedFilesWorkspaceId,
   requestAgentTasks,
+  requestAutomations,
   requestCodeWorkspace,
   requestFiles,
   requestHome,
@@ -177,10 +253,14 @@ export {
   requestSettings,
   requestSubjectView,
   requestThreadView,
+  returnFromFiles,
   returnFromSettings,
   setActiveSubject,
   setMemoriesTab,
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,
+  subjectsFilter,
+  setSubjectsFilter,
+  showIngestingSubjects,
 }

@@ -6,9 +6,9 @@ const STATUS_STYLES: Record<
   { dot: string; text: string; bg: string; label: string }
 > = {
   awaiting_approval: {
-    dot: "bg-blue-400",
-    text: "text-blue-400",
-    bg: "bg-blue-400/10",
+    dot: "bg-(--chart-5)",
+    text: "text-(--chart-5)",
+    bg: "bg-(--chart-5)/10",
     label: "Awaiting approval",
   },
   pending: {
@@ -18,15 +18,15 @@ const STATUS_STYLES: Record<
     label: "Pending",
   },
   running: {
-    dot: "bg-amber-400 animate-pulse",
-    text: "text-amber-400",
-    bg: "bg-amber-400/10",
+    dot: "bg-(--status-warning) animate-pulse",
+    text: "text-(--status-warning)",
+    bg: "bg-(--status-warning)/10",
     label: "Running",
   },
   completed: {
-    dot: "bg-emerald-400",
-    text: "text-emerald-400",
-    bg: "bg-emerald-400/10",
+    dot: "bg-(--status-positive)",
+    text: "text-(--status-positive)",
+    bg: "bg-(--status-positive)/10",
     label: "Completed",
   },
   failed: {

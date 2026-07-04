@@ -1,9 +1,15 @@
-import { useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import {
   Accessor,
   createContext,
+  createEffect,
   createSignal,
   JSX,
+  on,
   useContext,
 } from "solid-js"
 import { z } from "zod"
@@ -13,12 +19,14 @@ import {
   SessionListSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
-import { useDittoQuery } from "@/lib/useDittoQuery"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 type SessionList = z.infer<typeof SessionListSchema>
+const SESSION_PAGE_SIZE = 50
 
 interface ThreadContextType {
   activeThreadId: Accessor<string | null>
@@ -35,6 +43,11 @@ interface ThreadContextType {
   isLoading: Accessor<boolean>
   /** Any fetch in progress (initial or background refetch) */
   isFetching: Accessor<boolean>
+  /** Fetching additional thread pages */
+  isFetchingNextPage: Accessor<boolean>
+  /** More thread pages are available */
+  hasNextPage: Accessor<boolean>
+  fetchNextPage: () => Promise<unknown>
   createThread: (params: CreateSessionParams) => Promise<Session>
   updateThread: (
     sessionId: string,
@@ -53,14 +66,54 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   )
   const [editingSession, setEditingSession] = createSignal<Session | null>(null)
   const queryClient = useQueryClient()
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
-  const sessionsQuery = useDittoQuery({
-    queryKey: "sessions",
-    url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
-    schema: SessionListSchema,
+  createEffect(
+    on(
+      accountScopedStateVersion,
+      () => {
+        setActiveThreadIdSignal(null)
+        setEditingSession(null)
+      },
+      { defer: true }
+    )
+  )
+
+  const sessionsQuery = useInfiniteQuery<SessionList, Error>(() => ({
+    // FUNCTION form so the active-graph kg_id is TRACKED reactively — a plain array
+    // would freeze the value at mount and the list would never swap on switch.
+    queryKey: ["sessions", activeKgID(), user()?.uid],
+    queryFn: async ({ pageParam = "" }) => {
+      const uid = user()?.uid
+      if (!uid) throw new Error("Not authenticated")
+      const params = new URLSearchParams({
+        status: "active",
+        limit: String(SESSION_PAGE_SIZE),
+      })
+      if (pageParam) params.set("cursor", pageParam as string)
+      if (activeKgID()) params.set("kg", activeKgID())
+      return fetchDittoAPIOrThrow(
+        () => `/api/v3/users/${uid}/sessions?${params}`,
+        SessionListSchema
+      )
+    },
+    initialPageParam: "",
+    getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
+    enabled: !!user()?.uid,
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
+  }))
+
+  createEffect(() => {
+    if (
+      sessionsQuery.isPending ||
+      sessionsQuery.isFetchingNextPage ||
+      !sessionsQuery.hasNextPage
+    ) {
+      return
+    }
+    void sessionsQuery.fetchNextPage()
   })
 
   const setActiveThreadId = (
@@ -68,11 +121,21 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     options: { invalidateConversations?: boolean } = {}
   ) => {
     setActiveThreadIdSignal(id)
-    if (options.invalidateConversations === false) return
-    // Invalidate conversation cache so it reloads with new session filter
+    // Switching threads is now invalidation-FREE by default: the conversations
+    // query is keyed by [conversations, uid, kgID, sessionId], so changing the
+    // active thread re-keys to that thread's own cache entry on its own —
+    // refetchOnMount:true then serves the cache when fresh or refetches when
+    // stale. The old unconditional invalidateQueries(["conversations", uid])
+    // forced a refetch of the just-re-keyed query on EVERY switch (the duplicate
+    // in-flight request / lost caching). Callers that genuinely need a forced
+    // refresh can opt in with invalidateConversations:true; that's scoped to the
+    // newly-active key so it never nukes sibling threads' caches.
+    if (options.invalidateConversations !== true) return
     const uid = user()?.uid
     if (uid) {
-      queryClient.invalidateQueries({ queryKey: ["conversations", uid] })
+      queryClient.invalidateQueries({
+        queryKey: ["conversations", uid, activeKgID(), id ?? "main"],
+      })
     }
   }
 
@@ -104,7 +167,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   ): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
-    await fetchWithDittoHeaders(
+    const res = await fetchWithDittoHeaders(
       `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
       {
         method: "PATCH",
@@ -112,22 +175,55 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         body: JSON.stringify(params),
       }
     )
+    if (!res.ok) throw new Error("Failed to update thread")
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
   }
 
   const touchSession = (sessionId: string) => {
     const uid = user()?.uid
     if (!uid) return
-    queryClient.setQueryData<SessionList>(["sessions", uid], (old) => {
-      if (!old) return old
-      return {
-        ...old,
-        items: old.items.map((s) =>
-          s.id === sessionId ? { ...s, updatedAt: new Date().toISOString() } : s
-        ),
+    // Must match the live cache key EXACTLY (setQueryData has no prefix match):
+    // ["sessions", <activeGraph>, <uid>] — the kgID segment was added with the
+    // active-graph switcher.
+    queryClient.setQueryData<InfiniteData<SessionList>>(
+      ["sessions", activeKgID(), uid],
+      (old) => {
+        if (!old) return old
+        return {
+          ...old,
+          pages: old.pages.map((page) => ({
+            ...page,
+            items: page.items.map((s) =>
+              s.id === sessionId
+                ? { ...s, updatedAt: new Date().toISOString() }
+                : s
+            ),
+          })),
+        }
       }
-    })
+    )
   }
+
+  const flattenedSessions = () => {
+    if (sessionsQuery.isPending) return []
+    const seen = new Set<string>()
+    const items: Session[] = []
+    for (const page of sessionsQuery.data?.pages ?? []) {
+      for (const session of page.items) {
+        if (seen.has(session.id)) continue
+        seen.add(session.id)
+        items.push(session)
+      }
+    }
+    return items
+  }
+
+  const sortedSessions = () =>
+    [...flattenedSessions()].sort(
+      (a, b) =>
+        Number(b.pinned) - Number(a.pinned) ||
+        new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    )
 
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
@@ -152,18 +248,13 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         setActiveThreadId,
         editingSession,
         setEditingSession,
-        sessions: () => {
-          if (sessionsQuery.isPending) return []
-          const items = sessionsQuery.data?.items ?? []
-          // Sort by updatedAt descending so most-active threads bubble to top
-          return [...items].sort(
-            (a, b) =>
-              new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
-          )
-        },
+        sessions: sortedSessions,
         isPending: () => sessionsQuery.isPending,
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
+        isFetchingNextPage: () => sessionsQuery.isFetchingNextPage,
+        hasNextPage: () => !!sessionsQuery.hasNextPage,
+        fetchNextPage: () => sessionsQuery.fetchNextPage(),
         createThread,
         updateThread,
         deleteThread,

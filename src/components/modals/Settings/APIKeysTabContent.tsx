@@ -30,18 +30,18 @@ import {
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
 import { cn } from "@/lib/utils"
+import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 
 const CATEGORY_LABELS: Record<KeyStorageProvider["category"], string> = {
   llm: "Models",
   search: "Search",
   "link-reader": "Link Readers",
+  storage: "Storage",
 }
 
-const CATEGORY_ORDER: KeyStorageProvider["category"][] = [
-  "llm",
-  "search",
-  "link-reader",
-]
+type APIKeyCategory = Exclude<KeyStorageProvider["category"], "storage">
+
+const CATEGORY_ORDER: APIKeyCategory[] = ["llm", "search", "link-reader"]
 
 function keyStatusLabel(status?: KeyStorageStatus) {
   if (!status?.configured) return "Not connected"
@@ -72,12 +72,15 @@ const ProviderRow: Component<{
         : "border-border bg-card/70 hover:bg-muted/60"
     )}
   >
-    <div class="min-w-0">
-      <div class="truncate text-sm font-medium">
-        {props.provider.displayName}
-      </div>
-      <div class="mt-0.5 truncate text-xs text-muted-foreground">
-        {props.status?.keyHint || CATEGORY_LABELS[props.provider.category]}
+    <div class="flex min-w-0 items-center gap-3">
+      <ProviderMark providerID={props.provider.id} />
+      <div class="min-w-0">
+        <div class="truncate text-sm font-medium">
+          {props.provider.displayName}
+        </div>
+        <div class="mt-0.5 truncate text-xs text-muted-foreground">
+          {props.status?.keyHint || CATEGORY_LABELS[props.provider.category]}
+        </div>
       </div>
     </div>
     <span
@@ -93,6 +96,20 @@ const ProviderRow: Component<{
   </button>
 )
 
+const ProviderMark: Component<{ providerID: string }> = (props) => (
+  <span
+    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-primary-foreground"
+    style={{
+      "background-color":
+        VENDOR_COLORS[props.providerID] || "var(--muted-foreground)",
+    }}
+  >
+    {getModelIcon(props.providerID, props.providerID, "h-4 w-4") ?? (
+      <KeyRound class="h-4 w-4" />
+    )}
+  </span>
+)
+
 const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const providersQuery = useKeyStorageProviders()
   const keysQuery = useUserKeyStorage()
@@ -101,16 +118,21 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const deleteMutation = useDeleteUserKeys()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [activeCategory, setActiveCategory] =
-    createSignal<KeyStorageProvider["category"]>("llm")
+    createSignal<APIKeyCategory>("llm")
   const [selectedProviderID, setSelectedProviderID] = createSignal("")
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
 
   const providers = () =>
-    providersQuery.isLoading ? [] : (providersQuery.data?.providers ?? [])
+    providersQuery.isLoading || providersQuery.isPending
+      ? []
+      : (providersQuery.data?.providers ?? [])
   const statusesByProvider = createMemo(() => {
     const statuses = new Map<string, KeyStorageStatus>()
-    const keys = keysQuery.isLoading ? [] : (keysQuery.data?.keys ?? [])
+    const keys =
+      keysQuery.isLoading || keysQuery.isPending
+        ? []
+        : (keysQuery.data?.keys ?? [])
     for (const status of keys) {
       statuses.set(status.provider, status)
     }
@@ -140,11 +162,20 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   createEffect(
     on(selectedProviderID, () => {
       setKeyDraft("")
-      setEnabledDraft(selectedStatus()?.enabled ?? true)
     })
   )
 
-  const selectCategory = (category: KeyStorageProvider["category"]) => {
+  // Keep the Enabled checkbox in sync with the stored state. Tracks the
+  // resolved status (not just the provider id) so it updates when the key
+  // query finishes loading after a provider has already been auto-selected.
+  createEffect(
+    on(
+      () => selectedStatus()?.enabled,
+      (enabled) => setEnabledDraft(enabled ?? true)
+    )
+  )
+
+  const selectCategory = (category: APIKeyCategory) => {
     setActiveCategory(category)
     const first = providers().find((provider) => provider.category === category)
     if (first) setSelectedProviderID(first.id)
@@ -224,7 +255,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
               {activeCategory() === "search"
                 ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
-                : "Store encrypted provider keys for BYOK model and tool routing."}
+                : "Store encrypted provider keys for BYOK model routing. Enabled model keys add their catalog to Settings → Models."}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -249,7 +280,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
       </div>
 
       <Switch>
-        <Match when={providersQuery.isLoading || keysQuery.isLoading}>
+        <Match
+          when={
+            providersQuery.isLoading ||
+            providersQuery.isPending ||
+            keysQuery.isLoading ||
+            keysQuery.isPending
+          }
+        >
           <div class="grid gap-4 p-4 md:grid-cols-[300px_1fr] md:p-6">
             <Skeleton class="h-80 rounded-lg" />
             <Skeleton class="h-80 rounded-lg" />
@@ -262,7 +300,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
         </Match>
         <Match when={true}>
           <div class="grid min-h-0 flex-1 gap-4 overflow-hidden p-4 md:grid-cols-[300px_1fr] md:p-6">
-            <div class="min-h-0 overflow-y-auto">
+            <div class="min-h-0 overflow-y-auto" data-scroll-reset-guard>
               <div class="flex flex-col gap-2">
                 <For each={visibleProviders()}>
                   {(provider) => (
@@ -279,10 +317,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
             <Show when={selectedProvider()}>
               {(provider) => (
-                <div class="min-h-0 overflow-y-auto rounded-lg border bg-card/70">
+                <div
+                  class="min-h-0 overflow-y-auto rounded-lg border bg-card/70"
+                  data-scroll-reset-guard
+                >
                   <div class="flex items-start justify-between gap-4 border-b p-4">
                     <div class="min-w-0">
                       <div class="flex items-center gap-2">
+                        <ProviderMark providerID={provider().id} />
                         <h3 class="truncate text-base font-semibold">
                           {provider().displayName}
                         </h3>
@@ -309,6 +351,13 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                             {helpText()}
                           </p>
                         )}
+                      </Show>
+                      <Show when={provider().category === "llm"}>
+                        <p class="mt-2 max-w-xl text-sm text-muted-foreground">
+                          Enabled keys make this provider's native model list
+                          visible in Settings → Models. OpenRouter is always
+                          shown first.
+                        </p>
                       </Show>
                     </div>
                     <a

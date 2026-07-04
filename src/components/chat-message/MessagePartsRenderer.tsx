@@ -9,6 +9,7 @@ import {
   Database,
   FileText,
   Globe,
+  Hash,
   Image as ImageIcon,
   Link,
   Palette,
@@ -17,7 +18,9 @@ import {
   Plug,
   Search,
   SlidersHorizontal,
+  Terminal,
   Volume2,
+  Wrench,
 } from "lucide-solid"
 import {
   Accessor,
@@ -32,14 +35,17 @@ import {
 import { z } from "zod"
 import { ContentV2, CreateImageResultSchema } from "@/api/getMemories"
 import { Button } from "@/components/ui/button"
+import { ChatActionBubble } from "@/components/chat-actions/ChatActionBubble"
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import { useAppActionExecutor } from "@/hooks/useAppActionExecutor"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { parseAppAction } from "@/lib/appActions"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -52,21 +58,36 @@ import {
 } from "./chatImageLayout"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
+import { SubjectResultCard } from "./SubjectResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
   SettingsProposalCard,
 } from "./SettingsProposalCard"
 import {
+  AutomationApprovalCard,
+  parseAutomationApprovalProposal,
+} from "./AutomationApprovalCard"
+import {
+  parseRecipeApprovalProposal,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
+import {
+  parseRecipeRunProposal,
+  RecipeRunProposalCard,
+} from "./RecipeRunProposalCard"
+import {
   parseWorkflowApprovalProposal,
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
 import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
+import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
+import { evaluateAndroidSafetyFallback } from "@/lib/androidSafetyFallback"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 
 /** User-friendly metadata for each tool */
@@ -119,12 +140,36 @@ const TOOL_META: Record<
     activeLabel: "Working on artifacts...",
     doneLabel: "Updated artifacts",
   },
+  run_code: {
+    icon: Terminal,
+    activeLabel: "Running code...",
+    doneLabel: "Ran code",
+  },
+  search_tools: {
+    icon: Wrench,
+    activeLabel: "Finding tools...",
+    doneLabel: "Found tools",
+  },
+  ui_action: {
+    icon: Plug,
+    activeLabel: "Preparing action...",
+    doneLabel: "Action ready",
+  },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
   set_read_aloud_voice: settingsToolMeta("Voice"),
   set_reasoning_effort: settingsToolMeta("Reasoning"),
   set_enter_key_behavior: settingsToolMeta("Enter key"),
   set_chat_tool_preferences: settingsToolMeta("Capabilities"),
+  set_accent_color: settingsToolMeta("Accent color"),
+  set_interface_font: settingsToolMeta("Interface font"),
+  set_font_size: settingsToolMeta("Font size"),
+  set_text_spacing: settingsToolMeta("Text spacing"),
+  set_layout_density: settingsToolMeta("Density"),
+  set_corner_radius: settingsToolMeta("Corner radius"),
+  set_chat_font: settingsToolMeta("Chat font"),
+  set_custom_theme: settingsToolMeta("Custom theme"),
+  set_theme_color: settingsToolMeta("Theme color"),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
@@ -253,6 +298,11 @@ const getToolResultError = (
   parsedOutput: unknown,
   originToolName?: string
 ): ToolResultError | null => {
+  // run_code owns its own error rendering (it shows the error alongside any
+  // console output and the return value). Letting the generic error box claim it
+  // here would hide the console logs of a failed run, and a falsy `error` field
+  // would masquerade as a failure.
+  if (originToolName === "run_code") return null
   const record = parseRecord(parsedOutput)
   if (!record || !("error" in record)) return null
 
@@ -338,10 +388,16 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
-const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
-  isNativePlatform() &&
-  getPlatformInfo().isAndroid &&
-  hasAndroidExplicitContentSafety(parts)
+const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) => {
+  if (!isNativePlatform() || !getPlatformInfo().isAndroid) return false
+  if (hasAndroidExplicitContentSafety(parts)) return true
+
+  return parts.some((part) => {
+    if (part.type !== "text" || !part.content) return false
+    if (part.safety) return false
+    return evaluateAndroidSafetyFallback(part.content).blocked
+  })
+}
 
 const AndroidExplicitContentPlaceholder: Component = () => (
   <div
@@ -365,6 +421,7 @@ const AndroidExplicitContentPlaceholder: Component = () => (
 const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
   const { viewArtifact } = useArtifactViewer()
+  const { executeAppAction } = useAppActionExecutor()
   const [collapsedStates, setCollapsedStates] = createSignal<
     Record<string, boolean>
   >({})
@@ -380,7 +437,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     props.parts.filter((p) => p.type !== "image")
   )
 
-  const isActivityPart = (part: ContentV2) => ACTIVITY_PART_TYPES.has(part.type)
+  const isUserFacingToolResult = (part: ContentV2) => {
+    if (part.type !== "tool_result") return false
+    const parsedOutput = parseRecord(part.toolCallResponse?.output)
+    if (!parsedOutput) return false
+
+    if (
+      parsedOutput.kind === "settings_proposal" ||
+      parsedOutput.kind === "workflow_approval_proposal" ||
+      parsedOutput.kind === "job_approval_proposal" ||
+      parsedOutput.kind === "capability_walkthrough"
+    ) {
+      return true
+    }
+
+    return parseAppAction(parsedOutput)?.kind === "open_settings_tab"
+  }
+
+  const isActivityPart = (part: ContentV2) => {
+    if (!ACTIVITY_PART_TYPES.has(part.type)) return false
+    return !isUserFacingToolResult(part)
+  }
 
   const getSeedMemoryCount = (part: ContentV2) => {
     if (part.type !== "seed_memories") return 0
@@ -479,6 +556,21 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const raw = part.toolCall.rawArguments
     if (raw) return raw
     return part.toolCall.args
+  }
+
+  // For run_code, pull the JS source out of the `{ code: "..." }` arguments so we
+  // can render it as a formatted code block instead of raw JSON. Returns null
+  // while the arguments are still streaming (partial/invalid JSON), so the caller
+  // falls back to the raw args view until the snippet is complete.
+  const getRunCodeSource = (part: ContentV2): string | null => {
+    if (part.toolCall?.name !== "run_code") return null
+    try {
+      const parsed = JSON.parse(getToolCallArgsText(part))
+      if (parsed && typeof parsed.code === "string") return parsed.code
+    } catch {
+      // arguments still streaming — not valid JSON yet
+    }
+    return null
   }
 
   const getToolCallLabel = (part: ContentV2) => {
@@ -655,11 +747,27 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 </div>
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
-                <div class="text-xs text-muted-foreground">
-                  <pre class="whitespace-pre-wrap wrap-break-word font-mono">
-                    {getToolCallArgsText(part)}
-                  </pre>
-                </div>
+                <Show
+                  when={getRunCodeSource(part)}
+                  fallback={
+                    <div class="text-xs text-muted-foreground">
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono">
+                        {getToolCallArgsText(part)}
+                      </pre>
+                    </div>
+                  }
+                >
+                  {(code) => (
+                    <div class="space-y-1">
+                      <div class="text-xs font-medium text-muted-foreground">
+                        Code
+                      </div>
+                      <MarkdownRenderer>
+                        {"```js\n" + code() + "\n```"}
+                      </MarkdownRenderer>
+                    </div>
+                  )}
+                </Show>
               </CollapsibleContent>
             </div>
           </Collapsible>
@@ -897,11 +1005,61 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         if (
           !isStringFallback &&
+          (parsedOutput?.kind === "app_action" ||
+            parsedOutput?.kind === "modal_action" ||
+            parsedOutput?.kind === "ui_action" ||
+            parsedOutput?.kind === "open_surface" ||
+            parsedOutput?.kind === "open_settings_tab" ||
+            parsedOutput?.kind === "navigate" ||
+            parsedOutput?.action === "open_setting")
+        ) {
+          const action = parseAppAction(parsedOutput)
+          if (action?.kind === "open_settings_tab") {
+            return (
+              <ChatActionBubble action={action} onExecute={executeAppAction} />
+            )
+          }
+          if (action) return null
+        }
+
+        if (
+          !isStringFallback &&
           parsedOutput?.kind === "workflow_approval_proposal"
         ) {
           const proposal = parseWorkflowApprovalProposal(parsedOutput)
           if (proposal) {
             return <WorkflowApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "automation_proposal") {
+          const proposal = parseAutomationApprovalProposal(parsedOutput)
+          if (proposal) {
+            return (
+              <AutomationApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "recipe_proposal") {
+          const proposal = parseRecipeApprovalProposal(parsedOutput)
+          if (proposal) {
+            return (
+              <RecipeApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "recipe_run_proposal") {
+          const proposal = parseRecipeRunProposal(parsedOutput)
+          if (proposal) {
+            return <RecipeRunProposalCard proposal={proposal} />
           }
         }
 
@@ -912,6 +1070,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           const proposal = parseJobApprovalProposal(parsedOutput)
           if (proposal) {
             return <JobApprovalCard proposal={proposal} />
+          }
+        }
+
+        if (
+          !isStringFallback &&
+          parsedOutput?.kind === "capability_walkthrough"
+        ) {
+          const walkthrough = parseCapabilityWalkthrough(parsedOutput)
+          if (walkthrough) {
+            return <WalkthroughCard walkthrough={walkthrough} />
           }
         }
 
@@ -1003,8 +1171,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 setOpenState(artifactsResultKey, isOpen)
               }
             >
-              <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
-                <div class="flex items-center gap-2 p-2 transition-colors hover:bg-blue-100 dark:hover:bg-blue-950/30">
+              <div class="rounded-md border border-(--chart-5)/25 bg-(--chart-5)/10 dark:border-(--chart-5)/25 dark:bg-(--chart-5)/10">
+                <div class="flex items-center gap-2 p-2 transition-colors hover:bg-(--chart-5)/15 dark:hover:bg-(--chart-5)/10">
                   <button
                     type="button"
                     onClick={() => {
@@ -1021,12 +1189,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                         : "Toggle artifact result details"
                     }
                   >
-                    <Briefcase
-                      size={16}
-                      class="text-blue-600 dark:text-blue-400"
-                    />
+                    <Briefcase size={16} class="text-(--chart-5)" />
                     <div class="min-w-0 flex-1 text-left">
-                      <div class="truncate text-sm font-medium text-blue-700 dark:text-blue-300">
+                      <div class="truncate text-sm font-medium text-(--chart-5)">
                         {title}
                       </div>
                       <div class="truncate text-xs text-muted-foreground">
@@ -1039,7 +1204,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       type="button"
                       size="sm"
                       variant="ghost"
-                      class="h-7 px-2 text-xs text-blue-700 hover:bg-blue-100 dark:text-blue-300 dark:hover:bg-blue-950/50"
+                      class="h-7 px-2 text-xs text-(--chart-5) hover:bg-(--chart-5)/15 dark:text-(--chart-5) dark:hover:bg-(--chart-5)/10"
                       onClick={() => openArtifact(primaryArtifact)}
                     >
                       Open
@@ -1048,22 +1213,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <CollapsibleTrigger asChild>
                     <button
                       type="button"
-                      class="rounded p-1 text-blue-600 hover:bg-blue-100 dark:text-blue-400 dark:hover:bg-blue-950/50"
+                      class="rounded p-1 text-(--chart-5) hover:bg-(--chart-5)/15 dark:text-(--chart-5) dark:hover:bg-(--chart-5)/10"
                       aria-label="Toggle artifact result details"
                     >
                       <Show
                         when={getArtifactsOpen()}
                         fallback={
-                          <ChevronRight
-                            size={16}
-                            class="text-blue-600 dark:text-blue-400"
-                          />
+                          <ChevronRight size={16} class="text-(--chart-5)" />
                         }
                       >
-                        <ChevronDown
-                          size={16}
-                          class="text-blue-600 dark:text-blue-400"
-                        />
+                        <ChevronDown size={16} class="text-(--chart-5)" />
                       </Show>
                     </button>
                   </CollapsibleTrigger>
@@ -1072,12 +1231,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <Show
                     when={artifactCount > 0}
                     fallback={
-                      <div class="space-y-2 text-xs text-blue-900 dark:text-blue-100">
+                      <div class="space-y-2 text-xs text-(--chart-5)/15">
                         <button
                           type="button"
                           onClick={() => openArtifact(artifact)}
                           disabled={!canOpenArtifact(artifact)}
-                          class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
+                          class="w-full rounded border border-(--chart-5)/25 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-(--chart-5)/15 disabled:cursor-default dark:border-(--chart-5)/25 dark:enabled:hover:bg-(--chart-5)/10"
                         >
                           <div class="font-medium">
                             {artifact?.title || "Artifact"}
@@ -1087,7 +1246,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           </div>
                         </button>
                         <Show when={parsedOutput.content}>
-                          <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded border border-blue-200/70 bg-background/60 p-2 font-mono dark:border-blue-800/70">
+                          <pre class="max-h-48 overflow-auto whitespace-pre-wrap rounded border border-(--chart-5)/25 bg-background/60 p-2 font-mono dark:border-(--chart-5)/25">
                             {parsedOutput.content}
                           </pre>
                         </Show>
@@ -1101,9 +1260,9 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                             type="button"
                             onClick={() => openArtifact(item)}
                             disabled={!canOpenArtifact(item)}
-                            class="w-full rounded border border-blue-200/70 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-blue-100/60 disabled:cursor-default dark:border-blue-800/70 dark:enabled:hover:bg-blue-950/40"
+                            class="w-full rounded border border-(--chart-5)/25 bg-background/60 p-2 text-left transition-colors enabled:hover:bg-(--chart-5)/15 disabled:cursor-default dark:border-(--chart-5)/25 dark:enabled:hover:bg-(--chart-5)/10"
                           >
-                            <div class="truncate text-xs font-medium text-blue-900 dark:text-blue-100">
+                            <div class="truncate text-xs font-medium text-(--chart-5)/15">
                               {item.title || item.path}
                             </div>
                             <div class="mt-1 truncate font-mono text-[11px] text-muted-foreground">
@@ -1131,10 +1290,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   const getQueryOpen = () =>
                     collapsedStates()[queryKey] ?? false
                   const resultCount = queryData.results?.length || 0
-                  const resultType = queryData.results?.[0]?.id
-                    ? ("memory" as const)
-                    : ("url" as const)
-                  const ResultIcon = resultType === "url" ? Globe : BookOpen
+                  // search_subjects returns SUBJECTS ({id, name, ...}), not
+                  // memories — render them as subjects that open via the v5
+                  // single-subject endpoint, not as "View Memory" cards that fetch
+                  // a conversation by the subject id (→ 404).
+                  const resultType =
+                    originToolName === "search_subjects"
+                      ? ("subject" as const)
+                      : queryData.results?.[0]?.id
+                        ? ("memory" as const)
+                        : ("url" as const)
+                  const ResultIcon =
+                    resultType === "url"
+                      ? Globe
+                      : resultType === "subject"
+                        ? Hash
+                        : BookOpen
 
                   return (
                     <Collapsible
@@ -1150,7 +1321,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                             />
                             <div class="flex-1 text-left">
                               <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                                {queryData.query}
+                                {queryData.query ||
+                                  (resultType === "subject" ? "Subjects" : "")}
                               </div>
                               <div class="text-xs text-muted-foreground">
                                 {resultCount}{" "}
@@ -1179,12 +1351,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           </div>
                           <div class="space-y-2">
                             <For each={queryData.results || []}>
-                              {(result: any) => (
-                                <MemoryResultCard
-                                  result={result}
-                                  type={resultType}
-                                />
-                              )}
+                              {(result: any) =>
+                                resultType === "subject" ? (
+                                  <SubjectResultCard result={result} />
+                                ) : (
+                                  <MemoryResultCard
+                                    result={result}
+                                    type={resultType}
+                                  />
+                                )
+                              }
                             </For>
                           </div>
                         </CollapsibleContent>
@@ -1323,6 +1499,83 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
+        // run_code result: distinguish the produced Output (return value) from
+        // the Console log, and surface errors — rather than dumping the raw
+        // {return, console, ...} envelope.
+        if (originToolName === "run_code" && !isStringFallback) {
+          const ret = parsedOutput?.return
+          const hasReturn = ret !== undefined && ret !== null
+          const retText =
+            typeof ret === "string" ? ret : JSON.stringify(ret, null, 2)
+          const consoleText =
+            typeof parsedOutput?.console === "string"
+              ? parsedOutput.console
+              : ""
+          const runErr =
+            typeof parsedOutput?.error === "string" ? parsedOutput.error : ""
+          const getRunOpen = () => collapsedStates()[toolResultKey] ?? true
+          return (
+            <Collapsible
+              open={getRunOpen()}
+              onOpenChange={(isOpen) => setOpenState(toolResultKey, isOpen)}
+            >
+              <div class="bg-muted/30 rounded-md border border-border">
+                <CollapsibleTrigger asChild>
+                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-muted/50 transition-colors">
+                    <Terminal size={16} class="text-muted-foreground" />
+                    <div class="flex-1">
+                      <span class="text-sm font-medium text-muted-foreground">
+                        Output
+                      </span>
+                    </div>
+                    <Show
+                      when={getRunOpen()}
+                      fallback={
+                        <ChevronRight size={16} class="text-muted-foreground" />
+                      }
+                    >
+                      <ChevronDown size={16} class="text-muted-foreground" />
+                    </Show>
+                  </div>
+                </CollapsibleTrigger>
+                <CollapsibleContent class="px-3 pb-3 space-y-2">
+                  <Show when={runErr}>
+                    <div class="text-xs text-destructive">
+                      <span class="font-medium">Error: </span>
+                      {runErr}
+                    </div>
+                  </Show>
+                  <Show when={hasReturn}>
+                    <div class="space-y-1">
+                      <div class="text-xs font-medium text-muted-foreground">
+                        Result
+                      </div>
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                        {retText}
+                      </pre>
+                    </div>
+                  </Show>
+                  <Show when={consoleText}>
+                    <div class="space-y-1">
+                      <div class="text-xs font-medium text-muted-foreground">
+                        Console
+                      </div>
+                      <pre class="whitespace-pre-wrap wrap-break-word font-mono text-xs overflow-auto max-h-96 rounded bg-muted/50 p-2">
+                        {consoleText}
+                      </pre>
+                    </div>
+                  </Show>
+                  <Show when={!hasReturn && !consoleText && !runErr}>
+                    <div class="text-xs text-muted-foreground italic">
+                      No output.
+                    </div>
+                  </Show>
+                </CollapsibleContent>
+              </div>
+            </Collapsible>
+          )
+        }
+
         // Fallback for old formats, plain text, or MCP tool results
         const isXML = isStringFallback && output.trim().startsWith("<")
         const isMCPTool = originToolName && !(originToolName in TOOL_META)
@@ -1449,15 +1702,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             open={getReasoningOpen()}
             onOpenChange={(isOpen) => setOpenState(reasoningKey, isOpen)}
           >
-            <div class="bg-blue-50 dark:bg-blue-950/20 rounded-md border border-blue-200 dark:border-blue-800">
+            <div class="bg-(--chart-5)/10 rounded-md border border-(--chart-5)/25">
               <CollapsibleTrigger asChild>
-                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-blue-100 dark:hover:bg-blue-950/30 transition-colors">
+                <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-(--chart-5)/15 dark:hover:bg-(--chart-5)/10 transition-colors">
                   <Brain
                     size={16}
-                    class={`${isReasoningStreaming() ? "animate-pulse" : ""} text-blue-600 dark:text-blue-400`}
+                    class={`${isReasoningStreaming() ? "animate-pulse" : ""} text-(--chart-5)`}
                   />
                   <div class="flex-1">
-                    <span class="text-sm font-medium text-blue-700 dark:text-blue-300">
+                    <span class="text-sm font-medium text-(--chart-5)">
                       {isReasoningStreaming()
                         ? "Thinking..."
                         : "Thought process"}
@@ -1466,21 +1719,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   <Show
                     when={getReasoningOpen()}
                     fallback={
-                      <ChevronRight
-                        size={16}
-                        class="text-blue-600 dark:text-blue-400"
-                      />
+                      <ChevronRight size={16} class="text-(--chart-5)" />
                     }
                   >
-                    <ChevronDown
-                      size={16}
-                      class="text-blue-600 dark:text-blue-400"
-                    />
+                    <ChevronDown size={16} class="text-(--chart-5)" />
                   </Show>
                 </div>
               </CollapsibleTrigger>
               <CollapsibleContent class="px-3 pb-3">
-                <div class="text-sm text-blue-800 dark:text-blue-200 leading-relaxed">
+                <div class="text-sm text-(--chart-5)/25 leading-relaxed">
                   <MarkdownRenderer>{part.content}</MarkdownRenderer>
                 </div>
               </CollapsibleContent>
@@ -1493,6 +1740,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
           : "document.pdf"
+        // A markdown attachment is materialized as an editable artifact; when the
+        // backend links it (part.artifactId), open it in the artifact editor
+        // rather than the download-only media viewer.
+        const editableArtifactId =
+          isMarkdownDocument && part.artifactId ? part.artifactId : null
         return (
           <button
             type="button"
@@ -1500,7 +1752,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             onClick={(e) => {
               e.preventDefault()
               e.stopPropagation()
-              handleImageClick(part.content)
+              if (editableArtifactId) {
+                viewArtifact(editableArtifactId)
+              } else {
+                handleImageClick(part.content)
+              }
             }}
             aria-label={`Open ${isMarkdownDocument ? "Markdown file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
           >
@@ -1560,23 +1816,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
-    // A proposal that needs the user's Apply/Approve click (agent job, agent
-    // workflow, or a set_* settings change) defaults its activity group open —
-    // otherwise the card is buried in a collapsed "Worked" row and acting on it
-    // costs an extra expand click.
-    const hasApprovalProposal = createMemo(() =>
+    const shouldDefaultOpen = createMemo(() =>
       groupProps.items.some((item) => {
-        if (item.part.type !== "tool_result") return false
-        const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
         return (
-          kind === "job_approval_proposal" ||
-          kind === "workflow_approval_proposal" ||
-          kind === "settings_proposal"
+          item.part.type === "tool_call" ||
+          item.part.type === "tool_result" ||
+          item.part.type === "reasoning"
         )
       })
     )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? hasApprovalProposal()
+      collapsedStates()[groupProps.groupKey] ?? shouldDefaultOpen()
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
@@ -1713,7 +1963,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   )}
                 </For>
                 <Show when={hiddenTimelineCount() > 0}>
-                  <span class="text-[10px] leading-none text-muted-foreground">
+                  <span class="text-[11px] leading-none text-muted-foreground">
                     +{hiddenTimelineCount()}
                   </span>
                 </Show>

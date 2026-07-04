@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  LIVE_MODE_RECONNECT_DELAYS_MS,
   type LiveClientMessage,
   LiveModeProvider,
   MAX_PENDING_CLIENT_MESSAGES,
@@ -262,6 +263,11 @@ describe("LiveModeProvider websocket setup", () => {
     } as MessageEvent)
   }
 
+  function closeSocket(socket: MockWebSocket, code: number): void {
+    socket.readyState = MockWebSocket.CLOSED
+    socket.onclose?.({ code } as CloseEvent)
+  }
+
   it("adds activity_detection query param for client VAD capture", async () => {
     const liveMode = renderLiveModeProvider()
 
@@ -320,6 +326,44 @@ describe("LiveModeProvider websocket setup", () => {
 
     expect(mocks.audio.playPCM).toHaveBeenCalledWith("pcm-data")
     expect(liveMode().state()).toBe("speaking")
+  })
+
+  it("reconnects after an unexpected websocket close and flushes queued audio", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const firstSocket = openSocket()
+
+      closeSocket(firstSocket, 1006)
+
+      expect(liveMode().isActive()).toBe(true)
+      expect(liveMode().state()).toBe("connecting")
+      expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+
+      const captureHandlers = mocks.audio.startCapture.mock.calls[0]?.[0] as {
+        onAudioChunk: (base64: string) => void
+      }
+      captureHandlers.onAudioChunk("queued-audio")
+
+      expect(webSockets).toHaveLength(1)
+
+      vi.advanceTimersByTime(LIVE_MODE_RECONNECT_DELAYS_MS[0])
+
+      expect(webSockets).toHaveLength(2)
+      const secondSocket = webSockets[1]
+      secondSocket.readyState = MockWebSocket.OPEN
+      secondSocket.onopen?.()
+
+      expect(secondSocket.send).toHaveBeenCalledWith(
+        JSON.stringify({ type: "audio", data: "queued-audio" })
+      )
+      expect(liveMode().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("returns to listening after assistant audio ends while the mic is muted", async () => {

@@ -3,6 +3,9 @@ import { DEFAULT_USER_AVATAR } from "@/constants"
 
 const persistentAvatarCache = new Map<string, string>()
 const persistentAvatarLoads = new Map<string, Promise<string>>()
+const persistentAvatarFailureCache = new Map<string, number>()
+const PERSISTENT_AVATAR_FAILURE_TTL_MS = 1000 * 60 * 60
+const PERSISTENT_AVATAR_FAILURE_STORAGE_PREFIX = "ditto.avatar.failure:"
 const volatileAvatarSearchParams = new Set([
   "expires",
   "key-pair-id",
@@ -81,6 +84,49 @@ const cachePersistentAvatarSrc = (cacheKey: string, src: string) => {
   persistentAvatarCache.set(cacheKey, src)
 }
 
+const hasRecentPersistentAvatarFailure = (cacheKey: string) => {
+  let retryAfter = persistentAvatarFailureCache.get(cacheKey)
+  if (!retryAfter && typeof localStorage !== "undefined") {
+    try {
+      const stored = localStorage.getItem(
+        `${PERSISTENT_AVATAR_FAILURE_STORAGE_PREFIX}${cacheKey}`
+      )
+      retryAfter = stored ? Number(stored) : undefined
+      if (retryAfter) persistentAvatarFailureCache.set(cacheKey, retryAfter)
+    } catch {
+      retryAfter = undefined
+    }
+  }
+  if (!retryAfter) return false
+  if (retryAfter > Date.now()) return true
+  persistentAvatarFailureCache.delete(cacheKey)
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.removeItem(
+        `${PERSISTENT_AVATAR_FAILURE_STORAGE_PREFIX}${cacheKey}`
+      )
+    } catch {
+      // Ignore storage cleanup failures.
+    }
+  }
+  return false
+}
+
+const cachePersistentAvatarFailure = (cacheKey: string) => {
+  const retryAfter = Date.now() + PERSISTENT_AVATAR_FAILURE_TTL_MS
+  persistentAvatarFailureCache.set(cacheKey, retryAfter)
+  if (typeof localStorage !== "undefined") {
+    try {
+      localStorage.setItem(
+        `${PERSISTENT_AVATAR_FAILURE_STORAGE_PREFIX}${cacheKey}`,
+        String(retryAfter)
+      )
+    } catch {
+      // Ignore storage quota/privacy-mode failures.
+    }
+  }
+}
+
 const preloadImage = (src: string) =>
   new Promise<string>((resolve, reject) => {
     const image = new Image()
@@ -99,6 +145,9 @@ export const resolvePersistentAvatarSrc = (
   const cacheKey = getPersistentAvatarCacheKey(normalizedSrc)
   const cachedSrc = persistentAvatarCache.get(cacheKey)
   if (cachedSrc) return Promise.resolve(cachedSrc)
+  if (hasRecentPersistentAvatarFailure(cacheKey)) {
+    return Promise.resolve(fallbackAvatar)
+  }
 
   const pendingLoad = persistentAvatarLoads.get(cacheKey)
   if (pendingLoad) return pendingLoad
@@ -108,6 +157,7 @@ export const resolvePersistentAvatarSrc = (
       try {
         const response = await fetch(normalizedSrc, { cache: "force-cache" })
         if (!response.ok) {
+          cachePersistentAvatarFailure(cacheKey)
           throw new Error(`Avatar image failed with ${response.status}`)
         }
 
@@ -126,6 +176,7 @@ export const resolvePersistentAvatarSrc = (
       return preloadedSrc
     } catch (error) {
       console.debug("Could not preload avatar image:", error)
+      cachePersistentAvatarFailure(cacheKey)
       return fallbackAvatar
     }
   })().finally(() => {
@@ -142,10 +193,9 @@ export const getCachedPersistentAvatarSrc = (
 ) => {
   const normalizedSrc = normalizeAvatarSrc(src, fallbackAvatar)
   if (isAlreadyStableSrc(normalizedSrc)) return normalizedSrc
-  return (
-    persistentAvatarCache.get(getPersistentAvatarCacheKey(normalizedSrc)) ??
-    fallbackAvatar
-  )
+  const cacheKey = getPersistentAvatarCacheKey(normalizedSrc)
+  if (hasRecentPersistentAvatarFailure(cacheKey)) return fallbackAvatar
+  return persistentAvatarCache.get(cacheKey) ?? fallbackAvatar
 }
 
 export function usePersistentAvatarSrc(
@@ -177,4 +227,5 @@ export function usePersistentAvatarSrc(
 export const clearPersistentAvatarCacheForTests = () => {
   persistentAvatarCache.clear()
   persistentAvatarLoads.clear()
+  persistentAvatarFailureCache.clear()
 }

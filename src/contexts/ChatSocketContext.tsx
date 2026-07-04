@@ -1,0 +1,313 @@
+/**
+ * App-session owner of the realtime chat socket (src/api/chatSocket.ts).
+ *
+ * Responsibilities:
+ * - ONE ChatSocketClient per authenticated app session (created on login,
+ *   closed on logout / uid swap). Reconnect/backoff/resume live inside the
+ *   client (modeled on the LiveModeContext reconnect precedent) — this layer
+ *   only wires lifecycle, topics, and cache invalidation.
+ * - Keeps the topic set aligned with the app's focus: always the user's own
+ *   topic, plus the ACTIVE thread's topic derived from the active graph's
+ *   kg namespace owner + active thread id.
+ * - Bridges server events to solid-query via three tiers (mapping logic is pure
+ *   in src/lib/chatSocketBridge.ts): (1) queue snapshots WRITE the per-agent
+ *   ["chatQueue", agentID] cache, wrapped in chat-scroll capture/restore; (2)
+ *   stream frames drive a per-thread PLAN — suppress echoes of this device's own
+ *   in-flight turn, render a remote stream's tokens LIVE on the thread the user
+ *   is viewing (per-session streaming slot), rehydrate a remote stream's feed on
+ *   its terminal frame; (3) everything else falls back to INVALIDATION (the safe
+ *   refresh primitive for the scroll-anchored feed), suppressed while this
+ *   device has its own optimistic pending pair in flight.
+ *
+ * In simulator builds createChatSocketClient returns the no-network stub, and
+ * the ws-session endpoint is mocked in src/simulator/mockFetchDittoAPI.ts, so
+ * mounting this provider in SimulatorEntry is inert.
+ */
+
+import { useQueryClient } from "@tanstack/solid-query"
+import {
+  type Accessor,
+  createContext,
+  createEffect,
+  createSignal,
+  type JSX,
+  onCleanup,
+  useContext,
+} from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  type ChatSocketClient,
+  type ChatSocketEvent,
+  type ChatSocketStatus,
+  createChatSocketClient,
+  publishChatSocketConnected,
+  userTopic,
+} from "@/api/chatSocket"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useThreads } from "@/hooks/useThreads"
+import {
+  captureChatScrollState,
+  restoreReaderScrollAfterLayout,
+} from "@/lib/chat-scroll"
+import {
+  activeThreadChatTopic,
+  chatEventInvalidations,
+  chatQueueKey,
+  type ChatQueueState,
+  MAIN_SESSION_ID,
+  planQueueMessage,
+  planQueueSnapshot,
+  planStreamEvent,
+  type QueueSnapshotPatch,
+} from "@/lib/chatSocketBridge"
+
+interface ChatSocketContextValue {
+  /** Live connection status (idle when signed out). */
+  status: Accessor<ChatSocketStatus>
+  /** The session's socket client, or null when signed out. */
+  client: Accessor<ChatSocketClient | null>
+}
+
+const ChatSocketContext = createContext<ChatSocketContextValue | undefined>(
+  undefined
+)
+
+export function useChatSocket(): ChatSocketContextValue {
+  const context = useContext(ChatSocketContext)
+  if (!context) {
+    throw new Error("useChatSocket must be used within a ChatSocketProvider")
+  }
+  return context
+}
+
+interface ChatSocketProviderProps {
+  children: JSX.Element
+}
+
+export function ChatSocketProvider(props: ChatSocketProviderProps) {
+  const auth = useAuth()
+  const queryClient = useQueryClient()
+  const activeKgID = useActiveGraphKgID()
+  const { activeThreadId } = useThreads()
+  const conversation = useConversationHistory()
+
+  const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
+  const [client, setClient] = createSignal<ChatSocketClient | null>(null)
+
+  // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
+  // not track its own writes (reading client() there would re-trigger it).
+  let currentClient: ChatSocketClient | null = null
+  let currentUid = ""
+  let currentThreadTopic = ""
+  let disposeStatus: (() => void) | null = null
+  let disposeEvents: (() => void) | null = null
+
+  // Write a batch of per-agent queue patches, wrapped in the chat-scroll
+  // capture/restore so a panel reflow never steals a mid-history reader's spot.
+  function applyQueuePatches(patches: QueueSnapshotPatch[]) {
+    const scrollSnapshot = captureChatScrollState()
+    for (const patch of patches) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(patch.agentID),
+        (old) => patch.apply(old)
+      )
+    }
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+  }
+
+  // Trailing-coalesced invalidation of the sessions LIST. A completing queued
+  // turn bumps its thread's updatedAt (reorders the list), but a burst of
+  // terminals — N queued turns finishing back-to-back — would otherwise fire one
+  // sessions refetch per terminal (the refetch storm the user saw, which also
+  // churned the app shell into a remount loop). Collapse a burst into a single
+  // per-graph invalidation ~1.5s after the FIRST terminal so ordering still
+  // refreshes without the flood. Keyed by kg_id (prefix-matches the query's
+  // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
+  let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
+  const pendingSessionsKgIDs = new Set<string>()
+  function scheduleSessionsInvalidation(kgID: string) {
+    pendingSessionsKgIDs.add(kgID)
+    if (sessionsInvalidateTimer !== null) return
+    sessionsInvalidateTimer = setTimeout(() => {
+      sessionsInvalidateTimer = null
+      const kgIDs = [...pendingSessionsKgIDs]
+      pendingSessionsKgIDs.clear()
+      for (const kg of kgIDs) {
+        queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
+      }
+    }, 1500)
+  }
+
+  // Surface a server `error` frame. Prefer the human-readable `error` string,
+  // falling back to a payload message, then a generic line.
+  function surfaceChatError(event: ChatSocketEvent) {
+    const fromData =
+      event.data && typeof event.data === "object" && !Array.isArray(event.data)
+        ? (event.data as Record<string, unknown>).message
+        : undefined
+    const message =
+      event.error ||
+      (typeof fromData === "string" ? fromData : "") ||
+      "Something went wrong with the chat connection."
+    toast.error(message)
+  }
+
+  function teardownClient() {
+    disposeStatus?.()
+    disposeStatus = null
+    disposeEvents?.()
+    disposeEvents = null
+    currentThreadTopic = ""
+    const closing = currentClient
+    currentClient = null
+    setClient(null)
+    closing?.close()
+    setStatus("idle")
+    publishChatSocketConnected(false)
+  }
+
+  // ONE socket per authed app session: create on sign-in, close on sign-out.
+  // Keyed on the uid VALUE (not the user object identity) so auth-token
+  // refreshes that re-emit the same user never churn the connection.
+  createEffect(() => {
+    const uid = auth.user()?.uid ?? ""
+    if (uid === currentUid) return
+    currentUid = uid
+    teardownClient()
+    if (!uid) return
+
+    const next = createChatSocketClient({ userID: uid })
+    disposeStatus = next.onStatus((nextStatus) => {
+      setStatus(nextStatus)
+      // Mirror open/closed health to the module-level signal so background
+      // pollers can back off while the socket delivers realtime updates.
+      publishChatSocketConnected(nextStatus === "open")
+    })
+    disposeEvents = next.onEvent((event) => {
+      // Socket callbacks run outside any reactive scope; these reads are
+      // point-in-time snapshots, not subscriptions.
+
+      // 0. Error frames → surface the failure. Enqueue/update rejections for a
+      // specific clientMessageID are also observed by the composer's own ack
+      // listener (which rejects its pending promise); this toast covers the
+      // rest and gives a visible signal even when nothing is awaiting.
+      if (event.type === "error") {
+        surfaceChatError(event)
+        return
+      }
+
+      // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
+      // the queued-messages panel + sidebar read. Cache writes are wrapped in
+      // the chat-scroll capture/restore so a panel-driven reflow never steals a
+      // mid-history reader's position.
+      //  - queue.*.snapshot frames REPLACE the queue (authoritative) → return.
+      //  - a live `message` frame UPSERTS/REMOVES a single row; a terminal one
+      //    also finalizes the feed, so it must fall through to invalidation.
+      const snapshotPatches = planQueueSnapshot(event)
+      if (snapshotPatches) {
+        applyQueuePatches(snapshotPatches)
+        return
+      }
+      const messagePatches = planQueueMessage(event)
+      if (messagePatches) {
+        applyQueuePatches(messagePatches)
+      }
+
+      // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
+      // device's own in-flight turn (the local optimistic/finalize path owns
+      // them); render a REMOTE stream LIVE on the thread the user is viewing;
+      // rehydrate a REMOTE stream's feed on its terminal frame.
+      const streamPlan = planStreamEvent(event, {
+        isLocalEcho: (sessionId, clientMessageID) =>
+          conversation.isLocalEcho(sessionId, clientMessageID),
+        activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
+      })
+      if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
+        return
+      }
+      if (streamPlan.kind === "stream") {
+        // Live token rendering for a queued turn on the active thread: `start`
+        // opens the slot (and pulls the durable user row into the feed);
+        // `content` appends each DELTA token to that slot's output.
+        if (streamPlan.phase === "start") {
+          conversation.startRemoteStream(streamPlan.sessionId)
+        } else {
+          conversation.appendRemoteStream(
+            streamPlan.sessionId,
+            streamPlan.content
+          )
+        }
+        return
+      }
+      if (streamPlan.kind === "rehydrate") {
+        // Clear any live slot we were rendering for this session so the
+        // refetched durable pair replaces the stream with no ghost/dupe (no-op
+        // for a background session that never had a live slot).
+        conversation.clearRemoteStream(streamPlan.sessionId)
+        conversation.invalidateConversation(streamPlan.sessionId)
+        // Refresh thread-list ordering (a completed stream bumps updatedAt) —
+        // SCOPED to the active graph and COALESCED so a burst of queued-turn
+        // terminals triggers at most one sessions refetch, not one per terminal.
+        scheduleSessionsInvalidation(activeKgID())
+        return
+      }
+
+      // 3. Fallback: invalidation bridge for events without a dedicated reducer
+      // (finalized `message`, prompt.status, sync.required).
+      const queryKeys = chatEventInvalidations(event, {
+        selfUid: uid,
+        kgID: activeKgID(),
+        sessionId: activeThreadId() ?? MAIN_SESSION_ID,
+        hasActivePendingMessage: conversation.hasActivePendingMessage(),
+      })
+      for (const queryKey of queryKeys) {
+        // The conversation FEED key is targeted to the one affected thread —
+        // invalidate it immediately. The sessions LIST key is coalesced: a
+        // queued-turn burst finalizes many messages back-to-back and each would
+        // otherwise fire its own sessions refetch (the storm).
+        if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
+          scheduleSessionsInvalidation(String(queryKey[1] ?? ""))
+        } else {
+          queryClient.invalidateQueries({ queryKey })
+        }
+      }
+    })
+    next.subscribe(userTopic(uid))
+    next.connect()
+    currentClient = next
+    setClient(next)
+  })
+
+  // Keep the active thread's topic subscribed. Topic derivation: the thread
+  // namespace owner comes from the active graph's kg_id (app_<id>_<uid> /
+  // user_memories_<uid> → owner uid, else self); thread id defaults to
+  // "main". Re-subscribes on graph/thread switches; unsubscribe is local
+  // bookkeeping in the client (no server frame), so churn here is cheap.
+  createEffect(() => {
+    const activeClient = client()
+    const uid = auth.user()?.uid ?? ""
+    if (!activeClient || !uid) return
+    const topic = activeThreadChatTopic(activeKgID(), uid, activeThreadId())
+    if (topic === currentThreadTopic) return
+    if (currentThreadTopic) activeClient.unsubscribe(currentThreadTopic)
+    currentThreadTopic = topic
+    activeClient.subscribe(topic)
+  })
+
+  onCleanup(() => {
+    currentUid = ""
+    if (sessionsInvalidateTimer !== null) {
+      clearTimeout(sessionsInvalidateTimer)
+      sessionsInvalidateTimer = null
+    }
+    teardownClient()
+  })
+
+  return (
+    <ChatSocketContext.Provider value={{ status, client }}>
+      {props.children}
+    </ChatSocketContext.Provider>
+  )
+}

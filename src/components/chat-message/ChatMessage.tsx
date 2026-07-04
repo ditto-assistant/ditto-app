@@ -51,6 +51,8 @@ interface ChatMessageProps {
   outputParts?: ContentV2[]
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
+  /** Native Android moderation-pending text. Never render this as readable text. */
+  pendingModerationText?: string
   /** Feedback data from conversations endpoint */
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
@@ -84,6 +86,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const hasContent = createMemo(
     () =>
       props.content ||
+      (!props.isUser &&
+        isNativePlatform() &&
+        getPlatformInfo().isAndroid &&
+        props.pendingModerationText &&
+        props.pendingModerationText.length > 0) ||
       (props.outputParts && props.outputParts.length > 0) ||
       (props.inputParts && props.inputParts.length > 0)
   )
@@ -280,7 +287,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                     class={cn(
                       "py-0",
                       props.isUser
-                        ? "bg-card text-card-foreground dark:bg-zinc-800 dark:text-zinc-50 border border-border dark:border-zinc-700 rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
+                        ? "bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm paper-2"
                         : "bg-card text-card-foreground border border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm paper-2",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
@@ -351,14 +358,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
                         {/* Fade overlay */}
                         <Show when={isTooTall() && !isExpanded()}>
-                          <div
-                            class={cn(
-                              "absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t pointer-events-none",
-                              props.isUser
-                                ? "from-card dark:from-zinc-800 to-transparent"
-                                : "from-card to-transparent"
-                            )}
-                          />
+                          <div class="absolute bottom-0 left-0 right-0 h-20 bg-linear-to-t from-card to-transparent pointer-events-none" />
                         </Show>
                       </div>
 
@@ -368,12 +368,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           <button
                             type="button"
                             onClick={toggleExpanded}
-                            class={cn(
-                              "inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded hover:bg-muted/50 transition-colors",
-                              props.isUser
-                                ? "text-muted-foreground hover:text-foreground dark:text-zinc-300 dark:hover:text-zinc-50 dark:hover:bg-white/10"
-                                : "text-muted-foreground hover:text-foreground"
-                            )}
+                            class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded hover:bg-muted/50 transition-colors text-muted-foreground hover:text-foreground"
                           >
                             <Show
                               when={isExpanded()}
@@ -396,14 +391,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   </Card>
                 }
               >
-                {/* File edit bubble — violet card for both user and assistant */}
-                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800 flex flex-col">
+                {/* File edit bubble — plum card for both user and assistant */}
+                <div class="bg-construction-purple-light rounded-md border border-[var(--construction-blue-alpha)] flex flex-col">
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
-                    <Pencil
-                      size={14}
-                      class="text-violet-600 dark:text-violet-400"
-                    />
-                    <span class="text-xs font-medium text-violet-600 dark:text-violet-400">
+                    <Pencil size={14} class="text-construction-purple-text" />
+                    <span class="text-xs font-medium text-construction-purple-text">
                       {props.isUser
                         ? "File edit request"
                         : "File edit response"}
@@ -414,7 +406,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       fileEditRef = el
                     }}
                     class={cn(
-                      "relative overflow-hidden w-full px-3 prose dark:prose-invert max-w-none text-violet-900 dark:text-violet-100",
+                      "relative overflow-hidden w-full px-3 prose dark:prose-invert max-w-none text-construction-purple-text",
                       props.isUser ? "chat-text-user" : "chat-text-agent",
                       isFileEditTooTall() && !isFileEditExpanded()
                         ? "max-h-[320px]"
@@ -423,7 +415,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   >
                     <div
                       class={cn(
-                        "prose dark:prose-invert max-w-none pb-3 text-violet-900 dark:text-violet-100 w-full break-words",
+                        "prose dark:prose-invert max-w-none pb-3 text-construction-purple-text w-full break-words",
                         props.isUser && "user-chat-bubble-content"
                       )}
                     >
@@ -469,17 +461,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
                     {/* Fade overlay */}
                     <Show when={isFileEditTooTall() && !isFileEditExpanded()}>
-                      <div class="absolute bottom-0 left-0 right-0 h-20 bg-gradient-to-t from-violet-50 dark:from-violet-950/30 to-transparent pointer-events-none" />
+                      <div class="absolute bottom-0 left-0 right-0 h-20 bg-linear-to-t from-construction-purple-light to-transparent pointer-events-none" />
                     </Show>
                   </div>
 
                   {/* Expand / Collapse Button */}
                   <Show when={isFileEditTooTall()}>
-                    <div class="flex justify-center border-t border-violet-200 dark:border-violet-800/40 py-1.5 shrink-0">
+                    <div class="flex justify-center border-t border-[var(--construction-blue-alpha)] py-1.5 shrink-0">
                       <button
                         type="button"
                         onClick={toggleFileEditExpanded}
-                        class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded text-violet-700 dark:text-violet-300 hover:bg-violet-100 dark:hover:bg-violet-900/35 transition-colors"
+                        class="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded text-construction-purple-text hover:bg-[var(--construction-blue-alpha)] transition-colors"
                       >
                         <Show
                           when={isFileEditExpanded()}

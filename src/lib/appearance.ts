@@ -25,7 +25,7 @@ export type Theme =
 export type FontFamily = "system" | "serif" | "mono"
 /** Global UI font scale (root font-size); chat scales proportionally with it. */
 export type FontSize = "small" | "medium" | "large"
-/** Reading comfort — line-height + subtle letter-spacing, applied app-wide. */
+/** Reading comfort — line-height only, applied app-wide. */
 export type TextSpacing = "tight" | "normal" | "relaxed"
 export type FontStyle = "normal" | "italic"
 export type Density = "compact" | "comfortable"
@@ -81,7 +81,7 @@ interface ThemeMeta {
 }
 
 export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
-  light: { base: "light", dataTheme: null, metaColor: "#f7f2e6" },
+  light: { base: "light", dataTheme: null, metaColor: "#f8f9fb" },
   dark: { base: "dark", dataTheme: null, metaColor: "#1d2233" },
   sepia: { base: "light", dataTheme: "sepia", metaColor: "#f1e7d0" },
   "high-contrast": {
@@ -90,12 +90,12 @@ export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
     metaColor: "#ffffff",
   },
   midnight: { base: "dark", dataTheme: "midnight", metaColor: "#0b0f1a" },
-  custom: { base: "light", dataTheme: "custom", metaColor: "#f7f2e6" },
+  custom: { base: "light", dataTheme: "custom", metaColor: "#f8f9fb" },
 }
 
 export const FONT_FAMILIES: Record<FontFamily, string> = {
   system:
-    "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
+    "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
   serif: "'Lora', 'Georgia', 'Cambria', 'Times New Roman', 'Times', serif",
   mono: "ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
 }
@@ -113,14 +113,14 @@ export const FONT_SIZE_SCALE: Record<FontSize, string> = {
   large: "112.5%",
 }
 
-/** Line-height + letter-spacing pairs for the text-spacing axis. */
+/** Line-height pairs for the text-spacing axis. Keep tracking at 0 for UI calm. */
 export const TEXT_SPACING: Record<
   TextSpacing,
   { lineHeight: string; letterSpacing: string }
 > = {
-  tight: { lineHeight: "1.4", letterSpacing: "-0.02em" },
+  tight: { lineHeight: "1.4", letterSpacing: "0em" },
   normal: { lineHeight: "1.6", letterSpacing: "0em" },
-  relaxed: { lineHeight: "1.9", letterSpacing: "0.05em" },
+  relaxed: { lineHeight: "1.9", letterSpacing: "0em" },
 }
 
 export const FONT_STYLES: Record<FontStyle, string> = {
@@ -165,6 +165,14 @@ export const DEFAULT_APPEARANCE: Appearance = {
 }
 
 export const APPEARANCE_STORAGE_KEY = "ditto-appearance"
+export const APPEARANCE_META_STORAGE_KEY = "ditto-appearance-meta"
+
+export interface AppearanceStorageMeta {
+  /** Server write time for the appearance blob currently cached locally. */
+  serverUpdatedAt?: string
+  /** True when a local appearance change has not been confirmed by the server. */
+  pendingLocal?: boolean
+}
 
 /** Legacy keys we migrate from on first run. */
 const LEGACY_THEME_KEY = "ditto-ui-theme"
@@ -313,7 +321,7 @@ export function applyAppearance(
     FONT_STYLES[appearance.agentChat.style]
   )
 
-  // Text spacing — line-height + letter-spacing, inherited app-wide via body.
+  // Text spacing — line-height only, inherited app-wide via body.
   const spacing = TEXT_SPACING[appearance.textSpacing]
   root.style.setProperty("--line-height-base", spacing.lineHeight)
   root.style.setProperty("--letter-spacing-base", spacing.letterSpacing)
@@ -372,6 +380,31 @@ export function readStoredAppearance(): Appearance {
 export function writeStoredAppearance(appearance: Appearance): void {
   try {
     localStorage.setItem(APPEARANCE_STORAGE_KEY, JSON.stringify(appearance))
+  } catch {
+    // ignore quota / privacy-mode errors
+  }
+}
+
+export function readStoredAppearanceMeta(): AppearanceStorageMeta {
+  try {
+    const raw = localStorage.getItem(APPEARANCE_META_STORAGE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Partial<AppearanceStorageMeta>
+    return {
+      serverUpdatedAt:
+        typeof parsed.serverUpdatedAt === "string"
+          ? parsed.serverUpdatedAt
+          : undefined,
+      pendingLocal: parsed.pendingLocal === true,
+    }
+  } catch {
+    return {}
+  }
+}
+
+export function writeStoredAppearanceMeta(meta: AppearanceStorageMeta): void {
+  try {
+    localStorage.setItem(APPEARANCE_META_STORAGE_KEY, JSON.stringify(meta))
   } catch {
     // ignore quota / privacy-mode errors
   }

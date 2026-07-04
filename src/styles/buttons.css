@@ -9,19 +9,20 @@
   border-radius: 50%;
   background-color: var(--hover-element);
   cursor: pointer;
-  transition: all var(--transition-normal);
+  transition:
+    background-color var(--transition-normal),
+    box-shadow var(--transition-normal),
+    transform var(--transition-normal);
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
 .icon-button:hover {
   background-color: var(--hover-overlay);
-  transform: scale(1.1);
-  box-shadow: var(--shadow-paper);
 }
 
 .icon-button:active {
-  transform: scale(1);
+  background-color: var(--background-active);
 }
 
 /* Ditto icon button - specific size variant */
@@ -85,15 +86,17 @@
   text-decoration: none;
   font-size: 14px;
   font-weight: 500;
-  transition: all var(--transition-normal);
+  transition:
+    background-color var(--transition-normal),
+    box-shadow var(--transition-normal),
+    transform var(--transition-normal);
   border: 1px solid var(--border);
   padding: 0 var(--spacing-md);
 }
 
 .social-link:hover {
   background: var(--hover-overlay);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-paper);
+  border-color: var(--border-strong);
 }
 
 /* Media queries for responsive design - using standardized breakpoints */

@@ -1,0 +1,90 @@
+import { ArrowLeftRight, Check, X } from "lucide-solid"
+import { type Component, createMemo, For, Show } from "solid-js"
+import type { IncomingGraphTransfer } from "@/api/appStore"
+import { Button } from "@/components/ui/button"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  useAcceptGraphTransfer,
+  useDeclineGraphTransfer,
+  useIncomingGraphTransfers,
+} from "@/hooks/useAppStore"
+
+// IncomingGraphTransfers — the recipient's inbox: graphs another account has
+// offered to transfer to you. Accept reparents the graph + ownership to you;
+// decline dismisses it. Hidden when empty.
+const IncomingGraphTransfers: Component = () => {
+  const incoming = useIncomingGraphTransfers()
+  const accept = useAcceptGraphTransfer()
+  const decline = useDeclineGraphTransfer()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const transfers = createMemo<IncomingGraphTransfer[]>(() =>
+    incoming.isLoading || incoming.isPending
+      ? []
+      : (incoming.data?.transfers ?? [])
+  )
+
+  const confirmAccept = (t: IncomingGraphTransfer) => {
+    const isCompany = t.targetType === "company"
+    showConfirmationDialog({
+      title: "Accept graph transfer",
+      content: isCompany
+        ? `Take ownership of "${t.graphName || t.appID}" for ${t.companyName || "your company"}? The company will co-own this graph (no data moves; the sender's keys keep working).`
+        : `Take ownership of "${t.graphName || t.appID}" from @${t.fromUsername || "the sender"}? Its memories move into your account and become yours to manage.`,
+      confirmLabel: "Accept",
+      onConfirm: () => accept.mutate(t.transferId),
+    })
+  }
+
+  return (
+    <Show when={transfers().length > 0}>
+      <div class="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
+        <p class="flex items-center gap-2 text-sm font-semibold">
+          <ArrowLeftRight class="h-4 w-4" /> Graph transfers for you
+        </p>
+        <ul class="space-y-2">
+          <For each={transfers()}>
+            {(t) => (
+              <li class="flex items-center justify-between gap-3 rounded-md border border-border bg-background p-2.5">
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-medium">
+                    {t.graphName || t.appID}
+                  </p>
+                  <p class="truncate text-[11px] text-muted-foreground">
+                    from @{t.fromUsername || t.fromEmail || "another account"}
+                    <Show when={t.targetType === "company" && t.companyName}>
+                      {" "}
+                      · for {t.companyName}
+                    </Show>
+                  </p>
+                </div>
+                <div class="flex shrink-0 items-center gap-1">
+                  <Button
+                    size="sm"
+                    disabled={accept.isPending}
+                    onClick={() => confirmAccept(t)}
+                  >
+                    <Check class="h-3.5 w-3.5" /> Accept
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    class="text-muted-foreground hover:text-destructive"
+                    disabled={decline.isPending}
+                    onClick={() => decline.mutate(t.transferId)}
+                    aria-label="Decline transfer"
+                    title="Decline"
+                  >
+                    <X class="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              </li>
+            )}
+          </For>
+        </ul>
+      </div>
+    </Show>
+  )
+}
+
+export default IncomingGraphTransfers

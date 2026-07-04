@@ -1,5 +1,9 @@
-import { JSX } from "solid-js"
+import { JSX, Show } from "solid-js"
+import { Menu } from "lucide-solid"
+import ActionButton from "@/components/ActionButton"
+import MobileDock from "@/components/MobileDock"
 import { ThreadDrawer } from "@/components/threads/ThreadDrawer"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
 
 interface MobileLayoutProps {
@@ -8,9 +12,9 @@ interface MobileLayoutProps {
 }
 
 /**
- * Mobile/tablet layout - simple flex column.
- * TopBar has fixed height, ChatFeed fills remaining space.
- * SendMessage is now inside ChatFeed as sticky element (ChatGPT architecture).
+ * Mobile/tablet layout — V2 shell: TopBar, central Ditto workspace, bottom
+ * dock (Chats / Files / For You) and the floating action button.
+ * SendMessage is inside ChatFeed as a sticky element (ChatGPT architecture).
  */
 export default function MobileLayout(props: MobileLayoutProps) {
   const { mobileDrawerOpen, setMobileDrawerOpen } = useSettingsSidebar()
@@ -31,14 +35,34 @@ export default function MobileLayout(props: MobileLayoutProps) {
         onClose={() => setMobileDrawerOpen(false)}
       />
 
-      {/* TopBar - fixed height */}
-      <div class="shrink-0">{props.topBar}</div>
+      <Show
+        when={
+          mainSurface() === "chat" ||
+          mainSurface() === "new-chat" ||
+          mainSurface() === "settings"
+        }
+      >
+        <button
+          type="button"
+          class="absolute left-3 top-[calc(env(safe-area-inset-top,0px)+0.75rem)] z-30 inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card/90 text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Open sidebar"
+          onClick={() => setMobileDrawerOpen(true)}
+        >
+          <Menu class="h-5 w-5" aria-hidden="true" />
+        </button>
+      </Show>
+
       {/* ChatFeed fills remaining space with its own scroll */}
       {/* SendMessage is now sticky inside ChatFeed for proper scroll anchoring */}
       {/* overflow-hidden is CRITICAL to constrain child height for scrolling */}
       <main id="main-content" class="flex-1 min-h-0 overflow-hidden">
         {props.chatFeed}
       </main>
+
+      {/* V2 dock + action button (the FAB self-gates: it only renders on
+          surfaces without the composer). */}
+      <MobileDock />
+      <ActionButton class="bottom-[calc(4.5rem+env(safe-area-inset-bottom))]" />
     </div>
   )
 }

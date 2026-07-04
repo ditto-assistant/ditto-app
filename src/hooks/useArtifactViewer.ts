@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { setWorkspacePanel } from "@/hooks/useWorkspaceMode"
+import { requestFiles } from "@/hooks/useHomeScreen"
 
 const [requestedArtifact, setRequestedArtifact] = createSignal<{
   id: string | null
@@ -69,7 +69,7 @@ export function useArtifactViewer() {
       if (!id) {
         requestArtifactWorkspaceMode("artifacts")
       }
-      setWorkspacePanel("files")
+      requestFiles({ workspaceId: agentId })
       return
     }
 

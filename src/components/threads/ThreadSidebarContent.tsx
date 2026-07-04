@@ -174,10 +174,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             <div class="flex items-start justify-between gap-3">
               <div class="min-w-0">
                 <h2 class="truncate text-sm font-semibold leading-5 text-foreground">
-                  Agents
+                  Chats
                 </h2>
                 <p class="truncate text-[11px] leading-4 text-muted-foreground">
-                  Chats and sources
+                  Conversations and sources
                 </p>
               </div>
               <Button
@@ -186,14 +186,17 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                 class="h-7 shrink-0 gap-1.5 rounded-md px-2 text-xs font-semibold"
                 onClick={handleNewThread}
                 disabled={navigationLocked()}
-                aria-label="New agent"
+                aria-label="New chat"
                 title={newAgentTitle()}
               >
                 <Plus class="h-3.5 w-3.5" />
-                New agent
+                New chat
               </Button>
             </div>
-            <label class="thread-sidebar-workbench-search mt-3 flex h-8 items-center gap-2 rounded-md border border-border bg-background px-2 text-muted-foreground focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/20">
+            {/* Quiet inline filter — visually distinct from the global
+                command center so the two search affordances read as
+                different jobs. */}
+            <label class="thread-sidebar-workbench-search mt-3 flex h-8 items-center gap-2 rounded-md bg-foreground/[0.04] px-2 text-muted-foreground transition-colors focus-within:bg-foreground/[0.07]">
               <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               <input
                 type="search"
@@ -202,8 +205,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
                   setWorkspaceSearchFilter(event.currentTarget.value)
                 }
                 class="min-w-0 flex-1 bg-transparent text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
-                placeholder="Search agents..."
-                aria-label="Search agents"
+                placeholder="Filter chats..."
+                aria-label="Filter chats"
               />
             </label>
           </div>
@@ -322,7 +325,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           >
             <Show when={!props.compact}>
               <div class="flex items-center gap-2.5">
-                <span class="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                <span class="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
                   External
                 </span>
                 <div class="h-px flex-1 bg-border/45" />
@@ -378,7 +381,7 @@ function SidebarLoadingState(props: { compact?: boolean; label: string }) {
       }
     >
       <div class="space-y-1.5 px-2 py-2" role="status" aria-label={props.label}>
-        <div class="px-1 pb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/80">
+        <div class="px-1 pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
           {props.label}
         </div>
         <For each={[0, 1, 2]}>

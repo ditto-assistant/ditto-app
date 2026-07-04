@@ -41,12 +41,19 @@ const StatsSchema = z.object({
 })
 export type InsightStats = z.infer<typeof StatsSchema>
 
+// A theme's recency classification. The backend marks a theme "emerging" when
+// most of its activity is recent (recentShare >= 0.6) and "core" when it is
+// long-standing (recentShare <= 0.2); steady/unknown themes carry no label and
+// the backend omits the field. Kept as a loose string union so an unexpected
+// future value degrades to "no badge" rather than failing validation.
 const ThemeSchema = z.object({
   label: z.string().default(""),
   blurb: z.string().optional(),
   subjectIds: arr(z.string()),
   subjectTexts: arr(z.string()),
   pairCount: z.number().default(0),
+  recency: z.string().optional(), // "emerging" | "core" | absent
+  recentShare: z.number().optional(), // 0..1 fraction of activity inside the window
 })
 export type InsightTheme = z.infer<typeof ThemeSchema>
 
@@ -71,8 +78,63 @@ const MonthCountSchema = z.object({
 })
 export type InsightMonthCount = z.infer<typeof MonthCountSchema>
 
+// A niche, personal long-tail topic the high-frequency themes miss — surfaced so
+// a large graph's report feels personal, not generic. Big-graph feature only:
+// absent on small reports (the backend omits the slice).
+const DistinctiveTopicSchema = z.object({
+  subjectId: z.string().default(""),
+  subject: z.string().default(""),
+  description: z.string().optional(),
+  pairCount: z.number().default(0),
+})
+export type InsightDistinctiveTopic = z.infer<typeof DistinctiveTopicSchema>
+
+// How much of the graph the themes account for. With Louvain clustering this
+// approaches 100% of topics; `clipped` is set when the graph exceeded the
+// node cap, so the themes span a (large) sample rather than literally every
+// topic — the UI softens "all your topics" accordingly.
+const CoverageSchema = z.object({
+  subjectsInThemes: z.number().default(0),
+  totalSubjects: z.number().default(0),
+  clipped: z.boolean().default(false),
+})
+export type InsightCoverage = z.infer<typeof CoverageSchema>
+const EMPTY_COVERAGE: InsightCoverage = {
+  subjectsInThemes: 0,
+  totalSubjects: 0,
+  clipped: false,
+}
+
+// Concrete data points derived from the timeline + bridges: the busiest month
+// and the strongest cross-tool topic. The backend marshals it omitzero, so
+// every field can be absent.
+const ActivitySchema = z.object({
+  busiestMonth: z.string().optional(), // "YYYY-MM"
+  busiestMonthPairs: z.number().default(0),
+  topBridgeSubject: z.string().optional(),
+  topBridgeSources: arr(z.string()).transform(friendlySources),
+})
+export type InsightActivity = z.infer<typeof ActivitySchema>
+const EMPTY_ACTIVITY: InsightActivity = {
+  busiestMonthPairs: 0,
+  topBridgeSources: [],
+}
+
+// Zero-valued stats for a report with no data yet (e.g. a pending build whose
+// highlights blob is still `{}`). zod v4's .default() takes the output value, so
+// this is spelled out explicitly.
+const EMPTY_STATS: InsightStats = {
+  memories: 0,
+  subjects: 0,
+  sources: 0,
+  mergedSubjects: 0,
+  mergedConcepts: 0,
+}
+
 const HighlightsSchema = z.object({
-  stats: StatsSchema,
+  // A pending report carries an empty `{}` highlights blob until its build
+  // finishes, so every field must tolerate being absent.
+  stats: StatsSchema.default(EMPTY_STATS),
   themes: arr(ThemeSchema),
   bridges: arr(BridgeSchema),
   // Relabel raw provenance ("unknown"/"") to "Ditto" and merge rows that
@@ -86,6 +148,9 @@ const HighlightsSchema = z.object({
     return Array.from(merged, ([source, pairs]) => ({ source, pairs }))
   }),
   timeline: arr(MonthCountSchema),
+  distinctive: arr(DistinctiveTopicSchema),
+  coverage: CoverageSchema.default(EMPTY_COVERAGE),
+  activity: ActivitySchema.default(EMPTY_ACTIVITY),
 })
 export type InsightHighlights = z.infer<typeof HighlightsSchema>
 
@@ -109,18 +174,44 @@ export type InsightScope = z.infer<typeof ScopeSchema>
 // graph; "timeframe"/"subjects" are scoped digests.
 export type InsightKind = "import" | "periodic" | "timeframe" | "subjects"
 
+// Build state of a report. On-demand generation is async: a report is born
+// "pending", and a background worker flips it to "ready" or "failed". Reports
+// built synchronously (import) are always "ready".
+export const ReportStatusSchema = z
+  .enum(["pending", "ready", "failed"])
+  .default("ready")
+export type ReportStatus = z.infer<typeof ReportStatusSchema>
+
 export const InsightReportSchema = z.object({
   id: z.string(),
   kind: z.string(),
   vendor: z.string().optional(),
   title: z.string().default(""),
   summary: z.string().default(""),
+  status: ReportStatusSchema,
+  error: z.string().optional(), // set only when status === "failed"
   scope: ScopeSchema.optional(),
-  highlights: HighlightsSchema,
+  // A pending/failed report has an empty highlights blob; fall back to a fully
+  // zero-valued payload so consumers can read .stats/.themes unconditionally.
+  highlights: HighlightsSchema.default({
+    stats: EMPTY_STATS,
+    themes: [],
+    bridges: [],
+    sourceMix: [],
+    timeline: [],
+    distinctive: [],
+    coverage: EMPTY_COVERAGE,
+    activity: EMPTY_ACTIVITY,
+  }),
   citations: arr(CitationSchema),
   createdAt: z.string().optional(),
 })
 export type InsightReport = z.infer<typeof InsightReportSchema>
+
+/** True while a report's async build is still running. */
+export function isPendingReport(report: InsightReport): boolean {
+  return report.status === "pending"
+}
 
 function formatScopeMonth(iso?: string): string {
   if (!iso) return ""
@@ -166,15 +257,54 @@ export function scopeSummary(report: InsightReport): string {
 }
 
 /**
+ * Honest one-line description of how much of the graph the themes cover, e.g.
+ * "12 themes across all 1,240 of your topics", softened to "…across a 5,000-topic
+ * sample of your 18,300 topics" when the graph exceeded the clustering cap, or
+ * "…covering 84 of 102 topics" when clustering left some subjects unthemed.
+ * Returns "" when there's nothing trustworthy to say (no themes or no coverage
+ * data — e.g. a legacy report stored before coverage was tracked).
+ */
+export function coveragePhrase(report: InsightReport): string {
+  const cov = report.highlights.coverage
+  const themeCount = report.highlights.themes.length
+  if (themeCount === 0 || cov.totalSubjects <= 0) return ""
+  const themes = `${themeCount} theme${themeCount === 1 ? "" : "s"}`
+  const total = cov.totalSubjects.toLocaleString()
+  const inThemes = cov.subjectsInThemes.toLocaleString()
+  if (cov.clipped) {
+    return `${themes} across a ${inThemes}-topic sample of your ${total} topics`
+  }
+  if (cov.subjectsInThemes >= cov.totalSubjects) {
+    return `${themes} across all ${total} of your topics`
+  }
+  return `${themes} covering ${inThemes} of ${total} topics`
+}
+
+/**
+ * User-facing label for a theme's recency classification, or "" for a
+ * steady/unknown theme (no badge). Mirrors the backend's emerging/core split.
+ */
+export function recencyLabel(recency?: string): string {
+  switch (recency) {
+    case "emerging":
+      return "Emerging"
+    case "core":
+      return "Core"
+    default:
+      return ""
+  }
+}
+
+/**
  * Fetch the most recent synthesized memory insight report for the user.
  * Returns a 404 (mapped to a DittoHTTPError) when none exists yet — callers
  * should treat that as "no report" rather than a hard error.
  */
-export function getLatestInsight(): Promise<Result<InsightReport>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/insights/latest`,
-    InsightReportSchema
-  )
+export function getLatestInsight(kg?: string): Promise<Result<InsightReport>> {
+  return fetchDittoAPI((userId) => {
+    const base = `/api/v4/users/${userId}/insights/latest`
+    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  }, InsightReportSchema)
 }
 
 /**
@@ -196,13 +326,15 @@ export function isWholeGraphScope(scope?: InsightScopeInput): boolean {
 }
 
 /**
- * Generate a fresh on-demand digest over the user's memory graph and return it.
- * Pass a `scope` to restrict it to a time window and/or subject group; omit it
- * (or pass an empty scope) for the whole graph. Synchronous on the backend (one
- * synthesis LLM call), so treat it as an explicit user action.
+ * Start a fresh on-demand digest over the user's memory graph. Pass a `scope` to
+ * restrict it to a time window and/or subject group; omit it (or pass an empty
+ * scope) for the whole graph. Async on the backend (HTTP 202): the returned
+ * report is "pending" — poll getInsight(report.id) until its status leaves
+ * "pending". Treat it as an explicit user action.
  */
 export function generateInsight(
-  scope?: InsightScopeInput
+  scope?: InsightScopeInput,
+  kg?: string
 ): Promise<Result<InsightReport>> {
   // Send only the fields the user set; an empty object is a valid whole-graph
   // request (the backend tolerates an empty body).
@@ -212,9 +344,24 @@ export function generateInsight(
   if (scope?.subjectIds?.length) body.subjectIds = scope.subjectIds
   if (scope?.label) body.label = scope.label
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/insights/generate`,
+    (userId) => {
+      const base = `/api/v4/users/${userId}/insights/generate`
+      return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+    },
     InsightReportSchema,
     { method: "POST", body }
+  )
+}
+
+/**
+ * Fetch a single report by id (the user's own), including its build status, for
+ * polling a pending async generation to completion. Returns a 404 (mapped to a
+ * DittoHTTPError) when the id is unknown or not the user's.
+ */
+export function getInsight(reportId: string): Promise<Result<InsightReport>> {
+  return fetchDittoAPI(
+    (userId) => `/api/v4/users/${userId}/insights/${reportId}`,
+    InsightReportSchema
   )
 }
 
@@ -224,15 +371,16 @@ const InsightReportListSchema = arr(InsightReportSchema)
  * List the user's stored insight reports, newest first, for browsing history.
  */
 export function listInsights(
-  opts: { limit?: number; offset?: number } = {}
+  opts: { limit?: number; offset?: number; kg?: string } = {}
 ): Promise<Result<InsightReport[]>> {
   const limit = opts.limit ?? 20
   const offset = opts.offset ?? 0
-  return fetchDittoAPI(
-    (userId) =>
-      `/api/v4/users/${userId}/insights?limit=${limit}&offset=${offset}`,
-    InsightReportListSchema
-  )
+  return fetchDittoAPI((userId) => {
+    let url = `/api/v4/users/${userId}/insights?limit=${limit}&offset=${offset}`
+    if (opts.kg && opts.kg !== "main")
+      url += `&kg=${encodeURIComponent(opts.kg)}`
+    return url
+  }, InsightReportListSchema)
 }
 
 // ---------------------------------------------------------------------------

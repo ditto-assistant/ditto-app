@@ -87,7 +87,7 @@ export function RepoPicker(props: RepoPickerProps) {
                 <FolderGit2 class="h-3 w-3 text-muted-foreground" />
                 {r.fullName}
                 <Show when={r.private}>
-                  <Lock class="h-2.5 w-2.5 text-amber-400/70" />
+                  <Lock class="h-2.5 w-2.5 text-(--status-warning)/70" />
                 </Show>
               </button>
             )}
@@ -178,14 +178,14 @@ export function RepoPicker(props: RepoPickerProps) {
                     >
                       <FolderGit2 class="h-3.5 w-3.5 flex-shrink-0 text-muted-foreground" />
                       <span class="truncate font-medium">{repo.name}</span>
-                      <span class="truncate text-[10px] text-muted-foreground">
+                      <span class="truncate text-[11px] text-muted-foreground">
                         {repo.fullName.split("/")[0]}
                       </span>
                       <Show when={repo.private}>
-                        <Lock class="h-3 w-3 flex-shrink-0 text-amber-400/70" />
+                        <Lock class="h-3 w-3 flex-shrink-0 text-(--status-warning)/70" />
                       </Show>
                       <Show when={repo.language}>
-                        <span class="ml-auto flex-shrink-0 text-[9px] text-muted-foreground/70">
+                        <span class="ml-auto flex-shrink-0 text-[11px] text-muted-foreground/70">
                           {repo.language}
                         </span>
                       </Show>

@@ -40,11 +40,11 @@ export default function LiveMode() {
   const stateDotClass = createMemo(() => {
     switch (liveMode.state()) {
       case "connecting":
-        return "bg-amber-400 animate-pulse"
+        return "bg-(--status-warning) animate-pulse"
       case "listening":
         return "bg-primary animate-pulse"
       case "speaking":
-        return "bg-emerald-500"
+        return "bg-(--status-positive)"
       case "tool_calling":
         return "bg-orange-500 animate-pulse"
       default:

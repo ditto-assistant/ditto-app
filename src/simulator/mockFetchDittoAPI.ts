@@ -75,6 +75,7 @@ type SimulatorArtifactShare = {
   agentId: string
   shareId: string
   published: boolean
+  visibility: string
   publicUrl: string
   username: string
   title: string
@@ -288,6 +289,26 @@ const simulatorUser = {
     enabled: true,
     keyHint: "sk-or-...demo",
   },
+  gmKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "gm_...demo",
+  },
+  openAIKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-...demo",
+  },
+  claudeKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "sk-ant-...demo",
+  },
+  chutesKey: {
+    configured: true,
+    enabled: true,
+    keyHint: "cpk_...demo",
+  },
   preferences: {
     preferredModels: {
       mainModel: "gpt-5.4-mini",
@@ -318,6 +339,114 @@ const simulatorUserResponse = () => ({
   avatarURL: getSimulatorProfileAvatarURL(),
 })
 
+let simulatorFusionSelection = {
+  models: [] as string[],
+  enabled: false,
+}
+
+// --- Friends + user search (Settings → Friends, share visibility) ---
+
+type SimulatorFriendUser = {
+  uid: string
+  username: string
+  firstName: string
+  lastName: string
+}
+
+const simulatorFriendDirectory: Array<SimulatorFriendUser & { email: string }> =
+  [
+    {
+      uid: "sim-friend-1",
+      username: "jordanlee",
+      firstName: "Jordan",
+      lastName: "Lee",
+      email: "jordan@example.com",
+    },
+    {
+      uid: "sim-friend-2",
+      username: "sampatel",
+      firstName: "Sam",
+      lastName: "Patel",
+      email: "sam@example.com",
+    },
+    {
+      uid: "sim-friend-3",
+      username: "rivertan",
+      firstName: "River",
+      lastName: "Tan",
+      email: "river@example.com",
+    },
+  ]
+
+const toSimulatorFriendUser = (user: {
+  uid: string
+  username: string
+  firstName: string
+  lastName: string
+}): SimulatorFriendUser => ({
+  uid: user.uid,
+  username: user.username,
+  firstName: user.firstName,
+  lastName: user.lastName,
+})
+
+const simulatorSelfFriendUser: SimulatorFriendUser = {
+  uid: SIMULATOR_USER_ID,
+  username: simulatorUser.username,
+  firstName: simulatorUser.firstName,
+  lastName: simulatorUser.lastName,
+}
+
+type SimulatorFriendship = {
+  id: number
+  status: string
+  direction: string
+  requester: SimulatorFriendUser
+  recipient: SimulatorFriendUser | null
+  friend: SimulatorFriendUser | null
+  friendEmail: string | null
+  createdAt: string
+  updatedAt: string
+}
+
+let simulatorFriendshipIdCounter = 2
+let simulatorFriendships: SimulatorFriendship[] = [
+  {
+    id: 1,
+    status: "accepted",
+    direction: "outgoing",
+    requester: simulatorSelfFriendUser,
+    recipient: toSimulatorFriendUser(simulatorFriendDirectory[0]),
+    friend: toSimulatorFriendUser(simulatorFriendDirectory[0]),
+    friendEmail: null,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+  {
+    id: 2,
+    status: "pending",
+    direction: "incoming",
+    requester: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    recipient: simulatorSelfFriendUser,
+    friend: toSimulatorFriendUser(simulatorFriendDirectory[1]),
+    friendEmail: null,
+    createdAt: simulatorTimestamp,
+    updatedAt: simulatorTimestamp,
+  },
+]
+
+type SimulatorShareAccessGrant = {
+  id: string
+  share_id: string
+  granted_to_user_id: string | null
+  granted_to_email: string | null
+  permission: string
+  created_at: string
+}
+
+let simulatorShareAccessGrants: SimulatorShareAccessGrant[] = []
+let simulatorShareAccessIdCounter = 0
+
 const simulatorKeyStorageProviders = [
   {
     id: "openrouter",
@@ -325,6 +454,13 @@ const simulatorKeyStorageProviders = [
     category: "llm",
     keyType: "bearer",
     docsUrl: "https://openrouter.ai/keys",
+  },
+  {
+    id: "gm",
+    displayName: "GM",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://saygm.com",
   },
   {
     id: "openai",
@@ -436,6 +572,12 @@ const simulatorKeyStorage = [
   },
 ]
 
+const simulatorHippiusStorageStatus = {
+  configured: false,
+  enabled: false,
+  buckets: [],
+}
+
 const simulatorOpenRouterModels = [
   {
     id: "openai/gpt-5.4-mini",
@@ -519,6 +661,98 @@ const simulatorOpenRouterModels = [
   },
 ]
 
+const simulatorGMModels = [
+  {
+    id: "gm/gpt-5.4-nano",
+    canonicalSlug: "gpt-5.4-nano",
+    name: "GPT-5.4 Nano",
+    created: 1704067200,
+    description: "GM frontier simulator model.",
+    contextLength: 128000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "", completion: "", request: "" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: false,
+  },
+  {
+    id: "gm/moonshotai/Kimi-K2.6-TEE",
+    canonicalSlug: "moonshotai/Kimi-K2.6-TEE",
+    name: "Kimi K2.6",
+    created: 1704067200,
+    description: "GM confidential simulator model served through a TEE.",
+    contextLength: 128000,
+    maxCompletionTokens: 16000,
+    inputModalities: ["text"],
+    outputModalities: ["text"],
+    supportedParameters: ["tools"],
+    pricing: { prompt: "", completion: "", request: "" },
+    free: false,
+    recommended: false,
+    zeroDataRetentionSupported: true,
+  },
+]
+
+const simulatorNativeProviderModels = {
+  openai: [
+    {
+      id: "openai/gpt-5.4-mini",
+      canonicalSlug: "gpt-5.4-mini",
+      name: "GPT-5.4 Mini",
+      created: 1800000000,
+      description: "OpenAI simulator model available through BYOK.",
+      contextLength: 128000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
+  anthropic: [
+    {
+      id: "anthropic/claude-sonnet-4.6",
+      canonicalSlug: "claude-sonnet-4.6",
+      name: "Claude Sonnet 4.6",
+      created: 1800000000,
+      description: "Anthropic simulator model available through BYOK.",
+      contextLength: 200000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
+  chutes: [
+    {
+      id: "chutes/Qwen/Qwen3-32B-TEE",
+      canonicalSlug: "Qwen/Qwen3-32B-TEE",
+      name: "Qwen3 32B",
+      created: 1800000000,
+      description: "Chutes simulator model available through BYOK.",
+      contextLength: 128000,
+      maxCompletionTokens: 32000,
+      inputModalities: ["text"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
+}
+
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
   openrouterName: "openai/gpt-5.4-mini",
@@ -592,6 +826,7 @@ const makeUnpublishedSimulatorShare = (
   agentId,
   shareId: "",
   published: false,
+  visibility: "",
   publicUrl: "",
   username: simulatorUser.username,
   title: artifact.title,
@@ -603,7 +838,8 @@ const makeUnpublishedSimulatorShare = (
 const makePublishedSimulatorShare = (
   agentId: string,
   artifact: SimulatorArtifact,
-  existing?: SimulatorArtifactShare
+  existing?: SimulatorArtifactShare,
+  visibility = "public"
 ): SimulatorArtifactShare => {
   const now = new Date().toISOString()
   const shareId = existing?.shareId || getSimulatorShareId(artifact.id)
@@ -612,6 +848,7 @@ const makePublishedSimulatorShare = (
     agentId,
     shareId,
     published: true,
+    visibility,
     publicUrl: `https://share.heyditto.ai/s/${shareId}`,
     username: simulatorUser.username,
     title: artifact.title,
@@ -890,6 +1127,128 @@ const handleSimulatorRequest = (
   const override = matchSimulatorOverride(path, method)
   if (override) {
     return { handled: true, status: override.status, body: override.body }
+  }
+
+  // --- Agent chat realtime (chatSocket.ts) ---
+  // The simulator websocket client is a local stub, but the ticket mint and
+  // REST fallbacks still need routes so nothing falls through to the network.
+  if (
+    method === "POST" &&
+    /\/api\/v5\/agents\/chat\/ws-session(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { ticket: "simulator-ws-ticket", expiresAt: simulatorTimestamp },
+    }
+  }
+  if (
+    method === "GET" &&
+    /\/api\/v5\/agents\/chat\/queue-summary(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+  if (
+    method === "POST" &&
+    /\/api\/v5\/agents\/[^/?]+\/chat\/messages\/claim(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "no queued messages" },
+    }
+  }
+  const chatSteerMatch = path.match(
+    /\/api\/v5\/agents\/([^/?]+)\/chat\/messages\/steer(?:\?|$)/
+  )
+  if (method === "POST" && chatSteerMatch) {
+    const body = (options.body ?? {}) as { messageID?: string }
+    const messageID = body.messageID || "sim-chat-message-1"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        type: "message",
+        id: messageID,
+        messageID,
+        agentID: decodeURIComponent(chatSteerMatch[1]),
+        role: "user",
+        status: "running",
+        content: "",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+  const chatMessagesMatch = path.match(
+    /\/api\/v5\/agents\/([^/?]+)\/chat\/messages(?:\?|$)/
+  )
+  if (method === "GET" && chatMessagesMatch) {
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+  if (method === "POST" && chatMessagesMatch) {
+    const body = (options.body ?? {}) as {
+      clientMessageID?: string
+      content?: string
+      metadata?: Record<string, unknown>
+    }
+    const messageID = body.clientMessageID || "sim-chat-message-1"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        type: "message",
+        id: messageID,
+        messageID,
+        clientMessageID: body.clientMessageID ?? "",
+        agentID: decodeURIComponent(chatMessagesMatch[1]),
+        role: "user",
+        status: "queued",
+        content: body.content ?? "",
+        metadata: body.metadata,
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+  const chatMessageDetailMatch = path.match(
+    /\/api\/v5\/agents\/([^/?]+)\/chat\/messages\/([^/?]+)(?:\?|$)/
+  )
+  if (method === "PATCH" && chatMessageDetailMatch) {
+    const body = (options.body ?? {}) as {
+      content?: string
+      status?: string
+      metadata?: Record<string, unknown>
+    }
+    const messageID = decodeURIComponent(chatMessageDetailMatch[2])
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        type: "message",
+        id: messageID,
+        messageID,
+        agentID: decodeURIComponent(chatMessageDetailMatch[1]),
+        role: "user",
+        status: body.status ?? "queued",
+        content: body.content ?? "",
+        metadata: body.metadata,
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+
+  // --- Agent composer drafts (usePromptStorage) ---
+  // Per-agent draft storage: GET returns an empty draft (nothing in progress in
+  // the simulator); PATCH/DELETE ack with no content. Keyed by agent id so a
+  // switch re-fetches the right agent's draft.
+  const agentDraftMatch = path.match(/\/api\/v5\/agents\/[^/?]+\/draft(?:\?|$)/)
+  if (agentDraftMatch) {
+    if (method === "PATCH" || method === "DELETE") {
+      return { handled: true, status: 204 }
+    }
+    return { handled: true, status: 200, body: { prompt: "" } }
   }
 
   // --- Agent tasks (jobs + workflows) success scenario ---
@@ -1201,6 +1560,149 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && path.startsWith("/api/v5/models/gm")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = params.get("q")?.toLowerCase() ?? ""
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const zdrOnly = params.get("zdr") === "true"
+    const filteredModels = simulatorGMModels.filter((model) => {
+      if (
+        query &&
+        !(
+          model.id.toLowerCase().includes(query) ||
+          model.name.toLowerCase().includes(query) ||
+          model.description.toLowerCase().includes(query)
+        )
+      ) {
+        return false
+      }
+      if (zdrOnly && !model.zeroDataRetentionSupported) return false
+      return true
+    })
+    const offset = (page - 1) * pageSize
+    const pageModels = filteredModels.slice(offset, offset + pageSize)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: pageModels,
+        recommendedModelIds: [],
+        filterOptions: {
+          providers: [{ id: "gm", label: "GM", count: filteredModels.length }],
+          inputModalities: [
+            { id: "text", label: "Text", count: filteredModels.length },
+          ],
+          supportedParameters: [
+            { id: "tools", label: "Tools", count: filteredModels.length },
+          ],
+          flags: [
+            {
+              id: "zero_data_retention",
+              label: "Zero data retention",
+              count: filteredModels.filter(
+                (model) => model.zeroDataRetentionSupported
+              ).length,
+            },
+          ].filter((flag) => flag.count > 0),
+        },
+        page,
+        nextPage: offset + pageSize < filteredModels.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
+      },
+    }
+  }
+
+  const nativeProviderMatch = path.match(
+    /^\/api\/v5\/models\/(openai|anthropic|chutes)(?:\?|$)/
+  )
+  if (method === "GET" && nativeProviderMatch) {
+    const provider = nativeProviderMatch[1] as "openai" | "anthropic" | "chutes"
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = params.get("q")?.toLowerCase() ?? ""
+    const page = Number(params.get("page") || "1")
+    const pageSize = Number(params.get("pageSize") || "50")
+    const inputModality = params.get("inputModality")
+    const filteredModels = simulatorNativeProviderModels[provider].filter(
+      (model) => {
+        if (
+          query &&
+          !(
+            model.id.toLowerCase().includes(query) ||
+            model.name.toLowerCase().includes(query) ||
+            model.description.toLowerCase().includes(query)
+          )
+        ) {
+          return false
+        }
+        if (inputModality && !model.inputModalities.includes(inputModality)) {
+          return false
+        }
+        return true
+      }
+    )
+    const offset = (page - 1) * pageSize
+    const pageModels = filteredModels.slice(offset, offset + pageSize)
+    const label =
+      provider === "openai"
+        ? "OpenAI"
+        : provider === "anthropic"
+          ? "Anthropic"
+          : "Chutes"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        models: pageModels,
+        recommendedModelIds: [],
+        filterOptions: {
+          providers: [{ id: provider, label, count: filteredModels.length }],
+          inputModalities: [
+            { id: "text", label: "Text", count: filteredModels.length },
+            {
+              id: "image",
+              label: "Image",
+              count: filteredModels.filter((model) =>
+                model.inputModalities.includes("image")
+              ).length,
+            },
+            {
+              id: "file",
+              label: "File",
+              count: filteredModels.filter((model) =>
+                model.inputModalities.includes("file")
+              ).length,
+            },
+          ].filter((option) => option.count > 0),
+          supportedParameters: [
+            { id: "tools", label: "Tools", count: filteredModels.length },
+          ],
+          flags: [
+            {
+              id: "image",
+              label: "Image input",
+              count: filteredModels.filter((model) =>
+                model.inputModalities.includes("image")
+              ).length,
+            },
+            {
+              id: "reasoning",
+              label: "Reasoning",
+              count: filteredModels.filter((model) =>
+                model.supportedParameters.includes("reasoning")
+              ).length,
+            },
+          ].filter((flag) => flag.count > 0),
+        },
+        page,
+        nextPage: offset + pageSize < filteredModels.length ? page + 1 : 0,
+        prevPage: page > 1 ? page - 1 : 0,
+        pageSize,
+      },
+    }
+  }
+
   if (method === "GET" && path === "/api/v5/models/preferences") {
     return {
       handled: true,
@@ -1237,6 +1739,38 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path === "/api/v5/models/fusion") {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorFusionSelection,
+      }
+    }
+
+    if (method === "PUT") {
+      const selection =
+        (options.body as { models?: unknown; enabled?: unknown } | undefined) ??
+        {}
+      simulatorFusionSelection = {
+        models: Array.isArray(selection.models)
+          ? selection.models
+              .filter((model): model is string => typeof model === "string")
+              .slice(0, 5)
+          : [],
+        enabled:
+          typeof selection.enabled === "boolean" ? selection.enabled : false,
+      }
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorFusionSelection,
+      }
+    }
+
+    return { handled: true, status: 405 }
+  }
+
   if (
     (method === "PUT" || method === "DELETE") &&
     path.startsWith("/api/v5/models/stars")
@@ -1249,6 +1783,102 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { modelId },
+    }
+  }
+
+  // Memories-tab KG selector data source. The simulator user has only their
+  // main KG, so the selector stays hidden and behavior is unchanged.
+  if (method === "GET" && path === "/api/v5/knowledge-graphs") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        knowledgeGraphs: [
+          {
+            alias: "main",
+            kgID: "user_memories_simulator",
+            isMain: true,
+            appID: "",
+            canRead: true,
+            canWrite: true,
+          },
+        ],
+      },
+    }
+  }
+
+  // Companies + member roster — the chat feed's sender-tag resolver (group-chat
+  // attribution on shared graphs) mounts these on the chat hot path. The
+  // simulator user has no companies, so sender tags stay off and the scroll
+  // harness never escapes to a real backend. MOST-SPECIFIC FIRST: members
+  // before any future bare /companies handlers.
+  if (method === "GET" && /^\/api\/v5\/companies\/[^/]+\/members$/.test(path)) {
+    return { handled: true, status: 200, body: { members: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/companies") {
+    return { handled: true, status: 200, body: { companies: [] } }
+  }
+
+  // App Store surfaces — the simulator has no apps/invites, so these render
+  // their empty states. The publish-request 404 = "never submitted".
+  if (method === "GET" && path === "/api/v5/apps") {
+    return { handled: true, status: 200, body: { apps: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/app-invites") {
+    return { handled: true, status: 200, body: { invites: [] } }
+  }
+
+  // Ditto Admin (developer) surfaces. The simulator account is enabled with no
+  // apps, so the Admin tab renders its "Create your first app" empty state.
+  if (method === "GET" && path === "/api/v5/admin/account") {
+    return {
+      handled: true,
+      status: 200,
+      body: { enabled: true, adminID: "sim-admin", name: "Sim Admin" },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/admin/scopes") {
+    return { handled: true, status: 200, body: { scopes: [], all: "*" } }
+  }
+  // Per-app dev routes. MOST-SPECIFIC FIRST: the nested keys / publish-request /
+  // invites / icon patterns must match before the bare apps list/create below,
+  // otherwise `/apps/{id}/keys` would be swallowed by the list handler.
+  if (/^\/api\/v5\/admin\/apps\/[^/]+\/keys/.test(path)) {
+    return { handled: true, status: 200, body: { keys: [] } }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/admin\/apps\/[^/]+\/publish-request$/.test(path)
+  ) {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
+  if (/^\/api\/v5\/admin\/apps\/[^/]+\/invites$/.test(path)) {
+    return { handled: true, status: 200, body: { invites: [] } }
+  }
+  // Tryout link: 404 = "never created" so the dev tab renders its create state.
+  if (/^\/api\/v5\/admin\/apps\/[^/]+\/tryout-link$/.test(path)) {
+    return { handled: true, status: 404, body: { error: "not found" } }
+  }
+  if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
+    return { handled: true, status: 200, body: { iconURL: "" } }
+  }
+  // Bare apps list/create (least specific — checked last).
+  if (path === "/api/v5/admin/apps") {
+    if (method === "GET") {
+      return { handled: true, status: 200, body: { apps: [] } }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as { name?: string }
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          appID: "sim-app-1",
+          name: body.name ?? "Sim App",
+          enabled: false,
+          createdAt: simulatorTimestamp,
+        },
+      }
     }
   }
 
@@ -1293,6 +1923,95 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { keys: simulatorKeyStorage },
+    }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects\/read(?:\?|$)/.test(
+      path
+    )
+  ) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const key = params.get("key") ?? "simulator.txt"
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        bucketID: params.get("bucketID") ?? "",
+        key,
+        name: key.split("/").pop() || key,
+        contentType: "text/plain; charset=utf-8",
+        modelReadable: true,
+        startLine: 1,
+        endLine: 1,
+        totalLines: 1,
+        totalBytes: 0,
+        truncated: false,
+        maxDisplayLineBytes: 0,
+        content: "",
+        hint: "",
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects\/presign$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        downloadURL: "https://example.invalid/simulator-hippius-object",
+        expiration: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects\/adopt$/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { ...simulatorArtifacts[0], id: "sim-hippius-adopted" },
+    }
+  }
+
+  if (
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/objects(?:\?|$)/.test(path)
+  ) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        bucketID: params.get("bucketID") ?? "",
+        bucket: "simulator-hippius-bucket",
+        prefix: params.get("prefix") ?? "",
+        items: [],
+        nextCursor: "",
+        isTruncated: false,
+      },
+    }
+  }
+
+  if (
+    method === "POST" &&
+    /^\/api\/v2\/users\/[^/]+\/storage\/hippius\/test$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+
+  if (/^\/api\/v2\/users\/[^/]+\/storage\/hippius(?:\?|$)/.test(path)) {
+    if (method === "DELETE") return { handled: true, status: 204 }
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorHippiusStorageStatus,
     }
   }
 
@@ -1635,14 +2354,34 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/atlas\/status(?:\?|$)/.test(path)) {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        lastBuiltAt: simulatorTimestamp,
+        graphStale: false,
+        pendingCount: 0,
+        pendingSubjects: [],
+        totalSubjects: simulatorTopSubjects.length,
+        edgeCount: Math.max(0, simulatorTopSubjects.length - 1),
+      },
+    }
+  }
+
   // Memories "Map" — subject knowledge graph (nodes + edges).
   if (/^\/api\/v4\/users\/[^/]+\/kg\/graph(?:\?|$)/.test(path)) {
+    // Split subjects across a couple of persisted clusters so the cluster-name
+    // overlay + legend are exercised (mirrors the backend's clusterId/clusters
+    // payload). Cluster 0 is the larger "core" region; cluster 1 the rest.
+    const clusterIdFor = (i: number) => (i % 3 === 2 ? 1 : 0)
     const nodes = simulatorTopSubjects.map((s, i) => ({
       id: s.id,
       title: s.title,
       description: s.description,
       pairCount: s.pairCount,
       isKey: i === 0,
+      clusterId: clusterIdFor(i),
       sourceMix: {
         Ditto: Math.ceil(s.pairCount / 2),
         ChatGPT: s.pairCount >> 1,
@@ -1656,7 +2395,26 @@ const handleSimulatorRequest = (
       weight: 0.4 + i * 0.1,
       pairCount: s.pairCount,
     }))
-    return { handled: true, status: 200, body: { nodes, edges } }
+    const sizeOf = (cid: number) =>
+      simulatorTopSubjects.filter((_, i) => clusterIdFor(i) === cid).length
+    // One confident cluster and one deliberately borderline (below the tentative
+    // threshold) so the map exercises both the solid and "emerging" render paths.
+    const clusters = [
+      {
+        id: 0,
+        label: "Daily Life & Planning",
+        size: sizeOf(0),
+        coherence: 0.82,
+      },
+      { id: 1, label: "Work & Projects", size: sizeOf(1), coherence: 0.45 },
+    ].filter((c) => c.size > 0)
+    const clusterEdges =
+      clusters.length > 1 ? [{ src: 0, dst: 1, weight: 0.5 }] : []
+    return {
+      handled: true,
+      status: 200,
+      body: { nodes, edges, clusters, clusterEdges },
+    }
   }
 
   // Memories "Insights" — latest insight report.
@@ -1709,14 +2467,6 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v3\/users\/[^/]+\/drafts/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: options.method === "PATCH" ? undefined : { prompt: "" },
-    }
-  }
-
   if (/^\/api\/v3\/users\/[^/]+\/app-preferences\/whats-new/.test(path)) {
     if (method === "POST") {
       return { handled: true, status: 204 }
@@ -1729,10 +2479,11 @@ const handleSimulatorRequest = (
   }
 
   if (/^\/api\/v3\/users\/[^/]+\/sessions/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
     return {
       handled: true,
       status: 200,
-      body: listSimulatorSessions(),
+      body: listSimulatorSessions(params),
     }
   }
 
@@ -1792,6 +2543,182 @@ const handleSimulatorRequest = (
       status: 200,
       body: { memory: simulatorMemoryForSourcePairID(sourcePairID) },
     }
+  }
+
+  if (method === "GET" && path.startsWith("/api/v4/users/search")) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = (params.get("q") ?? "").trim().toLowerCase()
+    const matches =
+      query.length < 2
+        ? []
+        : simulatorFriendDirectory.filter((user) => {
+            const fullName = `${user.firstName} ${user.lastName}`.toLowerCase()
+            return (
+              user.username.toLowerCase().startsWith(query) ||
+              fullName.startsWith(query) ||
+              user.email.toLowerCase() === query
+            )
+          })
+    return {
+      handled: true,
+      status: 200,
+      // The real search endpoint returns snake_case name fields, unlike the
+      // friends endpoints.
+      body: matches.slice(0, 20).map((user) => ({
+        uid: user.uid,
+        username: user.username,
+        first_name: user.firstName,
+        last_name: user.lastName,
+      })),
+    }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/friends\/requests(?:\?|$)/.test(path)) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const direction = params.get("direction") ?? "all"
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorFriendships.filter(
+        (item) =>
+          item.status === "pending" &&
+          (direction === "all" || item.direction === direction)
+      ),
+    }
+  }
+
+  const friendshipDetailMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/friends\/(\d+)(?:\?|$)/
+  )
+  if (friendshipDetailMatch) {
+    const friendshipId = Number(friendshipDetailMatch[1])
+    const friendship = simulatorFriendships.find(
+      (item) => item.id === friendshipId
+    )
+    if (!friendship) {
+      return {
+        handled: true,
+        status: 404,
+        body: { error: "friendship not found" },
+      }
+    }
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as { status?: string }
+      const nextStatus = body.status === "blocked" ? "blocked" : "accepted"
+      simulatorFriendships = simulatorFriendships.map((item) =>
+        item.id === friendshipId
+          ? { ...item, status: nextStatus, updatedAt: new Date().toISOString() }
+          : item
+      )
+      return { handled: true, status: 204 }
+    }
+    if (method === "DELETE") {
+      simulatorFriendships = simulatorFriendships.filter(
+        (item) => item.id !== friendshipId
+      )
+      return { handled: true, status: 204 }
+    }
+    return { handled: true, status: 405 }
+  }
+
+  if (/^\/api\/v4\/users\/[^/]+\/friends(?:\?|$)/.test(path)) {
+    if (method === "POST") {
+      const body = (options.body ?? {}) as { username?: string; email?: string }
+      const username = (body.username ?? "").trim().toLowerCase()
+      const email = (body.email ?? "").trim().toLowerCase()
+      const target = simulatorFriendDirectory.find((user) =>
+        username
+          ? user.username.toLowerCase() === username
+          : user.email.toLowerCase() === email
+      )
+      if (!target && !email) {
+        return { handled: true, status: 400, body: { error: "user not found" } }
+      }
+      const counterpart = target ? toSimulatorFriendUser(target) : null
+      if (
+        counterpart &&
+        simulatorFriendships.some(
+          (item) => item.friend?.uid === counterpart.uid
+        )
+      ) {
+        return {
+          handled: true,
+          status: 409,
+          body: { error: "friendship already exists" },
+        }
+      }
+      const now = new Date().toISOString()
+      const friendship: SimulatorFriendship = {
+        id: ++simulatorFriendshipIdCounter,
+        status: "pending",
+        direction: "outgoing",
+        requester: simulatorSelfFriendUser,
+        recipient: counterpart,
+        friend: counterpart,
+        friendEmail: counterpart ? null : email || null,
+        createdAt: now,
+        updatedAt: now,
+      }
+      simulatorFriendships = [...simulatorFriendships, friendship]
+      return { handled: true, status: 201, body: friendship }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorFriendships.filter((item) => item.status === "accepted"),
+    }
+  }
+
+  const shareAccessDetailMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/shares\/([^/]+)\/access\/([^/?]+)(?:\?|$)/
+  )
+  if (shareAccessDetailMatch) {
+    if (method !== "DELETE") return { handled: true, status: 405 }
+    const accessId = decodeURIComponent(shareAccessDetailMatch[2])
+    simulatorShareAccessGrants = simulatorShareAccessGrants.filter(
+      (grant) => grant.id !== accessId
+    )
+    return { handled: true, status: 204 }
+  }
+
+  const shareAccessMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/shares\/([^/]+)\/access(?:\?|$)/
+  )
+  if (shareAccessMatch) {
+    const shareId = decodeURIComponent(shareAccessMatch[1])
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        username?: string
+        permission?: string
+      }
+      const username = (body.username ?? "").trim().toLowerCase()
+      const target = simulatorFriendDirectory.find(
+        (user) => user.username.toLowerCase() === username
+      )
+      if (!target) {
+        return { handled: true, status: 400, body: { error: "user not found" } }
+      }
+      const grant: SimulatorShareAccessGrant = {
+        id: `sim-share-access-${++simulatorShareAccessIdCounter}`,
+        share_id: shareId,
+        granted_to_user_id: target.uid,
+        granted_to_email: null,
+        permission: body.permission || "view",
+        created_at: new Date().toISOString(),
+      }
+      simulatorShareAccessGrants = [...simulatorShareAccessGrants, grant]
+      return { handled: true, status: 201, body: grant }
+    }
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: simulatorShareAccessGrants.filter(
+          (grant) => grant.share_id === shareId
+        ),
+      }
+    }
+    return { handled: true, status: 405 }
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/collections/.test(path)) {
@@ -1943,10 +2870,18 @@ const handleSimulatorRequest = (
         }
       }
 
+      const requestedVisibility = (
+        (options.body ?? {}) as { visibility?: string }
+      ).visibility
+      const visibility =
+        requestedVisibility === "friends" || requestedVisibility === "shared"
+          ? requestedVisibility
+          : "public"
       const share = makePublishedSimulatorShare(
         agentId,
         artifact,
-        existingShare
+        existingShare,
+        visibility
       )
       simulatorArtifactShares.set(shareKey, share)
       return { handled: true, status: 200, body: share }
@@ -1957,6 +2892,7 @@ const handleSimulatorRequest = (
         simulatorArtifactShares.set(shareKey, {
           ...existingShare,
           published: false,
+          visibility: "",
           publicUrl: "",
           updatedAt: new Date().toISOString(),
         })
@@ -2150,7 +3086,10 @@ export async function fetchDittoAPIOrThrow<TSchema extends ZodType<unknown>>(
   return result.ok
 }
 
-function parseDittoErrorResponse(response: Response, text: string): Error {
+export function parseDittoErrorResponse(
+  response: Response,
+  text: string
+): Error {
   const contentType = response.headers.get("content-type") ?? ""
   const trimmedText = text.trim()
 

@@ -17,15 +17,55 @@ const SubscriptionTierSchema = z.object({
   planTier: z.number(),
 })
 
+const SubscriptionStatusSchema = z.enum([
+  "free",
+  "active",
+  "incomplete",
+  "incomplete_expired",
+  "past_due",
+  "canceled",
+  "unpaid",
+])
+
+const BillingProviderSchema = z.enum(["none", "stripe", "revenuecat"])
+
 export const SubscriptionResponseSchema = z.object({
   tiers: z.array(SubscriptionTierSchema),
 })
 
+export const RevenueCatRefreshResponseSchema = z
+  .object({
+    active: z.boolean().optional(),
+    balance: z.number().optional(),
+    billingProvider: BillingProviderSchema.optional(),
+    cancelAtPeriodEnd: z.boolean().optional(),
+    currentPeriodEnd: z.coerce.date().optional(),
+    planTier: z.number().optional(),
+    subscriptionStatus: SubscriptionStatusSchema.optional(),
+    testActive: z.boolean().optional(),
+    testBalance: z.number().optional(),
+    testCurrentPeriodEnd: z.coerce.date().optional(),
+    testPlanTier: z.number().optional(),
+    testSubscriptionStatus: z.string().optional(),
+    trialEnd: z.coerce.date().optional(),
+  })
+  .passthrough()
+
 export type SubscriptionTier = z.infer<typeof SubscriptionTierSchema>
+export type RevenueCatRefreshResponse = z.infer<
+  typeof RevenueCatRefreshResponseSchema
+>
 
 const SessionURLResponseSchema = z.object({
   url: z.string().url(),
 })
+
+// Stripe returns the user here after checkout/portal. The backend appends its
+// own status params (success/portalReturn) and the path-based router restores
+// the Usage settings surface from this path.
+function billingReturnURL() {
+  return `${window.location.origin}/settings/usage`
+}
 
 export interface CreateSubscriptionCheckoutSessionParams {
   email?: string
@@ -49,7 +89,7 @@ export function createSubscriptionCheckoutSession(
   params: CreateSubscriptionCheckoutSessionParams
 ) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v2/users/${userId}/billing/subscription-checkout`,
+    (userId) => `/api/v3/users/${userId}/billing/subscription-checkout`,
     SessionURLResponseSchema,
     {
       method: "POST",
@@ -57,7 +97,7 @@ export function createSubscriptionCheckoutSession(
         email: params.email,
         lookupKey: params.lookupKey,
         planTier: params.planTier,
-        baseURL: `${window.location.origin}${window.location.pathname}`,
+        baseURL: billingReturnURL(),
       },
     }
   )
@@ -67,15 +107,25 @@ export function createBillingPortalSession(
   params: CreateBillingPortalSessionParams = {}
 ) {
   return fetchDittoAPIOrThrow(
-    (userId) => `/api/v2/users/${userId}/billing/portal`,
+    (userId) => `/api/v3/users/${userId}/billing/portal`,
     SessionURLResponseSchema,
     {
       method: "POST",
       body: {
-        baseURL: `${window.location.origin}${window.location.pathname}`,
+        baseURL: billingReturnURL(),
         stripeCustomerID: params.stripeCustomerID,
         sessionID: params.sessionID,
       },
+    }
+  )
+}
+
+export function refreshRevenueCatSubscription() {
+  return fetchDittoAPIOrThrow(
+    (userId) => `/api/v2/users/${userId}/billing/revenuecat/refresh`,
+    RevenueCatRefreshResponseSchema,
+    {
+      method: "POST",
     }
   )
 }

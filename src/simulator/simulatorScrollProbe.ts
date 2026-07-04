@@ -54,6 +54,11 @@ declare global {
      */
     __dittoSimulateChatScrollReset?: () => Promise<DittoChatScrollResetProbe>
     /**
+     * Simulates browser/OS restoration bugs where a background tab comes back
+     * with scrollTop reset but no scroll event was delivered while hidden.
+     */
+    __dittoSilentlyResetChatScroll?: () => DittoChatScrollReading
+    /**
      * Logs scroll metrics to the console every `intervalMs`. Returns a stop function.
      * @example const stop = __dittoSampleScroll?.(200); …; stop?.()
      */
@@ -155,10 +160,18 @@ export function installSimulatorScrollProbe(): void {
   }
 
   window.__dittoSimulateChatScrollReset = async () => {
+    const el = getScrollView()
     const before = window.__dittoReadChatScroll?.() ?? {
       error: "no_scroll_view" as const,
     }
-    const immediate = window.__dittoSetChatScrollTop?.(0) ?? {
+    if (!el) {
+      const missing = { error: "no_scroll_view" as const }
+      return { before, immediate: missing, after: missing }
+    }
+
+    el.scrollTop = 0
+    el.dispatchEvent(new Event("scroll", { bubbles: true }))
+    const immediate = window.__dittoReadChatScroll?.() ?? {
       error: "no_scroll_view" as const,
     }
     await new Promise<void>((resolve) =>
@@ -168,6 +181,17 @@ export function installSimulatorScrollProbe(): void {
       error: "no_scroll_view" as const,
     }
     return { before, immediate, after }
+  }
+
+  window.__dittoSilentlyResetChatScroll = () => {
+    const el = getScrollView()
+    if (!el) return { error: "no_scroll_view" as const }
+    el.scrollTop = 0
+    return (
+      window.__dittoReadChatScroll?.() ?? {
+        error: "no_scroll_view" as const,
+      }
+    )
   }
 
   window.__dittoSampleScroll = (intervalMs = 250) => {

@@ -196,10 +196,10 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
   return (
     <section
-      class="rounded-xl border border-border bg-card/60 p-3 shadow-paper"
+      class="insight-scope-controls rounded-xl border border-border bg-card/60 p-3 shadow-paper"
       aria-label="Insight scope"
     >
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="insight-scope-toolbar flex flex-wrap items-center gap-2">
         {/* Timeframe */}
         <Popover>
           <PopoverTrigger
@@ -207,7 +207,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             variant="outline"
             size="sm"
             class={cn(
-              "gap-1.5",
+              "insight-scope-trigger gap-1.5",
               hasWindow() && "border-primary/50 text-foreground"
             )}
           >
@@ -249,7 +249,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             variant="outline"
             size="sm"
             class={cn(
-              "gap-1.5",
+              "insight-scope-trigger gap-1.5",
               selected().length > 0 && "border-primary/50 text-foreground"
             )}
           >
@@ -363,7 +363,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
           </PopoverContent>
         </Popover>
 
-        <div class="ml-auto flex items-center gap-2">
+        <div class="insight-scope-actions ml-auto flex items-center gap-2">
           <Show when={!isWholeGraph()}>
             <Button
               variant="ghost"
@@ -406,14 +406,14 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
       {/* Custom date range */}
       <Show when={preset() === "custom"}>
-        <div class="mt-3 flex flex-wrap items-end gap-3">
+        <div class="insight-custom-range mt-3 flex flex-wrap items-end gap-3">
           <label class="flex flex-col gap-1 text-xs text-muted-foreground">
             From
             <Input
               type="date"
               value={customStart()}
               onInput={(e) => setCustomStart(e.currentTarget.value)}
-              class="h-9 w-40"
+              class="insight-date-input h-9 w-40"
             />
           </label>
           <label class="flex flex-col gap-1 text-xs text-muted-foreground">
@@ -422,7 +422,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
               type="date"
               value={customEnd()}
               onInput={(e) => setCustomEnd(e.currentTarget.value)}
-              class="h-9 w-40"
+              class="insight-date-input h-9 w-40"
             />
           </label>
           <Show when={customInvalid()}>
@@ -455,7 +455,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
       </Show>
 
       <Show when={!isWholeGraph()}>
-        <div class="mt-3 flex flex-col gap-1">
+        <div class="insight-label-field mt-3 flex flex-col gap-1">
           <label
             for="insight-scope-label"
             class="text-xs text-muted-foreground"
@@ -488,10 +488,10 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
       >
         <div
           role="status"
-          class="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-foreground"
+          class="mt-3 flex items-start gap-2 rounded-lg border border-(--status-warning)/40 bg-(--status-warning)/10 px-3 py-2 text-xs text-foreground"
         >
           <Clock
-            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400"
+            class="mt-0.5 h-3.5 w-3.5 shrink-0 text-(--status-warning)"
             aria-hidden="true"
           />
           <span>

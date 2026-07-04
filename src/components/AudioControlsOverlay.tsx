@@ -77,7 +77,7 @@ const AudioControlsOverlay: Component = () => {
                   aria-label="Rewind 15 seconds"
                 >
                   <RotateCcw class="h-5 w-5 shrink-0" />
-                  <span class="text-[9px] font-semibold leading-none">15</span>
+                  <span class="text-[11px] font-semibold leading-none">15</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="top">Rewind 15s</TooltipContent>
@@ -130,7 +130,7 @@ const AudioControlsOverlay: Component = () => {
                   aria-label="Forward 15 seconds"
                 >
                   <RotateCw class="h-5 w-5 shrink-0" />
-                  <span class="text-[9px] font-semibold leading-none">15</span>
+                  <span class="text-[11px] font-semibold leading-none">15</span>
                 </Button>
               </TooltipTrigger>
               <TooltipContent side="top">Forward 15s</TooltipContent>

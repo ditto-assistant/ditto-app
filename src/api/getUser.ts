@@ -16,6 +16,19 @@ const ToolPreferencesSchema = z.object({
   imageGeneration: z.boolean(),
   googleSearch: z.boolean(),
   readLinks: z.boolean(),
+  // Enables the official GitHub MCP server tools for the main chat agent.
+  // Requires a connected GitHub account. ON by default once connected:
+  // undefined means "never set" → treat as enabled (see useGitHubToolPreferences).
+  githubTools: z.boolean().optional(),
+  // Restricts GitHub tools to read-only operations when enabled. Optional with
+  // no default so parsing is shape-preserving (doesn't inject phantom fields);
+  // the effective default lives in useGitHubToolPreferences (?? false).
+  githubReadOnly: z.boolean().optional(),
+  // Forces the chat agent into Code Mode (the model writes JS that calls tools
+  // as sandboxed bindings instead of receiving every tool's schema). Optional:
+  // undefined means "never set" → the backend auto-switches above a tool-count
+  // threshold; true forces it on, false pins direct tools. Default off in the UI.
+  codeMode: z.boolean().optional(),
 })
 
 // Define the memory preferences schema
@@ -29,6 +42,15 @@ const EnterKeyBehaviorSchema = z.enum(["send", "newline"])
 
 const VoicePreferencesSchema = z.object({
   readAloudVoice: z.string().optional(),
+})
+
+// Ditto Code (agent execution) preferences: the OpenRouter model used for the
+// user's Ditto Code runs and free-form custom instructions appended to the
+// agent's system prompt. Empty strings mean "use the default model" / "no
+// custom instructions".
+const DittoCodePreferencesSchema = z.object({
+  model: z.string().optional().default(""),
+  customInstructions: z.string().optional().default(""),
 })
 
 // Per-role chat typography (user bubbles vs agent messages): font family + style.
@@ -69,6 +91,11 @@ const BYOKKeyStatusSchema = z.object({
   keyHint: z.string().optional(),
 })
 
+const BillingProviderSchema = z
+  .enum(["none", "stripe", "revenuecat"])
+  .optional()
+  .default("none")
+
 export const ProfileLinkSchema = z.object({
   title: z.string(),
   url: z.string().url(),
@@ -80,14 +107,19 @@ const UserPreferencesSchema = z.object({
   // Legacy top-level theme; kept for back-compat. New code reads `appearance`.
   theme: z.enum(["light", "dark", "system"]),
   appearance: AppearanceSchema.optional(),
+  appearanceUpdatedAt: z.coerce.date().optional(),
   tools: ToolPreferencesSchema,
   memory: MemoryPreferencesSchema,
   enterKeyBehavior: EnterKeyBehaviorSchema.optional(),
   voice: VoicePreferencesSchema.optional(),
+  dittoCode: DittoCodePreferencesSchema.optional(),
   reasoningEffort: z
     .enum(["", "minimal", "low", "medium", "high", "xhigh"])
     .optional()
     .default(""),
+  // Optional IANA timezone override (e.g., "America/New_York") used for
+  // time-of-day greetings. Falls back to the browser timezone when absent.
+  timezone: z.string().optional(),
 })
 
 // Define the user schema with the new preferences structure
@@ -114,8 +146,17 @@ export const UserSchema = z.object({
   cancelAtPeriodEnd: z.boolean(),
   trialEnd: z.coerce.date().optional(),
   planTier: z.number(),
+  testBalance: z.number().optional().default(0),
+  testSubscriptionStatus: z.string().optional().default("none"),
+  testPlanTier: z.number().optional().default(0),
+  testCurrentPeriodEnd: z.coerce.date().optional(),
   stripeCustomerID: z.string().optional(),
+  billingProvider: BillingProviderSchema,
   openRouterKey: BYOKKeyStatusSchema.optional(),
+  gmKey: BYOKKeyStatusSchema.optional(),
+  openAIKey: BYOKKeyStatusSchema.optional(),
+  claudeKey: BYOKKeyStatusSchema.optional(),
+  chutesKey: BYOKKeyStatusSchema.optional(),
   braveSearchKey: BYOKKeyStatusSchema.optional(),
   desearchKey: BYOKKeyStatusSchema.optional(),
   googleSearchKey: BYOKKeyStatusSchema.optional(),
@@ -124,6 +165,7 @@ export const UserSchema = z.object({
   perplexityKey: BYOKKeyStatusSchema.optional(),
   jinaKey: BYOKKeyStatusSchema.optional(),
   firecrawlKey: BYOKKeyStatusSchema.optional(),
+  hippiusStorage: BYOKKeyStatusSchema.optional(),
   preferences: UserPreferencesSchema,
 })
 
@@ -132,6 +174,7 @@ export type ToolPreferences = z.infer<typeof ToolPreferencesSchema>
 export type MemoryPreferences = z.infer<typeof MemoryPreferencesSchema>
 export type EnterKeyBehavior = z.infer<typeof EnterKeyBehaviorSchema>
 export type VoicePreferences = z.infer<typeof VoicePreferencesSchema>
+export type DittoCodePreferences = z.infer<typeof DittoCodePreferencesSchema>
 export type ProfileLink = z.infer<typeof ProfileLinkSchema>
 export type User = z.infer<typeof UserSchema>
 

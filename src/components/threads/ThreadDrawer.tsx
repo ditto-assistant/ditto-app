@@ -1,7 +1,10 @@
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, onCleanup, Show } from "solid-js"
 import { Portal } from "solid-js/web"
+import { FilesSurface } from "@/components/files/FilesSurface"
+import { mainSurface, requestedFilesWorkspaceId } from "@/hooks/useHomeScreen"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
+import { useThreads } from "@/hooks/useThreads"
 import { MenuPanelContent } from "./MenuPanelContent"
 
 interface ThreadDrawerProps {
@@ -11,6 +14,14 @@ interface ThreadDrawerProps {
 
 export function ThreadDrawer(props: ThreadDrawerProps) {
   let drawerRef: HTMLDivElement | undefined
+  const { activeThreadId, sessions } = useThreads()
+  const filesInitialWorkspaceId = () => {
+    const requestedWorkspaceId = requestedFilesWorkspaceId()
+    return requestedWorkspaceId === undefined
+      ? activeThreadId()
+      : requestedWorkspaceId
+  }
+  const isFilesDrawer = () => mainSurface() === "files"
 
   const getDefaultReturnFocusTarget = () =>
     document.querySelector<HTMLElement>(
@@ -80,11 +91,31 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         }}
         role={props.open ? "dialog" : undefined}
         aria-modal={props.open ? "true" : undefined}
-        aria-label={props.open ? "Agents and settings" : undefined}
+        aria-label={
+          props.open
+            ? isFilesDrawer()
+              ? "Files browser"
+              : "Agents and settings"
+            : undefined
+        }
         aria-hidden={!props.open}
         inert={!props.open}
       >
-        <MenuPanelContent onClose={props.onClose} />
+        <Show
+          when={isFilesDrawer()}
+          fallback={
+            <MenuPanelContent onClose={props.onClose} hidePrimaryNavigation />
+          }
+        >
+          <div class="h-full min-h-0 overflow-hidden">
+            <FilesSurface
+              initialWorkspaceId={filesInitialWorkspaceId()}
+              sessions={sessions()}
+              embedded
+              browserPaneEnabled
+            />
+          </div>
+        </Show>
       </div>
     </Portal>
   )

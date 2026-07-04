@@ -54,6 +54,7 @@ export function useModelPreferences() {
     // Return defaults only before the first profile payload arrives. During
     // background refetches, keep deriving from cached user data so the model
     // picker and handle-gated surfaces do not briefly fall back.
+    if (userQuery.isPending) return DEFAULT_PREFERENCES
     const profile = userQuery.data
     if (!profile) return DEFAULT_PREFERENCES
 
@@ -180,8 +181,7 @@ export function useModelPreferences() {
     },
     updatePreferences: mutation.mutate,
     get isLoading() {
-      if (userQuery.isLoading) return !userQuery.data
-      return false
+      return userQuery.isPending
     },
     get isError() {
       return userQuery.isError

@@ -4,7 +4,7 @@ import "../../../styles/animations.css"
 export default function FullScreenSpinner(props: { text?: string }) {
   return (
     <div class="loading-spinner-overlay" role="status" aria-live="polite">
-      <LoadingSpinner size={100} />
+      <LoadingSpinner size={100} inline />
       <Show when={props.text} fallback={<span class="sr-only">Loading…</span>}>
         <div class="loading-spinner-text">{props.text}</div>
       </Show>

@@ -1,57 +1,93 @@
-# Ditto Assistant (Ditto App)
+# Ditto App
 
-👋 Hi there! I'm Ditto, your friendly AI assistant. I live here on GitHub, but you can access my powers from anywhere thanks to my NodeJS heart. ❤️
+Ditto is a personal AI assistant with a long-term memory, a knowledge graph, and a growing set of tools. This repository is the main user-facing Progressive Web App (PWA) and Capacitor mobile app. The backend that powers it lives in [`ditto-assistant/backend`](https://github.com/ditto-assistant/backend).
 
-Want to build amazing things together? I'm ready when you are!
+Live at [heyditto.ai](https://heyditto.ai).
 
-## Here's what I can do:
+## What Ditto can do
 
-- **Long & Short Term Memory:** I remember our conversations, so you don't have to keep reminding me! Our interactions flow naturally with my artificial [hippocampus](https://en.wikipedia.org/wiki/Vector_database) where all our interactions are stored. 🧠
-- **Deep Memory Knowledge Graph:** I create subjects and topics and link them together across all our memories, forming a vast network of interconected concepts and ideas. I can draw parallels like no other AI!
-- **Web Searching & Image Generation:** Need information or a picture? I've got a direct line to Web Searching and Image Generation tools. 🔍 🖼️
-- **Multimodal Image + Prompt Support:** Show me a picture, and I'll understand! I'm all about multimodal communication. 👁️
+- **Long-term memory** — conversations, files, and facts are retained across sessions instead of starting from scratch every time.
+- **Knowledge graph** — memories are linked into subjects and a graph of related concepts, with a visual network explorer.
+- **Agentic chat** — the assistant can spawn research, art, and coding sub-agents that use tools in the background and return summarized results.
+- **Realtime voice** — live conversation mode with speech-to-text and text-to-speech.
+- **Web search & link reading** — Brave, Google, Perplexity, Desearch, Firecrawl, and Jina integrations surface live information.
+- **Image generation & editing** — DALL·E, Black Forest Labs, and other image models are available from the chat or a dedicated art mode.
+- **Artifacts & scripts** — generate and run web apps, OpenSCAD 3D models, and other reusable artifacts.
+- **Google integrations** — optional connections to Gmail, Google Docs, Drive, Sheets, Calendar, and Home.
+- **MCP memory access** — expose your Ditto memory to Claude, Cursor, VS Code, and any other MCP-compatible client.
+- **Subscriptions & tokens** — Stripe and RevenueCat handle subscriptions and token top-ups.
 
-## Ready to Get Started?
+## Frontend stack
 
-Just head over to [heyditto.ai](https://heyditto.ai) and experience the future of personal assistance!
+| Layer                         | Technology                                                                               |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| Framework                     | [SolidJS](https://www.solidjs.com/) 1.9 + [Vite](https://vitejs.dev/)                    |
+| Language                      | TypeScript 5.9                                                                           |
+| Runtime / package manager     | [Bun](https://bun.sh/)                                                                   |
+| Styling                       | Tailwind CSS 4, Kobalte primitives, custom design tokens                                 |
+| State & data fetching         | TanStack Solid Query with IndexedDB persistence                                          |
+| Validation                    | Zod 4                                                                                    |
+| Native apps                   | Capacitor 8 (iOS & Android) with native camera, clipboard, and push-notification plugins |
+| PWA                           | `vite-plugin-pwa` with service-worker caching and installable manifest                   |
+| Auth                          | Firebase Auth (web + native)                                                             |
+| Knowledge-graph visualization | Sigma.js                                                                                 |
+| Lint / format / typecheck     | oxlint, oxfmt, tsgo, Husky                                                               |
+| Testing                       | Vitest, Playwright                                                                       |
 
-## For My Developer Friends:
+The codebase is organized around `src/components`, `src/screens`, `src/hooks`, `src/api`, and `src/lib`. It currently contains roughly 500 source files plus 130+ test files.
 
-### Quick Start for Contributors
+## Backend stack
 
-#### Prerequisites
+Ditto's backend is a Go 1.26 monolith in the [`backend`](https://github.com/ditto-assistant/backend) repository.
 
-You'll need:
+| Layer               | Technology                                                                                    |
+| ------------------- | --------------------------------------------------------------------------------------------- |
+| Language            | Go 1.26                                                                                       |
+| APIs                | REST (v1–v5), Swagger docs, realtime WebSocket endpoints                                      |
+| MCP server          | Streamable HTTP, legacy SSE, and OAuth discovery at `api.heyditto.ai/mcp`                     |
+| Auth                | Firebase Auth middleware, admin auth, geoblocking                                             |
+| SQLite database     | Turso / LibSQL for services, models, pricing, migrations, and user data                       |
+| Vector database     | PostgreSQL + pgvector for the knowledge graph and embeddings                                  |
+| Job queue           | River, backed by Postgres (`cmd/worker` drains the queue)                                     |
+| LLM routing         | OpenRouter, OpenAI, Anthropic, Google Gemini, Mistral, Cerebras, Llama.cpp, and GCP Vertex AI |
+| Search              | Brave, Google, Perplexity, Desearch                                                           |
+| Link reading        | Firecrawl, Jina                                                                               |
+| Image gen           | Black Forest Labs, DALL·E                                                                     |
+| Speech              | ElevenLabs TTS, Google TTS, Whisper STT                                                       |
+| File storage        | Backblaze B2, Hippius, AWS S3 SDK, session caches                                             |
+| Billing             | Stripe + RevenueCat                                                                           |
+| Email               | Resend                                                                                        |
+| Analytics / tracing | Plausible, Datadog Orchestrion                                                                |
+| Infra               | Cloud Run, Hetzner `dittobox`, Docker, Firebase                                               |
 
-- [Bun](https://bun.sh/) - JavaScript runtime
-- [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) - `gcloud` CLI
-- [Firebase CLI](https://firebase.google.com/docs/cli) - `npm install -g firebase-tools`
-- [Just](https://github.com/casey/just) (optional) - Command runner
-- Access to the `ditto-app-dev` Google Cloud project and its Secret Manager env secret (for team members)
+## Quick start for contributors
 
-#### Setup Steps
+### Prerequisites
 
-1. **Authenticate** (one-time setup):
+- [Bun](https://bun.sh/)
+- [Google Cloud SDK](https://cloud.google.com/sdk/docs/install) (`gcloud`)
+- [Firebase CLI](https://firebase.google.com/docs/cli) (`npm install -g firebase-tools`)
+- [Just](https://github.com/casey/just) command runner (optional)
+- Access to the `ditto-app-dev` GCP project and its Secret Manager env secret (for team members)
 
-   ```bash
-   gcloud auth login
-   gcloud auth application-default login
-   ```
+### Setup
 
-2. **Install and Setup**:
+```bash
+# Authenticate with Google Cloud
+gcloud auth login
+gcloud auth application-default login
 
-   ```bash
-   # Install dependencies
-   bun install
+# Install dependencies
+bun install
 
-   # Pull team env files from Secret Manager and refresh Firebase config
-   just dev-setup
+# Pull team env files from Secret Manager and refresh Firebase config
+just dev-setup
 
-   # Start developing!
-   just start
-   ```
+# Start the dev server
+just start
+```
 
-#### Alternative: Without Just
+Without Just:
 
 ```bash
 bun install
@@ -59,39 +95,45 @@ bun install
 bun run start
 ```
 
-### How It Works
+### Useful commands
 
-This project uses **environment-based Firebase configuration** for security:
+```bash
+just start          # Vite dev server
+just build          # Production build
+just dev-setup      # Pull env files from GCP Secret Manager
+just show-firebase-config  # Display current Firebase keys and restrictions
+just lint           # oxlint
+just test           # vitest run
+just format         # oxfmt
+```
 
-- **Development**: Runs `just dev-setup` to pull local env files from GCP Secret Manager, then refreshes Firebase config from gcloud
-  - Creates `.env.firebase`, `.env.development.local`, and `.env.local` when available (all git-ignored)
-  - API key only works on `localhost` and `127.0.0.1`
+Or use `bun` directly:
 
-- **Production**: GitHub Actions uses repository secrets
-  - Production API key restricted to `*.heyditto.ai` domains
-  - Prevents API key abuse if extracted from production builds
+```bash
+bun run start
+bun run build
+bun run lint
+bun test
+```
 
-### Security Architecture
+### For external contributors
 
-🔒 **Multi-layer Security:**
+If you do not have access to the team's Firebase project:
 
-1. **API Key Restrictions**: Separate keys for dev (localhost) and prod (heyditto.ai)
-2. **Domain Restrictions**: HTTP referrer checks (bypassable but adds friction)
-3. **Firebase Security Rules**: The real security layer (enforced server-side)
+1. Create your own Firebase project at [Firebase Console](https://console.firebase.google.com/).
+2. Copy `.env.example` to `.env.development.local`.
+3. Copy `.env.firebase.example` to `.env.firebase`.
+4. Add your own Firebase credentials and setup metadata.
+5. You will also need your own backend services.
 
-⚠️ **Note**: API keys in client-side apps are always extractable. Real security comes from Firebase Security Rules, not API key secrecy.
+## Security architecture
 
-### For External Contributors
+Real security is enforced server-side, not by hiding client-side API keys.
 
-If you don't have access to the Firebase project:
-
-1. Create your own Firebase project at [Firebase Console](https://console.firebase.google.com/)
-2. Copy `.env.example` to `.env.development.local`
-3. Copy `.env.firebase.example` to `.env.firebase`
-4. Add your own Firebase credentials and setup metadata
-5. You'll also need to set up your own backend services
-
-### Team Env Secret
+1. **Firebase Security Rules** are the primary enforcement layer for data access.
+2. **Firebase Auth** gates sign-in and identity.
+3. **API key restrictions** separate development (localhost-only) from production (`*.heyditto.ai`) keys.
+4. **Domain / referrer checks** add friction but are bypassable, so they are treated as defense-in-depth only.
 
 Team members can refresh local env files from GCP Secret Manager:
 
@@ -112,11 +154,9 @@ Defaults:
 
 Override with `DITTO_DEV_ENV_SECRET_PROJECT`, `DITTO_DEV_ENV_SECRET_NAME`, `DITTO_DEV_ENV_SECRET_VERSION`, or `DITTO_DEV_ENV_SOURCE_DIR`.
 
-### Firebase Auth Authorized Domains
+### Firebase Auth authorized domains
 
-Firebase Auth authorized domains are managed separately from API key referrer
-restrictions. Permanent expected domains live in
-`scripts/firebase-auth-authorized-domains.json`.
+Permanent expected domains live in `scripts/firebase-auth-authorized-domains.json`.
 
 Check for drift:
 
@@ -130,13 +170,9 @@ Apply missing expected domains:
 bun run firebase:auth-domains:apply
 ```
 
-The sync is additive by default: it preserves Firebase preview domains and other
-existing live entries, then adds any missing expected domains.
+Firebase API key browser referrers are tracked separately in `scripts/firebase-api-key-referrers.json`.
 
-Firebase API key browser referrers are tracked separately in
-`scripts/firebase-api-key-referrers.json`.
-
-Check the development key referrers:
+Check development key referrers:
 
 ```bash
 bun run firebase:api-referrers:dev
@@ -148,117 +184,75 @@ Apply missing development key referrers:
 bun run firebase:api-referrers:dev:apply
 ```
 
-Check that the production key remains API-target-only, without a browser
-referrer allowlist:
+Check that the production key remains API-target-only:
 
 ```bash
 bun run firebase:api-referrers:prod
 ```
 
-### Available Commands
+## MCP integration
+
+Ditto exposes your long-term memory as an MCP server, so any MCP-capable client can read and write memory across every agent and app.
+
+- **Streamable HTTP / OAuth**: `https://api.heyditto.ai/mcp`
+- **Legacy SSE**: `https://api.heyditto.ai/mcp/sse`
+- **Discovery card**: `https://api.heyditto.ai/.well-known/mcp/server.json`
+
+Authentication is either OAuth 2.1 sign-in (Claude.ai, Claude Desktop, Claude Code, ChatGPT connectors, VS Code) or a static `ditto_mcp_` API key (Cursor and other static-credential clients). Create a key in the app under **Settings → Connections**.
+
+### One-command install
+
+**Claude Code**
 
 ```bash
-just start          # Start dev server
-just build          # Build for production
-just dev-setup      # Pull env files from Secret Manager and refresh Firebase config
-just show-firebase-config  # Display current API keys and restrictions
-just lint           # Run ESLint
-just test           # Run tests
-just format         # Format code with Prettier
+claude mcp add --transport http ditto https://api.heyditto.ai/mcp
 ```
 
-Or use `bun` directly:
+For a static key:
 
 ```bash
-bun run start       # Start dev server
-bun run build       # Build for production
-bun lint            # Lint code
-bun test            # Run tests
+claude mcp add --transport http ditto https://api.heyditto.ai/mcp \
+  --header "Authorization: Bearer ditto_mcp_<your-key>"
 ```
 
-## 🔌 MCP Integration
+**Cursor**
 
-Ditto supports **Model Context Protocol (MCP)** integration, allowing you to use Ditto's memory and knowledge graph from Claude Desktop and other MCP-compatible clients.
-
-### Two Integration Modes
-
-Ditto supports two MCP connection modes:
-
-#### 1. SSE (Server-Sent Events) - Recommended
-
-Best for production use. Connects to Ditto's hosted API via HTTP/SSE.
-
-**Configuration:**
+Add to `~/.cursor/mcp.json`:
 
 ```json
 {
   "mcpServers": {
     "ditto": {
-      "url": "https://api.heyditto.ai/mcp/sse",
-      "headers": {
-        "Authorization": "Bearer YOUR_API_KEY"
-      }
+      "url": "https://api.heyditto.ai/mcp",
+      "headers": { "Authorization": "Bearer ditto_mcp_<your-key>" }
     }
   }
 }
 ```
 
-**Setup Steps:**
+Or use the device-authorization flow where the client supports it.
 
-1. Get your MCP API key from [heyditto.ai/settings](https://heyditto.ai/settings)
-2. Add the configuration above to your MCP client settings
-3. Replace `YOUR_API_KEY` with your actual key
+**Claude Desktop / VS Code**
 
-#### 2. stdio (Standard I/O)
+Add a remote MCP server with URL `https://api.heyditto.ai/mcp`; both complete the OAuth flow in-app.
 
-Best for local development or when you want to run the MCP server locally.
+### Available MCP tools
 
-**Configuration:**
+Once connected, clients can query `memory://capabilities` for the live tool list, scopes, and limits. Tools include memory search, subject lookup, memory creation, and knowledge-graph navigation.
 
-```json
-{
-  "mcpServers": {
-    "ditto": {
-      "type": "stdio",
-      "command": "bun",
-      "args": ["run", "/path/to/ditto-app/mcp-server.ts"],
-      "env": {
-        "DITTO_API_KEY": "YOUR_API_KEY"
-      }
-    }
-  }
-}
+## Simulator
+
+The `simulator/` directory contains a local mock backend and scenario profiles for developing and testing the UI without the real backend. Use it for rapid iteration on screens, theming, and snapshot generation.
+
+```bash
+bun run simulator
 ```
 
-**Setup Steps:**
-
-1. Clone this repository and run `bun install`
-2. Get your API key from [heyditto.ai/settings](https://heyditto.ai/settings)
-3. Add the configuration above to your MCP client settings
-4. Update `/path/to/ditto-app/mcp-server.ts` with the actual path
-5. Replace `YOUR_API_KEY` with your actual key
-
-### Available MCP Tools
-
-Once connected, you'll have access to:
-
-- **Memory Search** - Search your Ditto memories and knowledge graph
-- **Subject Lookup** - Query specific topics and their relationships
-- **Memory Creation** - Add new memories directly from your MCP client
-- **Knowledge Graph Navigation** - Explore connections between concepts
-
-Shared Folder support is tracked in
-[`docs/artifacts/shared-folders.md`](docs/artifacts/shared-folders.md). Once
-the backend MCP tools land, MCP clients should use Shared Folders for multi-file
-publishing instead of bundling files into a memory.
-
-For more details on MCP integration, visit our [documentation](https://heyditto.ai/docs/mcp).
-
-## 📜 Licensing
+## License
 
 This project uses dual licensing:
 
-- **Apache 2.0**: Free for individuals and organizations with annual revenue under $1M USD
-- **Commercial License**: Required for organizations with annual revenue over $1M USD
+- **Apache 2.0**: Free for individuals and organizations with annual revenue under $1M USD.
+- **Commercial License**: Required for organizations with annual revenue over $1M USD.
 
-[See LICENSE.md for details](LICENSE.md)
+See [LICENSE.md](LICENSE.md) for details.

@@ -6,6 +6,7 @@ import {
   approveAgentWorkflow,
   cancelAgentWorkflow,
 } from "@/api/agentWorkflows"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -22,13 +23,17 @@ const RUNNING_STATUSES: AgentWorkflowStatus[] = [
 export function useAgentWorkflowsList(
   status?: () => AgentWorkflowStatus | undefined
 ) {
+  // The active graph ("" = main). Scopes the list to the active workspace and,
+  // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
+  const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
-    queryKey: ["agent-workflows", status?.() ?? "all"],
+    queryKey: () => ["agent-workflows", status?.() ?? "all", activeKgID()],
     url: (userId) => {
       const params = new URLSearchParams()
       const s = status?.()
       if (s) params.set("status", s)
       params.set("limit", "50")
+      if (activeKgID()) params.set("kg", activeKgID())
       const qs = params.toString()
       return `/api/v2/users/${userId}/agent/workflows${qs ? `?${qs}` : ""}`
     },
@@ -40,11 +45,13 @@ export function useAgentWorkflowsList(
 
 /** Get a single agent workflow by ID, polling tightly while not terminal. */
 export function useAgentWorkflowDetail(workflowId: () => string | undefined) {
+  const activeKgID = useActiveGraphKgID()
   const query = useDittoQuery({
     // Reactive key (see useAgentJobDetail): tracks workflowId() so a card that
     // transitions decided → actionable can't collide on a stale shared key.
-    queryKey: () => ["agent-workflow", workflowId() ?? ""],
-    url: (userId) => `/api/v2/users/${userId}/agent/workflows/${workflowId()}`,
+    queryKey: () => ["agent-workflow", workflowId() ?? "", activeKgID()],
+    url: (userId) =>
+      `/api/v2/users/${userId}/agent/workflows/${workflowId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
     schema: AgentWorkflowSchema,
     enabled: () => !!workflowId(),
     // Poll tightly while in flight, then stop — a completed/failed/cancelled

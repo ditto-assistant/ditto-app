@@ -123,7 +123,7 @@ function pct(v: number | undefined): string {
 /** Small colored bar representing a 0-1 value */
 function ScoreBar(props: { value: number; color: string; label: string }) {
   return (
-    <div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+    <div class="flex items-center gap-1.5 text-[11px] text-muted-foreground">
       <span class="w-16 text-right">{props.label}</span>
       <div class="w-12 h-1.5 bg-muted rounded-full overflow-hidden">
         <div
@@ -143,7 +143,7 @@ function RankMovementChip(props: { before: number; after: number }) {
     <Switch>
       <Match when={delta() > 0}>
         <span
-          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-100/60 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300"
+          class="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded bg-(--status-positive)/15 text-(--status-positive)"
           title={`Cross-encoder promoted this ${delta()} spot${delta() === 1 ? "" : "s"} (was #${props.before}, now #${props.after})`}
         >
           <ArrowUp size={10} />
@@ -152,7 +152,7 @@ function RankMovementChip(props: { before: number; after: number }) {
       </Match>
       <Match when={delta() < 0}>
         <span
-          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-rose-100/60 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300"
+          class="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded bg-rose-100/60 dark:bg-rose-900/30 text-rose-700 dark:text-rose-300"
           title={`Cross-encoder demoted this ${-delta()} spot${-delta() === 1 ? "" : "s"} (was #${props.before}, now #${props.after})`}
         >
           <ArrowDown size={10} />
@@ -161,7 +161,7 @@ function RankMovementChip(props: { before: number; after: number }) {
       </Match>
       <Match when={true}>
         <span
-          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
+          class="shrink-0 inline-flex items-center gap-0.5 text-[11px] font-medium px-1.5 py-0.5 rounded bg-muted text-muted-foreground"
           title={`Cross-encoder kept this at #${props.after}`}
         >
           <Minus size={10} />
@@ -182,7 +182,7 @@ function ReasonTag(props: {
   const Icon = props.icon
   return (
     <span
-      class={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-medium ${props.color} ${props.bgColor}`}
+      class={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[11px] font-medium ${props.color} ${props.bgColor}`}
     >
       <Icon size={9} />
       {props.label}
@@ -233,15 +233,15 @@ function memoryReasonTags(
       tags.push({
         icon: Target,
         label: "Topic match",
-        color: "text-blue-700 dark:text-blue-300",
-        bgColor: "bg-blue-100/60 dark:bg-blue-900/30",
+        color: "text-(--chart-5)",
+        bgColor: "bg-(--chart-5)/15",
       })
     } else {
       tags.push({
         icon: Sparkles,
         label: "Similar meaning",
-        color: "text-blue-700 dark:text-blue-300",
-        bgColor: "bg-blue-100/60 dark:bg-blue-900/30",
+        color: "text-(--chart-5)",
+        bgColor: "bg-(--chart-5)/15",
       })
     }
   }
@@ -251,15 +251,15 @@ function memoryReasonTags(
       tags.push({
         icon: MessageSquare,
         label: "Same conversation",
-        color: "text-amber-700 dark:text-amber-300",
-        bgColor: "bg-amber-100/60 dark:bg-amber-900/30",
+        color: "text-(--status-warning)",
+        bgColor: "bg-(--status-warning)/15",
       })
     } else {
       tags.push({
         icon: Clock,
         label: "Recent",
-        color: "text-amber-700 dark:text-amber-300",
-        bgColor: "bg-amber-100/60 dark:bg-amber-900/30",
+        color: "text-(--status-warning)",
+        bgColor: "bg-(--status-warning)/15",
       })
     }
   }
@@ -272,15 +272,15 @@ function memoryReasonTags(
       tags.push({
         icon: GitBranch,
         label: "Topic cluster",
-        color: "text-emerald-700 dark:text-emerald-300",
-        bgColor: "bg-emerald-100/60 dark:bg-emerald-900/30",
+        color: "text-(--status-positive)",
+        bgColor: "bg-(--status-positive)/15",
       })
     } else {
       tags.push({
         icon: Link2,
         label: "Connected topic",
-        color: "text-emerald-700 dark:text-emerald-300",
-        bgColor: "bg-emerald-100/60 dark:bg-emerald-900/30",
+        color: "text-(--status-positive)",
+        bgColor: "bg-(--status-positive)/15",
       })
     }
   }
@@ -328,7 +328,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
               <button
                 onClick={() => props.onViewMemory(props.pairID)}
                 disabled={isNodeLoading()}
-                class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
+                class="text-sm text-(--chart-5) hover:underline flex items-center gap-1 disabled:opacity-50 w-full text-left min-w-0"
                 aria-label="View memory details"
               >
                 <Eye size={14} class="shrink-0" />
@@ -350,7 +350,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                       </Match>
                     </Switch>
                     <Show when={hasScores()}>
-                      <span class="shrink-0 text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300">
+                      <span class="shrink-0 text-[11px] font-mono px-1.5 py-0.5 rounded bg-(--chart-2)/15 text-(--chart-2)">
                         {pct(nodeData().compositeScore)}
                       </span>
                     </Show>
@@ -399,12 +399,12 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   />
                   <ScoreBar
                     value={nodeData().recencyScore ?? 0}
-                    color="bg-amber-500"
+                    color="bg-(--status-warning)"
                     label="recent"
                   />
                   <ScoreBar
                     value={nodeData().frequencyScore ?? 0}
-                    color="bg-emerald-500"
+                    color="bg-(--status-positive)"
                     label="connections"
                   />
                 </div>
@@ -418,7 +418,7 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                 <div class="mt-1 pl-5">
                   <ScoreBar
                     value={nodeData().crossEncoderScore ?? 0}
-                    color="bg-violet-500"
+                    color="bg-(--chart-2)"
                     label="rerank"
                   />
                 </div>
@@ -546,22 +546,19 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
   return (
     <Show when={memoryTree().roots.length > 0}>
       <Collapsible open={isExpanded()} onOpenChange={setIsExpanded}>
-        <div class="bg-purple-50 dark:bg-purple-950/20 rounded-md border border-purple-200 dark:border-purple-800 mb-2 overflow-hidden">
+        <div class="bg-(--chart-2)/10 rounded-md border border-(--chart-2)/25 mb-2 overflow-hidden">
           <CollapsibleTrigger asChild>
-            <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-purple-100 dark:hover:bg-purple-950/30 transition-colors">
-              <BrainCircuit
-                size={16}
-                class="text-purple-600 dark:text-purple-400"
-              />
+            <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-(--chart-2)/15 dark:hover:bg-(--chart-2)/10 transition-colors">
+              <BrainCircuit size={16} class="text-(--chart-2)" />
               <div class="flex-1 flex items-center gap-2">
-                <span class="text-sm font-medium text-purple-700 dark:text-purple-300">
+                <span class="text-sm font-medium text-(--chart-2)">
                   Recalled Memories ({props.memories.length})
                 </span>
                 <Show when={props.retrieval}>
                   {(r) => {
                     const meta = () => intentMeta[r().predictedIntent]
                     return (
-                      <span class="text-[10px] font-mono px-1.5 py-0.5 rounded bg-purple-200/60 dark:bg-purple-800/40 text-purple-600 dark:text-purple-300 inline-flex items-center gap-1">
+                      <span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-(--chart-2)/25 text-(--chart-2) inline-flex items-center gap-1">
                         <Show when={meta()?.icon}>
                           {(icon) => {
                             const Icon = icon()
@@ -575,7 +572,7 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                 </Show>
                 <Show when={props.retrieval?.reranked}>
                   <span
-                    class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-violet-200/70 dark:bg-violet-800/40 text-violet-700 dark:text-violet-300 inline-flex items-center gap-1"
+                    class="text-[11px] font-medium px-1.5 py-0.5 rounded bg-(--chart-2)/25 text-(--chart-2) inline-flex items-center gap-1"
                     title="A cross-encoder model re-read your message against each candidate and reordered them by relevance."
                   >
                     <ArrowUpDown size={10} />
@@ -585,17 +582,9 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
               </div>
               <Show
                 when={isExpanded()}
-                fallback={
-                  <ChevronRight
-                    size={16}
-                    class="text-purple-600 dark:text-purple-400"
-                  />
-                }
+                fallback={<ChevronRight size={16} class="text-(--chart-2)" />}
               >
-                <ChevronDown
-                  size={16}
-                  class="text-purple-600 dark:text-purple-400"
-                />
+                <ChevronDown size={16} class="text-(--chart-2)" />
               </Show>
             </div>
           </CollapsibleTrigger>
@@ -603,38 +592,29 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
             {/* Retrieval metadata — grouped weights */}
             <Show when={groupedWeights()}>
               {(gw) => (
-                <div class="mb-2 px-2 py-1.5 rounded bg-purple-100/50 dark:bg-purple-900/20 border border-purple-200/50 dark:border-purple-800/50">
+                <div class="mb-2 px-2 py-1.5 rounded bg-(--chart-2)/15 border border-(--chart-2)/25">
                   <div class="flex items-center gap-1.5 mb-1">
-                    <Lightbulb
-                      size={12}
-                      class="text-purple-500 dark:text-purple-400"
-                    />
-                    <span class="text-[11px] font-medium text-purple-700 dark:text-purple-300">
+                    <Lightbulb size={12} class="text-(--chart-2)" />
+                    <span class="text-[11px] font-medium text-(--chart-2)">
                       How these were ranked
                     </span>
                   </div>
-                  <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] font-mono text-muted-foreground">
+                  <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] font-mono text-muted-foreground">
                     <span>
-                      <span class="text-blue-600 dark:text-blue-400">
-                        relevance
-                      </span>{" "}
+                      <span class="text-(--chart-5)">relevance</span>{" "}
                       {(gw().meaning * 100).toFixed(0)}%
                     </span>
                     <span>
-                      <span class="text-amber-600 dark:text-amber-400">
-                        recency
-                      </span>{" "}
+                      <span class="text-(--status-warning)">recency</span>{" "}
                       {(gw().timing * 100).toFixed(0)}%
                     </span>
                     <span>
-                      <span class="text-emerald-600 dark:text-emerald-400">
-                        connections
-                      </span>{" "}
+                      <span class="text-(--status-positive)">connections</span>{" "}
                       {(gw().context * 100).toFixed(0)}%
                     </span>
                   </div>
                   <Show when={props.retrieval?.reranked}>
-                    <div class="mt-1 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400">
+                    <div class="mt-1 flex items-center gap-1 text-[11px] text-(--chart-2)">
                       <Sparkles size={10} class="shrink-0" />
                       <span>Then refined by a cross-encoder for relevance</span>
                     </div>

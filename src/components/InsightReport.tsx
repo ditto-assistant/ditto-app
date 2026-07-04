@@ -48,7 +48,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
       <div class="space-y-1.5">
         <div class="flex items-center gap-2 text-primary">
           <Sparkles class="h-4 w-4" aria-hidden="true" />
-          <span class="text-[10px] font-semibold uppercase tracking-wide">
+          <span class="text-[11px] font-semibold uppercase tracking-wide">
             Memory insight
           </span>
         </div>
@@ -121,7 +121,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
                     <span class="text-sm font-semibold text-foreground">
                       {theme.label}
                     </span>
-                    <span class="shrink-0 text-[10px] uppercase tracking-wide text-muted-foreground">
+                    <span class="shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground">
                       {theme.pairCount} memories
                     </span>
                   </div>
@@ -197,7 +197,7 @@ const Stat: Component<{ label: string; value: string | number }> = (props) => {
   const isText = () => typeof props.value === "string"
   return (
     <div class="rounded-md border border-border bg-muted/20 p-2.5">
-      <p class="text-[10px] uppercase tracking-wide text-muted-foreground">
+      <p class="text-[11px] uppercase tracking-wide text-muted-foreground">
         {props.label}
       </p>
       <p
@@ -269,7 +269,7 @@ const Timeline: Component<{
         </For>
       </div>
       <Show when={months().length > 0}>
-        <div class="mt-1 flex justify-between text-[10px] text-muted-foreground">
+        <div class="mt-1 flex justify-between text-[11px] text-muted-foreground">
           <span>{months()[0].month}</span>
           <span>{months()[months().length - 1].month}</span>
         </div>

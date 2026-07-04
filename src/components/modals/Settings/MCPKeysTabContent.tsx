@@ -285,8 +285,12 @@ const SetupInstructions: Component<{
   /** Create an API key inline with the given pre-filled name. */
   onCreateKeyInline?: (name: string) => void
   isCreatingKey?: boolean
+  initialProviderId?: string
+  initialSurfaceId?: string
 }> = (props) => {
-  const [activeProviderId, setActiveProviderId] = createSignal("claude")
+  const [activeProviderId, setActiveProviderId] = createSignal(
+    props.initialProviderId ?? "claude"
+  )
   // Remember which surface was last viewed per provider so switching providers
   // and coming back keeps your place (e.g. you picked "Claude Code" under Claude).
   const [surfaceByProvider, setSurfaceByProvider] = createSignal<
@@ -666,7 +670,9 @@ opencode mcp list`
   // The active surface within the active provider, defaulting to the first.
   const activeIntegration = () => {
     const provider = activeProvider()
-    const selectedId = surfaceByProvider()[provider.id]
+    const selectedId =
+      surfaceByProvider()[provider.id] ??
+      (provider.id === props.initialProviderId ? props.initialSurfaceId : null)
     return (
       provider.surfaces.find((surface) => surface.id === selectedId) ??
       provider.surfaces[0]
@@ -936,7 +942,43 @@ opencode mcp list`
   )
 }
 
-const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
+const mcpSetupTargetFromSettingsTarget = (target: string | undefined) => {
+  const normalized = target?.trim().toLowerCase().replace(/_/g, "-") ?? ""
+  const parts = normalized.split(".").filter(Boolean)
+  const explicit = parts[0] === "mcp" ? parts.slice(1) : parts
+  const joined = explicit.join(".")
+
+  if (joined.includes("codex-app")) {
+    return { providerId: "codex", surfaceId: "codex-app" }
+  }
+  if (joined.includes("codex")) {
+    return { providerId: "codex", surfaceId: "codex-cli" }
+  }
+  if (joined.includes("claude-code")) {
+    return { providerId: "claude", surfaceId: "claude-code" }
+  }
+  if (joined.includes("claude-desktop")) {
+    return { providerId: "claude", surfaceId: "claude-desktop" }
+  }
+  if (joined.includes("claude")) {
+    return { providerId: "claude", surfaceId: "claude-ai" }
+  }
+  if (joined.includes("opencode") || joined.includes("open-code")) {
+    return { providerId: "opencode", surfaceId: "opencode" }
+  }
+  if (joined.includes("cursor")) {
+    return { providerId: "cursor", surfaceId: "cursor" }
+  }
+  if (joined.includes("antigravity") || joined.includes("gemini")) {
+    return { providerId: "antigravity", surfaceId: "antigravity" }
+  }
+  return { providerId: undefined, surfaceId: undefined }
+}
+
+const MCPKeysTabContent: Component<{
+  autoOpenCreate?: boolean
+  target?: string
+}> = (props) => {
   const auth = useAuth()
   const keysQuery = useMCPKeysList()
   const createKeyMutation = useCreateMCPKey()
@@ -957,6 +999,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
     "manual" | "inline" | null
   >(null)
   const [keysExpanded, setKeysExpanded] = createSignal(!!props.autoOpenCreate)
+  const setupTarget = () => mcpSetupTargetFromSettingsTarget(props.target)
 
   const dismissNewKey = () => {
     setNewlyCreatedKey(null)
@@ -1059,6 +1102,8 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
             onDismissNewKey={dismissNewKey}
             onCreateKeyInline={handleCreateKeyInline}
             isCreatingKey={createKeyMutation.isPending}
+            initialProviderId={setupTarget().providerId}
+            initialSurfaceId={setupTarget().surfaceId}
           />
 
           {/* Manage API Keys — collapsed by default, used for revoke + manual create */}

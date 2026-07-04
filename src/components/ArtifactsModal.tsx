@@ -18,6 +18,7 @@ import {
   FileImage,
   FilePlus2,
   FileText,
+  Filter,
   Folder,
   FolderOpen,
   Github,
@@ -57,6 +58,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { Dynamic, Portal } from "solid-js/web"
 import { toast } from "sonner-solid"
 import {
   type AgentArtifact,
@@ -216,6 +218,16 @@ import {
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
+type ArtifactSourceFilter = "all" | "generated" | "uploaded"
+
+const artifactSourceFilterOptions: Array<{
+  id: ArtifactSourceFilter
+  label: string
+}> = [
+  { id: "all", label: "All files" },
+  { id: "generated", label: "Generated" },
+  { id: "uploaded", label: "Uploaded" },
+]
 type ArtifactFolderTarget = {
   path: string
   agentId?: string | null
@@ -287,11 +299,11 @@ type ArtifactTreeNode =
   | { type: "file"; id: string; item: SavedItem }
 
 const filterOptions: Array<{ id: ArtifactFilter; label: string }> = [
-  { id: "projects", label: "Projects" },
   { id: "markdown", label: "Docs" },
+  { id: "projects", label: "Projects" },
   { id: "image_generation", label: "Images" },
   { id: "audio", label: "Audio" },
-  { id: "bookmark", label: "Bookmarks" },
+  { id: "bookmark", label: "Pinned" },
 ]
 
 const flatArtifactFilters = new Set<ArtifactFilter>([
@@ -299,6 +311,23 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
   "audio",
   "projects",
 ])
+
+export const filterForArtifact = (artifact: AgentArtifact): ArtifactFilter => {
+  if (isBookmarkArtifact(artifact)) return "bookmark"
+  if (isImageArtifact(artifact)) return "image_generation"
+  if (isAudioArtifact(artifact)) return "audio"
+  if (isStandaloneDocumentArtifact(artifact)) return "markdown"
+  if (belongsToProject(artifact)) return "projects"
+  return "markdown"
+}
+
+export const shouldOpenArtifactInEmbeddedViewer = (artifact: AgentArtifact) =>
+  !belongsToProject(artifact)
+
+export const shouldAutoSelectFirstArtifact = (options: {
+  hideBrowserTitle?: boolean
+  usesSinglePaneFlow: boolean
+}) => !options.usesSinglePaneFlow && !options.hideBrowserTitle
 
 const artifactAutosaveDelayMs = 900
 const artifactAutosaveIdleTimeoutMs = 500
@@ -2279,7 +2308,7 @@ const ArtifactChatBox: Component<{
               >
                 <Paperclip class="h-4 w-4" />
                 <Show when={attachmentCount() > 0}>
-                  <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold leading-none text-primary-foreground">
+                  <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[11px] font-semibold leading-none text-primary-foreground">
                     {attachmentCount()}
                   </span>
                 </Show>
@@ -2743,8 +2772,19 @@ export const ArtifactsWorkspace: Component<{
   browserPaneWidth?: string
   searchQuery?: string
   onSearchQueryChange?: (value: string) => void
+  sourceFilter?: ArtifactSourceFilter
+  onSourceFilterChange?: (value: ArtifactSourceFilter) => void
+  browserPaneHeader?: JSX.Element
+  showSourceFilterTabs?: boolean
+  browserPaneControlsVariant?: "default" | "sidebar"
   hideSearchInput?: boolean
   hideBrowserTitle?: boolean
+  browserPaneEnabled?: boolean
+  browserPanePortalEnabled?: boolean
+  browserPanePortalTargetId?: string
+  browserOnly?: boolean
+  viewerExpanded?: boolean
+  onToggleViewerExpanded?: () => void
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
   const { user: authUser } = useAuth()
@@ -2765,14 +2805,6 @@ export const ArtifactsWorkspace: Component<{
     "main",
     ...sessions().map((session) => session.id),
   ])
-  const threadTitle = () => {
-    if (props.threadTitle) return props.threadTitle
-    const activeId = activeThreadId()
-    if (!activeId) return "All conversations"
-    return (
-      sessions().find((session) => session.id === activeId)?.title || "Agent"
-    )
-  }
 
   const [workspaceStates, setWorkspaceStates] = createSignal<
     Record<string, ArtifactWorkspaceState>
@@ -2873,6 +2905,68 @@ export const ArtifactsWorkspace: Component<{
       current[key] === value ? current : { ...current, [key]: value }
     )
   }
+  const sourceFilter = () => props.sourceFilter ?? "all"
+  const [browserPanePortalTarget, setBrowserPanePortalTarget] =
+    createSignal<HTMLElement | null>(null)
+  const resolveBrowserPanePortalTarget = (): HTMLElement | null => {
+    if (!props.browserPanePortalEnabled || !props.browserPanePortalTargetId) {
+      setBrowserPanePortalTarget(null)
+      return null
+    }
+    if (typeof document === "undefined") {
+      setBrowserPanePortalTarget(null)
+      return null
+    }
+    const target = document.getElementById(props.browserPanePortalTargetId)
+    setBrowserPanePortalTarget(target)
+    return target
+  }
+  onMount(resolveBrowserPanePortalTarget)
+  createEffect(
+    on(
+      () =>
+        [
+          props.browserPanePortalEnabled,
+          props.browserPanePortalTargetId,
+        ] as const,
+      () => queueMicrotask(resolveBrowserPanePortalTarget)
+    )
+  )
+  createEffect(() => {
+    if (!props.browserPanePortalEnabled || !props.browserPanePortalTargetId) {
+      setBrowserPanePortalTarget(null)
+      return
+    }
+    if (typeof window === "undefined" || typeof document === "undefined") {
+      return
+    }
+
+    let frameId: number | null = null
+    let observer: MutationObserver | null = null
+    const resolveUntilMounted = () => {
+      const target = resolveBrowserPanePortalTarget()
+      if (target?.isConnected) return
+      frameId = window.requestAnimationFrame(resolveUntilMounted)
+    }
+
+    resolveUntilMounted()
+    observer = new MutationObserver(() => {
+      const currentTarget = browserPanePortalTarget()
+      if (
+        currentTarget?.isConnected &&
+        currentTarget.id === props.browserPanePortalTargetId
+      ) {
+        return
+      }
+      resolveUntilMounted()
+    })
+    observer.observe(document.body, { childList: true, subtree: true })
+
+    onCleanup(() => {
+      if (frameId !== null) window.cancelAnimationFrame(frameId)
+      observer?.disconnect()
+    })
+  })
   const [draftTitle, setDraftTitle] = createSignal("")
   const [draftPath, setDraftPath] = createSignal("")
   const [draftContent, setDraftContent] = createSignal("")
@@ -3242,27 +3336,37 @@ export const ArtifactsWorkspace: Component<{
   const isSidebarContext = () => props.context === "sidebar"
   const usesSinglePaneFlow = () =>
     isSidebarContext() || isReaderMode() || !isWideViewport()
+  const browserPaneEnabled = () => props.browserPaneEnabled ?? true
   const usesMobilePublishedCopyAction = () =>
     !isWideViewport() && selectedShare()?.published
-  const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
+  const shouldAutoSelectFirstItem = createMemo(() =>
+    shouldAutoSelectFirstArtifact({
+      hideBrowserTitle: props.hideBrowserTitle,
+      usesSinglePaneFlow: usesSinglePaneFlow(),
+    })
+  )
 
   createEffect(() => {
     const artifact = selectedArtifactMountAnchor()
     const title =
-      props.hideBrowserTitle &&
-      usesSinglePaneFlow() &&
-      workspaceScreen() === "viewer" &&
-      artifact
+      props.hideBrowserTitle && workspaceScreen() === "viewer" && artifact
         ? artifact.title || artifact.path
         : ""
     setFilesSurfaceSelection({
       title,
       kind: title && artifact ? getArtifactKindLabel(artifact) : "",
+      artifactId: title && artifact ? artifact.id : null,
+      agentId: title && artifact ? artifact.agentId : null,
     })
   })
 
   onCleanup(() => {
-    setFilesSurfaceSelection({ title: "", kind: "" })
+    setFilesSurfaceSelection({
+      title: "",
+      kind: "",
+      artifactId: null,
+      agentId: null,
+    })
   })
 
   const createArtifact = useCreateAgentArtifact()
@@ -3332,9 +3436,19 @@ export const ArtifactsWorkspace: Component<{
       setSelectedArtifactId(artifact.id, artifact.agentId)
       setConfirmDeleteId(null)
       setViewMode("preview")
+      if (props.browserOnly) {
+        setFilesSurfaceSelection({
+          title: artifact.title || artifact.path,
+          kind: getArtifactKindLabel(artifact),
+          artifactId: artifact.id,
+          agentId: artifact.agentId,
+        })
+        setWorkspaceScreen("browser")
+        return
+      }
       if (
         usesSinglePaneFlow() ||
-        (props.hideBrowserTitle && isMarkdownArtifact(artifact))
+        (props.hideBrowserTitle && shouldOpenArtifactInEmbeddedViewer(artifact))
       ) {
         setWorkspaceScreen("viewer")
       }
@@ -3644,6 +3758,16 @@ export const ArtifactsWorkspace: Component<{
         return isBookmarkArtifact(artifact)
     }
   }
+  const artifactMatchesSourceFilter = (artifact: AgentArtifact) => {
+    switch (sourceFilter()) {
+      case "all":
+        return true
+      case "generated":
+        return artifact.artifactType !== "attachment"
+      case "uploaded":
+        return artifact.artifactType === "attachment"
+    }
+  }
 
   const filteredItems = createMemo<SavedItem[]>(() => {
     const query = searchQuery().trim().toLowerCase()
@@ -3652,6 +3776,7 @@ export const ArtifactsWorkspace: Component<{
 
     for (const artifact of loadedArtifacts()) {
       if (!artifactMatchesFilter(artifact)) continue
+      if (!artifactMatchesSourceFilter(artifact)) continue
       if (!shouldIncludeArtifactInSavedList(artifact, selectedKey)) continue
       const bookmarkPreview = isBookmarkArtifact(artifact)
         ? getBookmarkPreview(artifact)
@@ -3715,6 +3840,57 @@ export const ArtifactsWorkspace: Component<{
   const listHasError = () => artifactsQuery.error
   const listIsFetchingMore = () => artifactsQuery.isFetchingNextPage
   const listHasNextPage = () => !!artifactsQuery.hasNextPage
+  const activeFilterLabel = () =>
+    filterOptions.find((option) => option.id === filter())?.label ?? "Docs"
+  const searchPlaceholder = () =>
+    props.browserPaneControlsVariant === "sidebar"
+      ? "Search files..."
+      : `Search ${activeFilterLabel().toLowerCase()}...`
+  const emptyListState = () => {
+    const hasSearch = !!searchQuery().trim()
+    switch (filter()) {
+      case "markdown":
+        return {
+          icon: FileText,
+          title: hasSearch ? "No docs found" : "No docs yet",
+          description: hasSearch
+            ? "Try another title, path, or file type."
+            : "Create a doc or ask Ditto to save Markdown here.",
+        }
+      case "projects":
+        return {
+          icon: Briefcase,
+          title: hasSearch ? "No projects found" : "No projects yet",
+          description: hasSearch
+            ? "Try another project name or file path."
+            : "Generated app projects will appear here when Ditto saves them.",
+        }
+      case "image_generation":
+        return {
+          icon: FileImage,
+          title: hasSearch ? "No images found" : "No images yet",
+          description: hasSearch
+            ? "Try another image title or path."
+            : "Generated and uploaded images will collect here.",
+        }
+      case "audio":
+        return {
+          icon: AudioLines,
+          title: hasSearch ? "No audio found" : "No audio yet",
+          description: hasSearch
+            ? "Try another audio title or path."
+            : "Audio artifacts will appear here when a task creates them.",
+        }
+      case "bookmark":
+        return {
+          icon: BookmarkCheck,
+          title: hasSearch ? "No bookmarks found" : "No bookmarks yet",
+          description: hasSearch
+            ? "Try another phrase from a saved exchange."
+            : "Bookmark useful exchanges to keep them in Files.",
+        }
+    }
+  }
   const folderIsExpanded = (folderKey: string, folderPath?: string) =>
     !!searchQuery().trim() ||
     expandedFolders()[folderKey] === true ||
@@ -3791,7 +3967,10 @@ export const ArtifactsWorkspace: Component<{
 
     if (initialTarget.startsWith("artifact:")) {
       const artifactId = initialTarget.slice("artifact:".length)
-      setFilter("markdown")
+      const loadedArtifact = loadedArtifacts().find(
+        (artifact) => artifact.id === artifactId
+      )
+      setFilter(loadedArtifact ? filterForArtifact(loadedArtifact) : "markdown")
       if (artifactId) {
         setSelectedArtifactId(artifactId)
         setViewMode("preview")
@@ -3838,6 +4017,8 @@ export const ArtifactsWorkspace: Component<{
     const requestedMode = selectedArtifactWorkspaceMode()
     if (requestedMode) {
       setFilter(requestedMode === "bookmarks" ? "bookmark" : "markdown")
+      setSelectedArtifactId(null)
+      setViewMode("preview")
       setWorkspaceScreen("browser")
       requestArtifactWorkspaceMode(null)
     }
@@ -3846,7 +4027,10 @@ export const ArtifactsWorkspace: Component<{
   createEffect(() => {
     const requestedId = selectedArtifactViewerId()
     if (!requestedId) return
-    setFilter("markdown")
+    const loadedArtifact = loadedArtifacts().find(
+      (artifact) => artifact.id === requestedId
+    )
+    setFilter(loadedArtifact ? filterForArtifact(loadedArtifact) : "markdown")
     setSelectedArtifactId(requestedId, selectedArtifactViewerAgentId())
     setViewMode("preview")
     setWorkspaceScreen("viewer")
@@ -3862,7 +4046,12 @@ export const ArtifactsWorkspace: Component<{
         return
       }
 
-      const requestedItem = items.find((item) => item.id === requestedId)
+      const loadedArtifact = loadedArtifacts().find(
+        (artifact) => artifact.id === requestedId
+      )
+      const requestedItem =
+        items.find((item) => item.id === requestedId) ??
+        (loadedArtifact ? { id: requestedId, artifact: loadedArtifact } : null)
       if (!requestedItem) {
         return
       }
@@ -5326,14 +5515,23 @@ ${instruction}`
     >
       <div class="artifact-browser-layout flex min-h-0 flex-1 overflow-hidden">
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div
-            class={cn(
-              "shrink-0 border-b border-border px-2.5",
-              props.hideSearchInput ? "flex h-[48px] items-center" : "py-2"
-            )}
-          >
-            <Show when={!props.hideSearchInput}>
-              <div class="mb-1.5 flex w-full min-w-0 items-center gap-2">
+          <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
+            <Show when={props.browserPaneHeader}>
+              <div class="artifact-browser-sidebar-header">
+                {props.browserPaneHeader}
+              </div>
+            </Show>
+            <div class="mb-2 flex w-full min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={() => openNewDocumentPrompt()}
+                class="artifact-new-doc-button inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="New doc"
+              >
+                <FilePlus2 class="h-4 w-4" />
+                <span>New doc</span>
+              </button>
+              <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary z-10" />
                   <Input
@@ -5341,7 +5539,7 @@ ${instruction}`
                     onInput={(event) =>
                       setSearchQuery(event.currentTarget.value)
                     }
-                    placeholder="Search files..."
+                    placeholder={searchPlaceholder()}
                     class={cn(
                       "h-8 w-full pl-9 pr-3 rounded-md text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
@@ -5351,64 +5549,159 @@ ${instruction}`
                     )}
                   />
                 </div>
-              </div>
-            </Show>
-
-            <div class="flex min-w-0 items-start gap-2">
+              </Show>
               <Show
                 when={
-                  !props.hideSearchInput &&
-                  !props.hideBrowserTitle &&
-                  !isSidebarContext()
+                  props.browserPaneControlsVariant === "sidebar" &&
+                  props.onSourceFilterChange
                 }
               >
-                <p class="min-w-0 max-w-[13rem] truncate font-serif text-sm font-bold text-foreground">
-                  {threadTitle()}
-                </p>
-              </Show>
-              <div class="artifact-filter-controls flex max-w-full min-w-0 flex-1 justify-start gap-1 overflow-x-auto">
-                <For each={filterOptions}>
-                  {(option) => (
-                    <button
-                      type="button"
-                      onClick={() => setFilter(option.id)}
-                      aria-pressed={filter() === option.id}
-                      class={cn(
-                        "artifact-filter-button inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border px-2 text-xs font-medium transition-colors",
-                        filter() === option.id
-                          ? "artifact-filter-button-active border-[var(--brass)] bg-muted/10 text-foreground shadow-sm"
-                          : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
-                      )}
-                    >
-                      <span>{option.label}</span>
-                      <span
-                        class={cn(
-                          "rounded px-1 text-[10px] font-semibold tabular-nums leading-4",
-                          filter() === option.id
-                            ? "bg-muted text-foreground"
-                            : "bg-muted text-muted-foreground"
-                        )}
-                      >
-                        {filterCounts()[option.id]}
-                      </span>
-                    </button>
-                  )}
-                </For>
-              </div>
-              <Show when={!props.hideBrowserTitle}>
-                <div class="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openNewDocumentPrompt()}
-                    class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border bg-muted/10 px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    aria-label="New doc"
-                    title={shortcuts.newDoc}
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    class={cn(
+                      "artifact-source-filter-trigger inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/35 hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
+                      sourceFilter() !== "all" &&
+                        "border-primary/45 bg-primary/10 text-primary"
+                    )}
+                    aria-label={`Filter files by source: ${
+                      artifactSourceFilterOptions.find(
+                        (option) => option.id === sourceFilter()
+                      )?.label ?? "All files"
+                    }`}
+                    aria-pressed={sourceFilter() !== "all"}
                   >
-                    <FilePlus2 class="h-4 w-4" />
-                    <span>New doc</span>
-                  </button>
-                </div>
+                    <Filter class="h-3.5 w-3.5" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent class="w-56">
+                    <For each={artifactSourceFilterOptions}>
+                      {(option) => (
+                        <DropdownMenuItem
+                          onClick={() =>
+                            props.onSourceFilterChange?.(option.id)
+                          }
+                          class="flex cursor-pointer items-center justify-between gap-3"
+                        >
+                          <span class="min-w-0 truncate">{option.label}</span>
+                          <Check
+                            class={cn(
+                              "h-4 w-4 text-primary",
+                              sourceFilter() === option.id
+                                ? "opacity-100"
+                                : "opacity-0"
+                            )}
+                          />
+                        </DropdownMenuItem>
+                      )}
+                    </For>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </Show>
+            </div>
+
+            <div class="flex min-w-0 items-start">
+              <div class="grid w-full min-w-0 gap-1.5">
+                <Show
+                  when={
+                    props.browserPaneControlsVariant !== "sidebar" &&
+                    props.showSourceFilterTabs &&
+                    props.onSourceFilterChange
+                  }
+                >
+                  <div
+                    class="artifact-source-filter-controls grid w-full min-w-0 grid-cols-3 gap-1.5"
+                    aria-label="File source"
+                  >
+                    <For each={artifactSourceFilterOptions}>
+                      {(option) => (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            props.onSourceFilterChange?.(option.id)
+                          }
+                          aria-pressed={sourceFilter() === option.id}
+                          class={cn(
+                            "artifact-source-filter-button inline-flex h-7 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors",
+                            sourceFilter() === option.id
+                              ? "artifact-source-filter-button-active border-[var(--brass)] bg-muted/10 text-foreground shadow-sm"
+                              : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+                          )}
+                        >
+                          <span class="min-w-0 truncate">{option.label}</span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show
+                  when={props.browserPaneControlsVariant === "sidebar"}
+                  fallback={
+                    <div class="artifact-filter-controls grid w-full min-w-0 grid-cols-5 gap-1.5">
+                      <For each={filterOptions}>
+                        {(option) => (
+                          <button
+                            type="button"
+                            onClick={() => setFilter(option.id)}
+                            aria-pressed={filter() === option.id}
+                            class={cn(
+                              "artifact-filter-button inline-flex h-7 min-w-0 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium transition-colors",
+                              filter() === option.id
+                                ? "artifact-filter-button-active border-[var(--brass)] bg-muted/10 text-foreground shadow-sm"
+                                : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+                            )}
+                          >
+                            <span class="min-w-0 truncate">{option.label}</span>
+                            <span
+                              class={cn(
+                                "rounded px-1 text-[11px] font-semibold tabular-nums leading-4",
+                                filter() === option.id
+                                  ? "bg-muted text-foreground"
+                                  : "bg-muted text-muted-foreground"
+                              )}
+                            >
+                              {filterCounts()[option.id]}
+                            </span>
+                          </button>
+                        )}
+                      </For>
+                    </div>
+                  }
+                >
+                  <div
+                    class="artifact-type-nav grid w-full min-w-0 grid-cols-2 gap-1.5"
+                    aria-label="File types"
+                  >
+                    <For each={filterOptions}>
+                      {(option) => (
+                        <button
+                          type="button"
+                          onClick={() => setFilter(option.id)}
+                          aria-current={
+                            filter() === option.id ? "page" : undefined
+                          }
+                          class={cn(
+                            "artifact-type-nav-item inline-flex h-7 min-w-0 items-center justify-between gap-2 rounded-md border px-2 text-xs font-medium transition-colors",
+                            filter() === option.id
+                              ? "artifact-type-nav-item-active border-[var(--brass)] bg-muted/10 text-foreground shadow-sm"
+                              : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
+                          )}
+                        >
+                          <span class="min-w-0 truncate">{option.label}</span>
+                          <span
+                            class={cn(
+                              "rounded px-1 text-[11px] font-semibold tabular-nums leading-4",
+                              filter() === option.id
+                                ? "bg-muted text-foreground"
+                                : "bg-muted text-muted-foreground"
+                            )}
+                          >
+                            {filterCounts()[option.id]}
+                          </span>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
             </div>
           </div>
 
@@ -5418,7 +5711,7 @@ ${instruction}`
               scheduleListScrollRestore()
             }}
             onScroll={handleListScroll}
-            class="min-h-0 flex-1 overflow-auto p-2"
+            class="artifact-list-scroll min-h-0 flex-1 overflow-auto p-2"
           >
             <Show when={listHasError()}>
               <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
@@ -5443,11 +5736,15 @@ ${instruction}`
               </Match>
               <Match when={filteredItems().length === 0}>
                 <div class="flex h-full flex-col items-center justify-center px-6 text-center">
-                  <Briefcase class="h-10 w-10 text-muted-foreground/50" />
-                  <p class="mt-3 text-sm font-medium">No saved items yet</p>
+                  <Dynamic
+                    component={emptyListState().icon}
+                    class="h-10 w-10 text-muted-foreground/50"
+                  />
+                  <p class="mt-3 text-sm font-medium">
+                    {emptyListState().title}
+                  </p>
                   <p class="mt-1 text-xs text-muted-foreground">
-                    Ask Ditto to create an artifact, upload Markdown, or
-                    bookmark a useful exchange.
+                    {emptyListState().description}
                   </p>
                 </div>
               </Match>
@@ -5801,13 +6098,13 @@ ${instruction}`
                         <ArtifactIcon class="hidden h-4 w-4 text-primary md:block" />
                         <h3
                           class={cn(
-                            "hidden min-w-0 max-w-[48rem] flex-1 truncate font-mono text-sm font-semibold leading-5 text-foreground md:block",
+                            "hidden min-w-0 max-w-[48rem] flex-1 truncate text-sm font-semibold leading-5 text-foreground md:block",
                             isSidebarContext() && "max-w-none"
                           )}
                         >
                           {artifact.title || artifact.path}
                         </h3>
-                        <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
+                        <span class="hidden shrink-0 rounded border border-border bg-muted/30 px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground md:inline">
                           {getArtifactKindLabel(artifact)}
                         </span>
                       </Show>
@@ -5825,7 +6122,7 @@ ${instruction}`
                               )}
                             >
                               <div class="hidden min-w-0 md:block">
-                                <h3 class="max-w-[48rem] truncate font-mono text-sm font-semibold leading-5">
+                                <h3 class="max-w-[48rem] truncate text-sm font-semibold leading-5">
                                   {artifact.title || artifact.path}
                                 </h3>
                                 <Show
@@ -5834,7 +6131,7 @@ ${instruction}`
                                     draftContent()
                                   )}
                                 >
-                                  <p class="truncate font-mono text-[11px] leading-4 text-muted-foreground">
+                                  <p class="truncate text-[11px] font-medium leading-4 text-muted-foreground">
                                     {artifact.path}
                                   </p>
                                 </Show>
@@ -5852,14 +6149,14 @@ ${instruction}`
                                       !isAppProjectArtifact(selectedArtifact()!)
                                     }
                                     fallback={
-                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
+                                      <span class="block min-h-9 max-w-full truncate px-2 py-1.5 text-sm font-semibold text-foreground">
                                         {displayArtifactPath()}
                                       </span>
                                     }
                                   >
                                     <button
                                       type="button"
-                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left font-mono text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                      class="block min-h-9 max-w-full rounded-md px-2 py-1.5 text-left text-sm font-semibold text-foreground transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                       onClick={() =>
                                         setEditingArtifactPath(true)
                                       }
@@ -6036,7 +6333,7 @@ ${instruction}`
                                           class={cn(
                                             "h-4 w-4",
                                             selectedShare()?.published
-                                              ? "text-emerald-500"
+                                              ? "text-(--status-positive)"
                                               : "text-primary"
                                           )}
                                         />
@@ -6285,7 +6582,7 @@ ${instruction}`
                                   void unpublishArtifact(artifact)
                                 }
                               >
-                                <Globe class="h-4 w-4 text-emerald-500" />
+                                <Globe class="h-4 w-4 text-(--status-positive)" />
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
@@ -6522,7 +6819,7 @@ ${instruction}`
                                         class={cn(
                                           "h-4 w-4",
                                           selectedShare()?.published
-                                            ? "text-emerald-500"
+                                            ? "text-(--status-positive)"
                                             : "text-primary"
                                         )}
                                       />
@@ -6840,7 +7137,7 @@ ${instruction}`
                                   void unpublishArtifact(artifact)
                                 }
                               >
-                                <Globe class="h-4 w-4 text-emerald-500" />
+                                <Globe class="h-4 w-4 text-(--status-positive)" />
                                 Unpublish
                               </DropdownMenuItem>
                             </Show>
@@ -6870,14 +7167,28 @@ ${instruction}`
                       <Show when={!usesSinglePaneFlow() && !isReaderMode()}>
                         <ArtifactHeaderAction
                           label={
-                            browserPaneCollapsed()
-                              ? "Show file browser"
-                              : "Hide file browser"
+                            props.onToggleViewerExpanded
+                              ? props.viewerExpanded
+                                ? "Exit full screen"
+                                : "Full screen"
+                              : browserPaneCollapsed()
+                                ? "Show file browser"
+                                : "Hide file browser"
                           }
-                          onClick={() => setBrowserPaneCollapsed((v) => !v)}
+                          onClick={() => {
+                            if (props.onToggleViewerExpanded) {
+                              props.onToggleViewerExpanded()
+                              return
+                            }
+                            setBrowserPaneCollapsed((v) => !v)
+                          }}
                         >
                           <Show
-                            when={browserPaneCollapsed()}
+                            when={
+                              props.onToggleViewerExpanded
+                                ? props.viewerExpanded
+                                : browserPaneCollapsed()
+                            }
                             fallback={<Maximize2 class="h-4 w-4" />}
                           >
                             <Minimize2 class="h-4 w-4" />
@@ -6890,7 +7201,7 @@ ${instruction}`
               </div>
 
               <Show when={selectedIsTruncated()}>
-                <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+                <div class="border-b border-(--status-warning)/30 bg-(--status-warning)/10 px-4 py-2 text-xs text-(--status-warning)/25">
                   Showing the first 400 lines. Editing is disabled until the
                   backend exposes a full-content read.
                 </div>
@@ -7094,22 +7405,40 @@ ${instruction}`
         when={usesSinglePaneFlow()}
         fallback={
           <div class="flex h-full min-h-0 overflow-hidden bg-background">
-            <Show when={!isReaderMode()}>
-              <div
-                class={cn(
-                  "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
-                  browserPaneCollapsed()
-                    ? "w-0 min-w-0 opacity-0 border-r-0"
-                    : cn(
-                        props.hideBrowserTitle && "files-surface-browser-pane",
-                        props.browserPaneWidth ??
-                          (props.workspaceColumn ? "w-[560px]" : "w-[420px]"),
-                        "opacity-100 border-r"
-                      )
-                )}
+            <Show when={browserPaneEnabled() && !isReaderMode()}>
+              <Show
+                when={browserPaneCollapsed() ? null : browserPanePortalTarget()}
+                fallback={
+                  <Show when={!props.browserPanePortalEnabled}>
+                    <div
+                      class={cn(
+                        "flex-none shrink-0 overflow-hidden transition-[width,min-width,opacity,border-width] duration-300 ease-in-out",
+                        browserPaneCollapsed()
+                          ? "w-0 min-w-0 opacity-0 border-r-0"
+                          : cn(
+                              props.hideBrowserTitle &&
+                                "files-surface-browser-pane",
+                              props.browserPaneWidth ??
+                                (props.workspaceColumn
+                                  ? "w-[560px]"
+                                  : "w-[420px]"),
+                              "opacity-100 border-r"
+                            )
+                      )}
+                    >
+                      {browserPane("h-full w-full min-w-0")}
+                    </div>
+                  </Show>
+                }
               >
-                {browserPane("h-full w-full min-w-0")}
-              </div>
+                {(target) => (
+                  <Portal mount={target()}>
+                    {browserPane(
+                      "h-full w-full min-w-0 files-surface-browser-pane experimental-files-sidebar-browser-pane"
+                    )}
+                  </Portal>
+                )}
+              </Show>
             </Show>
             {viewerPane(
               cn(
@@ -7124,7 +7453,10 @@ ${instruction}`
       >
         <div class="flex h-full min-h-0 overflow-hidden bg-background">
           <Show
-            when={isReaderMode() || workspaceScreen() === "viewer"}
+            when={
+              !props.browserOnly &&
+              (isReaderMode() || workspaceScreen() === "viewer")
+            }
             fallback={browserPane("flex-1")}
           >
             {viewerPane("flex-1")}
@@ -7445,7 +7777,7 @@ const SavedItemListItem: Component<{
       type="button"
       onClick={props.onSelect}
       class={cn(
-        "w-full min-w-0 overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
+        "artifact-list-item w-full min-w-0 overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
         props.selected
           ? "border-border bg-muted/45 shadow-sm"
           : "border-transparent hover:border-border hover:bg-muted/40"
@@ -8008,7 +8340,7 @@ const ArtifactBody: Component<{
                   {serviceUrl() ? "Live App" : "HTML Preview"}
                 </span>
                 <Show when={!serviceUrl() && meta()?.projectType === "app"}>
-                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
+                  <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[11px] font-medium text-orange-400">
                     Frontend only — publish to deploy the backend
                   </span>
                 </Show>
@@ -8528,7 +8860,7 @@ function ProjectCardList(props: {
   const ProjectStatusBadge = (project: ProjectGroup) => (
     <span
       class={cn(
-        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium",
+        "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium",
         project.serviceUrl
           ? "bg-green-500/10 text-green-400"
           : "bg-muted text-muted-foreground"
@@ -8679,17 +9011,17 @@ function ProjectCardList(props: {
 
         <div class="mb-3 grid grid-cols-3 gap-2">
           <div class="rounded-md border border-border bg-muted/10 p-2">
-            <p class="text-[10px] uppercase text-muted-foreground">Type</p>
+            <p class="text-[11px] uppercase text-muted-foreground">Type</p>
             <p class="mt-1 truncate text-xs font-medium capitalize">
               {project.projectType}
             </p>
           </div>
           <div class="rounded-md border border-border bg-muted/10 p-2">
-            <p class="text-[10px] uppercase text-muted-foreground">Files</p>
+            <p class="text-[11px] uppercase text-muted-foreground">Files</p>
             <p class="mt-1 text-xs font-medium">{project.fileCount}</p>
           </div>
           <div class="rounded-md border border-border bg-muted/10 p-2">
-            <p class="text-[10px] uppercase text-muted-foreground">Updated</p>
+            <p class="text-[11px] uppercase text-muted-foreground">Updated</p>
             <p class="mt-1 truncate text-xs font-medium">
               {updatedAt() ? formatTimestamp(new Date(updatedAt())) : "Unknown"}
             </p>
@@ -8810,7 +9142,7 @@ function ProjectCardList(props: {
                       <p class="truncate text-xs font-medium">
                         {titleFromPath(artifactDisplayPath(item.artifact))}
                       </p>
-                      <p class="text-[10px] text-muted-foreground">
+                      <p class="text-[11px] text-muted-foreground">
                         {formatTimestamp(item.artifact.updatedAt)}
                       </p>
                     </div>
@@ -8823,7 +9155,7 @@ function ProjectCardList(props: {
           <Match when={projectDetailTab() === "settings"}>
             <div class="space-y-3">
               <div class="rounded-md border border-border bg-muted/10 p-3">
-                <p class="text-[10px] uppercase text-muted-foreground">
+                <p class="text-[11px] uppercase text-muted-foreground">
                   Project path
                 </p>
                 <p class="mt-1 break-all text-xs font-medium">
@@ -8832,7 +9164,7 @@ function ProjectCardList(props: {
               </div>
               <Show when={project.repos.length > 0}>
                 <div class="rounded-md border border-border bg-muted/10 p-3">
-                  <p class="text-[10px] uppercase text-muted-foreground">
+                  <p class="text-[11px] uppercase text-muted-foreground">
                     Repositories
                   </p>
                   <div class="mt-2 space-y-1">
@@ -8971,7 +9303,7 @@ function ProjectCardList(props: {
                       {project.description}
                     </p>
                   </Show>
-                  <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
+                  <div class="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
                     <span class="rounded bg-muted px-1.5 py-0.5 capitalize">
                       {project.projectType}
                     </span>

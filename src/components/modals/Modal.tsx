@@ -48,6 +48,8 @@ interface ModalProps {
   backgroundInteractive?: boolean
   /** Render tabs as a persistent sidebar when viewport allows it. */
   sidebarTabs?: boolean
+  /** Optional modal-specific close routine used by every dismissal affordance. */
+  onRequestClose?: () => void
   /** Additional class for the modal root. */
   modalClass?: string
   /** Additional class for the backdrop used by fixed centered modals. */
@@ -98,6 +100,7 @@ export default function Modal({
   dockBackgroundInteractive = false,
   backgroundInteractive = false,
   sidebarTabs = false,
+  onRequestClose,
   modalClass,
   backdropClass,
 }: ModalProps) {
@@ -148,7 +151,8 @@ export default function Modal({
     string | undefined
   >(undefined)
 
-  const closeModal = createCloseHandler(id)
+  const defaultCloseModal = createCloseHandler(id)
+  const closeModal = onRequestClose ?? defaultCloseModal
   const bringToFront = createBringToFrontHandler(id)
   const modalState = getModalState(id)
   const zIndex = modalState?.zIndex ?? DEFAULT_MODAL_STATE.zIndex

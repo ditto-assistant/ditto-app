@@ -51,8 +51,8 @@ const MemoryInsightsView: Component = () => {
   }
 
   return (
-    <div class="h-full min-h-0 overflow-y-auto">
-      <div class="mx-auto max-w-3xl space-y-4 px-4 py-5">
+    <div class="memory-insights-view h-full min-h-0 overflow-y-auto">
+      <div class="memory-insights-content mx-auto max-w-3xl space-y-4 px-4 py-5">
         <InsightScopeControls
           generating={insight.generating()}
           onGenerate={(scope) => void handleGenerate(scope)}

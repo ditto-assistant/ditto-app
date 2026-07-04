@@ -9,6 +9,13 @@ const mockFocusMainInput = vi.fn()
 const mockTrack = vi.fn()
 const mockSetPendingMemory = vi.fn()
 const mockRequestThreadView = vi.hoisted(() => vi.fn())
+const mockRequestFiles = vi.hoisted(() => vi.fn())
+const mockRequestMemories = vi.hoisted(() => vi.fn())
+const mockRequestNewChat = vi.hoisted(() => vi.fn())
+const mockRequestSettings = vi.hoisted(() => vi.fn())
+const mockSetMemoriesTab = vi.hoisted(() => vi.fn())
+const mockSetSettingsSurfaceTab = vi.hoisted(() => vi.fn())
+const mockSetWorkspacePanel = vi.hoisted(() => vi.fn())
 
 const mockUnifiedSearchState = {
   subjects: [],
@@ -53,12 +60,17 @@ vi.mock("lucide-solid", () => {
   )
 
   return {
+    ArrowUpDown: Icon,
     Bot: Icon,
+    Command: Icon,
+    FileText: Icon,
     Hash: Icon,
     Loader2: Icon,
     MessageSquare: Icon,
     Network: Icon,
     Search: Icon,
+    Settings: Icon,
+    Sparkles: Icon,
     X: Icon,
   }
 })
@@ -125,8 +137,18 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  requestFiles: mockRequestFiles,
+  requestMemories: mockRequestMemories,
+  requestNewChat: mockRequestNewChat,
+  requestSettings: mockRequestSettings,
   requestSubjectView: vi.fn(),
   requestThreadView: mockRequestThreadView,
+  setMemoriesTab: mockSetMemoriesTab,
+  setSettingsSurfaceTab: mockSetSettingsSurfaceTab,
+}))
+
+vi.mock("@/hooks/useWorkspaceMode", () => ({
+  setWorkspacePanel: mockSetWorkspacePanel,
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -151,6 +173,13 @@ describe("QuickSearch keyboard navigation", () => {
     mockTrack.mockReset()
     mockSetPendingMemory.mockReset()
     mockRequestThreadView.mockReset()
+    mockRequestFiles.mockReset()
+    mockRequestMemories.mockReset()
+    mockRequestNewChat.mockReset()
+    mockRequestSettings.mockReset()
+    mockSetMemoriesTab.mockReset()
+    mockSetSettingsSurfaceTab.mockReset()
+    mockSetWorkspacePanel.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
 
@@ -165,7 +194,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents and memories")
+    const input = screen.getByLabelText("Search workspace")
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "Enter" })
 
@@ -179,7 +208,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents and memories")
+    const input = screen.getByLabelText("Search workspace")
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowDown" })
     fireEvent.keyDown(input, { key: "Enter" })
@@ -193,11 +222,43 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
-    const input = screen.getByLabelText("Search agents and memories")
+    const input = screen.getByLabelText("Search workspace")
     fireEvent.input(input, { target: { value: "ditto" } })
     fireEvent.keyDown(input, { key: "ArrowUp" })
     fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
+  })
+
+  it("opens real command actions from the default state", async () => {
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.click(screen.getByText("Open Files"))
+
+    expect(mockSetWorkspacePanel).toHaveBeenCalledWith("files")
+    expect(mockRequestFiles).toHaveBeenCalledOnce()
+    expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+
+  it("opens app theme preferences from command search", async () => {
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    const input = screen.getByLabelText("Search workspace")
+    fireEvent.input(input, { target: { value: "theme" } })
+    fireEvent.keyDown(input, { key: "Enter" })
+
+    expect(mockSetSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
+    expect(mockRequestSettings).toHaveBeenCalledOnce()
+    expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+
+  it("does not expose a Files search scope without file results", async () => {
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    expect(screen.queryByRole("button", { name: "Files" })).toBeNull()
+    expect(screen.getByRole("button", { name: "Memories" })).toBeInTheDocument()
   })
 })

@@ -1,0 +1,222 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { createSignal, JSX } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "@/api/getUser"
+import {
+  AppearanceProvider,
+  useAppearance,
+} from "@/components/appearance-provider"
+import {
+  APPEARANCE_META_STORAGE_KEY,
+  APPEARANCE_STORAGE_KEY,
+  DEFAULT_APPEARANCE,
+} from "@/lib/appearance"
+
+const mocks = vi.hoisted(() => ({
+  authUser: { uid: "user-1" } as { uid: string } | null,
+  userQuery: undefined as
+    | {
+        readonly data: User | undefined
+        readonly isLoading: boolean
+      }
+    | undefined,
+  updateUserPreferences: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.authUser,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => mocks.userQuery,
+}))
+
+vi.mock("@/api/userPreferences", () => ({
+  updateUserPreferences: mocks.updateUserPreferences,
+}))
+
+function makeUser(
+  appearance?: User["preferences"]["appearance"],
+  appearanceUpdatedAt?: Date
+): User {
+  return {
+    balance: 0,
+    email: "ada@example.com",
+    firstName: "Ada",
+    lastName: "Lovelace",
+    username: "ada",
+    handle: "ada",
+    profileDescription: "",
+    profileLinks: [],
+    subscriptionStatus: "free",
+    cancelAtPeriodEnd: false,
+    planTier: 0,
+    testBalance: 0,
+    testSubscriptionStatus: "none",
+    testPlanTier: 0,
+    billingProvider: "none",
+    preferences: {
+      preferredModels: {
+        mainModel:
+          "gpt-4o" as User["preferences"]["preferredModels"]["mainModel"],
+        programmerModel:
+          "claude-sonnet-4-20250514" as User["preferences"]["preferredModels"]["programmerModel"],
+        imageModel:
+          "google/gemini-3.1-flash-image" as User["preferences"]["preferredModels"]["imageModel"],
+        imageModelSize: "1024x1024",
+      },
+      theme: "system",
+      appearance,
+      appearanceUpdatedAt,
+      tools: {
+        imageGeneration: true,
+        googleSearch: true,
+        readLinks: true,
+        githubTools: false,
+        githubReadOnly: false,
+      },
+      memory: {
+        shortTermMemoryCount: 7,
+      },
+      reasoningEffort: "medium",
+    },
+  }
+}
+
+function renderAppearanceProvider(initialUser: User) {
+  const queryClient = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  })
+  const [userData, setUserData] = createSignal<User | undefined>(initialUser)
+  mocks.userQuery = {
+    get data() {
+      return userData()
+    },
+    get isLoading() {
+      return false
+    },
+  }
+
+  let appearance!: ReturnType<typeof useAppearance>
+  const Harness = (): JSX.Element => {
+    appearance = useAppearance()
+    return null
+  }
+
+  render(() => (
+    <QueryClientProvider client={queryClient}>
+      <AppearanceProvider>
+        <Harness />
+      </AppearanceProvider>
+    </QueryClientProvider>
+  ))
+
+  return {
+    appearance: () => appearance,
+    setUserData,
+    queryClient,
+  }
+}
+
+describe("AppearanceProvider", () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mocks.authUser = { uid: "user-1" }
+    mocks.updateUserPreferences.mockReset()
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.useRealTimers()
+  })
+
+  it("applies newer server appearance over the first-paint cache", async () => {
+    const remoteUpdatedAt = new Date("2026-06-24T12:00:00.000Z")
+    localStorage.setItem(
+      APPEARANCE_STORAGE_KEY,
+      JSON.stringify({ ...DEFAULT_APPEARANCE, theme: "dark" })
+    )
+    localStorage.setItem(
+      APPEARANCE_META_STORAGE_KEY,
+      JSON.stringify({ serverUpdatedAt: "2026-06-24T11:00:00.000Z" })
+    )
+
+    const provider = renderAppearanceProvider(
+      makeUser(
+        {
+          theme: "sepia",
+          fontFamily: "serif",
+        },
+        remoteUpdatedAt
+      )
+    )
+
+    await waitFor(() => {
+      expect(provider.appearance().appearance().theme).toBe("sepia")
+      expect(provider.appearance().appearance().fontFamily).toBe("serif")
+    })
+
+    expect(
+      JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")
+    ).toEqual({
+      serverUpdatedAt: remoteUpdatedAt.toISOString(),
+      pendingLocal: false,
+    })
+  })
+
+  it("does not overwrite a pending local appearance with an older refetch", async () => {
+    vi.useFakeTimers()
+    const oldServerTime = new Date("2026-06-24T12:00:00.000Z")
+    const savedServerTime = new Date("2026-06-24T12:01:00.000Z")
+    const provider = renderAppearanceProvider(
+      makeUser({ theme: "dark" }, oldServerTime)
+    )
+    mocks.updateUserPreferences.mockResolvedValue(
+      makeUser(
+        {
+          ...DEFAULT_APPEARANCE,
+          theme: "midnight",
+          fontFamily: "mono",
+        },
+        savedServerTime
+      )
+    )
+
+    provider.appearance().setAppearance({
+      theme: "midnight",
+      fontFamily: "mono",
+    })
+    provider.setUserData(makeUser({ theme: "light" }, oldServerTime))
+
+    expect(provider.appearance().appearance().theme).toBe("midnight")
+    expect(
+      JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")
+        .pendingLocal
+    ).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(401)
+
+    await waitFor(() => {
+      expect(mocks.updateUserPreferences).toHaveBeenCalledTimes(1)
+    })
+    const patch = mocks.updateUserPreferences.mock.calls[0][0]
+    expect(patch.appearance.theme).toBe("midnight")
+    expect(patch.appearance.fontFamily).toBe("mono")
+    expect(patch.appearance.userChat).toEqual(DEFAULT_APPEARANCE.userChat)
+
+    await waitFor(() => {
+      expect(
+        JSON.parse(localStorage.getItem(APPEARANCE_META_STORAGE_KEY) || "{}")
+      ).toEqual({
+        serverUpdatedAt: savedServerTime.toISOString(),
+        pendingLocal: false,
+      })
+    })
+  })
+})

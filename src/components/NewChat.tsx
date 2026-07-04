@@ -6,6 +6,7 @@ import {
   For,
   onCleanup,
   onMount,
+  Show,
 } from "solid-js"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useAuth } from "@/hooks/useAuth"
@@ -53,8 +54,14 @@ const NewChat: Component = () => {
   const { user } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
-  const { sessions, setActiveThreadId, setEditingSession } = useThreads()
-  const { focusMainInput, registerBeforeSubmitCallback } = useComposeContext()
+  const {
+    sessions,
+    setActiveThreadId,
+    setEditingSession,
+    isPending: sessionsPending,
+  } = useThreads()
+  const { focusMainInput, registerBeforeSubmitCallback, setMessage } =
+    useComposeContext()
   const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
     null
   )
@@ -68,6 +75,10 @@ const NewChat: Component = () => {
     const name = firstName()
     return name ? `${getGreeting()}, ${name}` : getGreeting()
   })
+
+  const isFirstRun = createMemo(
+    () => !sessionsPending() && sessions().length === 0
+  )
 
   const recentAgents = createMemo(() => {
     return sessions()
@@ -90,6 +101,12 @@ const NewChat: Component = () => {
   const handleAgentClick = (sessionId: string) => {
     track("new_chat", { action: "agent_select" })
     setSelectedAgentId(sessionId)
+  }
+
+  const handleAnswerName = () => {
+    track("onboarding_starter_click", { label: "new_chat_name_question" })
+    setMessage("You can call me ")
+    requestAnimationFrame(() => focusMainInput())
   }
 
   const handleOpenSelectedAgent = () => {
@@ -118,11 +135,40 @@ const NewChat: Component = () => {
       <div class="new-chat-cosmos" aria-hidden="true" />
       <div class="w-full max-w-4xl space-y-7">
         {/* Greeting */}
-        <div class="flex flex-col items-center justify-center gap-4 text-center">
-          <h1 class="new-chat-greeting text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
-            {greeting()}
+        <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
+          <img
+            src="/assets/originals/paperditto.svg"
+            alt="Ditto face"
+            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
+          />
+          <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
+            {isFirstRun() ? "Hi, I’m Ditto" : greeting()}
           </h1>
         </div>
+
+        <Show when={isFirstRun()}>
+          <div class="mx-auto max-w-2xl space-y-4">
+            <div class="rounded-[1.35rem] rounded-bl-md bg-card p-5 text-left text-sm leading-6 text-foreground shadow-paper ring-1 ring-border/70 sm:text-base">
+              <p>
+                I’m your personal knowledge assistant. I’ll help you remember
+                what matters, connect the tools you use, and adapt to how you
+                like to work.
+              </p>
+              <p class="mt-3 text-muted-foreground">
+                I’ll ask a few quick questions so I can be useful right away.
+                You can skip anything, and you can change it later.
+              </p>
+              <p class="mt-3 font-semibold">First, how should I address you?</p>
+            </div>
+            <button
+              type="button"
+              class="w-full rounded-xl bg-card px-4 py-3 text-sm font-medium text-muted-foreground shadow-paper transition hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              onClick={handleAnswerName}
+            >
+              Tap to answer in the composer, or just type naturally.
+            </button>
+          </div>
+        </Show>
 
         <div class="space-y-4">
           <div class="flex justify-center">
@@ -172,7 +218,7 @@ const NewChat: Component = () => {
                             {session.title || "Untitled"}
                           </span>
                         </div>
-                        <span class="text-[10px] text-muted-foreground shrink-0 ml-2">
+                        <span class="text-[11px] text-muted-foreground shrink-0 ml-2">
                           {formatRelativeTime(session.updatedAt)}
                         </span>
                       </DropdownMenuItem>
@@ -196,13 +242,14 @@ const NewChat: Component = () => {
                   <button
                     type="button"
                     class={cn(
-                      "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full",
-                      "border border-border/80 text-primary transition-colors",
+                      "inline-flex h-8 shrink-0 items-center gap-1 rounded-full px-2.5",
+                      "text-xs font-medium text-primary transition-colors",
                       "hover:bg-muted focus:outline-none focus:ring-2 focus:ring-primary/40"
                     )}
                     onClick={handleOpenSelectedAgent}
                     aria-label={`Open ${selectedAgentName()} chat`}
                   >
+                    <span>Open chat</span>
                     <ArrowUpRight class="h-3.5 w-3.5" />
                   </button>
                 </TooltipTrigger>

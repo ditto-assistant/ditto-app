@@ -42,7 +42,7 @@ export default function VideoPreview(props: VideoPreviewProps) {
         <Show when={props.cameraOn}>
           <div class="absolute top-1.5 right-1.5 flex items-center gap-1 bg-black/60 rounded-full px-1.5 py-0.5 z-10">
             <span class="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-            <span class="text-[9px] text-white/50">LIVE</span>
+            <span class="text-[11px] text-white/50">LIVE</span>
           </div>
         </Show>
       </div>

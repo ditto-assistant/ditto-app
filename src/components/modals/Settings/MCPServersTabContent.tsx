@@ -493,7 +493,9 @@ const ServerForm: Component<{
   )
 }
 
-const MCPServersTabContent: Component = () => {
+const MCPServersTabContent: Component<{ autoOpenCreate?: boolean }> = (
+  props
+) => {
   const auth = useAuth()
   const serversQuery = useMCPServersList()
   const createServerMutation = useCreateMCPServer()
@@ -501,7 +503,9 @@ const MCPServersTabContent: Component = () => {
   const deleteServerMutation = useDeleteMCPServer()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const [showCreateForm, setShowCreateForm] = createSignal(false)
+  const [showCreateForm, setShowCreateForm] = createSignal(
+    !!props.autoOpenCreate
+  )
   const [editingServer, setEditingServer] = createSignal<MCPServer | null>(null)
   const [expandedServerId, setExpandedServerId] = createSignal<string | null>(
     null

@@ -5,12 +5,11 @@
 
 :root {
   /* Accent + typography axes (overridable per-user via applyAppearance) */
-  --accent-hue: 75; /* brass */
+  --accent-hue: 255; /* Executive blue */
   --font-ui:
-    -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", "Roboto", "Oxygen",
-    "Ubuntu", "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue",
-    sans-serif;
-  /* Per-role chat fonts default to the UI font; text spacing defaults neutral. */
+    -apple-system, BlinkMacSystemFont, "Segoe UI", "Roboto", "Oxygen", "Ubuntu",
+    "Cantarell", "Fira Sans", "Droid Sans", "Helvetica Neue", sans-serif;
+  /* Per-role chat fonts default to the UI font; tracking stays neutral. */
   --font-user: var(--font-ui);
   --font-agent: var(--font-ui);
   --font-user-style: normal;
@@ -55,117 +54,128 @@
   --spinner-size: 16px;
 
   /*
-    Paper Light. This is the warm paper palette from the landing brief.
-    It was incorrectly living under .dark in the branch.
+    V2 White Glass. Near-white, softly cool neutral shell; blue carries brand
+    emphasis only. (Token names --paper/--ink/--brass/--plum are historical.)
   */
-  --paper: oklch(97% 0.008 85);
-  --ink: oklch(22% 0.015 60);
-  /* Brass family derives from --accent-hue so one variable recolors the brand. */
-  --brass: oklch(62% 0.13 var(--accent-hue));
-  --brass-deep: oklch(46% 0.105 var(--accent-hue));
-  --plum: oklch(32% 0.08 340);
-  --bone: oklch(92% 0.018 85);
-  --night-ground: oklch(18% 0.03 260);
-  --night-paper: oklch(22% 0.032 260);
-  --night-paper-accent: oklch(26% 0.028 260);
+  --paper: oklch(96.8% 0.007 255);
+  --ink: oklch(20.5% 0.012 255);
+  /* Accent family derives from --accent-hue so one variable recolors the brand. */
+  --brass: oklch(57% 0.13 var(--accent-hue));
+  --brass-deep: oklch(45% 0.125 var(--accent-hue));
+  --plum: oklch(34% 0.032 265);
+  --bone: oklch(94% 0.006 255);
+  --night-ground: oklch(14.2% 0.014 255);
+  --night-paper: oklch(18.2% 0.016 255);
+  --night-paper-accent: oklch(22% 0.018 255);
 
   --background: var(--paper);
   --foreground: var(--ink);
-  --card: oklch(99% 0.006 85 / 70%);
+  --card: oklch(98.4% 0.006 255 / 88%);
   --card-foreground: var(--ink);
-  --popover: oklch(99% 0.006 85 / 82%);
+  --popover: oklch(98.8% 0.006 255 / 94%);
   --popover-foreground: var(--ink);
   --primary: var(--brass-deep);
-  --primary-rgb: 146, 94, 24;
-  --primary-hover: oklch(40% 0.095 var(--accent-hue));
+  --primary-hover: oklch(39% 0.12 var(--accent-hue));
   --primary-foreground: var(--paper);
-  --secondary: oklch(93% 0.012 85 / 68%);
+  --secondary: oklch(91.5% 0.01 255 / 86%);
   --secondary-foreground: var(--ink);
-  --muted: oklch(92% 0.014 85 / 62%);
-  --more-muted: oklch(88% 0.018 85 / 70%);
-  --muted-foreground: oklch(42% 0.025 65);
-  --accent: oklch(91% 0.026 78);
+  --muted: oklch(90.5% 0.01 255 / 82%);
+  --more-muted: oklch(86.5% 0.012 255 / 84%);
+  --muted-foreground: oklch(42% 0.014 255);
+  --accent: oklch(89.5% 0.014 255);
   --accent-foreground: var(--ink);
   --destructive: oklch(45% 0.13 28);
   --destructive-foreground: var(--paper);
-  --border: oklch(78% 0.025 78);
-  --border-strong: oklch(62% 0.035 75);
-  --border-dark: oklch(38% 0.03 65);
-  --input: oklch(99% 0.006 85 / 78%);
+  --border: oklch(75.5% 0.012 255);
+  --border-strong: oklch(56% 0.02 255);
+  --border-dark: oklch(32% 0.015 255);
+  --input: oklch(97.8% 0.006 255 / 92%);
   --ring: color-mix(in oklch, var(--brass-deep) 45%, transparent);
 
-  /* Status colors */
-  --status-positive: #10b981;
-  --status-positive-foreground: #ffffff;
-  --status-warning: #f59e0b;
-  --status-warning-foreground: #ffffff;
-  --status-danger: #ef4444;
-  --status-danger-foreground: #ffffff;
+  /* Status colors — OKLCH, warm-leaning, AA contrast with their foregrounds. */
+  --status-positive: oklch(52% 0.105 155);
+  --status-positive-foreground: var(--paper);
+  --status-warning: oklch(57% 0.1 78);
+  --status-warning-foreground: var(--paper);
+  --status-danger: oklch(55% 0.145 25);
+  --status-danger-foreground: var(--paper);
 
   /* Sidebar and app chrome */
-  --sidebar: oklch(99% 0.006 85 / 58%);
+  --sidebar: oklch(95.4% 0.01 255 / 88%);
   --sidebar-foreground: var(--ink);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(93% 0.012 85 / 58%);
+  --sidebar-accent: oklch(89.5% 0.012 255 / 88%);
   --sidebar-accent-foreground: var(--ink);
   --sidebar-border: color-mix(in oklch, var(--foreground) 16%, transparent);
   --sidebar-ring: var(--ring);
 
-  /* App-wide glass material. Opaque text sits over translucent surfaces. */
+  /* App-wide glass material. Opaque text sits over translucent surfaces.
+     White-glass first, blue-accented second: neutral bright shell with
+     restrained blue bloom for brand emphasis. */
   --app-background:
     radial-gradient(
       ellipse at 9% -8%,
-      oklch(99% 0.006 85 / 86%) 0,
+      oklch(99% 0.004 255 / 90%) 0,
       transparent 30rem
     ),
     radial-gradient(
       ellipse at 50% 8%,
-      color-mix(in oklch, var(--primary) 28%, transparent) 0,
+      color-mix(in oklch, var(--primary) 14%, transparent) 0,
       transparent 29rem
     ),
     radial-gradient(
       ellipse at 78% 18%,
-      oklch(76% 0.12 315 / 24%) 0,
+      oklch(74% 0.04 265 / 12%) 0,
       transparent 31rem
     ),
     radial-gradient(
       ellipse at 18% 76%,
-      oklch(78% 0.09 195 / 22%) 0,
+      oklch(78% 0.04 230 / 11%) 0,
       transparent 30rem
     ),
     linear-gradient(
       145deg,
-      color-mix(in oklch, var(--background) 78%, var(--primary) 11%),
+      color-mix(in oklch, var(--background) 86%, var(--primary) 6%),
       var(--background) 45%,
-      color-mix(in oklch, var(--background) 72%, var(--plum) 14%)
+      color-mix(in oklch, var(--background) 88%, var(--plum) 5%)
     );
-  --glass-chrome: color-mix(in oklch, var(--paper) 46%, transparent);
-  --glass-panel: color-mix(in oklch, var(--paper) 42%, transparent);
-  --glass-card: color-mix(in oklch, var(--paper) 34%, transparent);
-  --glass-control: color-mix(in oklch, var(--paper) 50%, transparent);
-  --glass-backdrop: color-mix(in oklch, var(--background) 56%, transparent);
-  --glass-border: color-mix(in oklch, var(--foreground) 18%, transparent);
-  --glass-highlight: color-mix(in oklch, var(--paper) 76%, transparent);
+  /* Enterprise surface discipline: chrome stays translucent glass, but panels
+     and cards run near-opaque so content reads crisp over the background. */
+  --glass-chrome: color-mix(in oklch, var(--paper) 84%, transparent);
+  --glass-panel: color-mix(in oklch, var(--paper) 88%, transparent);
+  --glass-card: color-mix(in oklch, var(--paper) 82%, transparent);
+  --glass-control: color-mix(in oklch, var(--paper) 92%, transparent);
+  --glass-backdrop: color-mix(in oklch, var(--background) 64%, transparent);
+  --glass-border: color-mix(in oklch, var(--foreground) 16%, transparent);
+  --glass-highlight: color-mix(
+    in oklch,
+    oklch(100% 0.002 255) 70%,
+    transparent
+  );
   --glass-sheen:
     linear-gradient(
       135deg,
-      color-mix(in oklch, var(--paper) 74%, transparent) 0%,
-      color-mix(in oklch, var(--paper) 18%, transparent) 40%,
-      color-mix(in oklch, var(--primary) 12%, transparent) 100%
+      color-mix(in oklch, var(--paper) 40%, transparent) 0%,
+      color-mix(in oklch, var(--paper) 10%, transparent) 40%,
+      color-mix(in oklch, var(--primary) 6%, transparent) 100%
     ),
     radial-gradient(
       circle at 16% 0%,
-      color-mix(in oklch, var(--paper) 58%, transparent) 0,
+      color-mix(in oklch, var(--paper) 30%, transparent) 0,
       transparent 30%
     );
   --glass-blur: 34px;
   --glass-saturation: 1.48;
+  /* Soft tier for dense nested surfaces (IDE shell panels, toolbars): smaller
+     radius = cheaper composite, one consistent material instead of hand-mixed
+     per-element values. */
+  --glass-blur-soft: 24px;
+  --glass-saturation-soft: 1.25;
   --glass-shadow:
-    0 30px 96px -58px color-mix(in oklch, var(--ink) 40%, transparent),
-    0 14px 42px -30px color-mix(in oklch, var(--primary) 34%, transparent),
-    inset 0 1px 0 var(--glass-highlight),
-    inset 0 -1px 0 color-mix(in oklch, var(--foreground) 8%, transparent);
+    0 1px 2px color-mix(in oklch, var(--ink) 6%, transparent),
+    0 12px 32px -24px color-mix(in oklch, var(--ink) 28%, transparent),
+    inset 0 1px 0 var(--glass-highlight);
 
   /* Legacy aliases */
   --background-primary: var(--background);
@@ -179,13 +189,13 @@
   --background-active: color-mix(in oklch, var(--foreground) 11%, transparent);
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
-  --text-link: var(--plum);
+  --text-link: var(--primary);
   --text-positive: var(--status-positive);
   --text-warning: var(--status-warning);
   --text-danger: var(--destructive);
   --text-brand: var(--primary);
   --text-white: var(--primary-foreground);
-  --text-secondary: oklch(36% 0.025 65);
+  --text-secondary: oklch(38% 0.012 255);
   --border-color: var(--border);
   --header-background: var(--glass-chrome);
   --footer-background: var(--glass-chrome);
@@ -233,9 +243,11 @@
     0 2px 8px -2px color-mix(in oklch, var(--ink) 10%, transparent),
     0 4px 16px -4px color-mix(in oklch, var(--ink) 8%, transparent);
 
-  /* Muted construction-paper roles used by existing components */
+  /* Muted construction-paper roles used by existing components.
+     Gold roles are pinned literal — they must stay gold regardless of the
+     brand accent hue. */
   --construction-red: #dd776d;
-  --construction-gold: var(--brass);
+  --construction-gold: oklch(62% 0.13 75);
   --construction-green: #79bd82;
   --construction-blue: #c8bbe6;
   --construction-purple: #c8bbe6;
@@ -244,7 +256,7 @@
   --construction-green-text: oklch(35% 0.08 145);
   --construction-blue-text: var(--plum);
   --construction-purple-text: var(--plum);
-  --construction-yellow: var(--brass);
+  --construction-yellow: oklch(62% 0.13 75);
   --construction-red-light: oklch(93% 0.035 28);
   --construction-gold-light: oklch(93% 0.04 82);
   --construction-green-light: oklch(92% 0.032 145);
@@ -263,8 +275,8 @@
   --chart-3: var(--status-positive);
   --chart-4: oklch(46% 0.095 25);
   --chart-5: oklch(42% 0.08 260);
-  --token-gold: var(--brass);
-  --token-gold-glow: color-mix(in oklch, var(--brass) 30%, transparent);
+  --token-gold: oklch(62% 0.13 75);
+  --token-gold-glow: color-mix(in oklch, var(--token-gold) 30%, transparent);
   --token-button-gradient: var(--primary);
   --token-button-hover-gradient: var(--primary-hover);
   --font-size-selector-selected: var(--primary);
@@ -290,87 +302,77 @@
 
 .dark {
   /*
-    Paper Night from the landing brief: ink-blue ground, bone text, sparse
-    brass lamp emphasis. No neon blue; glass stays warm and restrained.
+    Executive Graphite: near-black neutral shell, porcelain text, sparse
+    institutional-blue affordances. No neon blue, no generic slate glow.
   */
   --background: var(--night-ground);
   --foreground: var(--bone);
-  --card: oklch(22% 0.032 260 / 58%);
+  --card: oklch(18.5% 0.016 255 / 72%);
   --card-foreground: var(--bone);
-  --popover: oklch(23% 0.035 260 / 76%);
+  --popover: oklch(19.5% 0.018 255 / 84%);
   --popover-foreground: var(--bone);
-  --primary: oklch(74% 0.12 var(--accent-hue));
-  --primary-rgb: 209, 158, 55;
-  --primary-hover: oklch(80% 0.115 var(--accent-hue));
+  --primary: oklch(64% 0.11 var(--accent-hue));
+  --primary-hover: oklch(70% 0.12 var(--accent-hue));
   --primary-foreground: var(--night-ground);
-  --secondary: oklch(26% 0.028 260 / 62%);
+  --secondary: oklch(22.5% 0.018 255 / 72%);
   --secondary-foreground: var(--bone);
-  --muted: oklch(26% 0.028 260 / 58%);
-  --more-muted: oklch(24% 0.026 260 / 66%);
-  --muted-foreground: oklch(76% 0.018 85);
-  --accent: oklch(30% 0.035 260);
+  --muted: oklch(23% 0.018 255 / 66%);
+  --more-muted: oklch(21% 0.016 255 / 72%);
+  --muted-foreground: oklch(73% 0.012 255);
+  --accent: oklch(25.5% 0.022 255);
   --accent-foreground: var(--bone);
-  --destructive: oklch(68% 0.13 28);
+  --destructive: oklch(67% 0.145 25);
   --destructive-foreground: var(--night-ground);
-  --border: oklch(35% 0.03 260);
-  --border-strong: oklch(46% 0.035 260);
-  --border-dark: oklch(14% 0.025 260);
-  --input: oklch(25% 0.028 260 / 72%);
+  --border: oklch(29% 0.02 255);
+  --border-strong: oklch(41% 0.024 255);
+  --border-dark: oklch(10% 0.012 255);
+  --input: oklch(21% 0.018 255 / 78%);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
 
-  --status-positive: #34d399;
-  --status-positive-foreground: #0a0a0a;
-  --status-warning: #fbbf24;
-  --status-warning-foreground: #0a0a0a;
-  --status-danger: #f87171;
-  --status-danger-foreground: #0a0a0a;
+  --status-positive: oklch(74% 0.105 155);
+  --status-positive-foreground: var(--night-ground);
+  --status-warning: oklch(76% 0.105 78);
+  --status-warning-foreground: var(--night-ground);
+  --status-danger: oklch(72% 0.145 25);
+  --status-danger-foreground: var(--night-ground);
 
-  --sidebar: oklch(20% 0.032 260 / 56%);
+  --sidebar: oklch(16.5% 0.016 255 / 72%);
   --sidebar-foreground: var(--bone);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --sidebar-accent: oklch(27% 0.03 260 / 58%);
+  --sidebar-accent: oklch(23% 0.019 255 / 72%);
   --sidebar-accent-foreground: var(--bone);
   --sidebar-border: color-mix(in oklch, var(--foreground) 16%, transparent);
   --sidebar-ring: var(--ring);
 
   --app-background:
     radial-gradient(
-      ellipse at 50% 15%,
-      color-mix(in oklch, var(--primary) 22%, transparent) 0,
+      ellipse at 50% 12%,
+      color-mix(in oklch, var(--primary) 8%, transparent) 0,
       transparent 24rem
-    ),
-    radial-gradient(
-      ellipse at 78% 20%,
-      oklch(70% 0.16 315 / 20%) 0,
-      transparent 28rem
-    ),
-    radial-gradient(
-      ellipse at 22% 72%,
-      oklch(74% 0.12 190 / 16%) 0,
-      transparent 26rem
     ),
     linear-gradient(
       135deg,
-      color-mix(in oklch, var(--background) 72%, var(--primary) 7%),
+      color-mix(in oklch, var(--background) 90%, var(--primary) 3%),
       var(--background) 52%,
-      color-mix(in oklch, var(--background) 76%, var(--plum) 10%)
+      color-mix(in oklch, var(--background) 94%, var(--plum) 3%)
     );
-  --glass-chrome: color-mix(in oklch, var(--background) 54%, transparent);
-  --glass-panel: color-mix(in oklch, var(--card) 56%, transparent);
-  --glass-card: color-mix(in oklch, var(--background) 38%, transparent);
-  --glass-control: color-mix(in oklch, var(--card) 48%, transparent);
-  --glass-backdrop: color-mix(in oklch, var(--background) 68%, transparent);
-  --glass-border: color-mix(in oklch, var(--foreground) 18%, transparent);
-  --glass-highlight: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --glass-chrome: color-mix(in oklch, var(--background) 78%, transparent);
+  --glass-panel: color-mix(in oklch, var(--card) 86%, transparent);
+  --glass-card: color-mix(in oklch, var(--background) 70%, transparent);
+  --glass-control: color-mix(in oklch, var(--card) 78%, transparent);
+  --glass-backdrop: color-mix(in oklch, var(--background) 74%, transparent);
+  --glass-border: color-mix(in oklch, var(--foreground) 12%, transparent);
+  --glass-highlight: color-mix(in oklch, var(--foreground) 6%, transparent);
   --glass-sheen: linear-gradient(
     135deg,
-    color-mix(in oklch, var(--foreground) 8%, transparent) 0%,
+    color-mix(in oklch, var(--foreground) 4%, transparent) 0%,
     transparent 44%,
-    color-mix(in oklch, var(--primary) 9%, transparent) 100%
+    color-mix(in oklch, var(--primary) 4%, transparent) 100%
   );
   --glass-shadow:
-    0 24px 76px -44px color-mix(in oklch, var(--border-dark) 62%, transparent),
+    0 1px 2px color-mix(in oklch, var(--border-dark) 48%, transparent),
+    0 12px 32px -24px color-mix(in oklch, var(--border-dark) 62%, transparent),
     inset 0 1px 0 var(--glass-highlight);
 
   --background-primary: var(--background);
@@ -384,13 +386,13 @@
   --background-active: color-mix(in oklch, var(--foreground) 12%, transparent);
   --text-normal: var(--foreground);
   --text-muted: var(--muted-foreground);
-  --text-link: oklch(82% 0.11 75);
+  --text-link: var(--primary);
   --text-positive: var(--status-positive);
   --text-warning: var(--status-warning);
   --text-danger: var(--destructive);
   --text-brand: var(--primary);
   --text-white: var(--primary-foreground);
-  --text-secondary: oklch(82% 0.018 85);
+  --text-secondary: oklch(82% 0.008 250);
   --border-color: var(--border);
   --header-background: var(--glass-chrome);
   --footer-background: var(--glass-chrome);
@@ -432,16 +434,16 @@
     0 4px 16px -4px color-mix(in oklch, var(--border-dark) 30%, transparent);
 
   --construction-red: #dd776d;
-  --construction-gold: var(--primary);
+  --construction-gold: oklch(74% 0.12 75);
   --construction-green: #79bd82;
   --construction-blue: #c8bbe6;
   --construction-purple: #c8bbe6;
   --construction-red-text: #dd776d;
-  --construction-gold-text: var(--primary);
+  --construction-gold-text: oklch(78% 0.11 80);
   --construction-green-text: #79bd82;
   --construction-blue-text: #c8bbe6;
   --construction-purple-text: #c8bbe6;
-  --construction-yellow: var(--primary);
+  --construction-yellow: oklch(74% 0.12 75);
   --construction-red-light: oklch(32% 0.045 28);
   --construction-gold-light: oklch(31% 0.04 78);
   --construction-green-light: oklch(30% 0.04 145);
@@ -463,8 +465,8 @@
   --chart-3: var(--status-positive);
   --chart-4: var(--destructive);
   --chart-5: oklch(74% 0.055 260);
-  --token-gold: var(--primary);
-  --token-gold-glow: color-mix(in oklch, var(--primary) 24%, transparent);
+  --token-gold: oklch(74% 0.12 75);
+  --token-gold-glow: color-mix(in oklch, var(--token-gold) 24%, transparent);
   --token-button-gradient: var(--primary);
   --token-button-hover-gradient: var(--primary-hover);
   --font-size-selector-selected: var(--primary);
@@ -540,13 +542,13 @@
 
 /* Midnight — deeper, bluer dark scheme (renders on the .dark base). */
 [data-theme="midnight"] {
-  --night-ground: oklch(12% 0.035 265);
-  --night-paper: oklch(16% 0.04 265);
-  --night-paper-accent: oklch(20% 0.042 265);
-  --popover: oklch(17% 0.042 265);
-  --border: oklch(28% 0.045 265);
-  --border-strong: oklch(40% 0.05 265);
-  --input: oklch(19% 0.04 265);
+  --night-ground: oklch(11.5% 0.014 255);
+  --night-paper: oklch(15.5% 0.016 255);
+  --night-paper-accent: oklch(19.5% 0.018 255);
+  --popover: oklch(17% 0.018 255);
+  --border: oklch(26% 0.018 255);
+  --border-strong: oklch(38% 0.022 255);
+  --input: oklch(18.5% 0.016 255);
 }
 
 /*

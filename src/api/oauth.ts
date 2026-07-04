@@ -16,6 +16,8 @@ type OAuthAuthorizeRequest = {
   response_type: string
   scope?: string
   state: string
+  /** OIDC nonce — bound to the auth code and echoed into the id_token. */
+  nonce?: string
 }
 
 export function createOAuthAuthorize(

@@ -146,11 +146,11 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const onCancel = () => setLocal("cancelled")
 
   return (
-    <div class="rounded-md border border-blue-200 bg-blue-50 dark:border-blue-800 dark:bg-blue-950/20">
+    <div class="rounded-md border border-(--chart-5)/25 bg-(--chart-5)/10 dark:border-(--chart-5)/25 dark:bg-(--chart-5)/10">
       <div class="flex items-center gap-2 p-3">
-        <SlidersHorizontal size={16} class="text-blue-600 dark:text-blue-400" />
+        <SlidersHorizontal size={16} class="text-(--chart-5)" />
         <div class="min-w-0 flex-1 text-left">
-          <div class="text-sm font-medium text-blue-700 dark:text-blue-300">
+          <div class="text-sm font-medium text-(--chart-5)">
             <Show when={status() === "applied"} fallback="Settings change">
               Settings updated
             </Show>

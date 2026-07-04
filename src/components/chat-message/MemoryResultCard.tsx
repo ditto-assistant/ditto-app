@@ -45,7 +45,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
           <button
             onClick={handleViewMemory}
             disabled={isMemoryLoading()}
-            class="text-sm text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
+            class="text-sm text-(--chart-5) hover:underline flex items-center gap-1 disabled:opacity-50 flex-shrink-0"
             aria-label="View memory details"
           >
             <Show when={isMemoryLoading()} fallback={<Eye size={14} />}>
@@ -88,7 +88,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             href={props.result.url}
             target="_blank"
             rel="noopener noreferrer"
-            class="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 flex-1 break-all"
+            class="text-xs text-(--chart-5) hover:underline flex items-center gap-1 flex-1 break-all"
           >
             {props.result.title || props.result.url}
             <ExternalLink size={10} class="flex-shrink-0" />

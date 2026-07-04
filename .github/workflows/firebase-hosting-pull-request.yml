@@ -2,14 +2,29 @@
 # https://github.com/firebase/firebase-tools
 
 name: Deploy to Firebase Hosting on PR
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, edited]
 permissions:
   checks: write
   contents: read
   pull-requests: write
 jobs:
+  optimize_ci:
+    runs-on: [self-hosted]
+    outputs:
+      skip: ${{ steps.check_skip.outputs.skip }}
+    steps:
+      - name: Optimize CI
+        id: check_skip
+        uses: withgraphite/graphite-ci-action@main
+        with:
+          graphite_token: ${{ secrets.GRAPHITE_CI_OPTIMIZER_TOKEN }}
+
   changes:
-    runs-on: [self-hosted, linux]
+    needs: optimize_ci
+    if: needs.optimize_ci.outputs.skip == 'false'
+    runs-on: [self-hosted]
     outputs:
       preview: ${{ steps.changed.outputs.preview }}
     steps:
@@ -22,31 +37,87 @@ jobs:
       - name: Detect preview-impacting changes
         id: changed
         shell: bash
+        env:
+          PR_ACTION: ${{ github.event.action }}
+          PREVIOUS_PR_TITLE: ${{ github.event.changes.title.from }}
+          CURRENT_PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           set -euo pipefail
 
+          if [[ "$PR_ACTION" == "edited" && -n "$PREVIOUS_PR_TITLE" ]]; then
+            parse_backend_alias() {
+              local title="$1"
+              local backend_alias="prod"
+
+              if [[ "$title" =~ \[backend[=:][[:space:]]*([A-Za-z0-9_-]+)\] ]]; then
+                backend_alias="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+              fi
+
+              printf '%s' "$backend_alias"
+            }
+
+            previous_backend_alias="$(parse_backend_alias "$PREVIOUS_PR_TITLE")"
+            current_backend_alias="$(parse_backend_alias "$CURRENT_PR_TITLE")"
+
+            if [[ "$previous_backend_alias" != "$current_backend_alias" ]]; then
+              echo "preview=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "preview=false" >> "$GITHUB_OUTPUT"
+            fi
+
+            exit 0
+          fi
+
           changed_files="$(git diff --name-only "${{ github.event.pull_request.base.sha }}" "${{ github.event.pull_request.head.sha }}")"
 
-          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
+          if grep -Eq '^(src/|public/|index\.html|package\.json|bun\.lock|tsconfig[^/]*\.json|vite\.config\.[cm]?[jt]s|firebase\.json|\.firebaserc|scripts/build-staging-backend\.ts|\.github/workflows/firebase-hosting-pull-request\.yml)' <<< "$changed_files"; then
             echo "preview=true" >> "$GITHUB_OUTPUT"
           else
             echo "preview=false" >> "$GITHUB_OUTPUT"
           fi
 
   build_and_preview:
-    needs: changes
-    if: ${{ github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
-    runs-on: [self-hosted, linux]
+    needs: [optimize_ci, changes]
+    if: ${{ needs.optimize_ci.outputs.skip == 'false' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
+    # Pin to mac-runners: the firebase deploy action needs `npm`, which the linux
+    # (debby) org runners don't have. The unpinned `[self-hosted]` pool could land
+    # this job on a runner without npm and fail ("Unable to locate executable npm").
+    runs-on: [self-hosted, macOS]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.3.14
 
       - uses: actions/checkout@v4
         with:
           clean: true
       - run: bun install --frozen-lockfile
-      - run: bun run build:staging
+      - name: Resolve backend alias from PR title
+        id: backend_alias
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          set -euo pipefail
+
+          backend_alias="prod"
+          if [[ "$PR_TITLE" =~ \[backend[=:][[:space:]]*([A-Za-z0-9_-]+)\] ]]; then
+            backend_alias="$(printf '%s' "${BASH_REMATCH[1]}" | tr '[:upper:]' '[:lower:]')"
+          fi
+
+          case "$backend_alias" in
+            prod|production|staging|staging-[1-8])
+              ;;
+            *)
+              echo "Unsupported Ditto backend alias in PR title: $backend_alias" >&2
+              echo "Use [backend:prod], [backend:staging], or [backend:staging-1] through [backend:staging-8]." >&2
+              exit 1
+              ;;
+          esac
+
+          echo "backend_alias=$backend_alias" >> "$GITHUB_OUTPUT"
+
+      - run: bun run build:staging:backend "${{ steps.backend_alias.outputs.backend_alias }}"
         env:
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}

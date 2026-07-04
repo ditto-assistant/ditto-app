@@ -1,19 +1,40 @@
 import { describe, expect, it } from "vitest"
 import {
+  getBuildAPIBaseURL,
   getDefaultAPIBaseURL,
   getShareBaseURL,
+  isBuildAPIBasePinned,
   isDevAPIBaseSelectionEnabled,
+  isDevSettingsTabVisible,
   normalizeDevAPIBaseURL,
   readDevAPIBaseURLFromSearch,
   resolveShareURL,
 } from "./apiBase"
 
 describe("apiBase", () => {
-  it("enables the selector only for staging and development modes", () => {
+  it("enables the selector unless the build backend is pinned", () => {
     expect(isDevAPIBaseSelectionEnabled("staging")).toBe(true)
     expect(isDevAPIBaseSelectionEnabled("development")).toBe(true)
-    expect(isDevAPIBaseSelectionEnabled("production")).toBe(false)
-    expect(isDevAPIBaseSelectionEnabled("simulator")).toBe(false)
+    expect(isDevAPIBaseSelectionEnabled("production")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("simulator")).toBe(true)
+    expect(isDevAPIBaseSelectionEnabled("staging", "staging-2")).toBe(false)
+    expect(isDevAPIBaseSelectionEnabled("production", "prod")).toBe(false)
+    expect(isDevAPIBaseSelectionEnabled("production", "staging-2")).toBe(true)
+  })
+
+  it("shows the Dev settings tab in every non-production context, including pinned staging previews", () => {
+    // Unpinned non-production builds: visible (selector also editable).
+    expect(isDevSettingsTabVisible("staging")).toBe(true)
+    expect(isDevSettingsTabVisible("development")).toBe(true)
+    expect(isDevSettingsTabVisible("simulator")).toBe(true)
+    // Pinned staging preview (e.g. `[backend:staging-1]`): visible but read-only.
+    // This is the regression case — the tab must NOT disappear just because the
+    // build is pinned.
+    expect(isDevSettingsTabVisible("staging", "staging-2")).toBe(true)
+    expect(isDevSettingsTabVisible("production", "staging-2")).toBe(false)
+    // Real production (unpinned, or pinned to prod): hidden.
+    expect(isDevSettingsTabVisible("production")).toBe(false)
+    expect(isDevSettingsTabVisible("production", "prod")).toBe(false)
   })
 
   it("normalizes supported API aliases", () => {
@@ -65,13 +86,67 @@ describe("apiBase", () => {
     )
   })
 
-  it("uses staging as the built development default but preserves local vite dev server default", () => {
+  it("uses production as the built frontend default but preserves local vite dev server default", () => {
     expect(getDefaultAPIBaseURL("development", false)).toBe(
-      "https://staging-api-4.heyditto.ai"
+      "https://api.heyditto.ai"
     )
     expect(getDefaultAPIBaseURL("development", true)).toBe(
       "http://localhost:3400"
     )
+    expect(getDefaultAPIBaseURL("staging", false)).toBe(
+      "https://api.heyditto.ai"
+    )
+  })
+
+  it("uses the build backend alias as the compile-time API default", () => {
+    expect(isBuildAPIBasePinned("staging", "staging-2")).toBe(true)
+    expect(getBuildAPIBaseURL("staging", "staging-2")).toBe(
+      "https://staging-api-2.heyditto.ai"
+    )
+    expect(getBuildAPIBaseURL("staging", "staging")).toBe(
+      "https://staging-api-4.heyditto.ai"
+    )
+    expect(getBuildAPIBaseURL("staging", "prod")).toBe(
+      "https://api.heyditto.ai"
+    )
+    expect(getBuildAPIBaseURL("staging", "https://example.com")).toBeNull()
+  })
+
+  it("does not allow a production build backend alias to point away from production", () => {
+    expect(getBuildAPIBaseURL("production", "staging-2")).toBeNull()
+    expect(getBuildAPIBaseURL("production", "prod")).toBe(
+      "https://api.heyditto.ai"
+    )
+  })
+
+  it("lets the build backend alias take precedence over legacy env overrides", () => {
+    expect(
+      getDefaultAPIBaseURL(
+        "staging",
+        false,
+        "staging-api-3",
+        "true",
+        "staging-2"
+      )
+    ).toBe("https://staging-api-2.heyditto.ai")
+  })
+
+  it("requires an explicit build flag before env can override the default API backend", () => {
+    expect(getDefaultAPIBaseURL("capacitor", false, "staging-api-2")).toBe(
+      "https://api.heyditto.ai"
+    )
+    expect(
+      getDefaultAPIBaseURL("capacitor", false, "staging-api-2", "true")
+    ).toBe("https://staging-api-2.heyditto.ai")
+    expect(
+      getDefaultAPIBaseURL("capacitor", false, "https://example.com", "true")
+    ).toBe("https://api.heyditto.ai")
+  })
+
+  it("does not allow build env to redirect production away from production", () => {
+    expect(
+      getDefaultAPIBaseURL("production", false, "staging-api-2", "true")
+    ).toBe("https://api.heyditto.ai")
   })
 
   it("maps API backend selections to matching share hosts", () => {

@@ -44,6 +44,43 @@ let demoBookmarks = [
 
 export let simulatorTOSAccepted = false
 
+let simulatorGraphSharingSettings = {
+  userId: "sim-user",
+  publicSubscriptionsEnabled: false,
+  title: "Demo Knowledge Graph",
+  description: "Saved simulator memories and subject context.",
+  createdAt: "2026-06-16T12:00:00.000Z",
+  updatedAt: "2026-06-16T12:00:00.000Z",
+}
+
+let simulatorGraphSubscriptions = [
+  {
+    id: 1,
+    subscriberUserId: "sim-user",
+    graphUserId: "minos-user",
+    graphUsername: "minos",
+    graphFirstName: "Minos",
+    graphLastName: "",
+    graphTitle: "Minos Miner Mentor",
+    graphDescription: "Onboarding guides and miner operations notes.",
+    graphEnabled: true,
+    createdAt: "2026-06-16T12:00:00.000Z",
+    updatedAt: "2026-06-16T12:00:00.000Z",
+  },
+]
+
+let simulatorGraphSubscribers = [
+  {
+    id: 1,
+    subscriberUserId: "miner-user",
+    subscriberUsername: "miner",
+    subscriberFirstName: "Demo",
+    subscriberLastName: "Miner",
+    createdAt: "2026-06-16T12:00:00.000Z",
+    updatedAt: "2026-06-16T12:00:00.000Z",
+  },
+]
+
 export function setSimulatorTOSAccepted(accepted: boolean) {
   simulatorTOSAccepted = accepted
 }
@@ -319,6 +356,67 @@ export function registerMiscRoutes() {
   // Memory sharing
   route("GET", "/api/v4/users/:user_id/memory-sharing", () => {
     return Response.json({ items: [] })
+  })
+
+  route("GET", "/api/v4/users/:user_id/kg/sharing-settings", () => {
+    return Response.json(simulatorGraphSharingSettings)
+  })
+
+  route("PATCH", "/api/v4/users/:user_id/kg/sharing-settings", async (req) => {
+    const body = await req.json().catch(() => ({}))
+    simulatorGraphSharingSettings = {
+      ...simulatorGraphSharingSettings,
+      publicSubscriptionsEnabled: Boolean(body.publicSubscriptionsEnabled),
+      title: String(body.title ?? ""),
+      description: String(body.description ?? ""),
+      updatedAt: new Date().toISOString(),
+    }
+    return Response.json(simulatorGraphSharingSettings)
+  })
+
+  route("GET", "/api/v4/users/:user_id/kg/subscriptions", () => {
+    return Response.json(simulatorGraphSubscriptions)
+  })
+
+  route("POST", "/api/v4/users/:user_id/kg/subscriptions", async (req) => {
+    const body = await req.json().catch(() => ({}))
+    const username = String(body.username ?? "")
+      .trim()
+      .replace(/^@/, "")
+    const existing = simulatorGraphSubscriptions.find(
+      (subscription) => subscription.graphUsername === username
+    )
+    if (existing) return Response.json(existing)
+    const subscription = {
+      id: Date.now(),
+      subscriberUserId: "sim-user",
+      graphUserId: `${username}-user`,
+      graphUsername: username,
+      graphFirstName: "",
+      graphLastName: "",
+      graphTitle: username ? `@${username}` : "Untitled graph",
+      graphDescription: "",
+      graphEnabled: true,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    }
+    simulatorGraphSubscriptions = [...simulatorGraphSubscriptions, subscription]
+    return Response.json(subscription, { status: 201 })
+  })
+
+  route(
+    "DELETE",
+    "/api/v4/users/:user_id/kg/subscriptions/:username",
+    (_req, _url, params) => {
+      simulatorGraphSubscriptions = simulatorGraphSubscriptions.filter(
+        (subscription) => subscription.graphUsername !== params.username
+      )
+      return new Response(null, { status: 204 })
+    }
+  )
+
+  route("GET", "/api/v4/users/:user_id/kg/subscribers", () => {
+    return Response.json(simulatorGraphSubscribers)
   })
 
   // Google workspace

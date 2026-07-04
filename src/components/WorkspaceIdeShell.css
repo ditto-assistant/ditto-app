@@ -1,13 +1,14 @@
 @import "../styles/variables.css";
 
 .workspace-ide-shell {
-  --workspace-context-width: 304px;
+  --workspace-context-width: clamp(420px, 24vw, 540px);
+  --workspace-activity-width: 50px;
   --workspace-header-height: 44px;
-  --workspace-status-height: 28px;
+  --workspace-side-surface-width: clamp(480px, 38vw, 720px);
   --workspace-surface: color-mix(
     in oklch,
-    var(--background) 78%,
-    var(--primary) 10%
+    var(--background) 66%,
+    var(--primary) 8%
   );
   --workspace-panel: var(--glass-panel);
   --workspace-chrome: var(--glass-chrome);
@@ -33,53 +34,8 @@
   height: 100svh;
   width: 100vw;
   overflow: hidden;
-  background:
-    linear-gradient(
-      135deg,
-      color-mix(in oklch, var(--primary) 16%, transparent) 0%,
-      transparent 46%
-    ),
-    linear-gradient(
-      315deg,
-      color-mix(in oklch, var(--accent) 18%, transparent) 0%,
-      transparent 54%
-    ),
-    linear-gradient(
-      85deg,
-      transparent 0%,
-      color-mix(in oklch, var(--muted) 22%, transparent) 42%,
-      transparent 82%
-    ),
-    var(--workspace-surface);
+  background: var(--app-background, var(--workspace-surface));
   color: var(--foreground);
-}
-
-.workspace-ide-shell::before {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  content: "";
-  background:
-    linear-gradient(
-      115deg,
-      transparent 0 14%,
-      color-mix(in oklch, var(--primary) 16%, transparent) 32%,
-      transparent 50% 100%
-    ),
-    linear-gradient(
-      22deg,
-      transparent 0 22%,
-      color-mix(in oklch, var(--accent) 18%, transparent) 45%,
-      transparent 68% 100%
-    ),
-    linear-gradient(
-      160deg,
-      transparent 0 36%,
-      color-mix(in oklch, var(--muted) 34%, transparent) 58%,
-      transparent 76% 100%
-    );
-  opacity: 0.9;
 }
 
 .workspace-ide-shell > * {
@@ -112,56 +68,106 @@
   gap: 8px;
   border-bottom: 1px solid var(--workspace-glass-border);
   background: var(--workspace-glass-sheen), var(--workspace-chrome);
-  box-shadow:
-    inset 0 1px 0 var(--workspace-glass-highlight),
-    0 14px 40px -36px color-mix(in oklch, var(--foreground) 34%, transparent);
-  backdrop-filter: blur(30px) saturate(1.28);
-  -webkit-backdrop-filter: blur(30px) saturate(1.28);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--foreground) 5%, transparent);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   padding: 0 10px 0 12px;
 }
 
 .workspace-ide-brand {
   display: flex;
-  width: calc(var(--workspace-context-width) - 20px);
-  min-width: calc(var(--workspace-context-width) - 20px);
+  width: 100%;
+  min-width: 0;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   justify-content: space-between;
   color: var(--foreground);
   font-size: 14px;
-  font-weight: 760;
+  font-weight: 700;
 }
 
-.workspace-ide-brand img {
-  display: block;
-  object-fit: contain;
+.workspace-ide-profile-entry {
+  display: inline-flex;
+  min-width: 0;
+  height: 32px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground);
+  padding: 0 6px;
+  text-align: left;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
 }
 
-.workspace-ide-brand-wordmark {
-  display: block;
-  height: 36px;
-  width: auto;
-  max-width: 148px;
-  object-fit: contain;
+.workspace-ide-profile-entry:hover {
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+}
+
+.workspace-ide-profile-entry:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-ide-profile-entry:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.workspace-ide-profile-avatar {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--primary) 24%, var(--border));
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.workspace-ide-profile-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1;
+}
+
+.workspace-ide-profile-label {
+  color: var(--foreground);
+  font-size: 12px;
+  font-weight: 700;
 }
 
 .workspace-ide-brand-actions {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin-left: auto;
 }
 
 .workspace-ide-sidebar-toggle,
 .workspace-ide-theme-toggle {
   display: inline-flex;
-  height: 28px;
-  width: 28px;
+  height: 30px;
+  width: 30px;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted-foreground);
@@ -191,6 +197,7 @@
 
 .workspace-ide-shell.workspace-ide-shell-sidebar-collapsed {
   --workspace-context-width: 64px;
+  --workspace-side-surface-width: clamp(560px, 44vw, 840px);
 }
 
 .workspace-ide-shell-sidebar-collapsed .workspace-ide-context-panel {
@@ -199,18 +206,20 @@
 }
 
 .workspace-ide-menu-strip {
-  display: flex;
+  display: none;
   min-width: 0;
   align-items: center;
   gap: 2px;
-  border-radius: 7px;
+  border-radius: 8px;
   border: 1px solid var(--workspace-glass-border);
   background: var(--workspace-glass-sheen), var(--workspace-glass-control);
   box-shadow:
     inset 0 1px 0 var(--workspace-glass-highlight),
     0 10px 30px -28px color-mix(in oklch, var(--foreground) 32%, transparent);
-  backdrop-filter: blur(22px) saturate(1.25);
-  -webkit-backdrop-filter: blur(22px) saturate(1.25);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   padding: 2px;
   overflow-x: auto;
   scrollbar-width: none;
@@ -228,6 +237,155 @@
   background: transparent;
 }
 
+.workspace-ide-sidebar-top {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--glass-chrome) 88%, transparent);
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  padding: 4px 8px;
+}
+
+.workspace-ide-activity-rail {
+  display: flex;
+  width: var(--workspace-activity-width);
+  min-width: var(--workspace-activity-width);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-right: 1px solid var(--workspace-glass-border);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--primary) 12%, transparent),
+      transparent 42%
+    ),
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--glass-chrome) 88%, transparent);
+  box-shadow:
+    inset 1px 0 0 var(--workspace-glass-highlight),
+    18px 0 42px -40px color-mix(in oklch, var(--foreground) 38%, transparent);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  padding: 8px 5px;
+}
+
+.workspace-ide-activity-nav {
+  display: grid;
+  width: 100%;
+  gap: 6px;
+}
+
+.workspace-ide-activity-actions {
+  display: none;
+}
+
+.workspace-ide-activity-item {
+  position: relative;
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    transform 160ms ease;
+}
+
+.workspace-ide-activity-contextual {
+  margin-top: 8px;
+}
+
+.workspace-ide-activity-contextual::after {
+  position: absolute;
+  top: -7px;
+  left: 9px;
+  right: 9px;
+  height: 1px;
+  background: var(--workspace-glass-border);
+  content: "";
+}
+
+.workspace-ide-activity-item:hover {
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-activity-item:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-ide-activity-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.48;
+}
+
+.workspace-ide-activity-item-active {
+  border-color: color-mix(in oklch, var(--primary) 34%, var(--border));
+  background:
+    linear-gradient(
+      135deg,
+      color-mix(in oklch, var(--primary) 22%, transparent),
+      color-mix(in oklch, var(--background) 48%, transparent)
+    ),
+    var(--workspace-glass-control);
+  color: var(--foreground);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 14px 28px -24px color-mix(in oklch, var(--primary) 48%, transparent);
+}
+
+.workspace-ide-activity-item-active::before {
+  position: absolute;
+  left: -7px;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--primary);
+  content: "";
+}
+
+.workspace-ide-activity-badge {
+  position: absolute;
+  right: -2px;
+  top: -3px;
+  display: inline-flex;
+  min-width: 16px;
+  height: 16px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid color-mix(in oklch, var(--background) 76%, transparent);
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0 4px;
+}
+
+.workspace-ide-activity-new {
+  color: var(--primary);
+}
+
 .workspace-ide-menu-item,
 .workspace-ide-top-action {
   position: relative;
@@ -237,11 +395,11 @@
   justify-content: center;
   gap: 6px;
   border: 1px solid transparent;
-  border-radius: 5px;
+  border-radius: 6px;
   background: transparent;
   color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 0 8px;
   white-space: nowrap;
   transition:
@@ -277,8 +435,8 @@
   border-radius: 999px;
   background: var(--muted);
   color: var(--muted-foreground);
-  font-size: 10px;
-  font-weight: 750;
+  font-size: 11px;
+  font-weight: 700;
   line-height: 1;
   padding: 0 5px;
 }
@@ -292,15 +450,23 @@
   display: flex;
   width: var(--workspace-context-width);
   min-width: var(--workspace-context-width);
+  min-height: 0;
   flex-direction: column;
   border-right: 1px solid var(--border);
   background: var(--workspace-glass-sheen), var(--workspace-panel);
   box-shadow:
     inset 1px 0 0 var(--workspace-glass-highlight),
     16px 0 42px -40px color-mix(in oklch, var(--foreground) 34%, transparent);
-  backdrop-filter: blur(30px) saturate(1.22);
-  -webkit-backdrop-filter: blur(30px) saturate(1.22);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   overflow: hidden;
+}
+
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-context-panel {
+  width: var(--workspace-context-width);
+  min-width: var(--workspace-context-width);
 }
 
 .workspace-ide-workbench {
@@ -308,22 +474,18 @@
   min-width: 0;
   flex: 1;
   flex-direction: column;
-  background: var(--workspace-surface);
-}
-
-.workspace-ide-toolbar-title {
-  display: flex;
-  min-width: 112px;
-  align-items: center;
-  gap: 8px;
-  color: var(--foreground);
-  font-size: 13px;
-  font-weight: 700;
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--background) 28%, transparent),
+      color-mix(in oklch, var(--background) 8%, transparent)
+    ),
+    transparent;
 }
 
 .workspace-ide-right-cluster {
   display: flex;
-  min-width: min(44vw, 540px);
+  min-width: min(40vw, 500px);
   align-items: center;
   gap: 6px;
   margin-left: auto;
@@ -349,17 +511,19 @@
   flex-shrink: 0;
   align-items: center;
   gap: 5px;
-  border-radius: 5px;
+  border-radius: 6px;
   border: 1px solid var(--workspace-glass-border);
   background: var(--workspace-glass-sheen), var(--workspace-glass-control);
   box-shadow:
     inset 0 1px 0 var(--workspace-glass-highlight),
     0 10px 28px -26px color-mix(in oklch, var(--foreground) 30%, transparent);
-  backdrop-filter: blur(24px) saturate(1.28);
-  -webkit-backdrop-filter: blur(24px) saturate(1.28);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   color: var(--muted-foreground);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
   padding: 0 7px;
   white-space: nowrap;
 }
@@ -383,8 +547,10 @@
   box-shadow:
     inset 0 1px 0 var(--workspace-glass-highlight),
     0 10px 28px -26px color-mix(in oklch, var(--foreground) 30%, transparent);
-  backdrop-filter: blur(24px) saturate(1.28);
-  -webkit-backdrop-filter: blur(24px) saturate(1.28);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   color: var(--foreground);
 }
 
@@ -402,7 +568,7 @@
 .workspace-ide-command-center {
   display: inline-flex;
   min-width: 0;
-  flex: 1;
+  width: 100%;
   height: 30px;
   align-items: center;
   justify-content: flex-start;
@@ -413,11 +579,13 @@
   box-shadow:
     inset 0 1px 0 var(--workspace-glass-highlight),
     0 10px 28px -24px color-mix(in oklch, var(--foreground) 42%, transparent);
-  backdrop-filter: blur(28px) saturate(1.3);
-  -webkit-backdrop-filter: blur(28px) saturate(1.3);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   color: var(--foreground);
   font-size: 12px;
-  font-weight: 620;
+  font-weight: 600;
   padding: 0 8px;
   text-align: left;
   transition:
@@ -443,17 +611,34 @@
   white-space: nowrap;
 }
 
+/* Keycap hint inside the command center. */
+.workspace-ide-kbd {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  border: 1px solid var(--workspace-glass-border);
+  border-radius: 4px;
+  background: color-mix(in oklch, var(--background) 70%, transparent);
+  color: var(--muted-foreground);
+  font-family: var(--font-ui);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 3px 5px;
+  font-variant-numeric: tabular-nums;
+}
+
 .workspace-ide-command-scope {
   margin-left: auto;
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  border-radius: 4px;
+  border-radius: 6px;
   background: color-mix(in oklch, var(--card) 36%, transparent);
   color: var(--muted-foreground);
-  font-size: 10px;
-  font-weight: 650;
+  font-size: 11px;
+  font-weight: 600;
   line-height: 1;
   padding: 4px 6px;
 }
@@ -467,7 +652,7 @@
 }
 
 .workspace-ide-content-chat {
-  background: var(--workspace-surface);
+  background: transparent;
 }
 
 .workspace-ide-chat-surface {
@@ -477,17 +662,462 @@
   flex: 1;
   flex-direction: column;
   overflow: hidden;
-  background: var(--workspace-surface);
+  background:
+    linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--background) 34%, transparent),
+      color-mix(in oklch, var(--background) 12%, transparent)
+    ),
+    transparent;
 }
 
 .workspace-ide-chat-surface .top-bar {
   display: none;
 }
 
+/* For You side surface: opens beside the permanent chat center. */
+.workspace-ide-side-surface {
+  position: relative;
+}
+
+.workspace-ide-side-surface-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  z-index: 4;
+  width: 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: col-resize;
+  padding: 0;
+  touch-action: none;
+}
+
+.workspace-ide-side-surface-resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: 4px;
+  width: 2px;
+  border-radius: 999px;
+  background: transparent;
+  transition:
+    background-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.workspace-ide-side-surface-resize-handle:hover::after,
+.workspace-ide-side-surface-resize-handle:focus-visible::after,
+.workspace-ide-side-surface-resizing
+  .workspace-ide-side-surface-resize-handle::after {
+  background: color-mix(in oklch, var(--primary) 52%, var(--border));
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent);
+}
+
+.workspace-ide-side-surface-resize-handle:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -1px;
+}
+
+.workspace-ide-side-surface-resize-handle:disabled {
+  display: none;
+}
+
+.workspace-ide-foryou-surface {
+  display: flex;
+  min-height: 0;
+  width: var(--workspace-side-surface-width);
+  min-width: var(--workspace-side-surface-width);
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--workspace-glass-border);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-panel);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+}
+
+/* Slim control bar at the top of the For You surface. */
+.workspace-ide-foryou-header {
+  display: flex;
+  height: 36px;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  padding: 0 8px 0 12px;
+}
+
+.workspace-ide-surface-tabbar {
+  display: flex;
+  height: 38px;
+  min-height: 38px;
+  align-items: stretch;
+  gap: 0;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--glass-chrome) 86%, transparent);
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  padding: 0;
+}
+
+.workspace-ide-surface-tabs {
+  display: flex;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  height: 100%;
+  align-items: stretch;
+  gap: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+
+.workspace-ide-surface-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.workspace-ide-surface-tab {
+  display: inline-flex;
+  flex: 0 1 240px;
+  min-width: 150px;
+  max-width: 260px;
+  height: 100%;
+  align-items: center;
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: 0;
+  color: var(--muted-foreground);
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.workspace-ide-surface-tab:hover {
+  background: color-mix(in oklch, var(--foreground) 4%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-surface-tab-active {
+  border-color: var(--workspace-glass-border);
+  border-top-color: transparent;
+  background: var(--workspace-glass-sheen), var(--workspace-glass-panel);
+  color: var(--foreground);
+  box-shadow:
+    inset 0 1px 0 var(--workspace-glass-highlight),
+    0 1px 0 var(--workspace-glass-panel);
+}
+
+.workspace-ide-surface-tab + .workspace-ide-surface-tab {
+  border-left-color: var(--workspace-glass-border);
+}
+
+.workspace-ide-surface-tab-select {
+  display: inline-flex;
+  min-width: 0;
+  flex: 1;
+  height: 100%;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 0 8px 0 12px;
+}
+
+.workspace-ide-surface-tab-select span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspace-ide-surface-tab-close {
+  display: inline-flex;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  margin-right: 5px;
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.workspace-ide-surface-tab-close:hover {
+  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-surface-tabbar-actions {
+  display: inline-flex;
+  margin-left: auto;
+  min-width: 38px;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  border-left: 1px solid var(--workspace-glass-border);
+  padding: 0 4px;
+}
+
+.workspace-ide-side-surface-header {
+  display: flex;
+  height: 36px;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  padding: 0 8px 0 12px;
+}
+
+.workspace-ide-foryou-title,
+.workspace-ide-side-surface-title {
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.workspace-ide-side-surface-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.workspace-ide-foryou-header-button,
+.workspace-ide-side-surface-button {
+  display: inline-flex;
+  height: 26px;
+  width: 26px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  transition:
+    background-color 160ms ease,
+    color 160ms ease;
+}
+
+.workspace-ide-foryou-header-button:hover,
+.workspace-ide-side-surface-button:hover {
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-files-surface {
+  display: flex;
+  min-height: 0;
+  width: var(--workspace-side-surface-width);
+  min-width: var(--workspace-side-surface-width);
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--workspace-glass-border);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-panel);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+}
+
+.workspace-ide-settings-surface {
+  display: flex;
+  min-height: 0;
+  width: var(--workspace-side-surface-width);
+  min-width: var(--workspace-side-surface-width);
+  flex-direction: column;
+  overflow: hidden;
+  border-left: 1px solid var(--workspace-glass-border);
+  background: var(--workspace-glass-sheen), var(--workspace-glass-panel);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+}
+
+.workspace-ide-settings-tab-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-content {
+  width: 100%;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-content > aside {
+  width: 198px;
+  border-right: 1px solid var(--workspace-glass-border);
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-content > aside > div {
+  padding: 8px 10px 6px;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-content nav {
+  gap: 2px;
+  padding: 0 6px 8px;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-content nav button {
+  height: 34px;
+  border-radius: 6px;
+  padding-inline: 9px;
+  font-size: 12px;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-panel {
+  min-width: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-scroll {
+  min-width: 0;
+  background: transparent;
+}
+
+.workspace-ide-settings-tab-body .settings-surface-scroll > * {
+  padding: 10px !important;
+}
+
+.workspace-ide-settings-tab-body
+  :where(.rounded-lg.border, [data-slot="card"]) {
+  border-radius: 6px;
+  box-shadow: none;
+}
+
+.workspace-ide-settings-tab-body
+  :where(.rounded-lg.border, [data-slot="card"])
+  > :where(.p-4, .p-5) {
+  padding: 12px !important;
+}
+
+.workspace-ide-settings-tab-body .settings-preferences-root {
+  max-width: none;
+  padding: 8px 10px;
+}
+
+.workspace-ide-settings-tab-body .settings-preferences-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.workspace-ide-settings-tab-body .settings-preferences-preview {
+  position: static;
+  order: -1;
+}
+
+.workspace-ide-files-surface .files-surface-embedded {
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+}
+
+.workspace-ide-files-surface .files-glass-surface {
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-ide-files-surface .files-glass-surface > div {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.workspace-ide-files-surface .files-surface-artifacts-workspace {
+  border-radius: 0;
+}
+
+.workspace-ide-files-surface .main-surface-body {
+  min-height: 0;
+}
+
+.workspace-ide-files-surface .files-surface-viewer-pane {
+  min-width: 0;
+  flex: 1;
+}
+
+.workspace-ide-files-surface.workspace-ide-files-expanded {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  border-left: none;
+}
+
+/* Fullscreen: the surface takes the whole workbench; the chat column is
+   hidden while expanded. */
+.workspace-ide-foryou-surface.workspace-ide-foryou-expanded {
+  width: auto;
+  min-width: 0;
+  flex: 1;
+  border-left: none;
+}
+
+@media (max-width: 1360px) {
+  .workspace-ide-shell {
+    --workspace-side-surface-width: clamp(420px, 42vw, 560px);
+  }
+}
+
 .workspace-ide-chat-surface .messages-scroll-view {
   box-sizing: border-box;
   padding-top: 18px;
   scroll-padding-top: 18px;
+}
+
+.workspace-ide-content-with-side-surface .chat-feed-container {
+  --chat-panel-gutter: 0px;
+  --chat-panel-max-width: 100%;
+}
+
+.workspace-ide-content-with-side-surface
+  .workspace-ide-chat-surface
+  .messages-scroll-view {
+  padding-inline: 0;
+  padding-top: 0;
+  scroll-padding-top: 0;
+}
+
+.workspace-ide-content-with-side-surface .new-chat-surface {
+  padding: clamp(36px, 7vh, 72px) 0 24px !important;
+}
+
+.workspace-ide-content-with-side-surface .new-chat-surface > .w-full {
+  max-width: none;
+  padding-inline: clamp(8px, 1vw, 14px);
+}
+
+.workspace-ide-content-with-side-surface .home-compose-floating {
+  width: min(calc(100% - 16px), 100%);
 }
 
 .workspace-ide-shell .main-surface-shell {
@@ -545,7 +1175,7 @@
 }
 
 .workspace-ide-shell .files-surface-embedded .artifact-filter-button {
-  border-radius: 5px;
+  border-radius: 6px;
   background: color-mix(in oklch, var(--foreground) 5%, transparent);
   color: var(--muted-foreground);
 }
@@ -640,8 +1270,10 @@
 .workspace-ide-shell .code-workspace-embedded-pane-left,
 .workspace-ide-shell .code-workspace-embedded-pane-right {
   background: var(--workspace-glass-sheen), var(--workspace-panel);
-  backdrop-filter: blur(30px) saturate(1.18);
-  -webkit-backdrop-filter: blur(30px) saturate(1.18);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
 }
 
 .workspace-ide-shell .code-workspace-embedded-pane-left {
@@ -675,8 +1307,10 @@
   border-color: var(--workspace-glass-border);
   border-radius: 10px;
   background: var(--workspace-glass-sheen), var(--workspace-glass-panel);
-  backdrop-filter: blur(32px) saturate(1.35);
-  -webkit-backdrop-filter: blur(32px) saturate(1.35);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
   display: flex;
   min-height: 0;
   overflow: hidden;
@@ -790,8 +1424,10 @@
   background:
     var(--workspace-glass-sheen),
     color-mix(in oklch, var(--card) 22%, transparent);
-  backdrop-filter: blur(28px) saturate(1.24);
-  -webkit-backdrop-filter: blur(28px) saturate(1.24);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
 }
 
 .workspace-ide-shell .code-workspace-details-panel {
@@ -825,8 +1461,8 @@
 
 .workspace-ide-shell .code-workspace-kicker {
   color: var(--muted-foreground);
-  font-size: 10px;
-  font-weight: 720;
+  font-size: 11px;
+  font-weight: 700;
   letter-spacing: 0.04em;
   line-height: 1.2;
   text-transform: uppercase;
@@ -866,7 +1502,7 @@
   padding: 10px 4px;
   color: var(--muted-foreground);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
@@ -916,8 +1552,10 @@
 .workspace-ide-shell .code-workspace-embedded-grid [class*="bg-background"],
 .workspace-ide-shell .code-workspace-embedded-grid [class*="bg-card"] {
   background-color: var(--workspace-glass-card) !important;
-  backdrop-filter: blur(22px) saturate(1.18);
-  -webkit-backdrop-filter: blur(22px) saturate(1.18);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
 }
 
 .workspace-ide-shell .code-workspace-embedded-grid [class*="bg-muted"] {
@@ -935,8 +1573,10 @@
     var(--workspace-glass-sheen),
     color-mix(in oklch, var(--card) 24%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
-  backdrop-filter: blur(26px) saturate(1.24);
-  -webkit-backdrop-filter: blur(26px) saturate(1.24);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
 }
 
 .workspace-ide-shell .code-workspace-empty-panel {
@@ -970,99 +1610,402 @@
   min-width: 0;
 }
 
-.workspace-ide-status-bar {
+.workspace-ide-files-sidebar {
   display: flex;
-  height: var(--workspace-status-height);
-  min-height: var(--workspace-status-height);
-  align-items: center;
-  gap: 4px;
-  border-top: 1px solid var(--workspace-glass-border);
-  background: var(--workspace-glass-sheen), var(--workspace-chrome);
-  box-shadow:
-    inset 0 1px 0 var(--workspace-glass-highlight),
-    0 -14px 40px -36px color-mix(in oklch, var(--foreground) 34%, transparent);
-  backdrop-filter: blur(30px) saturate(1.28);
-  -webkit-backdrop-filter: blur(30px) saturate(1.28);
-  padding: 0 8px;
-  color: var(--muted-foreground);
-  font-size: 11px;
-  font-weight: 620;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  flex-basis: 0;
+  flex-direction: column;
+  overflow: hidden;
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 18%, transparent);
 }
 
-.workspace-ide-status-item,
-.workspace-ide-live-status {
+.workspace-ide-files-sidebar .main-surface-shell,
+.workspace-ide-files-sidebar .files-surface-embedded,
+.workspace-ide-files-sidebar .main-surface-body,
+.workspace-ide-files-sidebar .files-glass-surface,
+.workspace-ide-files-sidebar .files-surface-artifacts-workspace,
+.workspace-ide-files-sidebar .files-surface-artifacts-workspace > .flex {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  flex: 1 1 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.workspace-ide-files-sidebar .main-surface-shell[data-main-surface="files"] {
+  --files-browser-pane-width: 100%;
+  position: static;
+  isolation: auto;
+  background: transparent;
+}
+
+.workspace-ide-files-sidebar
+  .main-surface-shell[data-main-surface="files"]::after {
+  display: none;
+}
+
+.workspace-ide-files-sidebar
+  .main-surface-shell[data-main-surface="files"]
+  .main-surface-body,
+.workspace-ide-files-sidebar
+  .main-surface-shell[data-main-surface="files"]
+  .files-surface-artifacts-workspace,
+.workspace-ide-files-sidebar
+  .main-surface-shell[data-main-surface="files"]
+  .files-surface-artifacts-workspace
+  > .flex {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: transparent;
+}
+
+.workspace-ide-files-sidebar
+  .main-surface-shell[data-main-surface="files"]
+  .files-surface-browser-pane {
+  width: 100%;
+  flex: 1 1 0;
+  flex-basis: 0;
+  background: transparent;
+}
+
+.workspace-ide-files-sidebar .files-surface-browser-pane {
+  display: flex;
+  height: 100%;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  flex-basis: 0;
+  flex-direction: column;
+  border-right: 0 !important;
+  background: transparent;
+}
+
+.workspace-ide-files-sidebar .experimental-files-sidebar-browser-pane {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  flex-basis: 0;
+  flex-direction: column;
+  background: transparent;
+}
+
+.workspace-ide-files-sidebar .artifact-browser-layout,
+.workspace-ide-files-sidebar .artifact-file-column {
+  height: 100%;
+  min-height: 0;
+  flex: 1;
+  flex-basis: 0;
+}
+
+.workspace-ide-files-sidebar .artifact-browser-sidebar-header {
+  margin-bottom: 4px;
+}
+
+.workspace-ide-files-sidebar .files-sidebar-header {
+  display: grid;
+  min-width: 0;
+}
+
+.workspace-ide-files-sidebar .files-sidebar-workspace-trigger {
+  display: inline-flex;
+  height: 30px;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0;
+  padding: 0 8px;
+}
+
+.workspace-ide-files-sidebar .files-sidebar-workspace-label {
   display: inline-flex;
   min-width: 0;
-  height: 22px;
+  flex: 1;
   align-items: center;
-  gap: 5px;
-  border-radius: 5px;
-  border: 1px solid transparent;
-  color: var(--muted-foreground);
-  padding: 0 7px;
-  white-space: nowrap;
+  gap: 8px;
+  text-align: left;
 }
 
-.workspace-ide-status-item > span:first-of-type,
-.workspace-ide-live-status > span {
-  min-width: 0;
+.workspace-ide-files-sidebar .files-sidebar-workspace-trigger:hover {
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+}
+
+.workspace-ide-files-sidebar .artifact-source-filter-controls,
+.workspace-ide-files-sidebar .artifact-filter-controls {
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.workspace-ide-status-button,
-.workspace-ide-status-bar button {
-  background: transparent;
-  transition:
-    background-color 160ms ease,
-    color 160ms ease,
-    border-color 160ms ease;
+.workspace-ide-files-sidebar .files-sidebar-header {
+  padding: 8px 14px 2px;
 }
 
-.workspace-ide-status-bar button:hover {
-  background: color-mix(in oklch, var(--foreground) 7%, transparent);
+.workspace-ide-files-sidebar .artifact-file-column > .shrink-0 {
+  padding: 4px 14px 10px;
+}
+
+.workspace-ide-files-sidebar .artifact-file-column > .shrink-0 > .mb-2 {
+  margin-bottom: 8px;
+}
+
+.workspace-ide-files-sidebar .artifact-new-doc-button {
+  height: 30px;
+  flex: 1;
+  justify-content: center;
+  border-color: var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--foreground);
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+}
+
+.workspace-ide-files-sidebar .artifact-new-doc-button:hover {
+  border-color: var(--workspace-selection-border);
+  background: var(--workspace-selection);
+}
+
+.workspace-ide-files-sidebar .artifact-source-filter-trigger {
+  height: 30px;
+  width: 34px;
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+}
+
+.workspace-ide-files-sidebar .artifact-type-nav {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.workspace-ide-files-sidebar .artifact-type-nav-item {
+  height: 30px;
+  justify-content: space-between;
+  gap: 6px;
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 3%, transparent);
+  padding-inline: 8px;
+  color: var(--muted-foreground);
+  box-shadow: none;
+}
+
+.workspace-ide-files-sidebar .artifact-type-nav-item span:first-child {
+  max-width: 100%;
+}
+
+.workspace-ide-files-sidebar .artifact-type-nav-item span:last-child {
+  display: inline-flex;
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+}
+
+.workspace-ide-files-sidebar .artifact-type-nav-item:hover {
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
   color: var(--foreground);
 }
 
-.workspace-ide-status-item-active {
+.workspace-ide-files-sidebar .artifact-type-nav-item-active {
   border-color: var(--workspace-selection-border);
   background: var(--workspace-selection);
   color: var(--foreground);
 }
 
-.workspace-ide-status-count {
+.workspace-ide-files-sidebar .artifact-list-scroll {
+  display: block;
+  flex: 1 1 0;
+  height: auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: scroll;
+  overscroll-behavior: contain;
+  padding: 8px 12px 12px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb-color) transparent;
+  -webkit-overflow-scrolling: touch;
+}
+
+.workspace-ide-files-sidebar .artifact-list-item {
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+  padding: 9px 10px;
+}
+
+.workspace-ide-files-sidebar .artifact-list-item:hover {
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 5%, transparent);
+}
+
+.workspace-ide-files-sidebar .artifact-list-item[class*="bg-muted"] {
+  border-color: var(--workspace-selection-border);
+  background: color-mix(in oklch, var(--primary) 10%, transparent);
+}
+
+.workspace-ide-sidebar-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 3px;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 24%, transparent);
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  padding: 6px;
+}
+
+.workspace-ide-sidebar-command {
+  display: grid;
+  gap: 6px;
+  border-bottom: 1px solid var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 18%, transparent);
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  padding: 0 6px 6px;
+}
+
+.workspace-ide-sidebar-tab {
+  position: relative;
+  display: inline-flex;
+  height: 36px;
+  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 12px;
+  white-space: nowrap;
+  transition:
+    background-color 160ms ease,
+    border-color 160ms ease,
+    color 160ms ease;
+}
+
+.workspace-ide-sidebar-tab:hover {
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-sidebar-tab:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.workspace-ide-sidebar-tab-active {
+  border-color: var(--workspace-selection-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-sidebar-tab-badge {
+  font-variant-numeric: tabular-nums;
   display: inline-flex;
   min-width: 16px;
   height: 16px;
   align-items: center;
   justify-content: center;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--card) 44%, transparent);
-  color: var(--muted-foreground);
-  font-size: 9px;
-  font-weight: 760;
+  background: color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 700;
   line-height: 1;
   padding: 0 4px;
 }
 
-.workspace-ide-status-spacer {
-  flex: 1;
+.workspace-ide-sidebar-tab-compact span:not(.workspace-ide-sidebar-tab-badge) {
+  display: none;
 }
 
-.workspace-ide-status-bar > .workspace-ide-status-item:first-child {
-  max-width: min(280px, 28vw);
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-top {
+  justify-content: center;
+  min-height: 56px;
+  padding: 8px 0;
 }
 
-.workspace-ide-live-status {
-  margin-left: 2px;
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-profile-entry,
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-profile-copy,
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-theme-toggle,
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-command {
+  display: none;
 }
 
-.workspace-ide-live-status-active {
-  color: var(--foreground);
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-brand-actions {
+  margin-left: 0;
 }
 
-.workspace-ide-live-status-active svg {
-  color: var(--primary);
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-toggle {
+  height: 40px;
+  width: 40px;
+  border-color: transparent;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+}
+
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-toggle svg,
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-tab svg,
+.workspace-ide-shell-sidebar-collapsed
+  .thread-sidebar-workbench
+  .thread-sidebar-row
+  svg,
+.workspace-ide-shell-sidebar-collapsed
+  .thread-sidebar-workbench
+  [aria-label="New agent"]
+  svg {
+  width: 18px;
+  height: 18px;
+  color: currentColor;
+  stroke-width: 2;
+}
+
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-tabs {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 0;
+}
+
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-tab {
+  height: 40px;
+  width: 40px;
+  border-radius: 8px;
+  padding: 0;
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-sidebar-tab
+  span:not(.workspace-ide-sidebar-tab-badge) {
+  display: none;
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench {
@@ -1073,7 +2016,40 @@
   .workspace-ide-context-panel
   .thread-sidebar-workbench {
   align-items: center;
-  padding-top: 4px;
+  padding-top: 0;
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  > .w-full.shrink-0 {
+  display: grid;
+  justify-items: center;
+  border-bottom-color: var(--workspace-glass-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--card) 18%, transparent);
+  padding: 8px 0;
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  [aria-label="New agent"] {
+  height: 40px;
+  width: 40px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--primary);
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  [aria-label="New agent"]:hover {
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
+  color: var(--foreground);
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench-header {
@@ -1082,8 +2058,10 @@
     var(--workspace-glass-sheen),
     color-mix(in oklch, var(--card) 24%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
-  backdrop-filter: blur(26px) saturate(1.2);
-  -webkit-backdrop-filter: blur(26px) saturate(1.2);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench-search {
@@ -1092,8 +2070,10 @@
     var(--workspace-glass-sheen),
     color-mix(in oklch, var(--card) 24%, transparent);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
-  backdrop-filter: blur(24px) saturate(1.18);
-  -webkit-backdrop-filter: blur(24px) saturate(1.18);
+  backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
+  -webkit-backdrop-filter: blur(var(--glass-blur-soft))
+    saturate(var(--glass-saturation-soft));
 }
 
 .workspace-ide-context-panel .thread-sidebar-workbench .thread-sidebar-row {
@@ -1107,8 +2087,15 @@
   .workspace-ide-context-panel
   .thread-sidebar-workbench
   .thread-sidebar-row {
+  width: 40px;
+  height: 40px;
   min-height: 40px;
-  border-radius: 7px;
+  border-radius: 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted-foreground);
+  box-shadow: none;
+  margin-inline: auto;
 }
 
 .workspace-ide-context-panel
@@ -1118,6 +2105,15 @@
   background:
     var(--workspace-glass-sheen),
     color-mix(in oklch, var(--card) 24%, transparent);
+  color: var(--foreground);
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row:hover {
+  border-color: var(--workspace-glass-border);
+  background: color-mix(in oklch, var(--foreground) 6%, transparent);
   color: var(--foreground);
 }
 
@@ -1137,6 +2133,27 @@
     color-mix(in oklch, var(--primary) 18%, transparent);
   color: var(--foreground);
   box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+}
+
+.workspace-ide-shell-sidebar-collapsed .workspace-ide-sidebar-tab-active,
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-active {
+  border-color: var(--workspace-selection-border);
+  background:
+    var(--workspace-glass-sheen),
+    color-mix(in oklch, var(--primary) 18%, transparent);
+  color: var(--foreground);
+  box-shadow: inset 0 1px 0 var(--workspace-glass-highlight);
+}
+
+.workspace-ide-shell-sidebar-collapsed
+  .workspace-ide-context-panel
+  .thread-sidebar-workbench
+  .thread-sidebar-row-active
+  svg {
+  color: currentColor;
 }
 
 .workspace-ide-context-panel
@@ -1218,16 +2235,12 @@
 
 @media (max-width: 1360px) {
   .workspace-ide-shell {
-    --workspace-context-width: 272px;
+    --workspace-context-width: clamp(360px, 28vw, 420px);
   }
 
   .workspace-ide-context-panel {
     width: var(--workspace-context-width);
     min-width: var(--workspace-context-width);
-  }
-
-  .workspace-ide-toolbar-title {
-    min-width: 0;
   }
 
   .workspace-ide-top-action {
@@ -1260,24 +2273,11 @@
     min-width: 0;
   }
 
-  .workspace-ide-toolbar-title {
-    display: none;
-  }
-
   .workspace-ide-right-cluster {
     min-width: 190px;
   }
 
   .workspace-ide-command-center > span:first-of-type {
-    display: none;
-  }
-
-  .workspace-ide-status-bar {
-    overflow-x: auto;
-    scrollbar-width: none;
-  }
-
-  .workspace-ide-status-bar::-webkit-scrollbar {
     display: none;
   }
 }

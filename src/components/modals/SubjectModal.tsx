@@ -141,7 +141,7 @@ export default function SubjectModal() {
             </header>
 
             <section class="flex-1 overflow-y-auto px-5 py-4">
-              <div class="mb-3 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <div class="mb-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Memories
               </div>
 
@@ -201,7 +201,7 @@ export default function SubjectModal() {
                               </p>
                             </Show>
                             <Show when={memory.timestampFormatted}>
-                              <span class="pl-5 text-[10px] text-muted-foreground/80">
+                              <span class="pl-5 text-[11px] text-muted-foreground/80">
                                 {memory.timestampFormatted}
                               </span>
                             </Show>

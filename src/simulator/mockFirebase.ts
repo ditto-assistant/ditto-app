@@ -62,3 +62,9 @@ export const auth = {
   updateCurrentUser: async () => {},
   setPersistence: async () => {},
 } as any
+
+// Mirrors lib/firebase's multi-account API: the simulator has exactly one
+// fake account, so the active auth is always the mock auth above.
+export function getActiveAuth() {
+  return auth
+}

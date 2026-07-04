@@ -24,6 +24,8 @@ export type UploadFileResponse = z.infer<typeof UploadFileResponseSchema>
 const PresignedUploadResponseSchema = z.object({
   uploadURL: z.string(),
   fileURL: z.string(),
+  presignedURL: z.string().optional(),
+  storageKey: z.string().optional(),
   expiration: z.string().transform((str) => new Date(str)),
 })
 type PresignedUploadResponse = z.infer<typeof PresignedUploadResponseSchema>
@@ -54,10 +56,16 @@ export type DeleteConversationResponse = z.infer<
 const CreatePresignedUploadRequestSchema = z.object({
   contentType: z.string().optional(),
   fileSize: z.number().optional(),
+  filename: z.string().optional(),
+  sessionId: z.string().optional(),
 })
 type CreatePresignedUploadRequest = z.infer<
   typeof CreatePresignedUploadRequestSchema
 >
+
+type UploadImageOptions = {
+  sessionId?: string | null
+}
 
 function asError(error: unknown, fallbackMessage: string): Error {
   return error instanceof Error
@@ -70,11 +78,15 @@ function asError(error: unknown, fallbackMessage: string): Error {
  */
 async function createPresignedUpload(
   contentType?: string,
-  fileSize?: number
+  fileSize?: number,
+  filename?: string,
+  sessionId?: string | null
 ): Promise<PresignedUploadResponse | Error> {
   const requestBody: CreatePresignedUploadRequest = {}
   if (contentType) requestBody.contentType = contentType
   if (fileSize) requestBody.fileSize = fileSize
+  if (filename) requestBody.filename = filename
+  if (sessionId) requestBody.sessionId = sessionId
 
   const result = await fetchDittoAPI(
     (userId) => `/api/v2/users/${userId}/upload/presigned`,
@@ -150,7 +162,8 @@ export async function uploadFile(
  * Upload a user image using presigned URL approach
  */
 export async function uploadImage(
-  imageData: string | File
+  imageData: string | File,
+  options: UploadImageOptions = {}
 ): Promise<string | Error> {
   try {
     let file: File
@@ -178,7 +191,9 @@ export async function uploadImage(
     // Get presigned upload URL
     const presignedResponse = await createPresignedUpload(
       contentType,
-      file.size
+      file.size,
+      file.name,
+      options.sessionId
     )
 
     if (presignedResponse instanceof Error) {
@@ -196,6 +211,10 @@ export async function uploadImage(
 
     if (!uploadResponse.ok) {
       return new Error(`Failed to upload file: HTTP ${uploadResponse.status}`)
+    }
+
+    if (presignedResponse.presignedURL) {
+      return presignedResponse.presignedURL
     }
 
     // Extract the userID and path from the fileURL

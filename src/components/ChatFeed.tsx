@@ -15,19 +15,22 @@ import {
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import "./ChatFeed.css"
-import { ChevronDown, ChevronUp, Loader2 } from "lucide-solid"
+import { ArrowUpRight, ChevronDown, ChevronUp, Loader2 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
+import { ChatActionBubble } from "@/components/chat-actions/ChatActionBubble"
 import { FilesSurface } from "@/components/files/FilesSurface"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
+  requestedFilesWorkspaceId,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { CodeWorkspaceSurface } from "@/components/code-workspace/CodeWorkspaceSurface"
+import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { LazyShow } from "@/lib/LazyShow"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   generateStarterPrompts,
   type StarterPrompt,
@@ -35,6 +38,7 @@ import {
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
+import { useAppActionExecutor } from "@/hooks/useAppActionExecutor"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { useUser } from "@/hooks/useUser"
 import {
@@ -59,10 +63,17 @@ import {
   scrollChatFeedToBottom,
   shouldPreserveChatScroll,
 } from "@/lib/chat-scroll"
+import {
+  installScrollResetGuard,
+  type ScrollResetGuard,
+} from "@/lib/scroll-reset-guard"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { track } from "@/lib/analytics"
+import { ONBOARDING_SETUP_ACTIONS } from "@/lib/appActionRegistry"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { DITTO_AVATAR } from "@/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
@@ -84,11 +95,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
   const liveMode = useLiveMode()
-  const userAvatarSource = createMemo(
-    () => userQuery.data?.avatarURL || authUser()?.photoURL
+  const userAvatarSource = createMemo(() =>
+    userQuery.isLoading || userQuery.isPending
+      ? authUser()?.photoURL
+      : userQuery.data?.avatarURL || authUser()?.photoURL
   )
   const userAvatarSrc = usePersistentAvatarSrc(userAvatarSource)
   let pendingMessageScrollRun = 0
+  let surfaceEntryScrollRun = 0
+  let surfaceEntryScrollFrame: number | undefined
 
   // Track thread switches to show loading skeleton instead of stale messages.
   // placeholderData keeps old data visible during refetch, so we manually gate
@@ -100,7 +115,37 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   onCleanup(() => {
     clearTimeout(switchTimer)
     clearTimeout(pendingScrollTimeout)
+    surfaceEntryScrollRun += 1
+    if (surfaceEntryScrollFrame !== undefined) {
+      cancelAnimationFrame(surfaceEntryScrollFrame)
+    }
   })
+
+  const pinChatToBottomAfterSurfaceEntry = () => {
+    const runId = ++surfaceEntryScrollRun
+    let attempts = 0
+
+    const run = () => {
+      if (runId !== surfaceEntryScrollRun) return
+
+      const scrollContainer = document.querySelector(
+        DEFAULT_CHAT_SCROLL_SELECTOR
+      ) as HTMLElement | null
+      if (scrollContainer) {
+        scrollChatFeedToBottom(scrollContainer)
+      }
+
+      attempts += 1
+      if (attempts < 36) {
+        surfaceEntryScrollFrame = requestAnimationFrame(run)
+        return
+      }
+
+      surfaceEntryScrollFrame = undefined
+    }
+
+    surfaceEntryScrollFrame = requestAnimationFrame(run)
+  }
 
   createEffect(
     on(
@@ -250,9 +295,29 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
   const showFiles = createMemo(() => mainSurface() === "files")
   const showSettings = createMemo(() => mainSurface() === "settings")
+  const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
-  const showCodeWorkspace = createMemo(
-    () => mainSurface() === "code" || mainSurface() === "agent-tasks"
+  const filesInitialWorkspaceId = () => {
+    const requestedWorkspaceId = requestedFilesWorkspaceId()
+    return requestedWorkspaceId === undefined
+      ? activeThreadId()
+      : requestedWorkspaceId
+  }
+
+  createEffect(
+    on(
+      () => mainSurface(),
+      (surface, previousSurface) => {
+        if (
+          surface === "chat" &&
+          previousSurface !== undefined &&
+          previousSurface !== "chat" &&
+          previousSurface !== "new-chat"
+        ) {
+          pinChatToBottomAfterSurfaceEntry()
+        }
+      }
+    )
   )
 
   // Scroll to bottom when dismissing the New Chat surface.
@@ -321,7 +386,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       <Switch>
         <Match when={showFiles()}>
           <FilesSurface
-            initialWorkspaceId={activeThreadId()}
+            initialWorkspaceId={filesInitialWorkspaceId()}
             sessions={sessions()}
           />
         </Match>
@@ -330,8 +395,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           <SettingsSurface />
         </Match>
 
-        <Match when={showCodeWorkspace()}>
-          <CodeWorkspaceSurface />
+        <Match when={showAgentTasks()}>
+          <AgentTasksSurface />
         </Match>
 
         <Match when={showMemories()}>
@@ -340,7 +405,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
         <Match when={true}>
           <CustomScrollToBottom
-            class="messages-container"
+            class={cn(
+              "messages-container",
+              showHome() && "home-surface-active"
+            )}
             scrollViewClassName="messages-scroll-view"
             scrollOnReady={feedReadyLatch() && !showHome()}
             resetKey={activeThreadId() ?? "main"}
@@ -430,7 +498,9 @@ const SettingsSurface: Component = () => {
   createHotkey(
     "Escape",
     (event) => {
-      if (event.defaultPrevented || hasOpenModal()) return
+      if (event.defaultPrevented || hasOpenModal() || hasActiveModalRoot()) {
+        return
+      }
       event.preventDefault()
       closeSettingsSurface("keyboard_escape")
     },
@@ -471,58 +541,49 @@ const SettingsSurface: Component = () => {
 // Addresses issue #681: Account creation flow - users bounce on blank screen
 // ----------------------------------------------------------------------------
 
-const STARTER_PROMPTS = [
-  {
-    label: "What makes you different?",
-    prompt:
-      "What makes you different from other AI assistants? What's special about how you remember things?",
-  },
-  {
-    label: "Help me get organized",
-    prompt:
-      "I want to get more organized. Can you help me figure out where to start — work, goals, or something else on my mind?",
-  },
-  {
-    label: "Let's brainstorm something",
-    prompt:
-      "I have an idea I want to think through. Can you help me brainstorm and poke holes in it?",
-  },
-  {
-    label: "Be my daily companion",
-    prompt:
-      "I want to use you every day. What's the best way to build that habit with you?",
-  },
-] as const
-
 const OnboardingEmptyState: Component = () => {
   const compose = useComposeContext()
+  const { executeAppAction } = useAppActionExecutor()
 
-  const handleStarterClick = (label: string, prompt: string) => {
+  const handleStarterClick = (prompt: string) => {
     if (compose.isWaitingForResponse()) return
-    track("onboarding_starter_click", { label })
+    track("onboarding_starter_click", { label: "automatic_first_question" })
     compose.setMessage(prompt)
-    compose.handleSubmit()
+    compose.focusMainInput()
   }
 
   return (
     <div class="empty-chat-message flex-1">
       <div class="onboarding-welcome">
-        <h2 class="onboarding-title">What do you want to work on?</h2>
-        <p class="onboarding-subtitle">
-          I remember what matters to you and get smarter over time.
+        <div class="onboarding-chat-bubble" role="status">
+          <p>
+            Hi, I’m Ditto — your personal knowledge assistant. I’ll help you
+            remember what matters, connect the tools you use, and adapt to how
+            you like to work.
+          </p>
+          <p>
+            I’ll ask a few quick questions so I can be useful right away. You
+            can skip anything, and you can change it later.
+          </p>
+          <p class="onboarding-chat-question">
+            First, how should I address you?
+          </p>
+        </div>
+        <button
+          class="onboarding-starter-btn onboarding-reply-helper"
+          type="button"
+          onClick={() => handleStarterClick("You can call me ")}
+        >
+          Tap to answer in the composer, or just type naturally.
+        </button>
+
+        <p class="onboarding-cta">
+          As we talk, I can bring settings and account linking to you:
         </p>
-        <p class="onboarding-cta">Start the conversation or try a prompt:</p>
-        <div class="onboarding-starters" role="list">
-          <For each={STARTER_PROMPTS}>
-            {(item) => (
-              <button
-                class="onboarding-starter-btn"
-                role="listitem"
-                onClick={() => handleStarterClick(item.label, item.prompt)}
-                type="button"
-              >
-                {item.label}
-              </button>
+        <div class="chat-action-list">
+          <For each={ONBOARDING_SETUP_ACTIONS}>
+            {(action) => (
+              <ChatActionBubble action={action} onExecute={executeAppAction} />
             )}
           </For>
         </div>
@@ -578,18 +639,21 @@ const ThreadEmptyState: Component = () => {
   }
 
   return (
-    <div class="empty-chat-message flex-1">
-      <div class="onboarding-welcome">
-        <h2 class="onboarding-title">{threadTitle()}</h2>
-        <p class="onboarding-subtitle">
-          All your memories from every agent are available here. Let's dive in!
-        </p>
+    <div class="empty-chat-message thread-empty-state flex-1">
+      <div class="thread-starter-panel">
+        <div class="thread-starter-header">
+          <p class="thread-starter-eyebrow">Ready when you are</p>
+          <h2 class="thread-starter-title">{threadTitle()}</h2>
+          <p class="thread-starter-subtitle">
+            Continue from your memory graph, or start with one of these.
+          </p>
+        </div>
         <Switch>
           <Match when={dynamicPrompts.loading}>
-            <div class="onboarding-starters" role="list">
-              <div class="onboarding-starter-btn skeleton-pulse" />
-              <div class="onboarding-starter-btn skeleton-pulse" />
-              <div class="onboarding-starter-btn skeleton-pulse" />
+            <div class="thread-starter-list" role="list">
+              <div class="thread-starter-button skeleton-pulse" />
+              <div class="thread-starter-button skeleton-pulse" />
+              <div class="thread-starter-button skeleton-pulse" />
             </div>
           </Match>
           <Match
@@ -599,17 +663,20 @@ const ThreadEmptyState: Component = () => {
               (dynamicPrompts() as StarterPrompt[]).length > 0
             }
           >
-            <p class="onboarding-cta">Pick up where you left off:</p>
-            <div class="onboarding-starters" role="list">
+            <div class="thread-starter-list" role="list">
               <For each={dynamicPrompts() as StarterPrompt[]}>
                 {(item) => (
                   <button
-                    class="onboarding-starter-btn"
+                    class="thread-starter-button"
                     role="listitem"
                     onClick={() => handleStarterClick(item.label, item.prompt)}
                     type="button"
                   >
-                    {item.label}
+                    <span>{item.label}</span>
+                    <ArrowUpRight
+                      class="thread-starter-arrow"
+                      aria-hidden="true"
+                    />
                   </button>
                 )}
               </For>
@@ -686,6 +753,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let collapseTimer: ReturnType<typeof setTimeout> | undefined
   let streamGuardResetTimer: ReturnType<typeof setTimeout> | undefined
   let collapseCleanup: (() => void) | undefined
+  let streamScrollResetGuard: ScrollResetGuard | undefined
   let streamReaderSnapshot: ChatScrollSnapshot | null = null
   let userScrollDuringStream = false
   let streamScrollGuardActive = false
@@ -742,6 +810,11 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     if (!streamGuardResetTimer) return
     clearTimeout(streamGuardResetTimer)
     streamGuardResetTimer = undefined
+  }
+
+  const disposeStreamScrollResetGuard = () => {
+    streamScrollResetGuard?.dispose()
+    streamScrollResetGuard = undefined
   }
 
   const runCollapseCleanup = () => {
@@ -822,9 +895,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
           clearStreamGuardResetTimer()
           clearCollapseTimer()
           runCollapseCleanup()
+          disposeStreamScrollResetGuard()
           streamReaderSnapshot = null
           userScrollDuringStream = false
           streamScrollGuardActive = true
+          const scrollContainer = getStreamScrollContainer()
+          streamScrollResetGuard = scrollContainer
+            ? installScrollResetGuard(scrollContainer, {
+                restoreFrames: 1,
+                restoreWindowFrames: 45,
+              })
+            : undefined
           expandGestureBuffer(containerRef)
         } else if (wasStreaming) {
           clearCollapseTimer()
@@ -841,6 +922,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             clearStreamGuardResetTimer()
             streamGuardResetTimer = setTimeout(() => {
               streamScrollGuardActive = false
+              disposeStreamScrollResetGuard()
               streamGuardResetTimer = undefined
             }, 1000)
           }, 600)
@@ -866,6 +948,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   onCleanup(() => {
     clearCollapseTimer()
     clearStreamGuardResetTimer()
+    disposeStreamScrollResetGuard()
     runCollapseCleanup()
   })
 
@@ -903,7 +986,15 @@ const SummarizingIndicator: Component = () => {
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
-          <div class="ditto-presence-mark ditto-presence-mark-sm">D</div>
+          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+            <AvatarImage
+              src={DITTO_AVATAR}
+              alt="Ditto Avatar"
+              class="object-cover"
+              draggable={false}
+            />
+            <AvatarFallback aria-hidden="true">AI</AvatarFallback>
+          </Avatar>
         </div>
       </div>
     </div>
@@ -1029,6 +1120,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         <ChatMessage
           outputParts={props.streamingAssistant!.output}
           streamingArgs={props.streamingAssistant!.streamingArgs}
+          pendingModerationText={
+            props.streamingAssistant!.pendingModerationText
+          }
           timestamp={props.message.timestamp}
           isUser={false}
           isOptimistic={true}

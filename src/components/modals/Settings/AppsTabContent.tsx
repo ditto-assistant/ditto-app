@@ -42,6 +42,8 @@ import {
   useGitHubRepos,
   useGitHubStatus,
 } from "@/hooks/useGitHub"
+import { useGitHubToolPreferences } from "@/hooks/useGitHubToolPreferences"
+import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
@@ -128,7 +130,7 @@ const ConnectedAccountRow: Component<{
               {displayName()}
             </span>
             <Show when={props.account.isPrimary}>
-              <Badge variant="default" class="text-[10px] px-1.5 py-0 gap-1">
+              <Badge variant="default" class="text-[11px] px-1.5 py-0 gap-1">
                 <Check class="h-3 w-3" />
                 Primary
               </Badge>
@@ -184,7 +186,7 @@ const ConnectedAccountRow: Component<{
   )
 }
 
-const AppsTabContent: Component = () => {
+export const GoogleAccountsSection: Component = () => {
   const googleStatus = useGoogleStatus()
   const updateSettings = useUpdateGoogleSettings()
   const updateAccount = useUpdateGoogleAccount()
@@ -193,25 +195,9 @@ const AppsTabContent: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const status = createMemo(() => {
-    if (googleStatus.isLoading) return null
+    if (googleStatus.isPending) return null
     return googleStatus.data
   })
-
-  const activeCount = createMemo(() => {
-    const s = status()
-    if (!s) return 0
-    let count = 0
-    if (s.gmailEnabled) count++
-    if (s.calendarEnabled) count++
-    if (s.docsEnabled) count++
-    if (s.sheetsEnabled) count++
-    return count
-  })
-
-  const handleToggle = (app: AppInfo, enabled: boolean) => {
-    track("apps", { action: enabled ? "enable" : "disable", app: app.id })
-    updateSettings.mutate({ [app.settingsKey]: enabled })
-  }
 
   const handleDisconnect = (account: GoogleAccount) => {
     showConfirmationDialog({
@@ -240,6 +226,113 @@ const AppsTabContent: Component = () => {
     })
   }
 
+  return (
+    <Card>
+      <CardHeader>
+        <div class="flex items-center justify-between">
+          <CardTitle class="text-base">Google Accounts</CardTitle>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              track("apps", { action: "connect_google" })
+              connect()
+            }}
+            disabled={isConnecting()}
+          >
+            <Plus class="h-4 w-4 mr-1" />
+            {isConnecting() ? "Connecting..." : "Add Account"}
+          </Button>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <p class="text-xs text-muted-foreground mb-3">
+          Ditto uses the primary account for Google Workspace tools. Add
+          multiple accounts, then choose which one should power Gmail, Calendar,
+          Docs, and Sheets actions. You can also save a nickname like Work or
+          Personal to make account selection clearer.
+        </p>
+        <Show
+          when={!googleStatus.isPending}
+          fallback={
+            <div class="space-y-2">
+              <Skeleton class="h-8 w-full" />
+              <Skeleton class="h-8 w-full" />
+            </div>
+          }
+        >
+          <Show
+            when={status()?.accounts && status()!.accounts.length > 0}
+            fallback={
+              <div class="text-center py-6">
+                <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
+                <p class="text-sm text-muted-foreground">
+                  No Google accounts connected
+                </p>
+                <p class="text-xs text-muted-foreground mt-1">
+                  Connect your Google account to enable Workspace apps
+                </p>
+              </div>
+            }
+          >
+            <div class="divide-y divide-border">
+              <For each={status()!.accounts}>
+                {(account) => (
+                  <ConnectedAccountRow
+                    account={account}
+                    onMakeActive={() => handleMakeActive(account)}
+                    onSaveNickname={(nickname) =>
+                      handleSaveNickname(account, nickname)
+                    }
+                    onDisconnect={() => handleDisconnect(account)}
+                    isUpdating={updateSettings.isPending}
+                    isSavingNickname={updateAccount.isPending}
+                    isDisconnecting={disconnectAccount.isPending}
+                  />
+                )}
+              </For>
+            </div>
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
+  )
+}
+
+export const GoogleServicesSection: Component<{ appId?: string | null }> = (
+  props
+) => {
+  const googleStatus = useGoogleStatus()
+  const updateSettings = useUpdateGoogleSettings()
+
+  const status = createMemo(() => {
+    if (googleStatus.isPending) return null
+    return googleStatus.data
+  })
+
+  const targetApp = () => props.appId?.trim().toLowerCase() ?? null
+  const visibleApps = createMemo(() =>
+    targetApp()
+      ? GOOGLE_APPS.filter((app) => app.id === targetApp())
+      : GOOGLE_APPS
+  )
+
+  const activeCount = createMemo(() => {
+    const s = status()
+    if (!s) return 0
+    let count = 0
+    if (s.gmailEnabled) count++
+    if (s.calendarEnabled) count++
+    if (s.docsEnabled) count++
+    if (s.sheetsEnabled) count++
+    return count
+  })
+
+  const handleToggle = (app: AppInfo, enabled: boolean) => {
+    track("apps", { action: enabled ? "enable" : "disable", app: app.id })
+    updateSettings.mutate({ [app.settingsKey]: enabled })
+  }
+
   const isAppEnabled = (app: AppInfo): boolean => {
     const s = status()
     if (!s) return false
@@ -247,126 +340,113 @@ const AppsTabContent: Component = () => {
   }
 
   return (
-    <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
-      {/* Connected Accounts */}
-      <Card>
-        <CardHeader>
-          <div class="flex items-center justify-between">
-            <CardTitle class="text-base">Google Accounts</CardTitle>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                track("apps", { action: "connect_google" })
-                connect()
-              }}
-              disabled={isConnecting()}
-            >
-              <Plus class="h-4 w-4 mr-1" />
-              {isConnecting() ? "Connecting..." : "Add Account"}
-            </Button>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <p class="text-xs text-muted-foreground mb-3">
-            Ditto uses the primary account for Google Workspace tools. Add
-            multiple accounts, then choose which one should power Gmail,
-            Calendar, Docs, and Sheets actions. You can also save a nickname
-            like Work or Personal to make account selection clearer.
-          </p>
-          <Show
-            when={!googleStatus.isLoading}
-            fallback={
-              <div class="space-y-2">
-                <Skeleton class="h-8 w-full" />
-                <Skeleton class="h-8 w-full" />
-              </div>
-            }
-          >
-            <Show
-              when={status()?.accounts && status()!.accounts.length > 0}
-              fallback={
-                <div class="text-center py-6">
-                  <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
-                  <p class="text-sm text-muted-foreground">
-                    No Google accounts connected
-                  </p>
-                  <p class="text-xs text-muted-foreground mt-1">
-                    Connect your Google account to enable Workspace apps
-                  </p>
-                </div>
-              }
-            >
-              <div class="divide-y divide-border">
-                <For each={status()!.accounts}>
-                  {(account) => (
-                    <ConnectedAccountRow
-                      account={account}
-                      onMakeActive={() => handleMakeActive(account)}
-                      onSaveNickname={(nickname) =>
-                        handleSaveNickname(account, nickname)
-                      }
-                      onDisconnect={() => handleDisconnect(account)}
-                      isUpdating={updateSettings.isPending}
-                      isSavingNickname={updateAccount.isPending}
-                      isDisconnecting={disconnectAccount.isPending}
-                    />
-                  )}
-                </For>
-              </div>
-            </Show>
+    <Card>
+      <CardHeader>
+        <div class="flex items-center justify-between">
+          <CardTitle class="text-base">
+            {targetApp() ? "Google Service" : "Services"}
+          </CardTitle>
+          <Show when={!targetApp() && activeCount() > 0}>
+            <Badge variant="secondary" class="text-xs">
+              {activeCount()} active
+            </Badge>
           </Show>
-        </CardContent>
-      </Card>
-
-      {/* Apps Grid */}
-      <Card>
-        <CardHeader>
-          <div class="flex items-center justify-between">
-            <CardTitle class="text-base">Services</CardTitle>
-            <Show when={activeCount() > 0}>
-              <Badge variant="secondary" class="text-xs">
-                {activeCount()} active
-              </Badge>
-            </Show>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <Show
-            when={!googleStatus.isLoading}
-            fallback={
-              <div class="space-y-3">
-                <For each={[1, 2, 3, 4]}>
-                  {() => <Skeleton class="h-16 w-full rounded-lg" />}
-                </For>
-              </div>
-            }
-          >
-            <div class="space-y-2">
-              <For each={GOOGLE_APPS}>
-                {(app) => (
-                  <AppCard
-                    app={app}
-                    enabled={isAppEnabled(app)}
-                    isConnected={status()?.isConnected ?? false}
-                    onToggle={(enabled) => handleToggle(app, enabled)}
-                  />
-                )}
+        </div>
+      </CardHeader>
+      <CardContent>
+        <Show
+          when={!googleStatus.isPending}
+          fallback={
+            <div class="space-y-3">
+              <For each={[1, 2, 3, 4]}>
+                {() => <Skeleton class="h-16 w-full rounded-lg" />}
               </For>
             </div>
-          </Show>
-        </CardContent>
-      </Card>
-      {/* GitHub */}
+          }
+        >
+          <div class="space-y-2">
+            <For each={visibleApps()}>
+              {(app) => (
+                <AppCard
+                  app={app}
+                  enabled={isAppEnabled(app)}
+                  isConnected={status()?.isConnected ?? false}
+                  onToggle={(enabled) => handleToggle(app, enabled)}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
+      </CardContent>
+    </Card>
+  )
+}
+
+const AppsTabContent: Component = () => {
+  return (
+    <div class="settings-apps-content p-4 space-y-6 h-full overflow-y-auto">
+      <GoogleAccountsSection />
+
+      <GoogleServicesSection />
+
+      <CodeModeSection />
+
       <GitHubSection />
     </div>
   )
 }
 
-const GitHubSection: Component = () => {
+// Number of connected tools above which the backend auto-enables Code Mode.
+// Mirrors `codeModeToolThreshold` in the backend (pkg/api/v2/chatv2.go); keep in
+// sync if that changes.
+const CODE_MODE_AUTO_THRESHOLD = 40
+
+const CodeModeSection: Component = () => {
+  const codeMode = useCodeModePreference()
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="text-base">Code Mode</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div class="rounded-lg border p-3">
+          <div class="flex items-center justify-between gap-3">
+            <div class="space-y-0.5">
+              <div class="text-sm font-medium">Use Code Mode for tools</div>
+              <p class="text-xs text-muted-foreground">
+                Have the agent discover and call tools by writing code in a
+                sandbox instead of receiving every tool's schema. Scales to many
+                connected tools and apps. When off, Ditto turns this on
+                automatically once you have more than {CODE_MODE_AUTO_THRESHOLD}{" "}
+                connected tools.
+              </p>
+              <a
+                href="/settings/code-mode"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block text-xs font-medium text-primary underline-offset-2 hover:underline"
+              >
+                How Code Mode works &amp; full tool reference -&gt;
+              </a>
+            </div>
+            <Switch
+              checked={codeMode.codeMode()}
+              onChange={(value) => codeMode.setCodeMode(value)}
+              disabled={codeMode.isPending()}
+              aria-label="Use Code Mode for tools"
+            />
+          </div>
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+export const GitHubSection: Component = () => {
   const status = useGitHubStatus()
   const repos = useGitHubRepos()
   const { connect, disconnect, isConnecting } = useGitHubOAuth()
+  const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [search, setSearch] = createSignal("")
   const [langFilter, setLangFilter] = createSignal<string | null>(null)
@@ -386,7 +466,7 @@ const GitHubSection: Component = () => {
     })
   }
 
-  const allRepos = createMemo(() => (repos.isLoading ? [] : (repos.data ?? [])))
+  const allRepos = createMemo(() => (repos.isPending ? [] : (repos.data ?? [])))
 
   // Group repos by owner
   const groupedRepos = createMemo(() => {
@@ -444,7 +524,7 @@ const GitHubSection: Component = () => {
         </p>
 
         <Show
-          when={!status.isLoading}
+          when={!status.isPending}
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -472,31 +552,32 @@ const GitHubSection: Component = () => {
             }
           >
             {(_) => {
-              const conn = () => status.data!.connection!
+              const conn = () =>
+                status.isPending ? undefined : status.data?.connection
               return (
                 <div class="space-y-4">
                   <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
                     <div class="flex items-center gap-3">
                       <Show
-                        when={conn().avatarUrl}
+                        when={conn()?.avatarUrl}
                         fallback={
                           <Github class="h-8 w-8 text-muted-foreground" />
                         }
                       >
                         <img
-                          src={conn().avatarUrl}
-                          alt={conn().githubLogin}
+                          src={conn()?.avatarUrl}
+                          alt={conn()?.githubLogin}
                           class="h-8 w-8 rounded-full"
                         />
                       </Show>
                       <div>
                         <div class="flex items-center gap-2">
                           <span class="text-sm font-medium">
-                            {conn().githubLogin}
+                            {conn()!.githubLogin}
                           </span>
                           <Badge
                             variant="default"
-                            class="text-[10px] px-1.5 py-0 gap-1"
+                            class="text-[11px] px-1.5 py-0 gap-1"
                           >
                             <Check class="h-3 w-3" />
                             Connected
@@ -504,7 +585,7 @@ const GitHubSection: Component = () => {
                         </div>
                         <p class="text-xs text-muted-foreground">
                           Connected{" "}
-                          {new Date(conn().createdAt).toLocaleDateString()}
+                          {new Date(conn()!.createdAt).toLocaleDateString()}
                         </p>
                       </div>
                     </div>
@@ -519,10 +600,49 @@ const GitHubSection: Component = () => {
                     </Button>
                   </div>
 
+                  {/* Main-agent GitHub tools (official GitHub MCP server) */}
+                  <div class="rounded-lg border p-3 space-y-3">
+                    <div class="flex items-center justify-between gap-3">
+                      <div class="space-y-0.5">
+                        <div class="text-sm font-medium">
+                          Use GitHub tools in chat
+                        </div>
+                        <p class="text-xs text-muted-foreground">
+                          Let the main Ditto agent read code and file or update
+                          issues and pull requests directly via GitHub's
+                          official tools; no Ditto Code run required.
+                        </p>
+                      </div>
+                      <Switch
+                        checked={ghTools.githubTools()}
+                        onChange={(value) => ghTools.setGitHubTools(value)}
+                        disabled={ghTools.isPending()}
+                        aria-label="Use GitHub tools in chat"
+                      />
+                    </div>
+                    <Show when={ghTools.githubTools()}>
+                      <div class="flex items-center justify-between gap-3 border-t pt-3">
+                        <div class="space-y-0.5">
+                          <div class="text-sm font-medium">Read-only mode</div>
+                          <p class="text-xs text-muted-foreground">
+                            Restrict to reading code and issues. Prevents
+                            creating or editing issues and pull requests.
+                          </p>
+                        </div>
+                        <Switch
+                          checked={ghTools.githubReadOnly()}
+                          onChange={(value) => ghTools.setGitHubReadOnly(value)}
+                          disabled={ghTools.isPending()}
+                          aria-label="GitHub read-only mode"
+                        />
+                      </div>
+                    </Show>
+                  </div>
+
                   {/* Install prompt — shown when connected but app not installed */}
-                  <Show when={!conn().installationId}>
-                    <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
-                      <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
+                  <Show when={!conn()!.installationId}>
+                    <div class="rounded-lg border border-(--status-warning)/20 bg-(--status-warning)/5 p-3 space-y-2">
+                      <div class="flex items-center gap-2 text-sm font-medium text-(--status-warning)">
                         <Download class="h-4 w-4" />
                         Install Ditto Code on GitHub
                       </div>
@@ -545,7 +665,7 @@ const GitHubSection: Component = () => {
 
                   {/* Repos */}
                   <Show
-                    when={!repos.isLoading}
+                    when={!repos.isPending}
                     fallback={
                       <div class="space-y-2">
                         <For each={[1, 2, 3]}>
@@ -582,7 +702,7 @@ const GitHubSection: Component = () => {
                                   s === "updated" ? "name" : "updated"
                                 )
                               }
-                              class="rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted"
+                              class="rounded-md border border-border px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:bg-muted"
                             >
                               Sort:{" "}
                               {sortBy() === "updated"
@@ -596,7 +716,7 @@ const GitHubSection: Component = () => {
                               onChange={(e) =>
                                 setLangFilter(e.currentTarget.value || null)
                               }
-                              class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
+                              class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[11px] text-muted-foreground"
                             >
                               <option value="">All languages</option>
                               <For each={languages()}>
@@ -604,7 +724,7 @@ const GitHubSection: Component = () => {
                               </For>
                             </select>
                           </Show>
-                          <span class="text-[10px] text-muted-foreground ml-auto">
+                          <span class="text-[11px] text-muted-foreground ml-auto">
                             {totalFiltered()} / {allRepos().length} repos
                           </span>
                         </div>
@@ -620,7 +740,7 @@ const GitHubSection: Component = () => {
                                 <span class="text-[11px] font-medium text-muted-foreground">
                                   {owner}
                                 </span>
-                                <span class="text-[10px] text-muted-foreground/60">
+                                <span class="text-[11px] text-muted-foreground/60">
                                   ({ownerRepos.length})
                                 </span>
                               </div>
@@ -636,10 +756,10 @@ const GitHubSection: Component = () => {
                                       {repo.name}
                                     </span>
                                     <Show when={repo.private}>
-                                      <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+                                      <Lock class="h-3 w-3 text-(--status-warning)/70 flex-shrink-0" />
                                     </Show>
                                     <Show when={repo.language}>
-                                      <span class="rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground flex-shrink-0">
+                                      <span class="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground flex-shrink-0">
                                         {repo.language}
                                       </span>
                                     </Show>
@@ -659,6 +779,74 @@ const GitHubSection: Component = () => {
         </Show>
       </CardContent>
     </Card>
+  )
+}
+
+const appTargetFromSettingsTarget = (target: string | undefined) => {
+  const normalized = target?.trim().toLowerCase() ?? ""
+  if (!normalized) return "all"
+  const parts = normalized.split(".").filter(Boolean)
+  const appTarget = parts[0] === "apps" ? parts[1] : parts[0]
+
+  switch (appTarget) {
+    case "github":
+      return "github"
+    case "google":
+    case "workspace":
+    case "accounts":
+      return "google"
+    case "gmail":
+    case "calendar":
+    case "docs":
+    case "sheets":
+      return appTarget
+    default:
+      return "all"
+  }
+}
+
+export const AppsInlineContent: Component<{ target?: string }> = (props) => {
+  const target = () => appTargetFromSettingsTarget(props.target)
+  const googleServiceId = () => {
+    const current = target()
+    return current === "gmail" ||
+      current === "calendar" ||
+      current === "docs" ||
+      current === "sheets"
+      ? current
+      : null
+  }
+
+  return (
+    <div class="settings-apps-content space-y-4">
+      <Show
+        when={target() === "github"}
+        fallback={
+          <Show
+            when={googleServiceId()}
+            fallback={
+              <Show
+                when={target() === "google"}
+                fallback={
+                  <>
+                    <GoogleAccountsSection />
+                    <GoogleServicesSection />
+                    <GitHubSection />
+                  </>
+                }
+              >
+                <GoogleAccountsSection />
+                <GoogleServicesSection />
+              </Show>
+            }
+          >
+            {(appId) => <GoogleServicesSection appId={appId()} />}
+          </Show>
+        }
+      >
+        <GitHubSection />
+      </Show>
+    </div>
   )
 }
 

@@ -24,6 +24,10 @@ import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
+import {
+  AuthPanelHeader,
+  AuthScreenShell,
+} from "@/components/auth/AuthScreenShell"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
@@ -52,13 +56,13 @@ type AuthErrorDetails = {
 }
 
 const authInputClass =
-  "h-12 rounded-xl border-border/55 bg-[color:var(--glass-control)] px-4 text-foreground shadow-[inset_0_1px_0_var(--glass-highlight)] backdrop-blur-md transition-colors placeholder:text-muted-foreground/75 focus:border-primary/70 focus:ring-2 focus:ring-primary/20"
+  "h-12 rounded-lg border-border/55 bg-[color:var(--glass-control)] px-4 text-foreground shadow-[inset_0_1px_0_var(--glass-highlight)] backdrop-blur-md transition-colors placeholder:text-muted-foreground/75 focus:border-primary/70 focus:ring-2 focus:ring-primary/20"
 
 const authPrimaryButtonClass =
-  "h-12 w-full rounded-xl text-base font-semibold shadow-lg shadow-primary/10 transition-all duration-200 hover:bg-primary/90 hover:shadow-primary/20"
+  "h-12 w-full rounded-lg text-base font-semibold shadow-lg shadow-primary/10 transition-all duration-200 hover:bg-primary/90 hover:shadow-primary/20"
 
 const authSecondaryButtonClass =
-  "glass-card h-12 w-full rounded-xl border-border/55 bg-[color:var(--glass-control)] text-base font-medium shadow-sm transition-all duration-200 hover:bg-muted/55 hover:text-foreground hover:shadow-md"
+  "glass-card h-12 w-full rounded-lg border-border/55 bg-[color:var(--glass-control)] text-base font-medium shadow-sm transition-all duration-200 hover:bg-muted/55 hover:text-foreground hover:shadow-md"
 
 const copyToClipboard = async (value: string) => {
   if (!(await copyTextToClipboard(value))) {
@@ -757,37 +761,26 @@ const Login = () => {
   }
 
   return (
-    <div
-      class="relative flex min-h-dvh w-full justify-center overflow-y-auto bg-background p-4 text-foreground"
-      style={{
-        background: "var(--app-background, var(--background))",
-        "background-attachment": "fixed",
-      }}
-    >
-      <div
-        class="pointer-events-none fixed inset-0 opacity-80"
-        style={{ background: "var(--glass-sheen)" }}
-        aria-hidden="true"
-      />
-      <div class="glass-panel relative z-10 my-auto w-full max-w-md overflow-hidden rounded-2xl border shadow-2xl transition-all duration-300 hover:shadow-primary/15">
-        <div
-          class="absolute inset-x-0 -top-40 -z-10 transform-gpu overflow-hidden blur-3xl"
-          aria-hidden="true"
-        >
-          <div class="relative left-[calc(50%-11rem)] aspect-[1155/678] w-[36.125rem] -translate-x-1/2 rotate-[30deg] bg-linear-to-tr from-primary to-primary-foreground/30 opacity-20 sm:left-[calc(50%-30rem)] sm:w-[72.1875rem]"></div>
-        </div>
-
-        <div class="glass-chrome border-b px-8 py-7">
-          <h1 class="text-center text-3xl font-bold tracking-tight text-foreground">
-            {isPasswordReset()
-              ? "Reset Password"
+    <AuthScreenShell>
+      <>
+        <AuthPanelHeader
+          title={
+            isPasswordReset()
+              ? "Reset password"
               : isCreatingAccount()
-                ? "Create Account"
-                : "Sign in to Ditto"}
-          </h1>
-        </div>
+                ? "Create account"
+                : "Sign in to Ditto"
+          }
+          description={
+            isPasswordReset()
+              ? "Enter the email connected to your Ditto account."
+              : isCreatingAccount()
+                ? "Create your account and start carrying context forward."
+                : "Continue to your memories."
+          }
+        />
 
-        <div class="space-y-6 px-8 py-10">
+        <div class="space-y-6 px-6 py-8 sm:px-8">
           <Switch>
             {/* Password reset success */}
             <Match when={isPasswordReset() && resetEmailSent()}>
@@ -988,7 +981,7 @@ const Login = () => {
           </Show>
 
           <Show when={verificationMessage()}>
-            <div class="glass-card rounded-xl border border-destructive/25 bg-destructive/10 p-4 text-sm text-destructive">
+            <div class="glass-card rounded-lg border border-destructive/25 bg-destructive/10 p-4 text-sm text-destructive">
               <div class="flex items-center gap-3 mb-3">
                 <AlertCircle class="h-5 w-5 flex-shrink-0" />
                 <span>{verificationMessage()}</span>
@@ -1029,7 +1022,7 @@ const Login = () => {
             </p>
           </Show>
         </div>
-      </div>
+      </>
 
       <TermsOfServiceDialog
         open={showTOS}
@@ -1045,7 +1038,7 @@ const Login = () => {
         }
         onAccept={handleSignUp}
       />
-    </div>
+    </AuthScreenShell>
   )
 }
 

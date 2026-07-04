@@ -49,12 +49,14 @@ import { ThreadSidebarContent } from "./ThreadSidebarContent"
 import { useTheme } from "@/components/theme-provider"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
+import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 
 interface MenuPanelContentProps {
   onClose: () => void
   compact?: boolean
   persistent?: boolean
   onToggleCompact?: () => void
+  hidePrimaryNavigation?: boolean
 }
 
 interface SidebarAction {
@@ -104,6 +106,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
   }
   const photoURL = () => userQuery.data?.avatarURL || user()?.photoURL
+  const avatarSrc = usePersistentAvatarSrc(photoURL)
 
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
@@ -238,7 +241,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       data-menu-panel
       data-compact={props.compact ? "true" : undefined}
     >
-      <Show when={props.compact || !props.persistent}>
+      <Show when={props.compact}>
         <div
           class={cn(
             "w-full border-b border-border shrink-0",
@@ -290,6 +293,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               onOpenQuickSearch={openQuickSearch}
               onCloseControl={closeControl}
               actions={primaryActions()}
+              hidePrimaryNavigation={props.hidePrimaryNavigation}
             />
           </Match>
         </Switch>
@@ -306,7 +310,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
               aria-label="Settings"
             >
               <Show
-                when={photoURL()}
+                when={avatarSrc()}
                 fallback={
                   <div class="w-9 h-9 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm font-semibold paper-1">
                     {initials()}
@@ -314,7 +318,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 }
               >
                 <img
-                  src={photoURL()!}
+                  src={avatarSrc()}
                   alt={displayName()}
                   class="w-9 h-9 rounded-full object-cover paper-1"
                 />
@@ -336,7 +340,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                 aria-label="Settings"
               >
                 <Show
-                  when={photoURL()}
+                  when={avatarSrc()}
                   fallback={
                     <div class="w-9 h-9 rounded-full bg-primary/20 text-primary flex items-center justify-center text-sm font-semibold paper-1">
                       {initials()}
@@ -344,7 +348,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
                   }
                 >
                   <img
-                    src={photoURL()!}
+                    src={avatarSrc()}
                     alt={displayName()}
                     class="w-9 h-9 rounded-full object-cover paper-1"
                   />
@@ -388,7 +392,7 @@ function SettingsSidebarNav(props: {
     <>
       <Show when={props.persistent && !props.compact}>
         <div class="flex h-[var(--header-height)] shrink-0 items-center justify-between border-b border-border px-3">
-          <div class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Settings
           </div>
           <button
@@ -408,7 +412,7 @@ function SettingsSidebarNav(props: {
         )}
       >
         <Show when={!props.compact && !props.persistent}>
-          <div class="px-2 pb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+          <div class="px-2 pb-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
             Settings
           </div>
         </Show>
@@ -457,6 +461,7 @@ function DefaultSidebarNav(props: {
   onOpenQuickSearch: () => void
   onCloseControl: () => void
   actions: SidebarAction[]
+  hidePrimaryNavigation?: boolean
 }) {
   const theme = useTheme()
   const isDark = () => theme.effectiveTheme() === "dark"
@@ -508,6 +513,15 @@ function DefaultSidebarNav(props: {
                     <Sun class="w-4 h-4" />
                   </Show>
                 </button>
+                <Show when={!props.persistent}>
+                  <button
+                    onClick={props.onCloseControl}
+                    class="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                    aria-label="Close menu"
+                  >
+                    <X class="h-5 w-5" />
+                  </button>
+                </Show>
               </div>
             </div>
           }
@@ -597,78 +611,37 @@ function DefaultSidebarNav(props: {
         </Show>
       </div>
 
-      {/* 4. Navigation Menu Items */}
-      <div
-        class={cn(
-          "border-b border-border shrink-0",
-          props.compact ? "px-0 py-3" : "px-4 py-4"
-        )}
-      >
-        <div class={cn(props.compact ? "flex flex-col gap-2" : "space-y-1")}>
-          <For each={props.actions}>
-            {(action) => {
-              const displayCount = createMemo(() => action.badge)
-              const compactCount = createMemo(() =>
-                compactBadgeLabel(displayCount())
-              )
+      <Show when={!props.hidePrimaryNavigation}>
+        {/* 4. Navigation Menu Items */}
+        <div
+          class={cn(
+            "border-b border-border shrink-0",
+            props.compact ? "px-0 py-3" : "px-4 py-4"
+          )}
+        >
+          <div class={cn(props.compact ? "flex flex-col gap-2" : "space-y-1")}>
+            <For each={props.actions}>
+              {(action) => {
+                const displayCount = createMemo(() => action.badge)
+                const compactCount = createMemo(() =>
+                  compactBadgeLabel(displayCount())
+                )
 
-              return (
-                <Show
-                  when={props.compact}
-                  fallback={
-                    <button
-                      type="button"
-                      onClick={action.onClick}
-                      disabled={action.disabled}
-                      class={cn(
-                        "w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all text-left text-sm font-medium",
-                        action.selected
-                          ? "bg-primary/15 text-primary paper-1"
-                          : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
-                      )}
-                      aria-current={action.selected ? "page" : undefined}
-                    >
-                      <action.icon
-                        class={cn(
-                          "w-5 h-5",
-                          action.selected
-                            ? "text-primary"
-                            : "text-muted-foreground"
-                        )}
-                      />
-                      <span class="flex-1 truncate">{action.label}</span>
-                      <Show
-                        when={
-                          displayCount() !== undefined && displayCount()! > 0
-                        }
-                      >
-                        <span
-                          class={cn(
-                            "text-xs px-2 py-0.5 rounded-full font-semibold",
-                            action.selected
-                              ? "bg-primary/20 text-primary"
-                              : "bg-muted text-muted-foreground"
-                          )}
-                        >
-                          {displayCount()}
-                        </span>
-                      </Show>
-                    </button>
-                  }
-                >
-                  <Tooltip placement="right">
-                    <TooltipTrigger asChild>
+                return (
+                  <Show
+                    when={props.compact}
+                    fallback={
                       <button
                         type="button"
                         onClick={action.onClick}
                         disabled={action.disabled}
                         class={cn(
-                          "relative mx-auto flex h-10 w-10 items-center justify-center rounded-lg transition-all",
+                          "w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all text-left text-sm font-medium",
                           action.selected
                             ? "bg-primary/15 text-primary paper-1"
                             : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
                         )}
-                        aria-label={action.label}
+                        aria-current={action.selected ? "page" : undefined}
                       >
                         <action.icon
                           class={cn(
@@ -678,30 +651,73 @@ function DefaultSidebarNav(props: {
                               : "text-muted-foreground"
                           )}
                         />
-                        <Show when={compactCount()}>
+                        <span class="flex-1 truncate">{action.label}</span>
+                        <Show
+                          when={
+                            displayCount() !== undefined && displayCount()! > 0
+                          }
+                        >
                           <span
                             class={cn(
-                              "absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold leading-none shadow-sm ring-2 ring-background",
+                              "text-xs px-2 py-0.5 rounded-full font-semibold",
                               action.selected
-                                ? "bg-primary text-primary-foreground"
-                                : "bg-foreground text-background"
+                                ? "bg-primary/20 text-primary"
+                                : "bg-muted text-muted-foreground"
                             )}
                           >
-                            {compactCount()}
+                            {displayCount()}
                           </span>
                         </Show>
                       </button>
-                    </TooltipTrigger>
-                    <TooltipContent side="right" gapSize={8}>
-                      {action.label}
-                    </TooltipContent>
-                  </Tooltip>
-                </Show>
-              )
-            }}
-          </For>
+                    }
+                  >
+                    <Tooltip placement="right">
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          onClick={action.onClick}
+                          disabled={action.disabled}
+                          class={cn(
+                            "relative mx-auto flex h-10 w-10 items-center justify-center rounded-lg transition-all",
+                            action.selected
+                              ? "bg-primary/15 text-primary paper-1"
+                              : "text-muted-foreground hover:bg-sidebar-accent hover:text-foreground"
+                          )}
+                          aria-label={action.label}
+                        >
+                          <action.icon
+                            class={cn(
+                              "w-5 h-5",
+                              action.selected
+                                ? "text-primary"
+                                : "text-muted-foreground"
+                            )}
+                          />
+                          <Show when={compactCount()}>
+                            <span
+                              class={cn(
+                                "absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[11px] font-bold leading-none shadow-sm ring-2 ring-background",
+                                action.selected
+                                  ? "bg-primary text-primary-foreground"
+                                  : "bg-foreground text-background"
+                              )}
+                            >
+                              {compactCount()}
+                            </span>
+                          </Show>
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right" gapSize={8}>
+                        {action.label}
+                      </TooltipContent>
+                    </Tooltip>
+                  </Show>
+                )
+              }}
+            </For>
+          </div>
         </div>
-      </div>
+      </Show>
 
       {/* 5. Active Thread Sidebar List */}
       <div

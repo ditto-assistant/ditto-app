@@ -16,6 +16,7 @@ const SessionSchema = z.object({
   type: SessionTypeSchema,
   title: z.string(),
   status: z.string(),
+  pinned: z.boolean().optional().default(false),
   metadata: SessionMetadataSchema.optional().nullable(),
   createdAt: z.string().datetime({ offset: true }).or(z.string()),
   updatedAt: z.string().datetime({ offset: true }).or(z.string()),
@@ -42,5 +43,6 @@ export type CreateSessionParams = {
 export type UpdateSessionParams = {
   title?: string
   status?: string
+  pinned?: boolean
   metadata?: Record<string, unknown>
 }

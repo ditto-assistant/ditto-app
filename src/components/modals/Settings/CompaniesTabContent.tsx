@@ -1,0 +1,1387 @@
+import {
+  Building2,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Link2,
+  Lock,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-solid"
+import { useSearchParams } from "@solidjs/router"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  type Company,
+  type CompanyDomain,
+  type CompanyInvite,
+  type CompanyInviteLink,
+  type CompanyMember,
+  joinLinkFor,
+} from "@/api/companies"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import {
+  useAddCompanyDomain,
+  useAddCompanyMember,
+  useCompanies,
+  useCompanyDomains,
+  useCompanyInviteLinks,
+  useCompanyInvites,
+  useCompanyJoinOptions,
+  useCompanyMembers,
+  useCompanyMetrics,
+  useCreateCompany,
+  useCreateCompanyInviteLink,
+  useDeleteCompanyDomain,
+  useJoinCompanyByDomain,
+  useMyCompanyInvitations,
+  usePromoteCompanyToTeam,
+  useRemoveCompanyMember,
+  useRespondToCompanyInvitation,
+  useRevokeCompanyInvite,
+  useRevokeCompanyInviteLink,
+  useUpdateCompany,
+  useUpdateCompanyMember,
+  useUpdateCompanySlug,
+} from "@/hooks/useCompanies"
+import {
+  useCompanyGraphs,
+  useCreateDedicatedGraph,
+  useProvisionCompanyGraph,
+} from "@/hooks/useAppStore"
+import GraphManagementCard from "./GraphManagementCard"
+import { copyTextToClipboard } from "@/lib/clipboard"
+import { useUser } from "@/hooks/useUser"
+import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
+import { atLimit, RESOURCE_COMPANY, usageLabel } from "@/api/entitlements"
+import { effectivePlanTier } from "@/lib/effective-plan-tier"
+import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
+import { getErrorMessage } from "@/types/errors"
+import UpgradeHandleSection from "./UpgradeHandleSection"
+
+// Jump to Settings → Usage (checkout/subscribe) from an upgrade prompt. We're
+// already inside the Settings surface, so this just switches the active tab.
+function goToUsage() {
+  setSettingsSurfaceTab("usage")
+  requestSettings()
+}
+
+// CompanyPanel manages one company's members, pending invites + domain-join.
+function CompanyPanel(props: { company: Company }) {
+  const companyId = () => props.company.id
+  const members = useCompanyMembers(companyId)
+  const domains = useCompanyDomains(companyId)
+  const invites = useCompanyInvites(companyId)
+  const addMember = useAddCompanyMember(companyId)
+  const removeMember = useRemoveCompanyMember(companyId)
+  const updateMember = useUpdateCompanyMember(companyId)
+  const revokeInvite = useRevokeCompanyInvite(companyId)
+  const addDomain = useAddCompanyDomain(companyId)
+  const deleteDomain = useDeleteCompanyDomain(companyId)
+  const updateSlug = useUpdateCompanySlug(companyId)
+  const updateCompany = useUpdateCompany(companyId)
+  const metrics = useCompanyMetrics(companyId)
+  // Company-owned graphs.
+  const companyGraphs = useCompanyGraphs(companyId)
+  const createGraph = useCreateDedicatedGraph()
+  const provisionGraph = useProvisionCompanyGraph()
+  const isManager = () =>
+    props.company.role === "owner" || props.company.role === "admin"
+  // A team company (kind='company') has the full team surface — members, invites,
+  // domains. A 'personal' company is the single-user dev-org shell: those actions
+  // 402 server-side (requireTeamCompany), so the UI hides them and offers in-place
+  // promotion instead.
+  const isTeam = () => props.company.kind === "company"
+  const user = useUser()
+  const tierName = useCompanyTierName()
+  const promote = usePromoteCompanyToTeam(companyId)
+  // Promotion consumes a team-company slot, so it needs the company-creating plan
+  // tier. Gate the action; below the tier we show the upgrade-your-plan note.
+  const canPromote = () =>
+    !user.isLoading &&
+    !user.isPending &&
+    effectivePlanTier(user.data) >= COMPANY_TIER
+  const doPromote = async () => {
+    try {
+      await promote.mutateAsync()
+      toast.success(
+        `${props.company.name} is now a team company — invite away!`
+      )
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  const [newGraphName, setNewGraphName] = createSignal("")
+  const graphList = () =>
+    companyGraphs.isLoading || companyGraphs.isPending
+      ? []
+      : (companyGraphs.data?.graphs ?? [])
+  const createCompanyGraph = async () => {
+    const n = newGraphName().trim()
+    if (!n) return
+    try {
+      await createGraph.mutateAsync({ name: n, companyId: companyId() })
+      setNewGraphName("")
+      toast.success(`Created ${n}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  const provisionCompanyMainGraph = async () => {
+    try {
+      await provisionGraph.mutateAsync(companyId())
+      toast.success("Company graph created")
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  const subscriberCount = () =>
+    metrics.isLoading || metrics.isPending
+      ? 0
+      : (metrics.data?.currentSubscribers ?? 0)
+  // Last ~14 cumulative points for a compact sparkline.
+  const sparkline = () => {
+    const series =
+      metrics.isLoading || metrics.isPending ? [] : (metrics.data?.series ?? [])
+    return series.slice(-14)
+  }
+  const sparkMax = createMemo(() =>
+    sparkline().reduce((m, p) => Math.max(m, p.cumulative), 1)
+  )
+
+  const [email, setEmail] = createSignal("")
+  const [role, setRole] = createSignal("member")
+  const [domain, setDomain] = createSignal("")
+  // Inline name editor (mirrors the handle editor below).
+  const [editingName, setEditingName] = createSignal(false)
+  const [nameDraft, setNameDraft] = createSignal("")
+  // Inline handle editor.
+  const [editingHandle, setEditingHandle] = createSignal(false)
+  const [handleDraft, setHandleDraft] = createSignal("")
+
+  const beginEditName = () => {
+    setNameDraft(props.company.name)
+    setEditingName(true)
+  }
+  const saveName = async () => {
+    const next = nameDraft().trim()
+    if (!next || next === props.company.name) {
+      setEditingName(false)
+      return
+    }
+    try {
+      await updateCompany.mutateAsync({ name: next })
+      setEditingName(false)
+      toast.success(`Renamed to ${next}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  const beginEditHandle = () => {
+    setHandleDraft(props.company.slug)
+    setEditingHandle(true)
+  }
+  const saveHandle = async () => {
+    const next = handleDraft().trim().replace(/^@/, "")
+    if (!next || next === props.company.slug) {
+      setEditingHandle(false)
+      return
+    }
+    try {
+      await updateSlug.mutateAsync(next)
+      setEditingHandle(false)
+      toast.success(`Handle is now @${next}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  // The accept link from the most recent invite (shown once, copyable — email
+  // delivery isn't wired yet, so the admin sends it manually).
+  const [lastInviteURL, setLastInviteURL] = createSignal("")
+
+  // Removed members are no longer part of the company, so they don't belong in
+  // the Members list (the backfill can leave several "removed" rows for one user,
+  // which otherwise show up as confusing duplicates). Pending invites render in
+  // their own section below.
+  const memberList = (): CompanyMember[] =>
+    members.isLoading || members.isPending
+      ? []
+      : (members.data?.members ?? []).filter((m) => m.status !== "removed")
+  const domainList = (): CompanyDomain[] =>
+    domains.isLoading || domains.isPending ? [] : (domains.data?.domains ?? [])
+  const inviteList = (): CompanyInvite[] =>
+    invites.isLoading || invites.isPending ? [] : (invites.data?.invites ?? [])
+
+  const copy = (text: string) => {
+    copyTextToClipboard(text).then((ok) =>
+      ok ? toast.success("Invite link copied") : toast.error("Copy failed")
+    )
+  }
+
+  // ===== shareable invite links =====
+  const inviteLinks = useCompanyInviteLinks(companyId)
+  const createLink = useCreateCompanyInviteLink(companyId)
+  const revokeLink = useRevokeCompanyInviteLink(companyId)
+  const [linkAudience, setLinkAudience] = createSignal<
+    "domains" | "emails" | "anyone"
+  >("anyone")
+  const [linkRole, setLinkRole] = createSignal("member")
+  const [linkDomains, setLinkDomains] = createSignal("")
+  const [linkEmails, setLinkEmails] = createSignal("")
+  const [linkExpiry, setLinkExpiry] = createSignal("0") // days; "0" = never
+
+  const linkList = (): CompanyInviteLink[] =>
+    inviteLinks.isLoading || inviteLinks.isPending
+      ? []
+      : (inviteLinks.data?.links ?? [])
+
+  // parseList splits a free-text field on commas/whitespace/newlines into trimmed,
+  // non-empty tokens (used for the domain + email allowlists).
+  const parseList = (raw: string): string[] =>
+    raw
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+  // When switching to the "domains" audience, prefill from the company's existing
+  // allowed domains so the common case is one click.
+  const onAudienceChange = (next: "domains" | "emails" | "anyone") => {
+    setLinkAudience(next)
+    if (next === "domains" && !linkDomains().trim()) {
+      setLinkDomains(
+        domainList()
+          .map((d) => d.domain)
+          .join(", ")
+      )
+    }
+  }
+
+  const audienceSummary = (l: CompanyInviteLink): string => {
+    if (l.audience === "anyone") return "Anyone with the link"
+    if (l.audience === "domains")
+      return l.allowedDomains.map((d) => `@${d}`).join(", ")
+    return `${l.allowedEmails.length} email${l.allowedEmails.length === 1 ? "" : "s"}`
+  }
+
+  const generateLink = async () => {
+    const audience = linkAudience()
+    const body: {
+      audience: "domains" | "emails" | "anyone"
+      allowedDomains?: string[]
+      allowedEmails?: string[]
+      role: string
+      expiresInDays?: number
+    } = { audience, role: linkRole() }
+    if (audience === "domains") {
+      const ds = parseList(linkDomains()).map((d) => d.replace(/^@/, ""))
+      if (!ds.length) {
+        toast.error("Add at least one domain")
+        return
+      }
+      body.allowedDomains = ds
+    }
+    if (audience === "emails") {
+      const es = parseList(linkEmails())
+      if (!es.length) {
+        toast.error("Add at least one email")
+        return
+      }
+      body.allowedEmails = es
+    }
+    const days = parseInt(linkExpiry(), 10)
+    if (days > 0) body.expiresInDays = days
+    try {
+      const link = await createLink.mutateAsync(body)
+      if (link) {
+        // One toast that tells the truth: don't claim "copied" before the
+        // clipboard write actually succeeded.
+        const copied = await copyTextToClipboard(joinLinkFor(link))
+        toast.success(
+          copied
+            ? "Invite link created and copied"
+            : "Invite link created — copy it below"
+        )
+      }
+      setLinkEmails("")
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  const invite = async () => {
+    const e = email().trim()
+    if (!e) return
+    try {
+      const res = await addMember.mutateAsync({ email: e, role: role() })
+      setEmail("")
+      if (res?.acceptURL) {
+        setLastInviteURL(res.acceptURL)
+        toast.success(`Invited ${e} — copy the link to send it`)
+      } else {
+        // Existing Ditto user → a pending invite they accept in their Companies tab.
+        toast.success(`Invited ${e} — they'll see it in their Companies tab`)
+      }
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  const allowDomain = async () => {
+    const d = domain().trim().replace(/^@/, "")
+    if (!d) return
+    try {
+      await addDomain.mutateAsync({ domain: d })
+      setDomain("")
+      toast.success(`Anyone @${d} can now join`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  return (
+    <div class="space-y-4 border-t border-border/60 pt-3">
+      {/* Editable name */}
+      <div>
+        <Label>Name</Label>
+        <Show
+          when={editingName()}
+          fallback={
+            <div class="flex items-center gap-2">
+              <span class="text-sm">{props.company.name}</span>
+              <Show when={isManager()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2"
+                  onClick={beginEditName}
+                  aria-label="Edit company name"
+                >
+                  <Pencil size={14} />
+                </Button>
+              </Show>
+            </div>
+          }
+        >
+          <div class="flex items-center gap-2">
+            <Input
+              class="h-8 max-w-[16rem]"
+              value={nameDraft()}
+              autofocus
+              onInput={(e) => setNameDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveName()
+                if (e.key === "Escape") setEditingName(false)
+              }}
+            />
+            <Button
+              size="sm"
+              class="h-8 px-2"
+              disabled={updateCompany.isPending}
+              onClick={saveName}
+              aria-label="Save name"
+            >
+              <Check size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 px-2"
+              onClick={() => setEditingName(false)}
+              aria-label="Cancel"
+            >
+              <X size={14} />
+            </Button>
+          </div>
+        </Show>
+        <p class="text-xs text-muted-foreground">
+          Your company's display name.
+        </p>
+      </div>
+
+      {/* Editable handle */}
+      <div>
+        <Label>Handle</Label>
+        <Show
+          when={editingHandle()}
+          fallback={
+            <div class="flex items-center gap-2">
+              <span class="text-sm text-muted-foreground">
+                @{props.company.slug}
+              </span>
+              <Show when={isManager()}>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 px-2"
+                  onClick={beginEditHandle}
+                  aria-label="Edit company handle"
+                >
+                  <Pencil size={14} />
+                </Button>
+              </Show>
+            </div>
+          }
+        >
+          <div class="flex items-center gap-2">
+            <span class="text-sm text-muted-foreground">@</span>
+            <Input
+              class="h-8 max-w-[16rem]"
+              value={handleDraft()}
+              autofocus
+              onInput={(e) => setHandleDraft(e.currentTarget.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") saveHandle()
+                if (e.key === "Escape" && !updateSlug.isPending)
+                  setEditingHandle(false)
+              }}
+            />
+            <Button
+              size="sm"
+              class="h-8 px-2"
+              disabled={updateSlug.isPending}
+              onClick={saveHandle}
+              aria-label="Save handle"
+            >
+              <Check size={14} />
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              class="h-8 px-2"
+              disabled={updateSlug.isPending}
+              onClick={() => setEditingHandle(false)}
+              aria-label="Cancel"
+            >
+              <X size={14} />
+            </Button>
+          </div>
+        </Show>
+        <p class="text-xs text-muted-foreground">
+          Your company's public handle. Lowercase letters, numbers, and hyphens.
+        </p>
+      </div>
+
+      {/* Subscriber metrics */}
+      <div class="rounded-md border border-border/60 p-3">
+        <div class="flex items-baseline justify-between">
+          <Label>Subscribers</Label>
+          <span class="text-2xl font-semibold tabular-nums">
+            {subscriberCount()}
+          </span>
+        </div>
+        <Show
+          when={sparkline().length > 0}
+          fallback={
+            <p class="mt-1 text-xs text-muted-foreground">
+              No subscribers yet. Publish your company graph and share its
+              handle to start growing.
+            </p>
+          }
+        >
+          <div
+            class="mt-2 flex h-12 items-end gap-0.5"
+            aria-label="Subscriber growth over time"
+          >
+            <For each={sparkline()}>
+              {(p) => (
+                <div
+                  class="flex-1 rounded-sm bg-amber-500/70"
+                  style={{
+                    height: `${Math.max(6, (p.cumulative / sparkMax()) * 100)}%`,
+                  }}
+                  title={`${p.date}: ${p.cumulative} total`}
+                />
+              )}
+            </For>
+          </div>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Total subscribers over time.
+          </p>
+        </Show>
+      </div>
+
+      {/* Members */}
+      <div class="space-y-2">
+        <h4 class="text-sm font-medium">Members</h4>
+        <Show
+          when={!members.isLoading && !members.isPending}
+          fallback={<p class="text-xs text-muted-foreground">Loading…</p>}
+        >
+          <For
+            each={memberList()}
+            fallback={
+              <p class="text-xs text-muted-foreground">No members yet.</p>
+            }
+          >
+            {(m) => (
+              <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="min-w-0 truncate">
+                  {m.name || m.handle || m.email || m.userUid}
+                  <Show when={m.handle && m.name}>
+                    <span class="ml-1.5 text-xs text-muted-foreground">
+                      @{m.handle}
+                    </span>
+                  </Show>
+                  <Show when={m.status !== "active"}>
+                    <span class="ml-1 text-xs text-amber-600">
+                      ({m.status})
+                    </span>
+                  </Show>
+                </span>
+                <div class="flex shrink-0 items-center gap-2">
+                  {/* Managers can change a non-owner member's role; the owner's
+                      role is fixed (transfer ownership is a separate flow). */}
+                  <Show
+                    when={isManager() && m.role !== "owner"}
+                    fallback={
+                      <span class="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                        {m.role}
+                      </span>
+                    }
+                  >
+                    <select
+                      class="h-7 rounded-md border border-input bg-background px-1.5 text-xs"
+                      value={m.role}
+                      aria-label={`Role for ${m.name || m.handle || m.userUid}`}
+                      onChange={async (e) => {
+                        const role = e.currentTarget.value
+                        if (role === m.role) return
+                        try {
+                          await updateMember.mutateAsync({
+                            memberId: m.id,
+                            role,
+                          })
+                          toast.success(`Role updated to ${role}`)
+                        } catch (err) {
+                          toast.error(getErrorMessage(err))
+                        }
+                      }}
+                    >
+                      <option value="viewer">Viewer</option>
+                      <option value="member">Member</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  </Show>
+                  <Show when={isManager() && m.role !== "owner"}>
+                    <button
+                      type="button"
+                      class="text-muted-foreground hover:text-destructive"
+                      aria-label={`Remove ${m.email || m.userUid}`}
+                      onClick={async () => {
+                        try {
+                          await removeMember.mutateAsync(m.id)
+                        } catch (err) {
+                          toast.error(getErrorMessage(err))
+                        }
+                      }}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </Show>
+                </div>
+              </div>
+            )}
+          </For>
+        </Show>
+        {/* Personal company: team features are gated server-side. Show why and
+            offer in-place promotion (keeps handle, graph, memories) instead of an
+            invite form that would only 402. */}
+        <Show when={isManager() && !isTeam()}>
+          <div class="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+            <div class="flex items-start gap-2">
+              <Building2 class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+              <div class="flex-1 space-y-1">
+                <p class="text-sm font-medium">Invite teammates</p>
+                <p class="text-xs text-muted-foreground">
+                  {props.company.name} is a personal company — just you. Upgrade
+                  it to a team company to invite members, allow email domains,
+                  and share invite links. Your handle, graph, and memories stay
+                  exactly as they are.
+                </p>
+                <Show
+                  when={canPromote()}
+                  fallback={
+                    <button
+                      type="button"
+                      onClick={goToUsage}
+                      class="mt-1 flex items-center gap-1 text-xs text-amber-600 hover:underline dark:text-amber-500"
+                    >
+                      <Lock size={12} /> Upgrade to the {tierName()} plan to
+                      invite teammates
+                    </button>
+                  }
+                >
+                  <Button
+                    size="sm"
+                    class="mt-2"
+                    disabled={promote.isPending}
+                    onClick={doPromote}
+                  >
+                    {promote.isPending
+                      ? "Upgrading…"
+                      : "Upgrade to invite teammates"}
+                  </Button>
+                </Show>
+              </div>
+            </div>
+          </div>
+        </Show>
+        {/* Inviting members is a manager-only action (the backend also enforces
+            requireCompanyManager). */}
+        <Show when={isManager() && isTeam()}>
+          <div class="flex flex-wrap items-end gap-2">
+            <div class="flex-1 space-y-1">
+              <Label for={`email-${companyId()}`}>Invite by email</Label>
+              <Input
+                id={`email-${companyId()}`}
+                type="email"
+                value={email()}
+                placeholder="person@company.com"
+                onInput={(e) => setEmail(e.currentTarget.value)}
+              />
+            </div>
+            <select
+              class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              value={role()}
+              onChange={(e) => setRole(e.currentTarget.value)}
+              aria-label="Role"
+            >
+              <option value="member">Member</option>
+              <option value="admin">Admin</option>
+              <option value="viewer">Viewer</option>
+            </select>
+            <Button size="sm" disabled={addMember.isPending} onClick={invite}>
+              Add
+            </Button>
+          </div>
+          {/* The accept link for the most-recent invite (copy + send manually). */}
+          <Show when={lastInviteURL()}>
+            <div class="flex items-center gap-2 rounded-md border border-primary/30 bg-primary/5 p-2">
+              <code class="min-w-0 flex-1 truncate text-xs">
+                {lastInviteURL()}
+              </code>
+              <button
+                type="button"
+                class="shrink-0 text-muted-foreground hover:text-foreground"
+                aria-label="Copy invite link"
+                onClick={() => copy(lastInviteURL())}
+              >
+                <Copy size={14} />
+              </button>
+            </div>
+          </Show>
+        </Show>
+      </div>
+
+      {/* Pending invites — manager-only (the revoke control mutates membership). */}
+      <Show when={isManager() && inviteList().length > 0}>
+        <div class="space-y-2">
+          <h4 class="text-sm font-medium">Pending invites</h4>
+          <For each={inviteList()}>
+            {(inv) => (
+              <div class="flex items-center justify-between gap-2 text-sm">
+                <span class="min-w-0 truncate">
+                  {inv.email}
+                  <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                    {inv.role}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  class="text-muted-foreground hover:text-destructive"
+                  aria-label={`Revoke invite for ${inv.email}`}
+                  onClick={async () => {
+                    try {
+                      await revokeInvite.mutateAsync(inv.id)
+                    } catch (err) {
+                      toast.error(getErrorMessage(err))
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+
+      {/* Company graphs */}
+      <div class="space-y-2">
+        <h4 class="text-sm font-medium">Graphs</h4>
+        <p class="text-xs text-muted-foreground">
+          Knowledge graphs owned by this company. Share each graph with members
+          (per-graph access) from its sharing settings; members with access can
+          mint MCP/agent keys for it.
+        </p>
+        {/* Provision the company's default graph if it has none yet. */}
+        <Show when={isManager() && !props.company.mainKgID}>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={provisionGraph.isPending}
+            onClick={provisionCompanyMainGraph}
+          >
+            <Plus size={14} class="mr-1" />
+            Create company graph (@{props.company.slug})
+          </Button>
+        </Show>
+        {/* Company owners/admins manage each graph (the backend authorizes
+            managers on the same management endpoints); other members see the
+            read-only list. The MAIN graph is the company's primary KG — keys/
+            tools/threads apply, but never Transfer/Archive/Delete/Promote. */}
+        <Show
+          when={isManager()}
+          fallback={
+            <For each={graphList()}>
+              {(g) => (
+                <div class="flex items-center justify-between gap-2 text-sm">
+                  <span class="min-w-0 truncate">
+                    {g.name || g.appID}
+                    <Show when={g.isMain}>
+                      <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                        main
+                      </span>
+                    </Show>
+                  </span>
+                  <span class="shrink-0 text-xs text-muted-foreground">
+                    {g.role}
+                  </span>
+                </div>
+              )}
+            </For>
+          }
+        >
+          <ul class="space-y-2">
+            <For each={graphList()}>
+              {(g) => (
+                <GraphManagementCard
+                  appID={g.appID}
+                  name={g.name}
+                  kind={g.kind}
+                  isMain={g.isMain}
+                  canTransfer={!g.isMain}
+                  canArchive={!g.isMain}
+                  canDelete={!g.isMain}
+                  canPromote={!g.isMain && g.kind !== "app"}
+                />
+              )}
+            </For>
+          </ul>
+        </Show>
+        <Show when={isManager()}>
+          <div class="flex items-end gap-2">
+            <div class="flex-1 space-y-1">
+              <Label for={`new-graph-${companyId()}`}>New graph</Label>
+              <Input
+                id={`new-graph-${companyId()}`}
+                value={newGraphName()}
+                placeholder="Feedback triage"
+                onInput={(e) => setNewGraphName(e.currentTarget.value)}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={createGraph.isPending || !newGraphName().trim()}
+              onClick={createCompanyGraph}
+            >
+              Create
+            </Button>
+          </div>
+        </Show>
+      </div>
+
+      {/* Shareable invite links — manager-only, team companies only (backend also
+          enforces requireTeamCompany). */}
+      <Show when={isManager() && isTeam()}>
+        <div class="space-y-2">
+          <h4 class="text-sm font-medium">Invite links</h4>
+          <p class="text-xs text-muted-foreground">
+            Create a shareable link your team can use to join. Scope it to your
+            allowed domains, a list of emails, or anyone with the link. Revoke
+            any link at any time.
+          </p>
+
+          {/* Active + past links */}
+          <For each={linkList()}>
+            {(l) => (
+              <div class="space-y-1.5 rounded-md border border-border/60 p-2">
+                <div class="flex items-center justify-between gap-2 text-sm">
+                  <span class="min-w-0 truncate">
+                    {audienceSummary(l)}
+                    <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                      {l.role}
+                    </span>
+                    <span class="ml-1.5 text-xs text-muted-foreground">
+                      · {l.useCount} joined
+                    </span>
+                    <Show when={!l.active}>
+                      <span class="ml-1.5 text-xs text-destructive">
+                        {l.revokedAt ? "(revoked)" : "(expired)"}
+                      </span>
+                    </Show>
+                  </span>
+                  <div class="flex shrink-0 items-center gap-1.5">
+                    <Show when={l.active}>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-foreground"
+                        aria-label="Copy invite link"
+                        onClick={() => copy(joinLinkFor(l))}
+                      >
+                        <Copy size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-destructive"
+                        aria-label="Revoke invite link"
+                        onClick={async () => {
+                          try {
+                            await revokeLink.mutateAsync(l.id)
+                            toast.success("Invite link revoked")
+                          } catch (err) {
+                            toast.error(getErrorMessage(err))
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+                <Show when={l.active}>
+                  <code class="block truncate rounded bg-muted/50 px-1.5 py-1 text-xs">
+                    {joinLinkFor(l)}
+                  </code>
+                </Show>
+              </div>
+            )}
+          </For>
+
+          {/* Generator */}
+          <div class="space-y-2 rounded-md border border-border/60 p-2">
+            <div class="flex flex-wrap items-end gap-2">
+              <div class="space-y-1">
+                <Label for={`link-audience-${companyId()}`}>Who can join</Label>
+                <select
+                  id={`link-audience-${companyId()}`}
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={linkAudience()}
+                  onChange={(e) =>
+                    onAudienceChange(
+                      e.currentTarget.value as "domains" | "emails" | "anyone"
+                    )
+                  }
+                >
+                  <option value="anyone">Anyone with the link</option>
+                  <option value="domains">Allowed email domains</option>
+                  <option value="emails">Specific emails</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <Label for={`link-role-${companyId()}`}>Role</Label>
+                <select
+                  id={`link-role-${companyId()}`}
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={linkRole()}
+                  onChange={(e) => setLinkRole(e.currentTarget.value)}
+                >
+                  <option value="member">Member</option>
+                  <option value="admin">Admin</option>
+                  <option value="viewer">Viewer</option>
+                </select>
+              </div>
+              <div class="space-y-1">
+                <Label for={`link-expiry-${companyId()}`}>Expires</Label>
+                <select
+                  id={`link-expiry-${companyId()}`}
+                  class="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                  value={linkExpiry()}
+                  onChange={(e) => setLinkExpiry(e.currentTarget.value)}
+                >
+                  <option value="0">Never</option>
+                  <option value="7">7 days</option>
+                  <option value="30">30 days</option>
+                  <option value="90">90 days</option>
+                </select>
+              </div>
+            </div>
+
+            <Show when={linkAudience() === "domains"}>
+              <div class="space-y-1">
+                <Label for={`link-domains-${companyId()}`}>
+                  Allowed domains
+                </Label>
+                <Input
+                  id={`link-domains-${companyId()}`}
+                  value={linkDomains()}
+                  placeholder="omniaura.ai, example.com"
+                  onInput={(e) => setLinkDomains(e.currentTarget.value)}
+                />
+                <p class="text-xs text-muted-foreground">
+                  Only people with a verified email at these domains can join.
+                </p>
+              </div>
+            </Show>
+            <Show when={linkAudience() === "emails"}>
+              <div class="space-y-1">
+                <Label for={`link-emails-${companyId()}`}>Allowed emails</Label>
+                <textarea
+                  id={`link-emails-${companyId()}`}
+                  class="min-h-[60px] w-full rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                  value={linkEmails()}
+                  placeholder="alice@company.com, bob@company.com"
+                  onInput={(e) => setLinkEmails(e.currentTarget.value)}
+                />
+                <p class="text-xs text-muted-foreground">
+                  Only these verified addresses can join with the link.
+                </p>
+              </div>
+            </Show>
+
+            <Button
+              size="sm"
+              disabled={createLink.isPending}
+              onClick={generateLink}
+            >
+              <Link2 size={14} class="mr-1" />
+              Generate link
+            </Button>
+          </div>
+        </div>
+      </Show>
+
+      {/* Domain join — manager-only, team companies only (backend also enforces
+          requireTeamCompany). */}
+      <Show when={isManager() && isTeam()}>
+        <div class="space-y-2">
+          <h4 class="text-sm font-medium">Allowed email domains</h4>
+          <p class="text-xs text-muted-foreground">
+            Anyone with a verified email at these domains can join this company.
+          </p>
+          <For each={domainList()}>
+            {(d) => (
+              <div class="flex items-center justify-between text-sm">
+                <span>
+                  @{d.domain}{" "}
+                  <span class="text-xs text-muted-foreground">
+                    (joins as {d.autoJoinRole})
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  class="text-muted-foreground hover:text-destructive"
+                  aria-label={`Remove ${d.domain}`}
+                  onClick={async () => {
+                    try {
+                      await deleteDomain.mutateAsync(d.id)
+                    } catch (err) {
+                      toast.error(getErrorMessage(err))
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                </button>
+              </div>
+            )}
+          </For>
+          <div class="flex items-end gap-2">
+            <div class="flex-1 space-y-1">
+              <Label for={`domain-${companyId()}`}>Add domain</Label>
+              <Input
+                id={`domain-${companyId()}`}
+                value={domain()}
+                placeholder="omniaura.ai"
+                onInput={(e) => setDomain(e.currentTarget.value)}
+              />
+            </div>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={addDomain.isPending}
+              onClick={allowDomain}
+            >
+              Allow
+            </Button>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+// CompaniesTabContent is the Settings → Companies surface: create a company and
+// manage its members, invites, and domain-based join.
+export default function CompaniesTabContent() {
+  const companies = useCompanies()
+  const createCompany = useCreateCompany()
+  const [name, setName] = createSignal("")
+  const [expandedId, setExpandedId] = createSignal("")
+  const user = useUser()
+  const tierName = useCompanyTierName()
+
+  // Deep-link: Settings → Developer (and other surfaces) link here with
+  // ?company=<companyId> to focus a specific company. On arrival we expand and
+  // scroll its card into view. The company ID is the canonical handle the
+  // Developer placard passes, matching company.id (a UUID).
+  const [searchParams] = useSearchParams()
+  const cardRefs = new Map<string, HTMLElement>()
+  // Apply once per distinct ?company= value so a user who manually collapses the
+  // card isn't fought by the effect re-expanding it.
+  let appliedCompanyParam = ""
+  createEffect(() => {
+    const target = searchParams.company ? String(searchParams.company) : ""
+    if (!target || target === appliedCompanyParam) return
+    if (companies.isLoading) return
+    if (!companyList().some((c) => c.id === target)) return
+    appliedCompanyParam = target
+    setExpandedId(target)
+    queueMicrotask(() =>
+      cardRefs
+        .get(target)
+        ?.scrollIntoView({ behavior: "smooth", block: "start" })
+    )
+  })
+  const invitations = useMyCompanyInvitations()
+  const respondInvite = useRespondToCompanyInvitation()
+  const invitationList = () =>
+    invitations.isLoading || invitations.isPending
+      ? []
+      : (invitations.data?.invitations ?? [])
+
+  // Domain-allowlist join discovery: companies the user's verified email domain
+  // is allowed to join (e.g. "You can join @omniaura"). Exclude companies they're
+  // already a member of so the prompt only shows actionable joins.
+  const joinOptions = useCompanyJoinOptions()
+  const joinByDomain = useJoinCompanyByDomain()
+  const joinableList = () => {
+    const opts =
+      joinOptions.isLoading || joinOptions.isPending
+        ? []
+        : (joinOptions.data?.companies ?? [])
+    const mine = new Set(companyList().map((c) => c.id))
+    return opts.filter((c) => !mine.has(c.id))
+  }
+  const joinCompany = async (companyId: string, label: string) => {
+    try {
+      await joinByDomain.mutateAsync(companyId)
+      toast.success(`Joined ${label}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  // When the user's personal handle is ALSO a company they own, the company
+  // handle takes priority (it supersedes the personal handle in @-resolution).
+  // Surface that priority order so they can rehandle themselves if they want.
+  const myHandle = () =>
+    user.isLoading || user.isPending
+      ? ""
+      : (
+          user.data?.handle?.trim() ||
+          user.data?.username?.trim() ||
+          ""
+        ).replace(/^@/, "")
+  const supersededHandle = () => {
+    const h = myHandle().toLowerCase()
+    if (!h) return ""
+    // Only a REAL company (kind='company') shadows the personal handle — the
+    // auto-created personal dev-org shell (kind='personal') IS the handle's own
+    // org, so it shouldn't trip the "company handle takes priority" note.
+    const owned = (
+      companies.isLoading || companies.isPending
+        ? []
+        : (companies.data?.companies ?? [])
+    ).some((c) => c.kind === "company" && c.slug.toLowerCase() === h)
+    return owned ? myHandle() : ""
+  }
+
+  const respondToInvite = async (
+    companyId: string,
+    accept: boolean,
+    label: string
+  ) => {
+    try {
+      await respondInvite.mutateAsync({ companyId, accept })
+      toast.success(accept ? `Joined ${label}` : `Declined ${label}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  const companyList = (): Company[] =>
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? [])
+  // Split into companies you manage (owner/admin) vs ones you're just a member of.
+  const managedCompanies = (): Company[] =>
+    companyList().filter((c) => c.role === "owner" || c.role === "admin")
+  const memberCompanies = (): Company[] =>
+    companyList().filter((c) => c.role !== "owner" && c.role !== "admin")
+
+  // Create is Hero-gated and limited to one real company for now (the auto
+  // personal dev-org, kind='personal', doesn't count). Backend enforces; the FE
+  // mirrors it so we don't show a form that will just 402/409.
+  const isHero = () =>
+    !user.isLoading &&
+    !user.isPending &&
+    effectivePlanTier(user.data) >= COMPANY_TIER
+  const hasCompany = () => companyList().some((c) => c.kind === "company")
+  const canCreate = () => isHero() && !hasCompany()
+
+  // Company entitlement (DB-configured tier limit). Used for the "X of Y" hint
+  // and to mirror the at-cap state; the backend still enforces (402/409). Guard
+  // the .data read with isLoading||isPending so a pending query doesn't suspend
+  // the app-wide boundary (the documented #1 regression class).
+  const entitlements = useEntitlements()
+  const companyUsage = createMemo(() =>
+    entitlements.isLoading || entitlements.isPending
+      ? undefined
+      : usageFor(entitlements.data, RESOURCE_COMPANY)
+  )
+  const companiesAtLimit = createMemo(() => atLimit(companyUsage()))
+  const companyUsageLabel = createMemo(() => usageLabel(companyUsage()))
+
+  const create = async () => {
+    const n = name().trim()
+    if (!n) return
+    try {
+      const c = await createCompany.mutateAsync({ name: n })
+      setName("")
+      if (c?.id) setExpandedId(c.id)
+      toast.success(`Created ${n}`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+
+  // One collapsible company card (shared by the "manage" + "member of" groups).
+  const companyCard = (c: Company) => (
+    <div
+      ref={(el) => cardRefs.set(c.id, el)}
+      class="rounded-lg border border-border/60 p-3"
+    >
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 text-left"
+        onClick={() => setExpandedId(expandedId() === c.id ? "" : c.id)}
+        aria-expanded={expandedId() === c.id}
+      >
+        <Show
+          when={expandedId() === c.id}
+          fallback={<ChevronRight class="h-4 w-4 shrink-0" />}
+        >
+          <ChevronDown class="h-4 w-4 shrink-0" />
+        </Show>
+        <span class="font-medium">{c.name}</span>
+        <span class="text-xs text-muted-foreground">@{c.slug}</span>
+        <Show when={c.kind === "personal"}>
+          <span class="rounded-full border border-border px-1.5 py-0.5 text-xs text-muted-foreground">
+            Personal
+          </span>
+        </Show>
+        <Show when={c.role}>
+          <span class="ml-auto rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+            {c.role}
+          </span>
+        </Show>
+      </button>
+      <Show when={expandedId() === c.id}>
+        <CompanyPanel company={c} />
+      </Show>
+    </div>
+  )
+
+  return (
+    <div class="space-y-4 p-4">
+      <div>
+        <h2 class="text-lg font-semibold">Companies</h2>
+        <p class="text-sm text-muted-foreground">
+          Group people into a company to co-manage shared graphs and share with
+          your whole team at once.
+        </p>
+      </div>
+
+      {/* Handle priority note when the personal handle doubles as a company handle. */}
+      <Show when={supersededHandle() !== ""}>
+        <p class="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
+          Heads up: <span class="font-medium">@{supersededHandle()}</span> is
+          also your company handle, which takes priority — a published company
+          graph at this handle supersedes your personal one. Change your
+          personal handle in Account settings if you want them to differ.
+        </p>
+      </Show>
+
+      {/* Incoming invitations: "{inviter} invited you to join {company}" */}
+      <Show when={invitationList().length > 0}>
+        <div class="space-y-2">
+          <Label>Invitations</Label>
+          <For each={invitationList()}>
+            {(inv) => {
+              const inviter = () =>
+                inv.inviterUsername
+                  ? `@${inv.inviterUsername}`
+                  : inv.inviterEmail || "Someone"
+              const company = () => inv.companyName || `@${inv.companySlug}`
+              return (
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+                  <p class="text-sm">
+                    <span class="font-medium">{inviter()}</span> invited you to
+                    join <span class="font-medium">{company()}</span>
+                    <span class="text-muted-foreground"> as {inv.role}</span>
+                  </p>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={respondInvite.isPending}
+                      onClick={() =>
+                        respondToInvite(inv.companyID, true, company())
+                      }
+                    >
+                      Accept
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={respondInvite.isPending}
+                      onClick={() =>
+                        respondToInvite(inv.companyID, false, company())
+                      }
+                    >
+                      Decline
+                    </Button>
+                  </div>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
+
+      {/* Domain-allowlist discovery: "You can join @omniaura" */}
+      <Show when={joinableList().length > 0}>
+        <div class="space-y-2">
+          <Label>Companies you can join</Label>
+          <For each={joinableList()}>
+            {(c) => {
+              const label = () => c.name || `@${c.slug}`
+              return (
+                <div class="flex items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3">
+                  <p class="text-sm">
+                    You can join <span class="font-medium">{label()}</span>
+                    <span class="text-muted-foreground">
+                      {" "}
+                      as {c.autoJoinRole}
+                    </span>
+                  </p>
+                  <Button
+                    size="sm"
+                    class="shrink-0"
+                    disabled={joinByDomain.isPending}
+                    onClick={() => joinCompany(c.id, label())}
+                  >
+                    Join
+                  </Button>
+                </div>
+              )
+            }}
+          </For>
+        </div>
+      </Show>
+
+      <UpgradeHandleSection />
+
+      <Show
+        when={canCreate()}
+        fallback={
+          <p class="text-sm text-muted-foreground">
+            <Show
+              when={isHero()}
+              fallback={
+                <button
+                  type="button"
+                  onClick={goToUsage}
+                  class="text-amber-600 hover:underline dark:text-amber-500"
+                >
+                  Creating a team company is available on the {tierName()} plan
+                  — upgrade
+                </button>
+              }
+            >
+              You can have one team company for now.
+              <Show when={companyUsageLabel()}>
+                {" "}
+                ({companyUsageLabel()} team companies)
+              </Show>
+            </Show>
+          </p>
+        }
+      >
+        <div class="flex items-end gap-2">
+          <div class="flex-1 space-y-1">
+            <Label for="new-company">New company</Label>
+            <Input
+              id="new-company"
+              value={name()}
+              placeholder="Acme Inc"
+              onInput={(e) => setName(e.currentTarget.value)}
+              disabled={createCompany.isPending || companiesAtLimit()}
+            />
+          </div>
+          <Button
+            disabled={createCompany.isPending || companiesAtLimit()}
+            onClick={create}
+            title={
+              companiesAtLimit()
+                ? "You've reached your company limit for this plan"
+                : undefined
+            }
+          >
+            <Plus size={16} class="mr-1" />
+            Create
+          </Button>
+        </div>
+        <Show when={companyUsageLabel()}>
+          <p class="text-xs text-muted-foreground">
+            {companyUsageLabel()} team companies
+            <Show when={companiesAtLimit()}>
+              {" "}
+              — upgrade your plan to create more.
+            </Show>
+          </p>
+        </Show>
+      </Show>
+
+      <Show
+        when={!companies.isLoading}
+        fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
+      >
+        <Show
+          when={companyList().length > 0}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              You're not in any companies yet.
+            </p>
+          }
+        >
+          <Show when={managedCompanies().length > 0}>
+            <Label>Companies you manage</Label>
+            <For each={managedCompanies()}>{(c) => companyCard(c)}</For>
+          </Show>
+          <Show when={memberCompanies().length > 0}>
+            <Label>Companies you're a member of</Label>
+            <For each={memberCompanies()}>{(c) => companyCard(c)}</For>
+          </Show>
+        </Show>
+      </Show>
+    </div>
+  )
+}

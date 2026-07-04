@@ -1,0 +1,136 @@
+import { Check, Loader2, Play, Workflow, X } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { z } from "zod"
+import { Button } from "@/components/ui/button"
+import { useRunRecipeNow } from "@/hooks/useRecipes"
+
+/**
+ * RecipeRunProposalSchema mirrors the backend recipeRunProposal emitted by the
+ * in-chat apply_recipe tool (pkg/api/v2/chatv2-recipe-tool.go). The tool only
+ * PROPOSES; this card runs the recipe when the user clicks Run
+ * (POST .../recipes/{id}/run-now).
+ */
+export const RecipeRunProposalSchema = z.object({
+  kind: z.literal("recipe_run_proposal"),
+  status: z.string(),
+  recipeId: z.string(),
+  recipeName: z.string(),
+  stepSummary: z.array(z.string()).nullable().optional(),
+  context: z.unknown().optional(),
+})
+
+export type RecipeRunProposal = z.infer<typeof RecipeRunProposalSchema>
+
+export function parseRecipeRunProposal(
+  value: unknown
+): RecipeRunProposal | null {
+  const result = RecipeRunProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+// Backend proposals are emitted with status "awaiting_confirmation". A persisted
+// applied/started status means the user already kicked off this run, so on a
+// chat reload the card should render terminal instead of a fresh Run button.
+const STARTED_PROPOSAL_STATUSES = new Set([
+  "applied",
+  "committed",
+  "started",
+  "ran",
+  "confirmed",
+])
+
+export const RecipeRunProposalCard: Component<{
+  proposal: RecipeRunProposal
+}> = (props) => {
+  const runNow = useRunRecipeNow()
+  const [state, setState] = createSignal<
+    "pending" | "running" | "started" | "cancelled" | "error"
+  >(
+    STARTED_PROPOSAL_STATUSES.has(props.proposal.status) ? "started" : "pending"
+  )
+  const [errorMsg, setErrorMsg] = createSignal("")
+  const summary = createMemo(() => props.proposal.stepSummary ?? [])
+
+  const onRun = async () => {
+    setState("running")
+    try {
+      await runNow.mutateAsync({
+        id: props.proposal.recipeId,
+        context: props.proposal.context,
+      })
+      setState("started")
+    } catch (e) {
+      setState("error")
+      setErrorMsg(e instanceof Error ? e.message : "Failed to start run")
+    }
+  }
+
+  return (
+    <div class="my-2 rounded-lg border border-border bg-card p-4">
+      <div class="flex items-start gap-3">
+        <Workflow size={18} class="mt-0.5 text-muted-foreground" />
+        <div class="min-w-0 flex-1">
+          <p class="text-xs uppercase tracking-wide text-muted-foreground">
+            Run recipe
+          </p>
+          <h3 class="font-medium">{props.proposal.recipeName}</h3>
+
+          <Show when={summary().length > 0}>
+            <ol class="mt-2 flex flex-col gap-0.5">
+              <For each={summary()}>
+                {(line) => (
+                  <li class="text-sm text-muted-foreground">{line}</li>
+                )}
+              </For>
+            </ol>
+          </Show>
+
+          <Show when={state() === "error"}>
+            <p class="mt-2 text-xs text-destructive" role="alert">
+              {errorMsg()}
+            </p>
+          </Show>
+
+          <div class="mt-3 flex gap-2" aria-live="polite">
+            <Show
+              when={state() !== "started" && state() !== "cancelled"}
+              fallback={
+                <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                  <Check size={14} />
+                  {state() === "started"
+                    ? "Run started — see it in Settings → Recipes"
+                    : "Dismissed"}
+                </span>
+              }
+            >
+              <Button
+                size="sm"
+                onClick={onRun}
+                disabled={state() === "running"}
+              >
+                <Show
+                  when={state() === "running"}
+                  fallback={
+                    <>
+                      <Play size={14} /> Run now
+                    </>
+                  }
+                >
+                  <Loader2 size={14} class="animate-spin" /> Starting…
+                </Show>
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setState("cancelled")}
+                disabled={state() === "running"}
+              >
+                <X size={14} /> Dismiss
+              </Button>
+            </Show>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}

@@ -1,0 +1,721 @@
+@import "../styles/variables.css";
+
+/* Disable transitions during drag resize */
+.no-transition {
+  transition: none !important;
+}
+
+/* Widescreen Layout Container */
+.widescreen-layout {
+  background: linear-gradient(
+    to bottom,
+    var(--gradient-start-color),
+    var(--gradient-end-color)
+  );
+}
+
+.widescreen-background {
+  background: var(--background);
+  pointer-events: none;
+}
+
+/* Subtle backdrop when sidebar is visible */
+.widescreen-layout:has(.widescreen-sidebar)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: color-mix(in oklch, var(--foreground) 8%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* Main chat area - fullscreen */
+.widescreen-main {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.widescreen-chat-container {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+  gap: 0;
+}
+
+/* Chat + files share a center column so fullscreen can overlay files
+   without collapsing chat width (avoids message reflow / scroll jumps). */
+.widescreen-center {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: row;
+  position: relative;
+}
+
+.widescreen-center-fullscreen {
+  overflow: hidden;
+}
+
+.widescreen-chat-content-fullscreen-hidden {
+  visibility: hidden;
+  pointer-events: none;
+  transition: none !important;
+}
+
+.widescreen-sidebar-fullscreen {
+  position: absolute !important;
+  inset: 0;
+  z-index: 5;
+  width: 100% !important;
+  min-width: 0 !important;
+  flex: none !important;
+  border-left: none !important;
+  transition: none !important;
+}
+
+.widescreen-chat-content {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--background-primary);
+  border-radius: 0;
+  overflow: hidden;
+  position: relative;
+  transition:
+    width 0.3s ease-in-out,
+    min-width 0.3s ease-in-out,
+    opacity 0.3s ease-in-out,
+    flex 0.3s ease-in-out;
+}
+
+/* Adjust border radius when sidebar is collapsed */
+.widescreen-chat-container:has(.widescreen-sidebar-collapsed)
+  .widescreen-chat-content {
+  border-radius: 0;
+}
+
+/* Resize Handle - Micro UI/UX Style */
+.widescreen-resize-handle {
+  width: 4px;
+  height: 100%;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0 -2px;
+}
+
+.widescreen-resize-handle:hover,
+.widescreen-resize-handle-active {
+  width: 8px;
+  background: rgba(92, 77, 60, 0.15);
+  margin: 0 -4px;
+}
+
+.widescreen-resize-handle-active {
+  background: rgba(92, 77, 60, 0.3);
+}
+
+.widescreen-resize-handle-grip {
+  width: 2px;
+  height: 40px;
+  background: rgba(92, 77, 60, 0.5);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.widescreen-resize-handle:hover .widescreen-resize-handle-grip,
+.widescreen-resize-handle-active .widescreen-resize-handle-grip {
+  opacity: 1;
+}
+
+.widescreen-resize-handle-grip svg {
+  color: rgba(92, 77, 60, 0.8);
+  width: 12px;
+  height: 12px;
+}
+
+/* Collapse button centered in resize handle */
+.widescreen-resize-handle-collapse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  border-radius: 6px;
+  opacity: 0;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 11;
+  pointer-events: all;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.widescreen-resize-handle:hover .widescreen-resize-handle-collapse {
+  opacity: 1;
+}
+
+.widescreen-resize-handle-collapse:hover {
+  background: var(--accent);
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translate(-50%, -50%) scale(1.05);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.widescreen-resize-handle-collapse:active {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
+/* Memory Network Sidebar */
+.widescreen-sidebar {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 2;
+  padding: 0;
+  overflow: hidden;
+  transition:
+    width 0.3s ease-in-out,
+    min-width 0.3s ease-in-out,
+    opacity 0.3s ease-in-out;
+  border-left: 1px solid var(--border);
+}
+
+.widescreen-sidebar-collapsed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.widescreen-sidebar-content {
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  border-radius: 0;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  /* Remove backdrop-filter and box-shadow - let neural-dashboard-container handle its own styling */
+  padding: 0;
+  margin: 0;
+}
+
+/* Ensure neural-dashboard-container fills the sidebar exactly like in modal */
+.widescreen-sidebar-content .neural-dashboard-container {
+  /* Match modal structure exactly - no padding, no margins */
+  border-radius: 0 !important;
+  height: 100% !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+.widescreen-sidebar-toggle {
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+  width: 28px;
+  height: 28px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.widescreen-sidebar-toggle:hover {
+  background: rgba(0, 0, 0, 0.7);
+  color: rgba(255, 255, 255, 1);
+  transform: scale(1.05);
+}
+
+.widescreen-sidebar-toggle:active {
+  transform: scale(0.95);
+}
+
+.widescreen-sidebar-close {
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+  width: 28px;
+  height: 28px;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+.widescreen-sidebar-close:hover {
+  background: var(--destructive);
+  color: var(--destructive-foreground);
+  transform: scale(1.05);
+}
+
+.widescreen-sidebar-close:active {
+  transform: scale(0.95);
+}
+
+/* Remove wrapper - neural-dashboard-container handles its own styling */
+
+/* Remove sidebar glow effect - let neural-dashboard-container handle its own styling */
+
+.widescreen-sidebar-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 40px;
+}
+
+.widescreen-sidebar-view-header {
+  height: var(--header-height);
+  min-height: var(--header-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0 0.75rem;
+  border-bottom: 1px solid var(--border);
+  background: var(--background);
+  position: relative;
+  z-index: 10;
+  flex-shrink: 0;
+}
+
+/* Light theme adjustments - removed, let neural-dashboard-container handle its own styling */
+
+:not(.dark) .widescreen-chat-content {
+  box-shadow: var(--shadow-paper);
+}
+
+:not(.dark) .widescreen-chat-content::before {
+  background: var(--background);
+}
+
+/* Removed - let neural-dashboard-container handle its own styling */
+
+/* No transitions - instant snap open/close */
+.widescreen-layout,
+.widescreen-chat-container {
+  /* transition removed for instant snap */
+}
+
+.widescreen-chat-content {
+  /* transition removed for instant snap */
+}
+
+.widescreen-sidebar-content {
+  /* transition removed for instant snap */
+}
+
+/* Ensure TopBar adapts to rounded container */
+.widescreen-chat-content .top-bar {
+  border-radius: 0;
+  border-bottom: 0;
+  position: relative;
+  z-index: 1;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.widescreen-chat-container:has(.widescreen-sidebar-collapsed)
+  .widescreen-chat-content
+  .top-bar {
+  border-radius: 24px 24px 0 0;
+}
+
+/* Ensure ChatFeed adapts */
+.widescreen-chat-content .chat-feed-container {
+  border-radius: 0;
+  flex: 1;
+  min-height: 0;
+}
+
+/* Ensure SendMessage adapts */
+.widescreen-chat-content .send-message-container,
+.widescreen-chat-content > div:has(.send-message-container) {
+  border-radius: 0 0 0 24px;
+  border-top: 1px solid var(--border);
+  position: relative;
+  z-index: 1;
+}
+
+.widescreen-chat-container:has(.widescreen-sidebar-collapsed)
+  .widescreen-chat-content
+  .send-message-container,
+.widescreen-chat-container:has(.widescreen-sidebar-collapsed)
+  .widescreen-chat-content
+  > div:has(.send-message-container) {
+  border-radius: 0;
+}
+
+/* Light theme adjustments for resize handle */
+:not(.dark) .widescreen-resize-handle:hover,
+:not(.dark) .widescreen-resize-handle-active {
+  background: rgba(92, 77, 60, 0.15);
+}
+
+:not(.dark) .widescreen-resize-handle-grip {
+  background: rgba(92, 77, 60, 0.4);
+}
+
+:not(.dark) .widescreen-resize-handle-grip svg {
+  color: rgba(92, 77, 60, 0.7);
+}
+
+/* Ensure neural-dashboard-container uses original styles - no overrides */
+.widescreen-sidebar-content .neural-dashboard-container {
+  /* Let original MemoryNetwork.css handle all styling - match modal exactly */
+  border-radius: 0 !important;
+  height: 100% !important;
+  width: 100% !important;
+}
+
+/* Ensure the flex-1 wrapper works correctly - match modal structure */
+.widescreen-sidebar-content .neural-dashboard-container .flex-1 {
+  height: 100%;
+  width: 100%;
+}
+
+/* Add padding to sidebar content area for spacing */
+.widescreen-sidebar-content
+  > div:not(.widescreen-sidebar-header):not(
+    .widescreen-sidebar-view-header
+  ):not(.widescreen-sidebar-loading) {
+  padding: 0;
+  overflow: hidden;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+  height: 0;
+  box-sizing: border-box;
+}
+
+/* Ensure nested containers respect padding */
+.widescreen-sidebar-content .neural-dashboard-container {
+  padding: 0;
+  height: 100% !important;
+  margin: 0 !important;
+  width: 100% !important;
+  border-radius: 0 !important;
+  overflow: hidden;
+}
+
+/* Sidebar header styling - match TopBar height and background */
+.widescreen-sidebar-header {
+  flex-shrink: 0;
+  height: var(--header-height);
+  padding: 0;
+  /* Use theme background with opacity for blur effect */
+  background-color: color-mix(in srgb, var(--background) 95%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border);
+}
+
+/* Dark mode sidebar header */
+.dark .widescreen-sidebar-header {
+  background-color: color-mix(in srgb, var(--background) 95%, transparent);
+}
+
+.widescreen-sidebar-toggle-group {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  gap: 0;
+}
+
+.widescreen-sidebar-toggle-button {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+  min-width: 0;
+  font-family: "Lora", serif;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+  border-right: 1px solid var(--border);
+  position: relative;
+  overflow: hidden;
+}
+
+.widescreen-sidebar-toggle-button:last-child {
+  border-right: none;
+}
+
+.widescreen-sidebar-toggle-button:hover {
+  background: var(--hover-element);
+  color: var(--foreground);
+}
+
+.widescreen-sidebar-toggle-button-active {
+  color: var(--construction-gold-text);
+  background: transparent;
+  /* Use an inset box-shadow for a razor-thin, stable indicator */
+  box-shadow: inset 0 -1.5px 0 var(--construction-gold);
+}
+
+.widescreen-sidebar-toggle-button-active::after {
+  display: none;
+}
+
+.widescreen-sidebar-toggle-button svg {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  transition: transform 0.3s ease;
+}
+
+.widescreen-sidebar-toggle-button:hover svg {
+  transform: translateY(-1px) scale(1.05);
+}
+
+.widescreen-sidebar-toggle-button-active svg {
+  filter: drop-shadow(0 0 3px var(--token-gold-glow));
+}
+
+/* Ensure slider thumb is visible in widescreen context */
+.widescreen-sidebar-content .slider::-webkit-slider-thumb {
+  background: var(--primary) !important;
+  border: 3px solid var(--background) !important;
+  box-shadow: var(--slider-thumb-hover-shadow) !important;
+}
+
+.widescreen-sidebar-content .slider::-moz-range-thumb {
+  background: var(--primary) !important;
+  border: 3px solid var(--background) !important;
+  box-shadow: var(--slider-thumb-hover-shadow) !important;
+}
+
+/* Ensure chat messages don't get too wide in widescreen */
+.widescreen-chat-content .chat-message {
+  max-width: 95%;
+}
+
+/* Adjust padding for widescreen chat container */
+.widescreen-chat-content .message-pair {
+  padding: 0px 16px;
+}
+
+/* ========================
+   LEFT SIDEBAR (Settings)
+   ======================== */
+
+/* Left Sidebar Container - mirrors right sidebar */
+.widescreen-left-sidebar {
+  --left-sidebar-expanded-width: 286px;
+  --left-sidebar-compact-width: 64px;
+  --left-sidebar-motion-duration: 220ms;
+  --left-sidebar-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  height: 100%;
+  width: var(--left-sidebar-expanded-width);
+  min-width: var(--left-sidebar-expanded-width);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  z-index: 2;
+  padding: 0;
+  overflow: hidden;
+  transition:
+    width var(--left-sidebar-motion-duration) var(--left-sidebar-motion-ease),
+    min-width var(--left-sidebar-motion-duration)
+      var(--left-sidebar-motion-ease),
+    border-color 160ms var(--left-sidebar-motion-ease);
+  border-right: 1px solid var(--border);
+  background: var(--background);
+  contain: layout paint style;
+  will-change: width, min-width;
+}
+
+.widescreen-left-sidebar-compact {
+  width: var(--left-sidebar-compact-width);
+  min-width: var(--left-sidebar-compact-width);
+}
+
+.widescreen-left-sidebar .sidebar-toggle-icon {
+  transition: transform 180ms var(--left-sidebar-motion-ease);
+}
+
+.widescreen-left-sidebar-compact .sidebar-toggle-icon {
+  transform: rotate(180deg);
+}
+
+.widescreen-left-sidebar button,
+.widescreen-left-sidebar [role="button"] {
+  transition:
+    background-color 160ms var(--left-sidebar-motion-ease),
+    color 160ms var(--left-sidebar-motion-ease),
+    border-color 160ms var(--left-sidebar-motion-ease),
+    box-shadow 160ms var(--left-sidebar-motion-ease),
+    transform 160ms var(--left-sidebar-motion-ease);
+}
+
+.widescreen-left-sidebar button:active,
+.widescreen-left-sidebar [role="button"]:active {
+  transform: scale(0.96);
+}
+
+.widescreen-left-sidebar-collapsed {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.widescreen-left-sidebar-content {
+  width: 100%;
+  height: 100%;
+  background: var(--background);
+  border-radius: 0;
+  overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  margin: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widescreen-left-sidebar,
+  .widescreen-left-sidebar [data-menu-panel],
+  .widescreen-left-sidebar .sidebar-toggle-icon,
+  .widescreen-left-sidebar button,
+  .widescreen-left-sidebar [role="button"] {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Left sidebar uses its own header styling - no widescreen-sidebar-header needed */
+
+/* Left Resize Handle - positioned on right edge of left sidebar */
+.widescreen-resize-handle-left {
+  width: 4px;
+  height: 100%;
+  position: relative;
+  cursor: col-resize;
+  background: transparent;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  margin: 0 -2px;
+}
+
+.widescreen-resize-handle-left:hover,
+.widescreen-resize-handle-left-active {
+  width: 8px;
+  background: rgba(92, 77, 60, 0.15);
+  margin: 0 -4px;
+}
+
+.widescreen-resize-handle-left-active {
+  background: rgba(92, 77, 60, 0.3);
+}
+
+.widescreen-resize-handle-left .widescreen-resize-handle-grip {
+  width: 2px;
+  height: 40px;
+  background: rgba(92, 77, 60, 0.5);
+  border-radius: 2px;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.widescreen-resize-handle-left:hover .widescreen-resize-handle-grip,
+.widescreen-resize-handle-left-active .widescreen-resize-handle-grip {
+  opacity: 1;
+}
+
+/* Collapse button for left sidebar - chevron faces left */
+.widescreen-resize-handle-left .widescreen-resize-handle-collapse {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--background);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  border-radius: 6px;
+  opacity: 0;
+  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  z-index: 11;
+  pointer-events: all;
+  padding: 0;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
+}
+
+.widescreen-resize-handle-left:hover .widescreen-resize-handle-collapse {
+  opacity: 1;
+}
+
+.widescreen-resize-handle-left .widescreen-resize-handle-collapse:hover {
+  background: var(--accent);
+  border-color: var(--primary);
+  color: var(--primary);
+  transform: translate(-50%, -50%) scale(1.05);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+}
+
+.widescreen-resize-handle-left .widescreen-resize-handle-collapse:active {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
+/* Light theme adjustments for left resize handle */
+:not(.dark) .widescreen-resize-handle-left:hover,
+:not(.dark) .widescreen-resize-handle-left-active {
+  background: rgba(92, 77, 60, 0.15);
+}
+
+:not(.dark) .widescreen-resize-handle-left .widescreen-resize-handle-grip {
+  background: rgba(92, 77, 60, 0.4);
+}
+
+/* Border between left sidebar and main content */
+.widescreen-left-sidebar-content {
+  border-right: 1px solid var(--border);
+}

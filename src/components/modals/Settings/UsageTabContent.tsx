@@ -1,9 +1,7 @@
 import { CreditCard, KeyRound } from "lucide-solid"
-import { Component, Show } from "solid-js"
+import { Component, Match, Switch } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"
-import NativeBillingLink from "@/components/modals/Settings/NativeBillingLink"
-import { isNativePlatform } from "@/lib/platform"
 
 const UsageTabContent: Component = () => (
   <div class="mx-auto flex w-full max-w-6xl flex-col gap-4 p-4 md:p-6">
@@ -27,10 +25,59 @@ const UsageTabContent: Component = () => (
     </div>
 
     <APIKeysTabContent embedded />
-    <Show when={isNativePlatform()} fallback={<BillingTabContent embedded />}>
-      <NativeBillingLink />
-    </Show>
+    <BillingTabContent embedded />
   </div>
 )
+
+const usageTargetFromSettingsTarget = (target: string | undefined) => {
+  const normalized = target?.trim().toLowerCase().replace(/_/g, "-") ?? ""
+  if (!normalized) return "all"
+  const parts = normalized.split(".").filter(Boolean)
+  const usageTarget = parts[0] === "usage" ? parts[1] : parts[0]
+
+  if (
+    usageTarget?.includes("api") ||
+    usageTarget?.includes("key") ||
+    usageTarget?.includes("byok") ||
+    usageTarget?.includes("provider")
+  ) {
+    return "api-keys"
+  }
+
+  if (
+    usageTarget?.includes("billing") ||
+    usageTarget?.includes("subscription") ||
+    usageTarget?.includes("plan") ||
+    usageTarget?.includes("credit")
+  ) {
+    return "billing"
+  }
+
+  return "all"
+}
+
+export const UsageInlineContent: Component<{ target?: string }> = (props) => {
+  const target = () => usageTargetFromSettingsTarget(props.target)
+
+  return (
+    <div class="settings-usage-content space-y-4">
+      <Switch
+        fallback={
+          <>
+            <APIKeysTabContent embedded />
+            <BillingTabContent embedded />
+          </>
+        }
+      >
+        <Match when={target() === "api-keys"}>
+          <APIKeysTabContent embedded />
+        </Match>
+        <Match when={target() === "billing"}>
+          <BillingTabContent embedded />
+        </Match>
+      </Switch>
+    </div>
+  )
+}
 
 export default UsageTabContent

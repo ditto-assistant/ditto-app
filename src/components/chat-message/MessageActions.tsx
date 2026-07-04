@@ -214,7 +214,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             variant="ghost"
             size="icon"
             class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-amber-600 transition-colors",
+              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-primary transition-colors",
               props.isOptimistic && "opacity-40 pointer-events-none"
             )}
             onClick={() => {
@@ -284,7 +284,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 when={isBookmarked()}
                 fallback={<Bookmark class="h-4 w-4" />}
               >
-                <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
+                <BookmarkCheck class="h-4 w-4 text-primary fill-current" />
               </Show>
               <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
             </DropdownMenuItem>

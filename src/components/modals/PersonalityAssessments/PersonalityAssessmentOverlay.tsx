@@ -879,14 +879,14 @@ export default function PersonalityAssessmentOverlay() {
                           </div>
 
                           <Show when={!hasEnoughMessages()}>
-                            <div class="mt-4 p-4 bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 rounded-lg">
+                            <div class="mt-4 p-4 bg-(--status-warning)/10 dark:bg-(--status-warning)/15 border border-(--status-warning)/25 dark:border-(--status-warning) rounded-lg">
                               <div class="flex items-center gap-2 mb-2">
-                                <AlertCircle class="h-5 w-5 text-amber-600 dark:text-amber-400" />
-                                <span class="font-medium text-amber-800 dark:text-amber-200">
+                                <AlertCircle class="h-5 w-5 text-(--status-warning)" />
+                                <span class="font-medium text-(--status-warning)/25">
                                   Share {30 - messageCount} more conversations
                                 </span>
                               </div>
-                              <p class="text-sm text-amber-700 dark:text-amber-300">
+                              <p class="text-sm text-(--status-warning)">
                                 Keep talking with Ditto about your life, goals,
                                 thoughts, and experiences. The more you share,
                                 the better they understand you!

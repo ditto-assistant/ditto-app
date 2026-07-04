@@ -5,11 +5,14 @@ import {
   buildArtifactTree,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
+  filterForArtifact,
   groupArtifactsByProject,
   isStandaloneDocumentArtifact,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
+  shouldAutoSelectFirstArtifact,
   shouldIncludeArtifactInSavedList,
+  shouldOpenArtifactInEmbeddedViewer,
 } from "./ArtifactsModal"
 
 const artifact = (
@@ -104,6 +107,102 @@ describe("shouldIncludeArtifactInSavedList", () => {
     expect(shouldIncludeArtifactInSavedList(artifact("original"), null)).toBe(
       true
     )
+  })
+})
+
+describe("artifact viewer routing", () => {
+  it("routes artifact types to their matching Files filter", () => {
+    expect(
+      filterForArtifact(
+        artifact("doc", {
+          path: "docs/note.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+        })
+      )
+    ).toBe("markdown")
+
+    expect(
+      filterForArtifact(
+        artifact("pdf", {
+          path: "report.pdf",
+          artifactType: "attachment",
+          fileType: "pdf",
+          contentType: "application/pdf",
+        })
+      )
+    ).toBe("markdown")
+
+    expect(
+      filterForArtifact(
+        artifact("html", {
+          path: "preview.html",
+          artifactType: "html",
+          fileType: "html",
+          contentType: "text/html",
+        })
+      )
+    ).toBe("markdown")
+
+    expect(filterForArtifact(artifact("image"))).toBe("image_generation")
+
+    expect(
+      filterForArtifact(
+        artifact("audio", {
+          path: "clip.mp3",
+          artifactType: "audio",
+          fileType: "mp3",
+          contentType: "audio/mpeg",
+        })
+      )
+    ).toBe("audio")
+
+    expect(
+      filterForArtifact(
+        artifact("bookmark", {
+          artifactType: "bookmark",
+          fileType: "bookmark",
+          contentType: "application/json",
+        })
+      )
+    ).toBe("bookmark")
+  })
+
+  it("opens normal artifacts in the embedded viewer but keeps project artifacts in the browser", () => {
+    expect(shouldOpenArtifactInEmbeddedViewer(artifact("image"))).toBe(true)
+    expect(
+      shouldOpenArtifactInEmbeddedViewer(
+        artifact("project-file", {
+          path: "src/App.tsx",
+          artifactType: "html",
+          fileType: "html",
+          contentType: "text/html",
+          metadata: { projectDir: "generated/app" },
+        })
+      )
+    ).toBe(false)
+  })
+
+  it("does not auto-open the first file in the embedded Files sidebar", () => {
+    expect(
+      shouldAutoSelectFirstArtifact({
+        hideBrowserTitle: true,
+        usesSinglePaneFlow: false,
+      })
+    ).toBe(false)
+    expect(
+      shouldAutoSelectFirstArtifact({
+        hideBrowserTitle: false,
+        usesSinglePaneFlow: false,
+      })
+    ).toBe(true)
+    expect(
+      shouldAutoSelectFirstArtifact({
+        hideBrowserTitle: false,
+        usesSinglePaneFlow: true,
+      })
+    ).toBe(false)
   })
 })
 

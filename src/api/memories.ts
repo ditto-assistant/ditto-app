@@ -53,6 +53,7 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
     annotations: z.unknown().optional(),
     id: z.coerce.string().optional(),
     originalFilename: z.string().optional(),
+    artifactId: z.string().optional(),
     alt: z.string().optional(),
     isStreaming: z.boolean().optional(),
     safety: ContentSafetySchema.optional(),
@@ -70,6 +71,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
+  // Author attribution for shared (company) group-chat feeds — the UID of the
+  // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
+  authorUID: z.string().optional(),
   source: z.string().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
@@ -138,11 +142,15 @@ const MemoryArraySchema = MemoriesResponseSchema.transform(
  */
 export async function getMemoryById(
   pairID: string,
-  options: { stripImages?: boolean } = {}
+  options: { stripImages?: boolean; kg?: string } = {}
 ) {
   const params = new URLSearchParams()
   if (options.stripImages) {
     params.set("stripImages", "true")
+  }
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  if (options.kg && options.kg !== "main") {
+    params.set("kg", options.kg)
   }
   const queryString = params.toString()
   const url = (userId: string) =>
@@ -262,6 +270,7 @@ export async function searchMemoriesWithDetails(
   options: {
     alreadyFoundPairIDs?: string[]
     stripImages?: boolean
+    kg?: string
   } = {}
 ) {
   if (!queries || queries.length === 0) {
@@ -278,6 +287,10 @@ export async function searchMemoriesWithDetails(
   }
   if (options.stripImages) {
     params.set("stripImages", "true")
+  }
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  if (options.kg && options.kg !== "main") {
+    params.set("kg", options.kg)
   }
   const url = (userID: string) =>
     `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`

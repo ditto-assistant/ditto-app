@@ -22,17 +22,33 @@ const mocks = vi.hoisted(() => ({
   userQuery: {
     data: undefined as unknown,
     isLoading: false,
+    isPending: false,
   },
   avatarURL: "https://example.com/avatar.png",
   persistentAvatarURL: "blob:account-avatar",
   persistentAvatarSource: undefined as
     | (() => string | null | undefined)
     | undefined,
+  accountSessions: [
+    {
+      id: "default",
+      uid: "user-123",
+      email: "test@example.com",
+      displayName: "Test User",
+      photoURL: null,
+      lastActiveAt: 1,
+    },
+  ],
+  activeAccountID: "default",
+  addAccount: vi.fn(),
+  switchAccount: vi.fn(),
+  removeAccount: vi.fn(),
   deleteProfileAvatar: vi.fn(),
   setDittoHandle: vi.fn(),
   updateProfileDetails: vi.fn(),
   updateUserName: vi.fn(),
   uploadProfileAvatar: vi.fn(),
+  isNativeIOS: false,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -40,6 +56,11 @@ vi.mock("@/hooks/useAuth", () => ({
     user: () => mocks.authUser,
     isLoading: () => false,
     error: () => null,
+    accountSessions: () => mocks.accountSessions,
+    activeAccountID: () => mocks.activeAccountID,
+    addAccount: mocks.addAccount,
+    switchAccount: mocks.switchAccount,
+    removeAccount: mocks.removeAccount,
     signOut: vi.fn(),
     getToken: vi.fn(),
   }),
@@ -68,6 +89,10 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
     hasAccepted: () => true,
     ensureAIDataConsent: vi.fn(),
   }),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativeIOSPlatform: () => mocks.isNativeIOS,
 }))
 
 vi.mock("@/api/handle", async (importOriginal) => {
@@ -102,6 +127,9 @@ function makeUser(overrides: Partial<User> = {}): User {
     subscriptionStatus: "active",
     cancelAtPeriodEnd: false,
     planTier: 1,
+    testBalance: 0,
+    testSubscriptionStatus: "none",
+    testPlanTier: 0,
     preferences: {
       preferredModels: {
         mainModel: "gpt-4o",
@@ -114,6 +142,8 @@ function makeUser(overrides: Partial<User> = {}): User {
         imageGeneration: true,
         googleSearch: true,
         readLinks: true,
+        githubTools: false,
+        githubReadOnly: false,
       },
       memory: {
         shortTermMemoryCount: 10,
@@ -121,6 +151,7 @@ function makeUser(overrides: Partial<User> = {}): User {
       reasoningEffort: "",
     },
     ...overrides,
+    billingProvider: overrides.billingProvider ?? "none",
   }
 }
 
@@ -139,6 +170,20 @@ describe("AccountTabContent", () => {
     mocks.avatarURL = "https://example.com/avatar.png"
     mocks.persistentAvatarURL = "blob:account-avatar"
     mocks.persistentAvatarSource = undefined
+    mocks.accountSessions = [
+      {
+        id: "default",
+        uid: "user-123",
+        email: "test@example.com",
+        displayName: "Test User",
+        photoURL: null,
+        lastActiveAt: 1,
+      },
+    ]
+    mocks.activeAccountID = "default"
+    mocks.addAccount.mockReset()
+    mocks.switchAccount.mockReset()
+    mocks.removeAccount.mockReset()
     mocks.deleteProfileAvatar.mockReset()
     mocks.deleteProfileAvatar.mockResolvedValue({ ok: makeUser() })
     mocks.setDittoHandle.mockReset()
@@ -149,6 +194,7 @@ describe("AccountTabContent", () => {
     mocks.updateUserName.mockResolvedValue({ ok: makeUser() })
     mocks.uploadProfileAvatar.mockReset()
     mocks.uploadProfileAvatar.mockResolvedValue({ ok: makeUser() })
+    mocks.isNativeIOS = false
   })
 
   afterEach(() => {
@@ -167,7 +213,7 @@ describe("AccountTabContent", () => {
   it("keeps profile controls read-only until display-name edit mode is active", () => {
     renderAccount()
 
-    expect(screen.getAllByText("test@example.com")).toHaveLength(1)
+    expect(screen.getAllByText("test@example.com")).toHaveLength(2)
     expect(screen.getByText("@test_user")).toBeInTheDocument()
     expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
     expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(
@@ -250,6 +296,38 @@ describe("AccountTabContent", () => {
       "src",
       "blob:account-avatar"
     )
+  })
+
+  it("puts the privacy policy link on a separate legal links row", () => {
+    renderAccount()
+
+    const version = screen.getByText(/^Version /)
+    const privacyPolicy = screen.getByRole("link", { name: /Privacy Policy/ })
+
+    expect(privacyPolicy).toHaveAttribute("href", "https://heyditto.ai/privacy")
+    expect(screen.queryByRole("link", { name: /Terms of Service/ })).toBeNull()
+    expect(screen.queryByRole("link", { name: /EULA/ })).toBeNull()
+    expect(version.parentElement).not.toBe(privacyPolicy.parentElement)
+  })
+
+  it("shows native iOS legal links next to Privacy Policy", () => {
+    mocks.isNativeIOS = true
+
+    renderAccount()
+
+    const termsOfService = screen.getByRole("link", {
+      name: /Terms of Service/,
+    })
+    const eula = screen.getByRole("link", { name: /EULA/ })
+    const privacyPolicy = screen.getByRole("link", { name: /Privacy Policy/ })
+
+    expect(termsOfService).toHaveAttribute("href", "https://heyditto.ai/terms/")
+    expect(eula).toHaveAttribute(
+      "href",
+      "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
+    )
+    expect(termsOfService.parentElement).toBe(privacyPolicy.parentElement)
+    expect(eula.parentElement).toBe(privacyPolicy.parentElement)
   })
 
   it("updates avatar controls from current user data after upload", async () => {

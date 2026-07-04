@@ -5,7 +5,9 @@ export type WorkspacePanel = "chat" | "files" | "code" | "memories"
 const LEGACY_MODE_STORAGE_KEY = "ditto:workspace-mode"
 const PANEL_STORAGE_KEY = "ditto:workspace-panel"
 
-const normalizePanel = (value: string | null | undefined): WorkspacePanel => {
+export const normalizeWorkspacePanel = (
+  value: string | null | undefined
+): WorkspacePanel => {
   switch (value) {
     case "files":
     case "code":
@@ -21,7 +23,7 @@ const normalizePanel = (value: string | null | undefined): WorkspacePanel => {
 const readStoredPanel = (): WorkspacePanel => {
   if (typeof window === "undefined") return "chat"
   try {
-    return normalizePanel(localStorage.getItem(PANEL_STORAGE_KEY))
+    return normalizeWorkspacePanel(localStorage.getItem(PANEL_STORAGE_KEY))
   } catch {
     return "chat"
   }

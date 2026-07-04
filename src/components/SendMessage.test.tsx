@@ -18,17 +18,27 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
 import type { EnterKeyBehavior } from "@/api/getUser"
+import { DEFAULT_PREFERENCES } from "@/constants"
 
 // ============================================================================
 // Mock State — shared mutable refs so tests can control hook return values
 // ============================================================================
 
 const mockMessage = createSignal("")
+const mockImages = createSignal<Array<string | File>>([])
+const mockDocuments = createSignal<File[]>([])
+const mockAudios = createSignal<File[]>([])
 const mockIsWaitingForResponse = createSignal(false)
 const mockIsOpen = createSignal(false)
 
@@ -44,6 +54,8 @@ const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
+const mockSetThreadWaiting = vi.fn()
+const mockIsThreadWaiting = vi.fn((_id: string) => false)
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -84,17 +96,24 @@ const mockModelPreferences = {
 }
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
+const mockUpdateModelPreferences = vi.fn()
 let mockModelDetailsData:
   | {
       displayName: string
+      name?: string
       provider?: string
+      catalogProvider?: "openrouter" | "gm" | "openai" | "anthropic" | "chutes"
+      modelFamilyDisplayName?: string
+      modelFlavor?: string
       attachableImageCount?: number
+      attachableFileCount?: number
       attachableAudioFiles?: number
     }
   | undefined = {
   displayName: "Claude Sonnet 4",
   provider: "anthropic",
   attachableImageCount: 1,
+  attachableFileCount: 1,
   attachableAudioFiles: 1,
 }
 let mockModelDetailsIsLoading = false
@@ -139,8 +158,80 @@ const mockQueryClient = {
   setQueryData: vi.fn(),
 }
 
+// Chat socket mock — status drives the poll-fallback gate; events emitted via
+// emitSocketEvent exercise the prompt.status → composer busy-state path.
+const mockSocketStatus = createSignal<
+  "idle" | "connecting" | "open" | "degraded"
+>("degraded")
+type SocketEventListener = (event: unknown) => void
+const socketEventListeners = new Set<SocketEventListener>()
+// enqueue echoes a `message` frame with the caller's clientMessageID so the
+// composer's ack listener resolves (queueFollowupMessage awaits it before the
+// success toast). Tests can override the return via mockSocketEnqueue.
+const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
+const mockSocketUpdate = vi.fn((..._args: unknown[]) => true)
+const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
+const mockSocketSteer = vi.fn((..._args: unknown[]) => true)
+const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
+const mockSocketClient = {
+  onEvent: (listener: SocketEventListener) => {
+    socketEventListeners.add(listener)
+    return () => socketEventListeners.delete(listener)
+  },
+  enqueue: (...args: unknown[]) => {
+    const result = mockSocketEnqueue(...args)
+    const input = args[1] as { clientMessageID?: string; content?: string }
+    if (result && input?.clientMessageID) {
+      emitSocketEvent({
+        type: "message",
+        clientMessageID: input.clientMessageID,
+        id: input.clientMessageID,
+        messageID: input.clientMessageID,
+        status: "queued",
+        role: "user",
+        content: input.content ?? "",
+      })
+    }
+    return result
+  },
+  update: (...args: unknown[]) => mockSocketUpdate(...args),
+  sendStatus: (...args: unknown[]) => mockSocketSendStatus(...args),
+  steer: (...args: unknown[]) => mockSocketSteer(...args),
+  subscribe: (...args: unknown[]) => mockSocketSubscribe(...args),
+}
+function emitSocketEvent(event: Record<string, unknown>) {
+  for (const listener of [...socketEventListeners]) listener(event)
+}
+
+// chatQueue query mock — `mockChatQueueState` feeds the queued-messages panel
+// (undefined by default → panel hidden); `mockChatQueueRefetch` stands in for
+// the panel refresh / post-enqueue refetch.
+let mockChatQueueState: unknown = undefined
+const mockChatQueueRefetch = vi.fn()
+
+// Captured useQuery option thunks, so tests can evaluate reactive options
+// (e.g. the stream-status poll's `enabled`) under different socket states.
+type CapturedQueryOptions = () => {
+  queryKey: unknown[]
+  enabled?: boolean
+}
+const capturedUseQueryOptions: CapturedQueryOptions[] = []
+function findStreamStatusQueryOptions() {
+  for (const optionsFn of capturedUseQueryOptions) {
+    const options = optionsFn()
+    if (
+      Array.isArray(options.queryKey) &&
+      options.queryKey[0] === "stream-status"
+    ) {
+      return options
+    }
+  }
+  return null
+}
+
 const mockUploadImage = vi.fn(
-  async () => "https://example.com/uploaded-image.png"
+  async (_image?: unknown, _options?: unknown) =>
+    "https://example.com/uploaded-image.png"
 )
 const mockUploadFile = vi.fn(
   async (
@@ -168,6 +259,13 @@ type PromptCallbackArgs = {
 // Module Mocks
 // ============================================================================
 
+vi.mock("@/contexts/ChatSocketContext", () => ({
+  useChatSocket: () => ({
+    status: mockSocketStatus[0],
+    client: () => mockSocketClient,
+  }),
+}))
+
 vi.mock("@/contexts/LiveModeContext", () => ({
   useLiveMode: () => ({
     isActive: () => false,
@@ -188,8 +286,16 @@ vi.mock("@/contexts/ComposeContext", () => ({
     message: mockMessage[0],
     setMessage: mockSetMessage,
     appendToMessage: mockAppendToMessage,
+    images: mockImages[0],
+    setImages: mockImages[1],
+    documents: mockDocuments[0],
+    setDocuments: mockDocuments[1],
+    audios: mockAudios[0],
+    setAudios: mockAudios[1],
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
+    setThreadWaiting: mockSetThreadWaiting,
+    isThreadWaiting: mockIsThreadWaiting,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -245,8 +351,10 @@ vi.mock("@/hooks/useUser", () => ({
 vi.mock("@/hooks/useModelPreferences", () => ({
   useModelPreferences: () => ({
     preferences: mockModelPreferences,
+    updatePreferences: mockUpdateModelPreferences,
     isLoading: mockModelPreferencesIsLoading,
     isError: mockModelPreferencesIsError,
+    isPending: false,
   }),
 }))
 
@@ -403,16 +511,23 @@ type MockUseGitHubReposOptions = {
 type MockUseGitHubReposResult = {
   data: GitHubRepo[] | undefined
   isLoading: boolean
+  isPending: boolean
 }
 type MockRepoMentionPopoverProps = {
+  query: string
   repos: GitHubRepo[]
   isLoading: boolean
+  visible: boolean
+  selectedIndex: number
+  onSelect: (repo: GitHubRepo) => void
+  onDismiss: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
     (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
       data: [],
       isLoading: false,
+      isPending: false,
     })
   )
 )
@@ -464,13 +579,33 @@ vi.mock("@/components/InlineVoiceRecorder", () => ({
   ),
 }))
 
-// Mock @tanstack/solid-query — useQuery is called for stream status polling
+// Mock @tanstack/solid-query — useQuery is called for stream status polling,
+// useMutation by useFusionModels (via the composer's Fusion indicator).
+// Option thunks are captured so tests can evaluate reactive options (enabled).
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => mockQueryClient,
-  useQuery: () => ({
-    data: { isStreaming: false },
-    isLoading: false,
-    isPlaceholderData: true,
+  useQuery: (options: CapturedQueryOptions) => {
+    capturedUseQueryOptions.push(options)
+    const key = options().queryKey
+    if (Array.isArray(key) && key[0] === "chatQueue") {
+      return {
+        data: mockChatQueueState,
+        isLoading: false,
+        isPending: false,
+        refetch: mockChatQueueRefetch,
+      }
+    }
+    return {
+      data: { isStreaming: false },
+      isLoading: false,
+      isPending: false,
+      isPlaceholderData: true,
+      refetch: vi.fn(),
+    }
+  },
+  useMutation: () => ({
+    mutate: vi.fn(),
+    isPending: false,
   }),
 }))
 
@@ -602,6 +737,8 @@ vi.mock("lucide-solid", () => ({
   AudioLines: () => <span data-testid="icon-audio" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Coins: () => <span data-testid="icon-coins" />,
+  CornerDownRight: () => <span data-testid="icon-steer" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
   Image: () => <span data-testid="icon-image" />,
@@ -609,8 +746,11 @@ vi.mock("lucide-solid", () => ({
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
+  Pencil: () => <span data-testid="icon-pencil" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
+  Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
+  Trash2: () => <span data-testid="icon-trash" />,
   X: () => <span data-testid="icon-x" />,
 }))
 
@@ -649,6 +789,22 @@ function createMockFileList(files: File[]) {
   }
 }
 
+function createMockDragEvent(type: string, files: File[] = []): DragEvent {
+  const event = new Event(type, {
+    bubbles: true,
+    cancelable: true,
+  }) as DragEvent
+
+  Object.defineProperty(event, "dataTransfer", {
+    value: {
+      files: createMockFileList(files),
+      types: files.length > 0 ? ["Files"] : [],
+    },
+  })
+
+  return event
+}
+
 function createDeferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void
   let reject!: (reason?: unknown) => void
@@ -681,6 +837,9 @@ beforeEach(() => {
 
   // Reset signals to defaults
   mockMessage[1]("")
+  mockImages[1]([])
+  mockDocuments[1]([])
+  mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })
@@ -689,6 +848,11 @@ beforeEach(() => {
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
+  mockSocketStatus[1]("degraded")
+  socketEventListeners.clear()
+  capturedUseQueryOptions.length = 0
+  mockChatQueueState = undefined
+  mockIsThreadWaiting.mockReturnValue(false)
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -696,6 +860,7 @@ beforeEach(() => {
     displayName: "Claude Sonnet 4",
     provider: "anthropic",
     attachableImageCount: 1,
+    attachableFileCount: 1,
     attachableAudioFiles: 1,
   }
   mockModelDetailsIsLoading = false
@@ -714,7 +879,11 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
-  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockUseGitHubRepos.mockReturnValue({
+    data: [],
+    isLoading: false,
+    isPending: false,
+  })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
@@ -732,6 +901,10 @@ beforeEach(() => {
     balance: 1000,
     planTier: 1,
     openRouterKey: undefined,
+    gmKey: undefined,
+    openAIKey: undefined,
+    claudeKey: undefined,
+    chutesKey: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -771,7 +944,11 @@ describe("SendMessage", () => {
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
-      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+      mockUseGitHubRepos.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isPending: true,
+      })
 
       renderSendMessage()
 
@@ -782,11 +959,83 @@ describe("SendMessage", () => {
       })
     })
 
-    it("autofocuses installed mobile PWA composers", () => {
+    it("restores textarea focus after activating repo mentions", async () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      textarea.focus()
+      expect(document.activeElement).toBe(textarea)
+
+      fireEvent.input(textarea, {
+        target: { value: "@" },
+      })
+      textarea.blur()
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea)
+      })
+    })
+
+    it("restores textarea focus after selecting a repo mention", async () => {
+      const repo: GitHubRepo = {
+        id: 1,
+        name: "backend",
+        fullName: "ditto-assistant/backend",
+        private: true,
+        description: "",
+        htmlUrl: "https://github.com/ditto-assistant/backend",
+        cloneUrl: "https://github.com/ditto-assistant/backend.git",
+        language: "Go",
+        defaultBranch: "main",
+      }
+      mockUseGitHubRepos.mockReturnValue({
+        data: [repo],
+        isLoading: false,
+        isPending: false,
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.focus()
+      fireEvent.input(textarea, {
+        target: { value: "@back" },
+      })
+      textarea.blur()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      props?.onSelect(repo)
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea)
+      })
+      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
+      expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
+    })
+
+    it("does not autofocus installed iOS PWA composers on app launch", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
         isIOS: true,
+        isPWA: true,
+      })
+
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
+        "autofocus"
+      )
+    })
+
+    it("keeps raw autofocus for non-iOS installed mobile composers", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: false,
+        isAndroid: true,
         isPWA: true,
       })
 
@@ -812,7 +1061,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("autofocuses native mobile app composers", () => {
+    it("does not autofocus native iOS composers on app launch", () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
@@ -823,16 +1072,62 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+      expect(screen.getByTestId("message-textarea")).not.toHaveAttribute(
         "autofocus"
       )
+    })
+
+    it("does not call scrollIntoView when focusing iOS composers", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      const hadScrollIntoView =
+        "scrollIntoView" in HTMLTextAreaElement.prototype
+      const originalScrollIntoView =
+        HTMLTextAreaElement.prototype.scrollIntoView
+      const scrollSpy = vi.fn()
+      Object.defineProperty(HTMLTextAreaElement.prototype, "scrollIntoView", {
+        configurable: true,
+        writable: true,
+        value: scrollSpy,
+      })
+
+      try {
+        renderSendMessage()
+
+        fireEvent.focus(screen.getByTestId("message-textarea"))
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+
+        expect(scrollSpy).not.toHaveBeenCalled()
+      } finally {
+        if (hadScrollIntoView) {
+          Object.defineProperty(
+            HTMLTextAreaElement.prototype,
+            "scrollIntoView",
+            {
+              configurable: true,
+              writable: true,
+              value: originalScrollIntoView,
+            }
+          )
+        } else {
+          Reflect.deleteProperty(
+            HTMLTextAreaElement.prototype,
+            "scrollIntoView"
+          )
+        }
+      }
     })
 
     it("registers a resilient return-focus callback for agent thread jumps", async () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
-        isIOS: true,
+        isIOS: false,
+        isAndroid: true,
         isPWA: true,
       })
       const focusSpy = vi
@@ -957,7 +1252,7 @@ describe("SendMessage", () => {
       ["iOS", { isIOS: true }],
       ["Android", { isAndroid: true }],
     ])(
-      "lets the %s phone model button fill and truncate within the leading action group",
+      "sizes the %s phone model button from its text within the leading action group",
       (_, platform) => {
         Object.assign(mockPlatformInfo, {
           isMobile: true,
@@ -971,9 +1266,10 @@ describe("SendMessage", () => {
         const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
         const modelSlot = screen.getByTestId("model-button-slot")
         expect(modelBtn).toHaveClass("justify-start")
-        expect(modelBtn).toHaveClass("w-full")
+        expect(modelBtn).toHaveClass("w-auto")
+        expect(modelBtn).toHaveClass("max-w-full")
         expect(modelBtn).toHaveClass("px-2.5")
-        expect(modelSlot).toHaveClass("flex-1")
+        expect(modelSlot).toHaveClass("flex-[0_1_auto]")
         expect(modelSlot.querySelectorAll("button")).toHaveLength(1)
         expect(modelSlot.getAttribute("style") ?? "").not.toContain("max-width")
       }
@@ -1018,6 +1314,18 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Send message")).toBeEnabled()
     })
 
+    it("falls back to the default model when the selected model disappears", () => {
+      mockModelPreferences.mainModel = "gm/gemini-2.5-flash-lite"
+      mockModelDetailsData = undefined
+      mockModelDetailsIsError = true
+
+      renderSendMessage()
+
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        mainModel: DEFAULT_PREFERENCES.mainModel,
+      })
+    })
+
     it("renders hidden file inputs for image, documents, and audio", () => {
       const { container } = renderSendMessage()
       expect(
@@ -1029,6 +1337,51 @@ describe("SendMessage", () => {
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeInTheDocument()
+    })
+
+    it("disables all media entry points for TEE models", () => {
+      mockCameraHasCamera[1](true)
+      mockModelDetailsData = {
+        displayName: "Qwen3 32B TEE",
+        name: "chutes/Qwen/Qwen3-32B-TEE",
+        provider: "chutes",
+        catalogProvider: "chutes",
+        modelFamilyDisplayName: "Qwen3 32B TEE",
+        modelFlavor: "Chutes",
+        attachableImageCount: 5,
+        attachableFileCount: 5,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload image"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
+    it("disables document uploads when the selected model lacks file input", () => {
+      mockModelDetailsData = {
+        displayName: "Text and image model",
+        provider: "openai",
+        attachableImageCount: 5,
+        attachableFileCount: 0,
+        attachableAudioFiles: 0,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
     })
   })
 
@@ -1101,7 +1454,6 @@ describe("SendMessage", () => {
     it("opens model switch modal and tracks event on click", () => {
       renderSendMessage()
       const modelBtn = screen.getByLabelText("Switch model: Claude Sonnet 4")
-      modelBtn.focus()
       fireEvent.click(modelBtn)
 
       expect(mockTrack).toHaveBeenCalledWith("settings", {
@@ -1109,11 +1461,6 @@ describe("SendMessage", () => {
         context: "model",
         entry: "inline",
       })
-      expect(screen.getByTestId("model-switch-modal")).toHaveAttribute(
-        "data-open",
-        "true"
-      )
-      expect(document.activeElement).not.toBe(modelBtn)
     })
   })
 
@@ -1167,7 +1514,7 @@ describe("SendMessage", () => {
   // Message Submission — Validation
   // --------------------------------------------------------------------------
   describe("handleSubmit — validation", () => {
-    it("blocks unsafe native Android requests before calling prompt", async () => {
+    it("does not locally block unsafe native Android requests before prompt", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -1179,19 +1526,13 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
-        )
+        expect(mockPrompt).toHaveBeenCalled()
       })
 
-      expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockSetRollbackData).not.toHaveBeenCalled()
-      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
-      expect(mockTrack).toHaveBeenCalledWith("moderation_blocked", {
-        context: "send_message_preflight",
-        platform: "android",
-        categories: "sexual",
-      })
+      expect(toast.error).not.toHaveBeenCalledWith(
+        ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
     })
 
     it("does not submit when message is empty and no attachments", async () => {
@@ -1257,7 +1598,7 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
-    it("buffers safe native Android response text until prompt completes", async () => {
+    it("streams safe native Android response text as chunks arrive", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -1265,9 +1606,10 @@ describe("SendMessage", () => {
       mockMessage[1]("hello")
       mockPrompt.mockImplementation(async (opts: PromptCallbackArgs) => {
         opts.textCallback("Safe ")
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("Safe ")
         opts.textCallback("reply.")
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("reply.")
         opts.onPairID("pair-safe")
-        expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
         return "Safe reply."
       })
       renderSendMessage()
@@ -1276,10 +1618,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith("Safe reply.")
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(2)
       })
 
-      expect(mockUpdateOptimisticResponse).toHaveBeenCalledTimes(1)
+      expect(mockUpdateOptimisticResponse).toHaveBeenNthCalledWith(1, "Safe ")
+      expect(mockUpdateOptimisticResponse).toHaveBeenNthCalledWith(2, "reply.")
       expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-safe")
     })
 
@@ -1308,10 +1651,11 @@ describe("SendMessage", () => {
         })
       )
 
-      // 3. Creates optimistic message
+      // 3. Creates optimistic message (with a per-turn clientMessageID)
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "Hello Ditto!" }],
-        null
+        null,
+        expect.any(String)
       )
 
       // 4. Calls prompt with correct input
@@ -1390,6 +1734,31 @@ describe("SendMessage", () => {
       focusSpy.mockRestore()
     })
 
+    it("announces iOS keyboard dismissal on mobile send start and stream finish", async () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+        isPWA: true,
+      })
+      mockMessage[1]("Dismiss keyboard state")
+      const dismissed = vi.fn()
+      window.addEventListener("ditto:mobile-keyboard-dismissed", dismissed)
+      try {
+        renderSendMessage()
+
+        const sendBtn = screen.getByLabelText("Send message")
+        fireEvent.click(sendBtn)
+
+        await vi.waitFor(() => {
+          expect(mockPrompt).toHaveBeenCalled()
+          expect(dismissed).toHaveBeenCalledTimes(2)
+        })
+      } finally {
+        window.removeEventListener("ditto:mobile-keyboard-dismissed", dismissed)
+      }
+    })
+
     it("keeps pointer send from stealing composer focus", () => {
       mockMessage[1]("Keep focus")
       renderSendMessage()
@@ -1426,7 +1795,8 @@ describe("SendMessage", () => {
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "Hello agent!" }],
-        "agent-thread-123"
+        "agent-thread-123",
+        expect.any(String)
       )
       expect(mockPrompt.mock.calls[0]![0]).toEqual(
         expect.objectContaining({ sessionId: "agent-thread-123" })
@@ -1454,7 +1824,8 @@ describe("SendMessage", () => {
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "Hello agent!" }],
-        "agent-thread-123"
+        "agent-thread-123",
+        expect.any(String)
       )
       expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
         invalidateConversations: false,
@@ -1485,7 +1856,7 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
-    it("blocks unsafe native Android generated text before rendering it", async () => {
+    it("streams native Android generated text without local safety scanning", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -1502,15 +1873,16 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        expect(mockUpdateOptimisticResponse).toHaveBeenCalledWith(
+          "He made her come twice before he fucked her."
         )
       })
 
-      expect(mockUpdateOptimisticResponse).not.toHaveBeenCalled()
-      expect(mockFinalizeOptimisticMessage).not.toHaveBeenCalled()
-      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
-      expect(mockSetMessage).toHaveBeenCalledWith("continue the story")
+      expect(toast.error).not.toHaveBeenCalledWith(
+        ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+      )
+      expect(mockFinalizeOptimisticMessage).toHaveBeenCalledWith("pair-unsafe")
+      expect(mockRollbackOptimisticMessage).not.toHaveBeenCalled()
     })
 
     it("handles Android moderation-blocked errors by restoring the composer", async () => {
@@ -1578,6 +1950,38 @@ describe("SendMessage", () => {
       expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
     })
 
+    it("hides optimistic output when backend blocks generated Android output before pair creation", async () => {
+      Object.assign(mockPlatformInfo, {
+        isAndroid: true,
+      })
+      mockIsNativePlatform = true
+      mockMessage[1]("continue the story")
+      mockPrompt.mockRejectedValue(
+        new ModerationBlockedError({
+          generatedOutput: true,
+          blockedCategories: ["sexual"],
+        })
+      )
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST
+        )
+      })
+
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+      expect(mockSetMessage).not.toHaveBeenCalledWith("continue the story")
+      expect(mockSetRollbackData).toHaveBeenLastCalledWith(null)
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+      expect(mockRefetchConversationHistory).toHaveBeenCalled()
+    })
+
     it("handles payment required error", async () => {
       mockMessage[1]("hello")
       // Import the mock ErrorPaymentRequired to use the same reference
@@ -1589,7 +1993,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an OpenRouter key to continue",
+          "Add an API key to continue",
           expect.objectContaining({
             action: expect.objectContaining({ label: "API Keys" }),
           })
@@ -1624,7 +2028,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an OpenRouter key to continue",
+          "Add an API key to continue",
           expect.objectContaining({
             action: expect.objectContaining({ label: "API Keys" }),
           })
@@ -1778,6 +2182,111 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // Stop Generation
   // --------------------------------------------------------------------------
+  describe("cross-device stream status (socket-first, poll fallback)", () => {
+    const SELF_UID = "test-user-123"
+    const promptStatus = (data: Record<string, unknown>) => ({
+      type: "prompt.status",
+      data,
+    })
+
+    it("disables the 4s stream-status poll while the socket is open", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      const options = findStreamStatusQueryOptions()
+      expect(options).not.toBeNull()
+      expect(options!.enabled).toBe(false)
+    })
+
+    it("re-enables the poll when the socket degrades", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      mockSocketStatus[1]("degraded")
+      expect(findStreamStatusQueryOptions()!.enabled).toBe(true)
+      mockSocketStatus[1]("connecting")
+      expect(findStreamStatusQueryOptions()!.enabled).toBe(true)
+    })
+
+    it("locks the composer on a same-session self-authored prompt.status stream", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
+    })
+
+    it("does NOT lock the composer for another member's stream in a shared graph", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: "other-member-uid",
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("does NOT lock the composer for the user's own stream in a different thread", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "some-other-thread",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+
+    it("scopes the session check to the ACTIVE thread", () => {
+      mockActiveThreadId[1]("thread-42")
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF_UID,
+          sessionID: "thread-42",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
+    })
+
+    it("unlocks the composer on stream completion without a local refetch", () => {
+      // The feed refresh for non-local completions rides the
+      // ChatSocketProvider bridge invalidation, not a refetch here.
+      mockIsWaitingForResponse[1](true)
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      mockSetIsWaitingForResponse.mockClear()
+      mockRefetchConversationHistory.mockClear()
+      emitSocketEvent(
+        promptStatus({
+          isStreaming: false,
+          authorUID: SELF_UID,
+          sessionID: "main",
+        })
+      )
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      expect(mockRefetchConversationHistory).not.toHaveBeenCalled()
+    })
+
+    it("ignores frames without an isStreaming flag", () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+      emitSocketEvent(promptStatus({ authorUID: SELF_UID, sessionID: "main" }))
+      emitSocketEvent({ type: "keepalive" })
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalled()
+    })
+  })
+
   describe("stop generation", () => {
     it("shows stop button when waiting for response", () => {
       mockIsWaitingForResponse[1](true)
@@ -1841,6 +2350,175 @@ describe("SendMessage", () => {
       fireEvent.click(stopBtn)
 
       expect(mockUserRefetch).toHaveBeenCalled()
+    })
+  })
+
+  // --------------------------------------------------------------------------
+  // Auto-queue follow-ups (FE-3)
+  // --------------------------------------------------------------------------
+  describe("auto-queue follow-ups", () => {
+    const queueRow = (over: Record<string, unknown> = {}) => ({
+      type: "message",
+      eventID: "",
+      id: "row-1",
+      messageID: "row-1",
+      clientMessageID: "cm-1",
+      status: "queued",
+      sequence: 1,
+      agentID: "main",
+      agentTitle: "",
+      role: "user",
+      content: "first queued",
+      metadata: null,
+      error: "",
+      createdAt: "",
+      updatedAt: "",
+      ...over,
+    })
+
+    it("turns Send into Queue with a follow-up placeholder while streaming", () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("follow up")
+      renderSendMessage()
+
+      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "placeholder",
+        "Queue a follow-up..."
+      )
+    })
+
+    it("shows Stop (not Queue) when streaming with an empty composer", () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      renderSendMessage()
+
+      expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
+    })
+
+    it("enqueues over the socket instead of prompting while streaming", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("queued follow-up")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      const [, input] = mockSocketEnqueue.mock.calls[0] as [
+        unknown,
+        { content: string; metadata: { input: unknown[] } },
+      ]
+      expect(input.content).toBe("queued follow-up")
+      expect(input.metadata.input).toEqual([
+        { type: "text", content: "queued follow-up" },
+      ])
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("")
+      // The SUCCESS toast waits for the server ack (the enqueue `message` echo).
+      await vi.waitFor(() => {
+        expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
+      })
+    })
+
+    it("toasts the error and does NOT claim success when enqueue is rejected", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("doomed follow-up")
+      // Reject the enqueue write outright — no ack will ever arrive.
+      mockSocketEnqueue.mockReturnValueOnce(false)
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          "Couldn't queue your message. Try again."
+        )
+      })
+      expect(toast.success).not.toHaveBeenCalledWith("Queued for this agent")
+    })
+
+    it("enqueues via the Enter key while streaming", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("enter follow-up")
+      renderSendMessage()
+
+      fireEvent.keyDown(screen.getByTestId("message-textarea"), {
+        key: "Enter",
+      })
+
+      await vi.waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("renders the queued panel with a refresh that re-subscribes and refetches", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(screen.getByTestId("chat-queue-panel")).toBeInTheDocument()
+      expect(screen.getByText("1 queued")).toBeInTheDocument()
+
+      fireEvent.click(screen.getByLabelText("Refresh queue"))
+      expect(mockSocketSubscribe).toHaveBeenCalled()
+      expect(mockChatQueueRefetch).toHaveBeenCalled()
+    })
+
+    it("cancels a queued row over the socket", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Cancel queued message"))
+      expect(mockSocketSendStatus).toHaveBeenCalledWith(
+        expect.anything(),
+        "row-1",
+        "canceled"
+      )
+    })
+
+    it("edits a queued row inline and saves over the socket", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const editInput = screen.getByLabelText("Edit queued message text")
+      fireEvent.input(editInput, { target: { value: "edited text" } })
+      fireEvent.click(screen.getByText("Save"))
+
+      expect(mockSocketUpdate).toHaveBeenCalled()
+      const [, id, payload] = mockSocketUpdate.mock.calls[0] as [
+        unknown,
+        string,
+        { content: string },
+      ]
+      expect(id).toBe("row-1")
+      expect(payload.content).toBe("edited text")
+    })
+
+    it("steers a queued row over the socket (run now)", () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+    })
+
+    it("hides all row actions for a running row (spinner only)", () => {
+      mockChatQueueState = { items: [queueRow({ status: "running" })] }
+      renderSendMessage()
+
+      expect(
+        screen.queryByLabelText("Run this message now")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Edit queued message")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Cancel queued message")
+      ).not.toBeInTheDocument()
     })
   })
 
@@ -2076,18 +2754,31 @@ describe("SendMessage", () => {
       expect(textarea).toBeInTheDocument()
     })
 
-    it("shows toast for unsupported file types on drop", async () => {
+    it("handles external image file drops", () => {
       renderSendMessage()
 
-      // Get the drop zone container (the div with onDrop handler)
-      const container = screen.getByTestId("message-textarea").closest(".px-3")
-      if (!container) throw new Error("Could not find drop zone container")
+      const file = createTestFile("photo.png", "image/png")
+      window.dispatchEvent(createMockDragEvent("drop", [file]))
 
-      fireEvent(container, new Event("drop", { bubbles: true }))
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_drop",
+      })
+    })
 
-      // The actual toast would fire inside the drop handler.
-      // We verify the container exists and is interactive.
-      expect(container).toBeInTheDocument()
+    it("ignores file-like drops from drags that started inside the app", () => {
+      renderSendMessage()
+
+      const file = createTestFile("ditto-logo.png", "image/png")
+      window.dispatchEvent(new Event("dragstart", { bubbles: true }))
+      window.dispatchEvent(createMockDragEvent("dragenter", [file]))
+      window.dispatchEvent(createMockDragEvent("drop", [file]))
+
+      expect(screen.queryByText("Drop files to upload")).not.toBeInTheDocument()
+      expect(mockTrack).not.toHaveBeenCalledWith("compose", {
+        action: "attach",
+        context: "image_drop",
+      })
     })
   })
 
@@ -2306,6 +2997,32 @@ describe("SendMessage", () => {
       // No files means no upload calls
       expect(mockUploadImage).not.toHaveBeenCalled()
       expect(mockUploadFile).not.toHaveBeenCalled()
+    })
+
+    it("passes the target thread id to image uploads", async () => {
+      mockBeforeSubmit.mockReturnValue("agent-thread-123")
+      const { container } = renderSendMessage()
+      const imageInput = container.querySelector(
+        'input[aria-label="Upload image"]'
+      ) as HTMLInputElement
+      const file = createTestFile("photo.jpg", "image/jpeg")
+
+      Object.defineProperty(imageInput, "files", {
+        value: createMockFileList([file]),
+        writable: true,
+      })
+      fireEvent.input(imageInput)
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+
+      expect(mockUploadImage).toHaveBeenCalledWith(file, {
+        sessionId: "agent-thread-123",
+      })
     })
 
     it("continues with successful uploads and warns for failed files", async () => {
@@ -2541,22 +3258,69 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("BYOK required card", () => {
-    it("shows API key card when balance is zero", () => {
+  describe("out-of-tokens card", () => {
+    it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Add an API Key")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
     })
 
-    it("shows API Keys action for users without BYOK", () => {
+    it("still blocks composer when only TestFlight balance is available", () => {
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        testBalance: 5_000_000_000,
+        testPlanTier: 1,
+        testSubscriptionStatus: "active",
+      })
+      renderSendMessage()
+
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+    })
+
+    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("API Keys")).toBeInTheDocument()
+      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
+      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Add your own API key")).toBeInTheDocument()
     })
 
-    it("does not block composer when OpenRouter BYOK is enabled", () => {
+    it("does not block composer when selected model provider BYOK is enabled", () => {
+      mockModelDetailsData = {
+        displayName: "GLM 5.2",
+        provider: "gm",
+        catalogProvider: "gm",
+      }
+      Object.assign(mockUserData, {
+        balance: -100,
+        planTier: 0,
+        openRouterKey: {
+          configured: true,
+          enabled: false,
+          keyHint: "sk-or-...abcd",
+        },
+        gmKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "gm_l...1f8e",
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+    })
+
+    it("does not let another provider key bypass billing for the selected model", () => {
+      mockModelDetailsData = {
+        displayName: "Claude Sonnet 4",
+        provider: "anthropic",
+        catalogProvider: "anthropic",
+      }
       Object.assign(mockUserData, {
         balance: 0,
         planTier: 0,
@@ -2568,11 +3332,11 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("Add an API Key")).not.toBeInTheDocument()
-      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
-    it("hides the message input when API key card is shown", () => {
+    it("hides the message input when the out-of-tokens card is shown", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
@@ -2748,7 +3512,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("onToolCallProgress ignores image_preview while native Android fallback is active", async () => {
+    it("routes image_preview on native Android", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
       })
@@ -2775,7 +3539,11 @@ describe("SendMessage", () => {
         b64: "base64data",
       })
 
-      expect(mockSetImagePartial).not.toHaveBeenCalled()
+      expect(mockSetImagePartial).toHaveBeenCalledWith(
+        "tc-img-1",
+        0,
+        "base64data"
+      )
     })
 
     it("onToolCallProgress routes non-image data to addToolCallProgress", async () => {

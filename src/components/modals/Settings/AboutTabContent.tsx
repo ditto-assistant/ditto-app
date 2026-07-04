@@ -91,7 +91,7 @@ const AboutTabContent: Component = () => {
       <Card>
         <CardContent class="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
               App version
             </p>
             <p class="mt-1 text-lg font-semibold">v{appVersion}</p>

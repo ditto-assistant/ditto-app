@@ -141,11 +141,11 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   }
 
   return (
-    <div class="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
+    <div class="rounded-md border border-(--status-warning)/25 bg-(--status-warning)/10 dark:border-(--status-warning)/25 dark:bg-(--status-warning)/10">
       <div class="flex items-start gap-2 p-3">
-        <Terminal size={16} class="mt-0.5 text-amber-600 dark:text-amber-400" />
+        <Terminal size={16} class="mt-0.5 text-(--status-warning)" />
         <div class="min-w-0 flex-1 text-left">
-          <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
+          <div class="text-sm font-medium text-(--status-warning)">
             <Show when={local() === "applied"} fallback="Agent job">
               Agent dispatched
             </Show>
@@ -164,14 +164,14 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         </Show>
       </div>
 
-      <div class="border-t border-amber-100 px-3 py-2 dark:border-amber-900">
+      <div class="border-t border-(--status-warning)/15 px-3 py-2 dark:border-(--status-warning)/15">
         <div class="text-xs font-medium text-muted-foreground">Task</div>
         <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground">
           {promptPreview()}
         </p>
       </div>
 
-      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-100 px-3 py-2 text-[11px] text-muted-foreground dark:border-amber-900">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-(--status-warning)/15 px-3 py-2 text-[11px] text-muted-foreground dark:border-(--status-warning)/15">
         <Show when={props.proposal.repoUrl}>
           <span>
             repo:{" "}
