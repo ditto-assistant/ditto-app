@@ -259,10 +259,18 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   ],
 ])
 
-export const listSimulatorSessions = () => ({
-  items: simulatorSessions.filter((session) => session.status === "active"),
-  nextCursor: "",
-})
+export const listSimulatorSessions = (params = new URLSearchParams()) => {
+  const status = params.get("status") ?? "active"
+  const limit = Math.max(Number(params.get("limit") ?? "50") || 50, 1)
+  const cursor = Math.max(Number(params.get("cursor") ?? "0") || 0, 0)
+  const items = simulatorSessions.filter((session) => session.status === status)
+  const pageItems = items.slice(cursor, cursor + limit)
+  const nextCursor =
+    cursor + pageItems.length < items.length
+      ? String(cursor + pageItems.length)
+      : ""
+  return { items: pageItems, nextCursor }
+}
 
 export const createSimulatorSession = (params: {
   title?: string
