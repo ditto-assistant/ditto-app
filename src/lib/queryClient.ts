@@ -6,7 +6,13 @@ import { getAPIBaseURL } from "@/firebaseConfig"
 // Cache configuration
 const FIVE_MINUTES_MS = 1000 * 60 * 5
 const FIFTEEN_MINUTES_MS = 1000 * 60 * 15
-const CACHE_BUSTER = "v2" // Increment to invalidate all caches on deploy
+// Increment to invalidate ALL persisted caches on deploy. MUST be bumped whenever
+// a persisted query's key or data shape changes, or existing users rehydrate the
+// old shape into new code and crash (e.g. #1920 multi-account added
+// accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
+// without a bump → stuck skeleton screen surviving hard refresh). The self-healing
+// boundary below is the backstop; this is the deterministic per-deploy fix.
+const CACHE_BUSTER = "v3"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"
@@ -206,4 +212,49 @@ export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
 export function clearQueryCaches() {
   queryClient.clear()
   persister.removeClient()
+}
+
+// Session guard so a genuine (non-cache) crash can't reload-loop the app.
+const CACHE_RECOVERY_FLAG = "ditto-cache-recovery-attempted"
+
+/**
+ * Self-heal a hard crash caused by rehydrating a stale/incompatible persisted
+ * query cache — the failure mode where a query key/shape changed without a
+ * CACHE_BUSTER bump, so existing users' persisted data crashes the new code on
+ * startup and the app sticks in a skeleton state that survives hard refreshes
+ * (the reload just rehydrates the same poison). Clears the persisted cache and
+ * reloads ONCE per browser session; the guard prevents a reload loop if the
+ * crash is not cache-related (then the error UI shows instead).
+ *
+ * Returns true if a recovery reload was scheduled.
+ */
+export function attemptPersistedCacheRecovery(): boolean {
+  try {
+    if (sessionStorage.getItem(CACHE_RECOVERY_FLAG)) return false
+    sessionStorage.setItem(CACHE_RECOVERY_FLAG, "1")
+  } catch {
+    // No sessionStorage (privacy mode / blocked) — can't guard against a loop,
+    // so don't auto-reload; fall back to the visible error UI.
+    return false
+  }
+  // Drop the persisted client BEFORE reloading so the next boot starts clean.
+  // Fire-and-forget with a reload in finally so removeClient completes first.
+  void Promise.resolve()
+    .then(() => queryClient.clear())
+    .then(() => persister.removeClient())
+    .catch(() => {})
+    .finally(() => window.location.reload())
+  return true
+}
+
+/**
+ * Clear the recovery guard once the app has rendered successfully (call from a
+ * success-path mount), so a future unrelated crash can also self-heal once.
+ */
+export function markAppRenderHealthy() {
+  try {
+    sessionStorage.removeItem(CACHE_RECOVERY_FLAG)
+  } catch {
+    // ignore
+  }
 }
