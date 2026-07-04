@@ -40,6 +40,7 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -116,6 +117,29 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
+  // Trailing-coalesced invalidation of the sessions LIST. A completing queued
+  // turn bumps its thread's updatedAt (reorders the list), but a burst of
+  // terminals — N queued turns finishing back-to-back — would otherwise fire one
+  // sessions refetch per terminal (the refetch storm the user saw, which also
+  // churned the app shell into a remount loop). Collapse a burst into a single
+  // per-graph invalidation ~1.5s after the FIRST terminal so ordering still
+  // refreshes without the flood. Keyed by kg_id (prefix-matches the query's
+  // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
+  let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
+  const pendingSessionsKgIDs = new Set<string>()
+  function scheduleSessionsInvalidation(kgID: string) {
+    pendingSessionsKgIDs.add(kgID)
+    if (sessionsInvalidateTimer !== null) return
+    sessionsInvalidateTimer = setTimeout(() => {
+      sessionsInvalidateTimer = null
+      const kgIDs = [...pendingSessionsKgIDs]
+      pendingSessionsKgIDs.clear()
+      for (const kg of kgIDs) {
+        queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
+      }
+    }, 1500)
+  }
+
   // Surface a server `error` frame. Prefer the human-readable `error` string,
   // falling back to a payload message, then a generic line.
   function surfaceChatError(event: ChatSocketEvent) {
@@ -141,6 +165,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     setClient(null)
     closing?.close()
     setStatus("idle")
+    publishChatSocketConnected(false)
   }
 
   // ONE socket per authed app session: create on sign-in, close on sign-out.
@@ -154,7 +179,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     if (!uid) return
 
     const next = createChatSocketClient({ userID: uid })
-    disposeStatus = next.onStatus(setStatus)
+    disposeStatus = next.onStatus((nextStatus) => {
+      setStatus(nextStatus)
+      // Mirror open/closed health to the module-level signal so background
+      // pollers can back off while the socket delivers realtime updates.
+      publishChatSocketConnected(nextStatus === "open")
+    })
     disposeEvents = next.onEvent((event) => {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
@@ -232,8 +262,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // for a background session that never had a live slot).
         conversation.clearRemoteStream(streamPlan.sessionId)
         conversation.invalidateConversation(streamPlan.sessionId)
-        // Refresh thread-list ordering (a completed stream bumps updatedAt).
-        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        // Refresh thread-list ordering (a completed stream bumps updatedAt) —
+        // SCOPED to the active graph and COALESCED so a burst of queued-turn
+        // terminals triggers at most one sessions refetch, not one per terminal.
+        scheduleSessionsInvalidation(activeKgID())
         return
       }
 
@@ -246,7 +278,15 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         hasActivePendingMessage: conversation.hasActivePendingMessage(),
       })
       for (const queryKey of queryKeys) {
-        queryClient.invalidateQueries({ queryKey })
+        // The conversation FEED key is targeted to the one affected thread —
+        // invalidate it immediately. The sessions LIST key is coalesced: a
+        // queued-turn burst finalizes many messages back-to-back and each would
+        // otherwise fire its own sessions refetch (the storm).
+        if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
+          scheduleSessionsInvalidation(String(queryKey[1] ?? ""))
+        } else {
+          queryClient.invalidateQueries({ queryKey })
+        }
       }
     })
     next.subscribe(userTopic(uid))
@@ -273,6 +313,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
+    if (sessionsInvalidateTimer !== null) {
+      clearTimeout(sessionsInvalidateTimer)
+      sessionsInvalidateTimer = null
+    }
     teardownClient()
   })
 

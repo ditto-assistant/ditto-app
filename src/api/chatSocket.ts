@@ -158,6 +158,23 @@ const [chatSocketRoutesAvailable, setChatSocketRoutesAvailable] =
  */
 export { chatSocketRoutesAvailable }
 
+const [chatSocketConnected, setChatSocketConnectedSignal] = createSignal(false)
+
+/**
+ * True while the app-session chat socket is OPEN. Published by
+ * ChatSocketProvider from the live connection status. Lets non-context hooks —
+ * e.g. background job/list pollers — gate their refetch cadence on live socket
+ * health WITHOUT depending on the provider tree. Defaults to `false` (poll),
+ * the safe fallback, so nothing regresses before the provider mounts or in
+ * tests that render a hook in isolation.
+ */
+export { chatSocketConnected }
+
+/** Publish the app-session socket's open/closed health (ChatSocketProvider only). */
+export function publishChatSocketConnected(connected: boolean) {
+  setChatSocketConnectedSignal(connected)
+}
+
 function isMissingRouteFallback(error: unknown): boolean {
   if (!(error instanceof DittoHTTPError)) return false
   const message = error.message.toLowerCase()
