@@ -31,6 +31,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
 import { createStore } from "solid-js/store"
@@ -2639,133 +2640,145 @@ export default function SendMessage(props: SendMessageProps) {
                 )}
               </Show>
 
-              {/* Queued follow-ups for the active agent (auto-queue UX) */}
-              <Show when={activeQueuedCount() > 0}>
-                <div
-                  data-testid="chat-queue-panel"
-                  class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
-                >
-                  <div class="mb-2 flex items-center justify-between gap-2">
-                    <span class="text-xs font-medium text-muted-foreground">
-                      {activeQueuedCount()} queued
-                    </span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      class="h-7 px-2 text-xs"
-                      onClick={refreshQueue}
-                      aria-label="Refresh queue"
-                    >
-                      Refresh
-                    </Button>
-                  </div>
-                  <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
-                    <For each={activeQueuedMessages()}>
-                      {(row) => (
-                        <div class="group flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
-                          <Show
-                            when={
-                              editingQueueMessageID() === queueRowID(row) &&
-                              row.status === "queued"
-                            }
-                            fallback={
-                              <>
-                                <div class="min-w-0 flex-1">
-                                  <div class="line-clamp-2 text-sm">
-                                    {row.content}
+              {/* Queued follow-ups for the active agent (auto-queue UX).
+                  Model/queue-dependent chrome — wrapped in its OWN inner
+                  <Suspense> so a cold/idle-pending queue-query read can only
+                  suspend HERE (contained), never bubbling to the composer's
+                  ChatFeed boundary where it would tear down and remount the
+                  textarea sibling below (dropping focus + keystrokes mid-type). */}
+              <Suspense fallback={null}>
+                <Show when={activeQueuedCount() > 0}>
+                  <div
+                    data-testid="chat-queue-panel"
+                    class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
+                  >
+                    <div class="mb-2 flex items-center justify-between gap-2">
+                      <span class="text-xs font-medium text-muted-foreground">
+                        {activeQueuedCount()} queued
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        class="h-7 px-2 text-xs"
+                        onClick={refreshQueue}
+                        aria-label="Refresh queue"
+                      >
+                        Refresh
+                      </Button>
+                    </div>
+                    <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                      <For each={activeQueuedMessages()}>
+                        {(row) => (
+                          <div class="group flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                            <Show
+                              when={
+                                editingQueueMessageID() === queueRowID(row) &&
+                                row.status === "queued"
+                              }
+                              fallback={
+                                <>
+                                  <div class="min-w-0 flex-1">
+                                    <div class="line-clamp-2 text-sm">
+                                      {row.content}
+                                    </div>
+                                    <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                      <Show when={row.status === "running"}>
+                                        <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
+                                      </Show>
+                                      {row.status}
+                                    </div>
                                   </div>
-                                  <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
-                                    <Show when={row.status === "running"}>
-                                      <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
-                                    </Show>
-                                    {row.status}
-                                  </div>
-                                </div>
-                                {/* A running row is executing — no actions.
+                                  {/* A running row is executing — no actions.
                                     Queued rows reveal steer/edit/trash on hover
                                     (focus-within keeps them keyboard-reachable). */}
-                                <Show when={row.status === "queued"}>
-                                  <div class="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      class="h-7 w-7"
-                                      disabled={row.status !== "queued"}
-                                      onClick={() => steerQueuedMessage(row)}
-                                      aria-label="Run this message now"
-                                      title="Run now (interrupt current turn)"
-                                    >
-                                      <CornerDownRight class="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      class="h-7 w-7"
-                                      disabled={row.status !== "queued"}
-                                      onClick={() =>
-                                        startEditQueuedMessage(row)
-                                      }
-                                      aria-label="Edit queued message"
-                                    >
-                                      <Pencil class="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      type="button"
-                                      variant="ghost"
-                                      size="icon"
-                                      class="h-7 w-7 text-destructive hover:text-destructive"
-                                      disabled={row.status !== "queued"}
-                                      onClick={() => cancelQueuedMessage(row)}
-                                      aria-label="Cancel queued message"
-                                    >
-                                      <Trash2 class="h-3.5 w-3.5" />
-                                    </Button>
-                                  </div>
-                                </Show>
-                              </>
-                            }
-                          >
-                            <input
-                              class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
-                              value={editingQueueMessageText()}
-                              aria-label="Edit queued message text"
-                              // eslint-disable-next-line jsx-a11y/no-autofocus
-                              autofocus
-                              onInput={(event) =>
-                                setEditingQueueMessageText(
-                                  event.currentTarget.value
-                                )
+                                  <Show when={row.status === "queued"}>
+                                    <div class="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-7 w-7"
+                                        disabled={row.status !== "queued"}
+                                        onClick={() => steerQueuedMessage(row)}
+                                        aria-label="Run this message now"
+                                        title="Run now (interrupt current turn)"
+                                      >
+                                        <CornerDownRight class="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-7 w-7"
+                                        disabled={row.status !== "queued"}
+                                        onClick={() =>
+                                          startEditQueuedMessage(row)
+                                        }
+                                        aria-label="Edit queued message"
+                                      >
+                                        <Pencil class="h-3.5 w-3.5" />
+                                      </Button>
+                                      <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        class="h-7 w-7 text-destructive hover:text-destructive"
+                                        disabled={row.status !== "queued"}
+                                        onClick={() => cancelQueuedMessage(row)}
+                                        aria-label="Cancel queued message"
+                                      >
+                                        <Trash2 class="h-3.5 w-3.5" />
+                                      </Button>
+                                    </div>
+                                  </Show>
+                                </>
                               }
-                              onKeyDown={(event) => {
-                                if (event.key === "Enter") {
-                                  event.preventDefault()
-                                  saveQueuedMessageEdit(row)
-                                } else if (event.key === "Escape") {
-                                  event.preventDefault()
-                                  cancelQueueEdit()
-                                }
-                              }}
-                            />
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              class="h-7 px-2"
-                              onClick={() => saveQueuedMessageEdit(row)}
                             >
-                              Save
-                            </Button>
-                          </Show>
-                        </div>
-                      )}
-                    </For>
+                              <input
+                                class="min-w-0 flex-1 rounded border border-border bg-background px-2 py-1 text-sm outline-none focus:ring-2 focus:ring-primary/40"
+                                value={editingQueueMessageText()}
+                                aria-label="Edit queued message text"
+                                // eslint-disable-next-line jsx-a11y/no-autofocus
+                                autofocus
+                                onInput={(event) =>
+                                  setEditingQueueMessageText(
+                                    event.currentTarget.value
+                                  )
+                                }
+                                onKeyDown={(event) => {
+                                  if (event.key === "Enter") {
+                                    event.preventDefault()
+                                    saveQueuedMessageEdit(row)
+                                  } else if (event.key === "Escape") {
+                                    event.preventDefault()
+                                    cancelQueueEdit()
+                                  }
+                                }}
+                              />
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                class="h-7 px-2"
+                                onClick={() => saveQueuedMessageEdit(row)}
+                              >
+                                Save
+                              </Button>
+                            </Show>
+                          </div>
+                        )}
+                      </For>
+                    </div>
                   </div>
-                </div>
-              </Show>
+                </Show>
+              </Suspense>
 
+              {/* The raw textarea row lives OUTSIDE every composer-chrome
+                  <Suspense> boundary. It reads only non-suspendable signals
+                  (message text, upload/streaming flags), so it stays mounted —
+                  and keeps focus + in-flight keystrokes — across ANY transient
+                  suspend in the surrounding model/queue chrome. */}
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
@@ -2811,26 +2824,245 @@ export default function SendMessage(props: SendMessageProps) {
                 />
               </div>
 
-              <Show
-                when={!isVoiceRecording()}
-                fallback={
-                  <InlineVoiceRecorder
-                    onAttachAudio={handleVoiceAttachAudio}
-                    onTranscribe={handleVoiceTranscribe}
-                    onCancel={() => setIsVoiceRecording(false)}
-                  />
-                }
+              {/* Model-dependent chrome (attach buttons, model button, send).
+                  Wrapped in its OWN inner <Suspense> so a cold/idle-pending
+                  model-details read here suspends CONTAINED — it can never reach
+                  the composer's ChatFeed boundary and unmount the textarea
+                  sibling above (the focus-loss / caret-jump bug). */}
+              <Suspense
+                fallback={<div class="h-10 w-full" aria-hidden="true" />}
               >
-                <div
-                  data-testid="composer-action-row"
-                  class="composer-action-row flex items-center justify-between gap-2 w-full relative"
+                <Show
+                  when={!isVoiceRecording()}
+                  fallback={
+                    <InlineVoiceRecorder
+                      onAttachAudio={handleVoiceAttachAudio}
+                      onTranscribe={handleVoiceTranscribe}
+                      onCancel={() => setIsVoiceRecording(false)}
+                    />
+                  }
                 >
                   <div
-                    data-testid="composer-leading-actions"
-                    class="flex min-w-0 flex-1 items-center gap-1.5"
+                    data-testid="composer-action-row"
+                    class="composer-action-row flex items-center justify-between gap-2 w-full relative"
                   >
-                    {/* Dedicated camera button on mobile */}
-                    <Show when={isMobile && hasCamera()}>
+                    <div
+                      data-testid="composer-leading-actions"
+                      class="flex min-w-0 flex-1 items-center gap-1.5"
+                    >
+                      {/* Dedicated camera button on mobile */}
+                      <Show when={isMobile && hasCamera()}>
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                if (rejectUnsupportedImageInput()) return
+                                track("media", {
+                                  action: "view",
+                                  context: "camera",
+                                })
+                                props.onCameraOpen()
+                              }}
+                              disabled={!!imageInputDisabledReason()}
+                              aria-label="Open camera"
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Camera class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {imageInputDisabledReason() || "Camera"}
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
+
+                      {/* Media dropdown menu */}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            disabled={!!mediaInputDisabledReason()}
+                            aria-label="Add media"
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Paperclip class="h-5 w-5" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="start">
+                          {/* Camera stays in dropdown on desktop only */}
+                          <Show when={!isMobile && hasCamera()}>
+                            <DropdownMenuItem
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                if (rejectUnsupportedImageInput()) return
+                                track("media", {
+                                  action: "view",
+                                  context: "camera",
+                                })
+                                props.onCameraOpen()
+                              }}
+                              disabled={!!imageInputDisabledReason()}
+                              onPointerDown={vibrateLight}
+                              class="h-12"
+                            >
+                              <Camera class="mr-2 h-4 w-4" />
+                              <span>Camera</span>
+                            </DropdownMenuItem>
+                          </Show>
+                          <DropdownMenuItem
+                            onClick={handleGalleryClick}
+                            disabled={!!imageInputDisabledReason()}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <Image class="mr-2 h-4 w-4" />
+                            <span>Photo</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={handleDocumentClick}
+                            disabled={!!fileInputDisabledReason()}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <FileText class="mr-2 h-4 w-4" />
+                            <span>Document</span>
+                          </DropdownMenuItem>
+                          <DropdownMenuItem
+                            onClick={handleAudioClick}
+                            disabled={!!audioInputDisabledReason()}
+                            onPointerDown={vibrateLight}
+                            class="h-12"
+                          >
+                            <AudioLines class="mr-2 h-4 w-4" />
+                            <span>Audio</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+
+                      {/* Model switch button */}
+                      <div
+                        data-testid="model-button-slot"
+                        class={cn(
+                          "min-w-0",
+                          shouldAdaptPhoneModelButton()
+                            ? "flex-[0_1_auto]"
+                            : isPhoneComposer()
+                              ? "flex-1"
+                              : "flex-none"
+                        )}
+                        style={{ "max-width": modelButtonMaxWidth() }}
+                      >
+                        <Tooltip>
+                          <TooltipTrigger
+                            as="div"
+                            class={cn(
+                              "block max-w-full",
+                              shouldAdaptPhoneModelButton()
+                                ? "w-auto"
+                                : "w-full"
+                            )}
+                          >
+                            <Button
+                              variant="ghost"
+                              onClick={(event) => {
+                                track("settings", {
+                                  action: "view",
+                                  context: "model",
+                                  entry: "inline",
+                                })
+                                setModelSwitchReturnFocusTo(event.currentTarget)
+                                setIsModelSwitchOpen(true)
+                              }}
+                              disabled={isUploading()}
+                              aria-label={currentModelAriaLabel()}
+                              class={cn(
+                                "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
+                                shouldAdaptPhoneModelButton()
+                                  ? "w-auto max-w-full px-2.5"
+                                  : "w-full px-3",
+                                currentModelButtonState() === "loading" &&
+                                  "text-muted-foreground",
+                                currentModelButtonState() === "error" &&
+                                  "text-destructive ring-destructive/40 hover:ring-destructive/70"
+                              )}
+                              onPointerDown={vibrateLight}
+                            >
+                              <Show
+                                when={fusionActive()}
+                                fallback={
+                                  <>
+                                    <Switch>
+                                      <Match
+                                        when={
+                                          currentModelButtonState() ===
+                                          "loading"
+                                        }
+                                      >
+                                        <Loader2
+                                          class="h-5 w-5 shrink-0 animate-spin"
+                                          aria-hidden="true"
+                                        />
+                                      </Match>
+                                      <Match
+                                        when={
+                                          currentModelButtonState() === "error"
+                                        }
+                                      >
+                                        <AlertTriangle
+                                          class="h-5 w-5 shrink-0"
+                                          aria-hidden="true"
+                                        />
+                                      </Match>
+                                      <Match
+                                        when={
+                                          currentModelButtonState() === "ready"
+                                        }
+                                      >
+                                        {getModelIcon(
+                                          currentModelLabel(),
+                                          currentModelDetails()?.provider as
+                                            | Vendor
+                                            | undefined,
+                                          "h-5 w-5 shrink-0"
+                                        ) ?? <Bot class="h-5 w-5 shrink-0" />}
+                                      </Match>
+                                    </Switch>
+                                    <span class="min-w-0 truncate">
+                                      {currentModelLabel()}
+                                    </span>
+                                  </>
+                                }
+                              >
+                                <Layers
+                                  class="h-5 w-5 shrink-0 text-primary"
+                                  aria-hidden="true"
+                                />
+                                <span class="min-w-0 truncate font-medium">
+                                  Fusion · {fusion.count()}
+                                </span>
+                              </Show>
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {isUploading()
+                              ? "Uploading files..."
+                              : currentModelTooltip()}
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
+                    </div>
+
+                    <div
+                      data-testid="composer-trailing-actions"
+                      class="flex shrink-0 items-center justify-end gap-1.5"
+                    >
+                      {/* Live mode button */}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
@@ -2838,360 +3070,157 @@ export default function SendMessage(props: SendMessageProps) {
                             size="icon"
                             onClick={() => {
                               if (isSimulator) return gate()
-                              if (rejectUnsupportedImageInput()) return
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
+                              liveMode.startLiveMode()
                             }}
-                            disabled={!!imageInputDisabledReason()}
-                            aria-label="Open camera"
+                            disabled={isUploading() || isWaitingForResponse()}
+                            aria-label="Live mode"
                             class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
-                            <Camera class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {imageInputDisabledReason() || "Camera"}
-                        </TooltipContent>
-                      </Tooltip>
-                    </Show>
-
-                    {/* Media dropdown menu */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          disabled={!!mediaInputDisabledReason()}
-                          aria-label="Add media"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Paperclip class="h-5 w-5" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="start">
-                        {/* Camera stays in dropdown on desktop only */}
-                        <Show when={!isMobile && hasCamera()}>
-                          <DropdownMenuItem
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              if (rejectUnsupportedImageInput()) return
-                              track("media", {
-                                action: "view",
-                                context: "camera",
-                              })
-                              props.onCameraOpen()
-                            }}
-                            disabled={!!imageInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Camera class="mr-2 h-4 w-4" />
-                            <span>Camera</span>
-                          </DropdownMenuItem>
-                        </Show>
-                        <DropdownMenuItem
-                          onClick={handleGalleryClick}
-                          disabled={!!imageInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <Image class="mr-2 h-4 w-4" />
-                          <span>Photo</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleDocumentClick}
-                          disabled={!!fileInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <FileText class="mr-2 h-4 w-4" />
-                          <span>Document</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={handleAudioClick}
-                          disabled={!!audioInputDisabledReason()}
-                          onPointerDown={vibrateLight}
-                          class="h-12"
-                        >
-                          <AudioLines class="mr-2 h-4 w-4" />
-                          <span>Audio</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-
-                    {/* Model switch button */}
-                    <div
-                      data-testid="model-button-slot"
-                      class={cn(
-                        "min-w-0",
-                        shouldAdaptPhoneModelButton()
-                          ? "flex-[0_1_auto]"
-                          : isPhoneComposer()
-                            ? "flex-1"
-                            : "flex-none"
-                      )}
-                      style={{ "max-width": modelButtonMaxWidth() }}
-                    >
-                      <Tooltip>
-                        <TooltipTrigger
-                          as="div"
-                          class={cn(
-                            "block max-w-full",
-                            shouldAdaptPhoneModelButton() ? "w-auto" : "w-full"
-                          )}
-                        >
-                          <Button
-                            variant="ghost"
-                            onClick={(event) => {
-                              track("settings", {
-                                action: "view",
-                                context: "model",
-                                entry: "inline",
-                              })
-                              setModelSwitchReturnFocusTo(event.currentTarget)
-                              setIsModelSwitchOpen(true)
-                            }}
-                            disabled={isUploading()}
-                            aria-label={currentModelAriaLabel()}
-                            class={cn(
-                              "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
-                              shouldAdaptPhoneModelButton()
-                                ? "w-auto max-w-full px-2.5"
-                                : "w-full px-3",
-                              currentModelButtonState() === "loading" &&
-                                "text-muted-foreground",
-                              currentModelButtonState() === "error" &&
-                                "text-destructive ring-destructive/40 hover:ring-destructive/70"
-                            )}
-                            onPointerDown={vibrateLight}
-                          >
-                            <Show
-                              when={fusionActive()}
-                              fallback={
-                                <>
-                                  <Switch>
-                                    <Match
-                                      when={
-                                        currentModelButtonState() === "loading"
-                                      }
-                                    >
-                                      <Loader2
-                                        class="h-5 w-5 shrink-0 animate-spin"
-                                        aria-hidden="true"
-                                      />
-                                    </Match>
-                                    <Match
-                                      when={
-                                        currentModelButtonState() === "error"
-                                      }
-                                    >
-                                      <AlertTriangle
-                                        class="h-5 w-5 shrink-0"
-                                        aria-hidden="true"
-                                      />
-                                    </Match>
-                                    <Match
-                                      when={
-                                        currentModelButtonState() === "ready"
-                                      }
-                                    >
-                                      {getModelIcon(
-                                        currentModelLabel(),
-                                        currentModelDetails()?.provider as
-                                          | Vendor
-                                          | undefined,
-                                        "h-5 w-5 shrink-0"
-                                      ) ?? <Bot class="h-5 w-5 shrink-0" />}
-                                    </Match>
-                                  </Switch>
-                                  <span class="min-w-0 truncate">
-                                    {currentModelLabel()}
-                                  </span>
-                                </>
-                              }
-                            >
-                              <Layers
-                                class="h-5 w-5 shrink-0 text-primary"
-                                aria-hidden="true"
-                              />
-                              <span class="min-w-0 truncate font-medium">
-                                Fusion · {fusion.count()}
-                              </span>
-                            </Show>
+                            <AudioLines class="h-5 w-5" />
                           </Button>
                         </TooltipTrigger>
                         <TooltipContent>
                           {isUploading()
                             ? "Uploading files..."
-                            : currentModelTooltip()}
+                            : isWaitingForResponse()
+                              ? "Waiting for response..."
+                              : "Live mode"}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      {/* Voice input button */}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={() => {
+                              if (isSimulator) return gate()
+                              track("media", {
+                                action: "view",
+                                context: "voice",
+                              })
+                              setIsVoiceRecording(true)
+                            }}
+                            disabled={isUploading()}
+                            aria-label="Voice input"
+                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onPointerDown={vibrateLight}
+                          >
+                            <Mic class="h-5 w-5" />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          {isUploading() ? "Uploading files..." : "Voice input"}
+                        </TooltipContent>
+                      </Tooltip>
+
+                      {/* Send / Stop / Queue button. Stop only shows while the
+                        active agent streams AND the composer is empty; a typed
+                        follow-up during a stream turns Send into Queue (same
+                        icon, handleSubmit auto-enqueues). */}
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Show
+                            when={
+                              isActiveAgentStreaming() && !composerHasText()
+                            }
+                            fallback={
+                              <Button
+                                variant="ghost"
+                                size="icon"
+                                onClick={() => handleSubmit()}
+                                disabled={
+                                  showSalesPitch() ||
+                                  isUploading() ||
+                                  isAuthLoading()
+                                }
+                                aria-label={
+                                  isAuthLoading()
+                                    ? "Signing in..."
+                                    : isUploading()
+                                      ? "Uploading files..."
+                                      : isActiveAgentStreaming()
+                                        ? "Queue message"
+                                        : "Send message"
+                                }
+                                class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={handleSendPointerDown}
+                              >
+                                <SendHorizonal class="h-5 w-5" />
+                              </Button>
+                            }
+                          >
+                            <Button
+                              variant="destructive"
+                              size="icon"
+                              onClick={handleStopGeneration}
+                              aria-label="Stop generation"
+                              class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Square class="h-5 w-5" />
+                            </Button>
+                          </Show>
+                        </TooltipTrigger>
+                        <TooltipContent>
+                          <Switch fallback={<>Send message</>}>
+                            <Match when={showSalesPitch()}>
+                              Add an API key to use this model
+                            </Match>
+                            <Match when={isAuthLoading()}>Signing in...</Match>
+                            <Match when={isUploading()}>
+                              Uploading files...
+                            </Match>
+                            <Match
+                              when={
+                                isActiveAgentStreaming() && !composerHasText()
+                              }
+                            >
+                              Stop generation
+                            </Match>
+                            <Match when={isActiveAgentStreaming()}>
+                              Queue message
+                            </Match>
+                          </Switch>
                         </TooltipContent>
                       </Tooltip>
                     </div>
                   </div>
+                </Show>
 
-                  <div
-                    data-testid="composer-trailing-actions"
-                    class="flex shrink-0 items-center justify-end gap-1.5"
-                  >
-                    {/* Live mode button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (isSimulator) return gate()
-                            liveMode.startLiveMode()
-                          }}
-                          disabled={isUploading() || isWaitingForResponse()}
-                          aria-label="Live mode"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <AudioLines class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading()
-                          ? "Uploading files..."
-                          : isWaitingForResponse()
-                            ? "Waiting for response..."
-                            : "Live mode"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Voice input button */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          onClick={() => {
-                            if (isSimulator) return gate()
-                            track("media", {
-                              action: "view",
-                              context: "voice",
-                            })
-                            setIsVoiceRecording(true)
-                          }}
-                          disabled={isUploading()}
-                          aria-label="Voice input"
-                          class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                          onPointerDown={vibrateLight}
-                        >
-                          <Mic class="h-5 w-5" />
-                        </Button>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        {isUploading() ? "Uploading files..." : "Voice input"}
-                      </TooltipContent>
-                    </Tooltip>
-
-                    {/* Send / Stop / Queue button. Stop only shows while the
-                        active agent streams AND the composer is empty; a typed
-                        follow-up during a stream turns Send into Queue (same
-                        icon, handleSubmit auto-enqueues). */}
-                    <Tooltip>
-                      <TooltipTrigger asChild>
-                        <Show
-                          when={isActiveAgentStreaming() && !composerHasText()}
-                          fallback={
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => handleSubmit()}
-                              disabled={
-                                showSalesPitch() ||
-                                isUploading() ||
-                                isAuthLoading()
-                              }
-                              aria-label={
-                                isAuthLoading()
-                                  ? "Signing in..."
-                                  : isUploading()
-                                    ? "Uploading files..."
-                                    : isActiveAgentStreaming()
-                                      ? "Queue message"
-                                      : "Send message"
-                              }
-                              class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={handleSendPointerDown}
-                            >
-                              <SendHorizonal class="h-5 w-5" />
-                            </Button>
-                          }
-                        >
-                          <Button
-                            variant="destructive"
-                            size="icon"
-                            onClick={handleStopGeneration}
-                            aria-label="Stop generation"
-                            class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Square class="h-5 w-5" />
-                          </Button>
-                        </Show>
-                      </TooltipTrigger>
-                      <TooltipContent>
-                        <Switch fallback={<>Send message</>}>
-                          <Match when={showSalesPitch()}>
-                            Add an API key to use this model
-                          </Match>
-                          <Match when={isAuthLoading()}>Signing in...</Match>
-                          <Match when={isUploading()}>Uploading files...</Match>
-                          <Match
-                            when={
-                              isActiveAgentStreaming() && !composerHasText()
-                            }
-                          >
-                            Stop generation
-                          </Match>
-                          <Match when={isActiveAgentStreaming()}>
-                            Queue message
-                          </Match>
-                        </Switch>
-                      </TooltipContent>
-                    </Tooltip>
-                  </div>
-                </div>
-              </Show>
-
-              <input
-                id="image-upload"
-                type="file"
-                multiple
-                accept="image/*"
-                style={{ display: "none" }}
-                disabled={!!imageInputDisabledReason()}
-                onInput={handleImageUpload}
-                aria-label="Upload image"
-              />
-              <input
-                id="pdf-upload"
-                type="file"
-                multiple
-                accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
-                style={{ display: "none" }}
-                disabled={!!fileInputDisabledReason()}
-                onInput={handleDocumentUpload}
-                aria-label="Upload document"
-              />
-              <input
-                id="audio-upload"
-                type="file"
-                multiple
-                accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
-                style={{ display: "none" }}
-                disabled={!!audioInputDisabledReason()}
-                onInput={handleAudioUpload}
-                aria-label="Upload audio"
-              />
+                <input
+                  id="image-upload"
+                  type="file"
+                  multiple
+                  accept="image/*"
+                  style={{ display: "none" }}
+                  disabled={!!imageInputDisabledReason()}
+                  onInput={handleImageUpload}
+                  aria-label="Upload image"
+                />
+                <input
+                  id="pdf-upload"
+                  type="file"
+                  multiple
+                  accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+                  style={{ display: "none" }}
+                  disabled={!!fileInputDisabledReason()}
+                  onInput={handleDocumentUpload}
+                  aria-label="Upload document"
+                />
+                <input
+                  id="audio-upload"
+                  type="file"
+                  multiple
+                  accept="audio/wav, audio/x-wav, audio/mp3, audio/mpeg, audio/mpga, audio/mp4, audio/x-m4a, audio/m4a, audio/ogg, audio/flac, audio/aac, audio/x-aac, audio/pcm, audio/webm"
+                  style={{ display: "none" }}
+                  disabled={!!audioInputDisabledReason()}
+                  onInput={handleAudioUpload}
+                  aria-label="Upload audio"
+                />
+              </Suspense>
             </>
           </Show>
 
