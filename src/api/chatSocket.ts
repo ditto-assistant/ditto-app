@@ -747,16 +747,17 @@ export function createChatSocketClient(
         sendFullSubscribe(socket)
       }
     },
-    unsubscribe(topic) {
-      if (!topics.has(topic)) return
-      topics.delete(topic)
-      // Propagate the drop: re-send the full desired set so the server
-      // unsubscribes this topic (its handler reconciles to the received set).
-      // Previously local-only, which — combined with the singular-frame bug —
-      // meant stale thread subscriptions were never cleaned up server-side.
-      if (socket && socketOpen && socket.readyState === WS_OPEN) {
-        sendFullSubscribe(socket)
-      }
+    unsubscribe() {
+      // Intentionally ADDITIVE: keep thread subscriptions for the session and
+      // never drop them here. The server's subscribe reconciler drops whatever
+      // is absent from a received set, so shrinking the set (then re-sending it
+      // on the next subscribe) races the churny ChatSocketContext effect: after
+      // each turn's `["sessions"]` invalidation, activeThreadId()/activeKgID()
+      // can transiently flip, re-running the effect and — if we dropped — killing
+      // the live thread subscription mid-stream (the "streams stop after 1-2
+      // messages" bug). Extra subscriptions are harmless (the FE renders only the
+      // active thread; off-thread frames are ignored/rehydrated) and are exactly
+      // the multi-stream direction. The set is re-sent verbatim on reconnect.
     },
     subscribedTopics: () => [...topics],
     lastEventID: (topic) => lastEventIDs[topic] ?? "",
