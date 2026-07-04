@@ -9,10 +9,13 @@ import {
   User,
 } from "firebase/auth"
 import { firebaseConfig } from "@/firebaseConfig"
+import {
+  ACCOUNT_SESSIONS_STORAGE_KEY,
+  ACTIVE_ACCOUNT_STORAGE_KEY,
+} from "@/lib/authStorageKeys"
 
 export const DEFAULT_ACCOUNT_ID = "default"
-export const ACCOUNT_SESSIONS_STORAGE_KEY = "ditto.auth.accounts.v1"
-export const ACTIVE_ACCOUNT_STORAGE_KEY = "ditto.auth.activeAccount.v1"
+export { ACCOUNT_SESSIONS_STORAGE_KEY, ACTIVE_ACCOUNT_STORAGE_KEY }
 
 export interface DittoAccountSession {
   id: string
@@ -211,6 +214,16 @@ export function beginAddAccountSession() {
   return setActiveAccountSession(createAccountID())
 }
 
+function selectFallbackAccountID() {
+  const remainingAccounts = dedupeAccountSessions(accountSessions)
+  const signedInAccount = remainingAccounts.find((account) => {
+    const targetAuth = getOrCreateAuthForAccount(account.id)
+    return !!targetAuth.currentUser
+  })
+
+  return signedInAccount?.id ?? remainingAccounts[0]?.id ?? DEFAULT_ACCOUNT_ID
+}
+
 export function syncActiveAccountSession(
   user: User,
   accountID = activeAccountID || DEFAULT_ACCOUNT_ID
@@ -262,7 +275,7 @@ export async function removeAccountSession(accountID: string) {
   persistAccountSessions()
 
   if (accountIDsToRemove.has(activeAccountID)) {
-    const nextAccountID = accountSessions[0]?.id ?? DEFAULT_ACCOUNT_ID
+    const nextAccountID = selectFallbackAccountID()
     activeAccountID = nextAccountID
     safeLocalStorageSet(ACTIVE_ACCOUNT_STORAGE_KEY, nextAccountID)
     auth = getOrCreateAuthForAccount(nextAccountID)

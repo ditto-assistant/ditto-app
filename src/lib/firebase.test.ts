@@ -203,4 +203,50 @@ describe("Firebase account session registry", () => {
       "gmail-session",
     ])
   })
+
+  it("falls back to a signed-in remaining account when removing the active account", async () => {
+    localStorage.setItem(ACTIVE_ACCOUNT_STORAGE_KEY, "work-session")
+    localStorage.setItem(
+      ACCOUNT_SESSIONS_STORAGE_KEY,
+      JSON.stringify([
+        account({ id: "work-session", uid: "work", lastActiveAt: 5 }),
+        account({ id: "stale-session", uid: "stale", lastActiveAt: 10 }),
+        account({ id: "music-session", uid: "music", lastActiveAt: 1 }),
+      ])
+    )
+
+    const {
+      getActiveAccountID,
+      getActiveAuth,
+      listAccountSessions,
+      onActiveAuthChanged,
+      removeAccountSession,
+    } = await importFreshFirebaseModule()
+
+    firebaseMocks.getOrCreateAuth(
+      firebaseMocks.getOrCreateApp("work-session")
+    ).currentUser = { uid: "work" }
+    firebaseMocks.getOrCreateAuth(
+      firebaseMocks.getOrCreateApp("music-session")
+    ).currentUser = { uid: "music" }
+
+    const activeAuthChanges: string[] = []
+    const unsubscribe = onActiveAuthChanged((nextAuth) => {
+      activeAuthChanges.push(nextAuth.app.name)
+    })
+
+    await removeAccountSession("work-session")
+    unsubscribe()
+
+    expect(getActiveAccountID()).toBe("music-session")
+    expect(getActiveAuth().app.name).toBe("music-session")
+    expect(localStorage.getItem(ACTIVE_ACCOUNT_STORAGE_KEY)).toBe(
+      "music-session"
+    )
+    expect(listAccountSessions().map((stored) => stored.id)).toEqual([
+      "music-session",
+      "stale-session",
+    ])
+    expect(activeAuthChanges).toEqual(["music-session"])
+  })
 })

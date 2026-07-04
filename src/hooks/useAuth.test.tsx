@@ -31,6 +31,10 @@ const revenueCatMocks = vi.hoisted(() => ({
   logOutRevenueCatPurchases: vi.fn(() => Promise.resolve()),
 }))
 
+const queryClientMocks = vi.hoisted(() => ({
+  clearQueryCaches: vi.fn(),
+}))
+
 vi.mock("@capacitor/core", () => ({
   Capacitor: {
     isNativePlatform: () => capacitorMocks.isNativePlatform,
@@ -62,6 +66,10 @@ vi.mock("../lib/revenueCatPurchases", () => ({
   logOutRevenueCatPurchases: revenueCatMocks.logOutRevenueCatPurchases,
 }))
 
+vi.mock("../lib/queryClient", () => ({
+  clearQueryCaches: queryClientMocks.clearQueryCaches,
+}))
+
 function SignOutButton() {
   const auth = useAuth()
   return <button onClick={() => void auth.signOut()}>Sign out</button>
@@ -77,6 +85,9 @@ function AuthActionButtons() {
       <button onClick={() => void auth.addAccount()}>Add account</button>
       <button onClick={() => void auth.switchAccount("account-2")}>
         Switch account
+      </button>
+      <button onClick={() => void auth.removeAccount("default")}>
+        Remove account
       </button>
     </>
   )
@@ -112,6 +123,9 @@ describe("AuthProvider signOut", () => {
     expect(localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBe(
       "https://staging-api-4.heyditto.ai"
     )
+    await waitFor(() => {
+      expect(queryClientMocks.clearQueryCaches).toHaveBeenCalledTimes(1)
+    })
   })
 
   it("resets the Capacitor native auth bridge before adding another account on native", async () => {
@@ -130,6 +144,7 @@ describe("AuthProvider signOut", () => {
     })
     expect(revenueCatMocks.logOutRevenueCatPurchases).toHaveBeenCalledTimes(1)
     expect(firebaseMocks.beginAddAccountSession).toHaveBeenCalledTimes(1)
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
 
   it("resets the Capacitor native auth bridge before switching accounts on native", async () => {
@@ -150,6 +165,7 @@ describe("AuthProvider signOut", () => {
     expect(firebaseMocks.setActiveAccountSession).toHaveBeenCalledWith(
       "account-2"
     )
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
 
   it("bumps account-scoped state version when switching accounts", async () => {
@@ -166,5 +182,33 @@ describe("AuthProvider signOut", () => {
     await waitFor(() => {
       expect(screen.getByTestId("account-state-version")).toHaveTextContent("1")
     })
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+  })
+
+  it("clears account-scoped state before awaiting active account removal fallback", async () => {
+    let finishRemoval!: () => void
+    firebaseMocks.removeAccountSession.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishRemoval = resolve
+      })
+    )
+
+    render(() => (
+      <AuthProvider>
+        <AuthActionButtons />
+      </AuthProvider>
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove account" }))
+
+    await waitFor(() => {
+      expect(screen.getByTestId("account-state-version")).toHaveTextContent("1")
+    })
+    expect(firebaseMocks.removeAccountSession).toHaveBeenCalledWith("default")
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
+
+    finishRemoval()
+    await Promise.resolve()
+    expect(queryClientMocks.clearQueryCaches).not.toHaveBeenCalled()
   })
 })

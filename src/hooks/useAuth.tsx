@@ -12,10 +12,7 @@ import {
   useContext,
 } from "solid-js"
 import {
-  ACCOUNT_SESSIONS_STORAGE_KEY,
-  ACTIVE_ACCOUNT_STORAGE_KEY,
   beginAddAccountSession,
-  DittoAccountSession,
   getActiveAccountID,
   getActiveAuth,
   listAccountSessions,
@@ -25,6 +22,11 @@ import {
   setActiveAccountSession,
   syncActiveAccountSession,
 } from "../lib/firebase"
+import type { DittoAccountSession } from "../lib/firebase"
+import {
+  ACCOUNT_SESSIONS_STORAGE_KEY,
+  ACTIVE_ACCOUNT_STORAGE_KEY,
+} from "../lib/authStorageKeys"
 import { DEV_API_BASE_LOCAL_STORAGE_KEY } from "../lib/apiBase"
 import { prefetchQueries } from "../lib/prefetchQueries"
 import { clearQueryCaches } from "../lib/queryClient"
@@ -176,10 +178,15 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
   const resetAccountScopedState = () => {
     setAccountScopedStateVersion((version) => version + 1)
-    clearQueryCaches()
     // Reset the Memories KG selection so an app-KG alias from the previous
     // session can't carry into the next user's session (wrong ?kg= / data).
     setActiveGraphAlias("main")
+  }
+
+  const clearQueryCachesIfFullySignedOut = () => {
+    if (listAccountSessions().length > 0) return
+    if (getActiveAuth().currentUser) return
+    clearQueryCaches()
   }
 
   const resetNativeAuthSession = async (action: string) => {
@@ -217,12 +224,18 @@ export const AuthProvider = (props: AuthProviderProps) => {
   }
 
   const removeAccount = async (accountID: string) => {
-    if (accountID === activeAccountID()) {
+    const removingActiveAccount = accountID === activeAccountID()
+    if (removingActiveAccount) {
       await logOutNativePurchases("while removing account")
     }
     await resetNativeAuthSession("while removing account")
+    if (removingActiveAccount) {
+      resetAccountScopedState()
+    }
     await removeAccountSession(accountID)
-    resetAccountScopedState()
+    if (!removingActiveAccount) {
+      resetAccountScopedState()
+    }
   }
 
   const signOut = async () => {
@@ -236,6 +249,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
 
     await removeAccountSession(accountID)
     resetAccountScopedState()
+    clearQueryCachesIfFullySignedOut()
   }
 
   const getToken = async (): Promise<string | undefined> => {

@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { AtlasStatus, getAtlasStatus } from "@/api/kg"
 import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 // While subjects are pending edge-building, poll this often. The graph build
 // runs at the end of a sync (triggered by a chat or import), so fresh pending
@@ -38,6 +38,14 @@ interface UseAtlasStatusResult {
 export function useAtlasStatus(): UseAtlasStatusResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // Scope reads to the RESOLVED kg_id of the active graph (app_<appID>_<ownerUid>
+  // for a dedicated/company graph, "" for main) — NOT the short ?graph= alias.
+  // The alias only resolves to the caller's own namespace, so a graph transferred
+  // to / shared via a company (whose pairs live under the ORIGINAL owner's kg_id)
+  // would count 0 subjects and blank all three Memories tabs. The concrete kg_id
+  // lets the backend resolve the owner and read-gate via the company ACL — the
+  // same thing the conversation feed already passes. (#memories-graph-scoping)
+  const activeKgID = useActiveGraphKgID()
   // Start of the current active-poll window; bumped on mount and whenever a
   // memory event signals likely new ingestion.
   let windowStart = Date.now()
@@ -45,10 +53,10 @@ export function useAtlasStatus(): UseAtlasStatusResult {
   let prevPending = 0
 
   const query = useQuery(() => ({
-    queryKey: atlasStatusKey(user()?.uid, activeGraphAlias()),
+    queryKey: atlasStatusKey(user()?.uid, activeKgID()),
     queryFn: async (): Promise<AtlasStatus | null> => {
       if (!user()?.uid) return null
-      const res = await getAtlasStatus(activeGraphAlias())
+      const res = await getAtlasStatus(activeKgID())
       if (res.err) throw res.err
       return res.ok ?? null
     },
