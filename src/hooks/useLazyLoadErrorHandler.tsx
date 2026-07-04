@@ -6,6 +6,7 @@ import {
   useContext,
 } from "solid-js"
 import { handleLazyLoadError } from "@/lib/updateService"
+import { attemptPersistedCacheRecovery } from "@/lib/queryClient"
 
 // Error boundary context
 interface ErrorBoundaryContextType {
@@ -42,6 +43,18 @@ function LazyLoadErrorBoundary(props: {
     setHasError(true)
     setIsOutdated(outdated)
     props.onError(error, outdated)
+
+    // A non-outdated crash on startup is very often a poisoned persisted query
+    // cache (a query key/shape changed without a CACHE_BUSTER bump), which the
+    // plain refresh path can't fix because it rehydrates the same bad data.
+    // Self-heal once per session: clear the persisted cache and reload. The
+    // guard inside prevents a reload loop for genuine (non-cache) crashes, which
+    // then fall through to the error UI below. (Outdated/chunk errors have their
+    // own reload path via handleLazyLoadError, so skip them here.)
+    if (!outdated && attemptPersistedCacheRecovery()) {
+      // Reload scheduled — render nothing meaningful in the meantime.
+      return null
+    }
 
     // Use getters to maintain SolidJS reactivity
     const contextValue = {

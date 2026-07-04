@@ -45,7 +45,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
-import { queryClient } from "@/lib/queryClient"
+import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
 import { installSimulatorSnapshotController } from "@/simulator/snapshotController"
@@ -215,8 +215,14 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
   )
 }
 
-const FullApp = () => (
-  <ImageViewerProvider>
+const FullApp = () => {
+  // Reaching FullApp means the app rendered past the root error boundary without
+  // crashing, so any prior persisted-cache poison is gone — release the one-shot
+  // recovery guard so a future unrelated crash can also self-heal once.
+  onMount(markAppRenderHealthy)
+
+  return (
+    <ImageViewerProvider>
     <SettingsSidebarProvider>
       <ThreadProvider>
         <ConversationProvider>
@@ -463,7 +469,8 @@ const FullApp = () => (
       </ThreadProvider>
     </SettingsSidebarProvider>
   </ImageViewerProvider>
-)
+  )
+}
 
 export default FullApp
 
