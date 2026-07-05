@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["HS4W876DT9.ai.heyditto.assistant"],
+        "components": [
+          {
+            "/": "/github/callback",
+            "comment": "GitHub Connect OAuth callback for Ditto native apps"
+          },
+          {
+            "/": "/google/callback",
+            "comment": "Google Workspace OAuth callback for Ditto native apps"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -6,5 +6,6 @@ class MainViewController: CAPBridgeViewController {
         bridge?.registerPluginInstance(DittoNativeHttpStreamPlugin())
         bridge?.registerPluginInstance(DittoSubscriptionManagementPlugin())
         bridge?.registerPluginInstance(DittoAppSettingsPlugin())
+        bridge?.registerPluginInstance(DittoGoogleWorkspaceAuthPlugin())
     }
 }

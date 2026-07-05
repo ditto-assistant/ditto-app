@@ -27,6 +27,34 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="assistant.heyditto.ai"
+                    android:pathPrefix="/github/callback" />
+                <data
+                    android:scheme="https"
+                    android:host="assistant.heyditto.ai"
+                    android:pathPrefix="/google/callback" />
+            </intent-filter>
+
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="ai.omniaura.ditto"
+                    android:host="github"
+                    android:pathPrefix="/callback" />
+                <data
+                    android:scheme="ai.omniaura.ditto"
+                    android:host="google"
+                    android:pathPrefix="/callback" />
+            </intent-filter>
+
         </activity>
 
         <provider

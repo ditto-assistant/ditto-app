@@ -68,6 +68,8 @@
 				<string>app-1-22790208601-ios-589f2e4e8b02c9b71a0548</string>
 				<!-- App Bundle ID — sometimes required for OAuth redirects -->
 				<string>ai.heyditto.assistant</string>
+				<!-- Native GitHub Connect callback fallback -->
+				<string>ai.omniaura.ditto</string>
 			</array>
 		</dict>
 	</array>

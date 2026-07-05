@@ -19,6 +19,7 @@
 		D8B4A0032C00000000000001 /* MainViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0042C00000000000001 /* MainViewController.swift */; };
 		D8B4A0052C00000000000001 /* DittoSubscriptionManagementPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0062C00000000000001 /* DittoSubscriptionManagementPlugin.swift */; };
 		D8B4A0072C00000000000001 /* DittoAppSettingsPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A0082C00000000000001 /* DittoAppSettingsPlugin.swift */; };
+		D8B4A0092C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = D8B4A00A2C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift */; };
 		D1FF00001FED79650016851F /* GoogleService-Info.plist in Resources */ = {isa = PBXBuildFile; fileRef = D1FF00011FED79650016851F /* GoogleService-Info.plist */; };
 /* End PBXBuildFile section */
 
@@ -37,6 +38,7 @@
 		D8B4A0042C00000000000001 /* MainViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MainViewController.swift; sourceTree = "<group>"; };
 		D8B4A0062C00000000000001 /* DittoSubscriptionManagementPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoSubscriptionManagementPlugin.swift; sourceTree = "<group>"; };
 		D8B4A0082C00000000000001 /* DittoAppSettingsPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoAppSettingsPlugin.swift; sourceTree = "<group>"; };
+		D8B4A00A2C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DittoGoogleWorkspaceAuthPlugin.swift; sourceTree = "<group>"; };
 		D1FF00011FED79650016851F /* GoogleService-Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "GoogleService-Info.plist"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -78,6 +80,7 @@
 				D8B4A0022C00000000000001 /* DittoNativeHttpStreamPlugin.swift */,
 				D8B4A0062C00000000000001 /* DittoSubscriptionManagementPlugin.swift */,
 				D8B4A0082C00000000000001 /* DittoAppSettingsPlugin.swift */,
+				D8B4A00A2C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift */,
 				504EC30B1FED79650016851F /* Main.storyboard */,
 				504EC30E1FED79650016851F /* Assets.xcassets */,
 				504EC3101FED79650016851F /* LaunchScreen.storyboard */,
@@ -181,6 +184,7 @@
 				D8B4A0012C00000000000001 /* DittoNativeHttpStreamPlugin.swift in Sources */,
 				D8B4A0052C00000000000001 /* DittoSubscriptionManagementPlugin.swift in Sources */,
 				D8B4A0072C00000000000001 /* DittoAppSettingsPlugin.swift in Sources */,
+				D8B4A0092C00000000000001 /* DittoGoogleWorkspaceAuthPlugin.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
