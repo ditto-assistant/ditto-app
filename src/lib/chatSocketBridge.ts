@@ -21,6 +21,7 @@ import {
   ChatQueueSummarySchema,
   type ChatSocketEvent,
   ChatSocketEventSchema,
+  isLocallyStreaming,
   parseThreadTopic,
   threadTopic,
   userTopic,
@@ -455,7 +456,15 @@ export function applyQueueMessages(
   agentID: string,
   items: ChatSocketEvent[]
 ): ChatQueueState {
-  const deduped = dedupeQueueMessages(items)
+  // Exclude the composer's OWN in-flight turn: since send→enqueue, an
+  // interactive turn briefly lands in the queue snapshot, but this device
+  // already renders it as the live optimistic pair (streamAppChatOverSocket),
+  // so showing it as a queued row too is a double-render. The per-event
+  // ownership guard (isLocallyStreaming(event.clientMessageID)) can't catch a
+  // snapshot frame (no single clientMessageID), so filter at the row level.
+  const deduped = dedupeQueueMessages(items).filter(
+    (item) => !isLocallyStreaming(item.clientMessageID ?? "")
+  )
   return {
     agentID,
     agentTitle: firstAgentTitle(deduped) || state?.agentTitle || "",
