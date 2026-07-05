@@ -18,6 +18,7 @@ import {
   type ComposerScope,
   countQueuedMessages,
   countRunningMessages,
+  dropQueueRowForFinishedStream,
   eventTargetsScope,
   isPairFinalizedEvent,
   kgOwnerUid,
@@ -638,6 +639,7 @@ describe("applyQueueMessages", () => {
       queuedCount: 1,
       runningCount: 1,
       lastActivityAt: "",
+      terminalIdentities: [],
     })
   })
 
@@ -652,7 +654,7 @@ describe("applyQueueMessages", () => {
     expect(result.runningCount).toBe(1)
   })
 
-  it("replaces items (snapshot is authoritative) and preserves lastActivityAt", () => {
+  it("adopts snapshot rows while preserving lastActivityAt/title from prior", () => {
     const prior = applyQueueSummary(undefined, {
       agentID: "main",
       agentTitle: "Ditto",
@@ -668,6 +670,80 @@ describe("applyQueueMessages", () => {
     expect(result.lastActivityAt).toBe("2026-07-03T00:00:00Z")
     // agentTitle from prior summary is kept when the rows carry none.
     expect(result.agentTitle).toBe("Ditto")
+  })
+
+  it("RECONCILES: keeps the newer updatedAt copy of a row in both prior+incoming", () => {
+    const prior = applyQueueMessages(undefined, "main", [
+      event({
+        type: "message",
+        id: "a",
+        status: "running",
+        updatedAt: "2026-07-03T00:00:02Z",
+      }),
+    ])
+    // A stale snapshot still shows the SAME row as queued at an OLDER time.
+    const result = applyQueueMessages(prior, "main", [
+      event({
+        type: "message",
+        id: "a",
+        status: "queued",
+        updatedAt: "2026-07-03T00:00:01Z",
+      }),
+    ])
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0].status).toBe("running")
+    expect(result.runningCount).toBe(1)
+    expect(result.queuedCount).toBe(0)
+  })
+
+  it("keeps a prior row the (stale) snapshot doesn't mention", () => {
+    const prior = applyQueueMessages(undefined, "main", [
+      event({ type: "message", id: "a", status: "queued" }),
+    ])
+    // Snapshot from before `a` was enqueued — must not drop the live row.
+    const result = applyQueueMessages(prior, "main", [
+      event({ type: "message", id: "b", status: "queued" }),
+    ])
+    expect(result.items.map((m) => m.id)).toEqual(["a", "b"])
+    expect(result.queuedCount).toBe(2)
+  })
+
+  it("does NOT resurrect a row a terminal `message` frame already drained", () => {
+    // Enqueue → running (socket-reduced), then the terminal frame drains it.
+    let state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "a", status: "queued" })
+    )
+    state = applyQueueMessageEvent(
+      state,
+      "main",
+      event({ type: "message", id: "a", status: "completed" })
+    )
+    expect(state.items).toEqual([])
+    // A LATE enqueue-time snapshot still listing `a` as queued arrives AFTER the
+    // terminal transition — it must NOT bring the drained row back.
+    const resurrected = applyQueueMessages(state, "main", [
+      event({ type: "message", id: "a", status: "queued" }),
+    ])
+    expect(resurrected.items).toEqual([])
+    expect(resurrected.queuedCount).toBe(0)
+  })
+
+  it("drops a terminal row from the view but tombstones its identity", () => {
+    // A snapshot carrying a terminal row: excluded from the view AND tombstoned,
+    // so a subsequent stale `queued` snapshot for it stays out too.
+    const state = applyQueueMessages(undefined, "main", [
+      event({ type: "message", id: "a", status: "completed" }),
+      event({ type: "message", id: "b", status: "queued" }),
+    ])
+    expect(state.items.map((m) => m.id)).toEqual(["b"])
+    expect(state.terminalIdentities).toContain("a")
+    const later = applyQueueMessages(state, "main", [
+      event({ type: "message", id: "a", status: "queued" }),
+      event({ type: "message", id: "b", status: "queued" }),
+    ])
+    expect(later.items.map((m) => m.id)).toEqual(["b"])
   })
 })
 
@@ -874,6 +950,65 @@ describe("applyQueueMessageEvent", () => {
     )
     state = applyQueueMessageEvent(state, "main", queued("b"))
     expect(state.agentTitle).toBe("Ditto")
+  })
+})
+
+describe("dropQueueRowForFinishedStream", () => {
+  it("removes + tombstones the row matching the finished turn's clientMessageID", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        id: "a",
+        clientMessageID: "cmid-1",
+        status: "running",
+      })
+    )
+    const done = event({
+      type: "stream.done",
+      clientMessageID: "cmid-1",
+      streamID: "stream-1",
+    })
+    const result = dropQueueRowForFinishedStream(state, done)
+    expect(result.items).toEqual([])
+    expect(result.runningCount).toBe(0)
+    // Tombstoned: a late queued snapshot for the same row can't resurrect it.
+    const resurrected = applyQueueMessages(result, "main", [
+      event({
+        type: "message",
+        id: "a",
+        clientMessageID: "cmid-1",
+        status: "queued",
+      }),
+    ])
+    expect(resurrected.items).toEqual([])
+  })
+
+  it("matches by streamID against the row id", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "stream-7", status: "running" })
+    )
+    const result = dropQueueRowForFinishedStream(
+      state,
+      event({ type: "stream.done", streamID: "stream-7" })
+    )
+    expect(result.items).toEqual([])
+  })
+
+  it("is a no-op when no row matches", () => {
+    const state = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", id: "a", status: "queued" })
+    )
+    const result = dropQueueRowForFinishedStream(
+      state,
+      event({ type: "stream.done", streamID: "other" })
+    )
+    expect(result).toBe(state)
   })
 })
 

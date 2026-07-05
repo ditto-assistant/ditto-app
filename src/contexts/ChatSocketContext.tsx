@@ -62,9 +62,11 @@ import {
 } from "@/lib/chat-scroll"
 import {
   activeThreadChatTopic,
+  agentIDForEvent,
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
+  dropQueueRowForFinishedStream,
   MAIN_SESSION_ID,
   planQueueMessage,
   planQueueSnapshot,
@@ -256,6 +258,22 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // for a background session that never had a live slot).
         conversation.clearRemoteStream(streamPlan.sessionId)
         conversation.invalidateConversation(streamPlan.sessionId)
+        // A dequeued queued turn completes over the STREAM (stream.done), not a
+        // terminal `message` frame, so nothing else drops its ["chatQueue"] row
+        // and it would linger. Remove + tombstone it by the finished turn's
+        // streamID/clientMessageID. Wrapped in the chat-scroll capture/restore
+        // (like applyQueuePatches) so the panel reflow never steals a reader's
+        // spot. agentID falls back to the resolved session id (agent chat keys
+        // the queue by the agent/thread id).
+        const agentID = agentIDForEvent(event) || streamPlan.sessionId
+        if (agentID) {
+          const scrollSnapshot = captureChatScrollState()
+          queryClient.setQueryData<ChatQueueState>(
+            chatQueueKey(agentID),
+            (old) => (old ? dropQueueRowForFinishedStream(old, event) : old)
+          )
+          restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+        }
         // Refresh thread-list ordering (a completed stream bumps updatedAt) —
         // SCOPED to the active graph and COALESCED so a burst of queued-turn
         // terminals triggers at most one sessions refetch, not one per terminal.

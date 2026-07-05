@@ -1283,7 +1283,6 @@ export default function SendMessage(props: SendMessageProps) {
       try {
         await ackPromise
         toast.success("Queued for this agent")
-        void chatQueueQuery.refetch?.()
       } catch (ackError) {
         console.error("Enqueue was not acknowledged:", ackError)
         toast.error(
@@ -1354,7 +1353,6 @@ export default function SendMessage(props: SendMessageProps) {
       metadata: queueEditMetadata(row, content),
     })
     cancelQueueEdit()
-    void chatQueueQuery.refetch?.()
   }
 
   const cancelQueuedMessage = (row: ChatSocketEvent) => {
@@ -1365,7 +1363,6 @@ export default function SendMessage(props: SendMessageProps) {
     }
     client.sendStatus(activeThreadTopic(), queueRowID(row), "canceled")
     if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
-    void chatQueueQuery.refetch?.()
   }
 
   // Interrupt the running turn and run THIS queued message now (the `steer`
@@ -1378,15 +1375,17 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
     client.steer(activeThreadTopic(), queueRowID(row))
-    void chatQueueQuery.refetch?.()
   }
 
   const refreshQueue = () => {
     const client = chatSocket.client()
-    // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
-    // refetch pulls the authoritative REST state in parallel.
+    // Re-subscribe nudges the server to re-emit an authoritative queue snapshot
+    // over the socket — the normal, fan-out path. Only fall back to a REST
+    // refetch when the socket is UNHEALTHY: a read-after-write REST refetch on a
+    // healthy socket can return a pre-write snapshot that clobbers the
+    // socket-reduced queue state (the read-after-write race behind stuck rows).
     client?.subscribe(activeThreadTopic())
-    void chatQueueQuery.refetch?.()
+    if (!socketHealthy()) void chatQueueQuery.refetch?.()
   }
 
   const handleSubmit = async (event?: Event) => {

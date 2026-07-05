@@ -375,6 +375,16 @@ export interface ChatQueueState {
   queuedCount: number
   runningCount: number
   lastActivityAt: string
+  /**
+   * TOMBSTONES: identities (server id / messageID / clientMessageID) of rows
+   * that have reached a TERMINAL state (completed/failed/canceled) and left the
+   * queue. The reducers consult this so a LATE/STALE `queued` snapshot for a row
+   * that already drained can't RESURRECT it — which is exactly the "stuck queue"
+   * bug (a pre-terminal enqueue snapshot arriving after the terminal frame).
+   * Recording terminal identities here makes stale-snapshot arrival ORDER
+   * irrelevant. Session-scoped and bounded by the number of turns sent.
+   */
+  terminalIdentities: string[]
 }
 
 /** Stable identity for a queued message row across snapshots. */
@@ -446,10 +456,39 @@ function firstAgentTitle(items: ChatSocketEvent[]): string {
   return ""
 }
 
+/** Millis for updatedAt (createdAt fallback); unparseable/empty → 0 (oldest). */
+function rowTimestamp(message: ChatSocketEvent): number {
+  const parsed = Date.parse(message.updatedAt || message.createdAt || "")
+  return Number.isNaN(parsed) ? 0 : parsed
+}
+
+/** True when any of the row's identifiers is tombstoned (drained-terminal). */
+function isTombstoned(
+  row: ChatSocketEvent,
+  tombstones: ReadonlySet<string>
+): boolean {
+  return queueMessageIdentifiers(row).some((id) => tombstones.has(id))
+}
+
 /**
- * Replace an agent's queued messages from a messages snapshot (authoritative),
- * recomputing counts. Also the initializer: pass `undefined` state to build a
- * fresh ChatQueueState (used by chatHistoryToQueueState for the GET response).
+ * RECONCILE an agent's queued rows against a messages snapshot — NOT a blind
+ * rebuild. A queue snapshot from the socket can arrive out of order (a late
+ * enqueue-time snapshot still listing a batch as `queued` can land AFTER the
+ * terminal frame that already drained the row). Blindly rebuilding from the
+ * snapshot RESURRECTS such a drained row as `queued` forever (the "stuck queue"
+ * bug). Instead we merge the incoming snapshot with the PRIOR (socket-reduced)
+ * cache state:
+ *  - TOMBSTONES (state.terminalIdentities + any terminal rows in this snapshot)
+ *    are never re-added, so a stale `queued` snapshot for a drained row is
+ *    dropped regardless of arrival order.
+ *  - Terminal rows never enter the queue VIEW (the panel shows queued/running
+ *    only) but DO tombstone their identity.
+ *  - For a row present in both prior and incoming, the copy with the newer
+ *    `updatedAt` wins (drop the older/stale one); snapshot wins ties.
+ *  - Prior rows the (possibly stale) snapshot doesn't mention are KEPT — a stale
+ *    snapshot must not silently drop a live row the socket already reduced in.
+ * Also the initializer: pass `undefined` state to build a fresh ChatQueueState
+ * (used by chatHistoryToQueueState for the GET response).
  */
 export function applyQueueMessages(
   state: ChatQueueState | undefined,
@@ -462,16 +501,43 @@ export function applyQueueMessages(
   // so showing it as a queued row too is a double-render. The per-event
   // ownership guard (isLocallyStreaming(event.clientMessageID)) can't catch a
   // snapshot frame (no single clientMessageID), so filter at the row level.
-  const deduped = dedupeQueueMessages(items).filter(
+  const incoming = dedupeQueueMessages(items).filter(
     (item) => !isLocallyStreaming(item.clientMessageID ?? "")
   )
+
+  const tombstones = new Set(state?.terminalIdentities ?? [])
+  // Terminal rows in the snapshot tombstone their identity (so a later stale
+  // `queued` snapshot can't resurrect them) but never enter the view.
+  for (const item of incoming) {
+    if (TERMINAL_MESSAGE_STATUSES.has(item.status)) {
+      for (const id of queueMessageIdentifiers(item)) tombstones.add(id)
+    }
+  }
+
+  // Start from prior (socket-reduced) rows in their stable order, dropping any
+  // now-tombstoned ones, then fold in the incoming snapshot rows.
+  const merged: ChatSocketEvent[] = (state?.items ?? []).filter(
+    (row) => !isTombstoned(row, tombstones)
+  )
+  for (const item of incoming) {
+    if (TERMINAL_MESSAGE_STATUSES.has(item.status)) continue
+    if (isTombstoned(item, tombstones)) continue
+    const index = merged.findIndex((row) => isSameQueueMessage(row, item))
+    if (index < 0) {
+      merged.push(item)
+    } else if (rowTimestamp(item) >= rowTimestamp(merged[index])) {
+      merged[index] = item
+    }
+  }
+
   return {
     agentID,
-    agentTitle: firstAgentTitle(deduped) || state?.agentTitle || "",
-    items: deduped,
-    queuedCount: countQueuedMessages(deduped),
-    runningCount: countRunningMessages(deduped),
+    agentTitle: firstAgentTitle(merged) || state?.agentTitle || "",
+    items: merged,
+    queuedCount: countQueuedMessages(merged),
+    runningCount: countRunningMessages(merged),
     lastActivityAt: state?.lastActivityAt ?? "",
+    terminalIdentities: [...tombstones],
   }
 }
 
@@ -491,6 +557,7 @@ export function applyQueueSummary(
     queuedCount: summary.queuedCount,
     runningCount: summary.runningCount,
     lastActivityAt: summary.lastActivityAt || state?.lastActivityAt || "",
+    terminalIdentities: state?.terminalIdentities ?? [],
   }
 }
 
@@ -512,7 +579,7 @@ function readSnapshotItems(data: unknown): unknown[] {
   return []
 }
 
-function agentIDForEvent(event: ChatSocketEvent): string {
+export function agentIDForEvent(event: ChatSocketEvent): string {
   if (event.agentID) return event.agentID
   return (event.topic ? parseThreadTopic(event.topic)?.threadID : "") || ""
 }
@@ -573,14 +640,23 @@ export function applyQueueMessageEvent(
   message: ChatSocketEvent
 ): ChatQueueState {
   const prevItems = state?.items ?? []
+  const tombstones = new Set(state?.terminalIdentities ?? [])
   const index = prevItems.findIndex((row) => isSameQueueMessage(row, message))
   const isTerminal = TERMINAL_MESSAGE_STATUSES.has(message.status)
   let items: ChatSocketEvent[]
   if (isTerminal) {
+    // TOMBSTONE the drained identity so a later stale `queued` snapshot for the
+    // same row can't resurrect it (the terminal frame arrives on THIS path, not
+    // applyQueueMessages, so recording it here is what the snapshot reconcile
+    // reads back).
+    for (const id of queueMessageIdentifiers(message)) tombstones.add(id)
     items = index >= 0 ? prevItems.filter((_, i) => i !== index) : prevItems
   } else if (index >= 0) {
     items = prevItems.slice()
     items[index] = message
+  } else if (isTombstoned(message, tombstones)) {
+    // A stale re-`queued` frame for an already-drained row — ignore it.
+    items = prevItems
   } else {
     items = [...prevItems, message]
   }
@@ -592,6 +668,43 @@ export function applyQueueMessageEvent(
     runningCount: countRunningMessages(items),
     lastActivityAt:
       message.updatedAt || message.createdAt || state?.lastActivityAt || "",
+    terminalIdentities: [...tombstones],
+  }
+}
+
+/**
+ * Drop the queue row for a turn that finished via a terminal STREAM frame
+ * (stream.done/stream.error) rather than a terminal `message` frame. A dequeued
+ * queued turn completes over the stream, so no terminal `message` ever removes
+ * its ["chatQueue"] row and it lingers. Match the finished turn to its row by
+ * any shared identifier (streamID / clientMessageID / messageID / id), remove
+ * it, and TOMBSTONE the identity so a late stale `queued` snapshot can't bring
+ * it back. No-op when nothing matches.
+ */
+export function dropQueueRowForFinishedStream(
+  state: ChatQueueState,
+  event: ChatSocketEvent
+): ChatQueueState {
+  const finishedIDs = new Set(
+    [event.streamID, event.clientMessageID, event.messageID, event.id].filter(
+      Boolean
+    )
+  )
+  if (finishedIDs.size === 0) return state
+  const index = state.items.findIndex((row) =>
+    queueMessageIdentifiers(row).some((id) => finishedIDs.has(id))
+  )
+  if (index < 0) return state
+  const tombstones = new Set(state.terminalIdentities)
+  for (const id of queueMessageIdentifiers(state.items[index]))
+    tombstones.add(id)
+  const items = state.items.filter((_, i) => i !== index)
+  return {
+    ...state,
+    items,
+    queuedCount: countQueuedMessages(items),
+    runningCount: countRunningMessages(items),
+    terminalIdentities: [...tombstones],
   }
 }
 
