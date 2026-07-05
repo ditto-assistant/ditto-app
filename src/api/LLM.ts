@@ -614,6 +614,13 @@ export function streamAppChatOverSocket(
     const responseChunks: string[] = []
     let settled = false
     let dispose: (() => void) | undefined
+    // Wave 3 fan-out publishes every frame to BOTH the thread topic and the
+    // user's `userstream:` topic, so this socket receives each of THIS turn's
+    // frames twice. seq is monotonic per turn (assigned by the WSSink), so a
+    // high-water mark dedups the second copy — without it, every token renders
+    // twice and interleaves ("GotGot it it …"). Frames without a numeric seq
+    // (pre-Wave-3 / non-stream) are never deduped.
+    let lastRenderedSeq = 0
     const finish = (run: () => void) => {
       if (settled) return
       settled = true
@@ -651,6 +658,13 @@ export function streamAppChatOverSocket(
       // accepted (single active interactive turn per composer under Wave 2).
       if (frame.clientMessageID && frame.clientMessageID !== clientMessageID) {
         return
+      }
+      // Drop the duplicate copy of this turn's frame (thread topic + userstream
+      // both deliver it). seq is a per-turn high-water mark starting at 1; a 0
+      // means "no seq" (schema default), so only dedup real seq'd frames.
+      if (frame.seq > 0) {
+        if (frame.seq <= lastRenderedSeq) return
+        lastRenderedSeq = frame.seq
       }
       switch (frame.type) {
         case "stream.start":
