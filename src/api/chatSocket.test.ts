@@ -455,6 +455,86 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("sends a resume verb per in-flight cursor on connect, after subscribes", async () => {
+    const getResumeCursors = vi.fn(() => [
+      { threadID: "main", streamID: "s-1", lastSeq: 4 },
+      { threadID: "t-2", streamID: "s-9", lastSeq: 12 },
+    ])
+    const { client, sockets } = makeClient({ getResumeCursors })
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    expect(sockets[0].sentFrames()).toEqual([
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
+      { type: "resume", threadID: "main", streamID: "s-1", lastSeq: 4 },
+      { type: "resume", threadID: "t-2", streamID: "s-9", lastSeq: 12 },
+    ])
+    client.close()
+  })
+
+  it("re-sends resume cursors on every reconnect (fresh snapshot each time)", async () => {
+    let cursors = [{ threadID: "main", streamID: "s-1", lastSeq: 4 }]
+    const { client, sockets } = makeClient({ getResumeCursors: () => cursors })
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({ type: "ready", topic: userTopic("u1") })
+
+    // The stream advanced before the drop — the reconnect must resume from the
+    // NEW lastSeq (getResumeCursors is read fresh at each open).
+    cursors = [{ threadID: "main", streamID: "s-1", lastSeq: 9 }]
+    sockets[0].serverClose()
+    await vi.advanceTimersByTimeAsync(1000)
+    await flush()
+    sockets[1].open()
+
+    expect(sockets[1].sentFrames()).toEqual([
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
+      { type: "resume", threadID: "main", streamID: "s-1", lastSeq: 9 },
+    ])
+    client.close()
+  })
+
+  it("skips malformed cursors and survives a throwing cursor source", async () => {
+    const getResumeCursors = vi.fn(() => {
+      throw new Error("cursor source boom")
+    })
+    const { client, sockets } = makeClient({ getResumeCursors })
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    // Must not throw out of onopen — the connection still comes up.
+    sockets[0].open()
+
+    expect(client.status()).toBe("open")
+    expect(sockets[0].sentFrames()).toEqual([
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
+    ])
+    client.close()
+  })
+
+  it("omits resume frames for zero-seq / empty cursors", async () => {
+    const { client, sockets } = makeClient({
+      getResumeCursors: () => [
+        { threadID: "main", streamID: "s-1", lastSeq: 0 },
+        { threadID: "", streamID: "s-2", lastSeq: 3 },
+        { threadID: "t-3", streamID: "", lastSeq: 3 },
+      ],
+    })
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    expect(sockets[0].sentFrames()).toEqual([
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
+    ])
+    client.close()
+  })
+
   it("parks while offline and reconnects immediately on online", async () => {
     const { client, sockets, mintTicket } = makeClient()
     client.connect()

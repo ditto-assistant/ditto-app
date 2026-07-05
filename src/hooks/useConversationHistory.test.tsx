@@ -3,6 +3,11 @@ import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  readPersistedStreamResume,
+  STREAM_RESUME_STORAGE_KEY,
+  writePersistedStreamResume,
+} from "@/lib/streamResume"
+import {
   ConversationProvider,
   useConversationHistory,
 } from "./useConversationHistory"
@@ -78,6 +83,7 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  sessionStorage.clear()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
   queryClient = new QueryClient({
@@ -206,5 +212,94 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()!.output).toEqual([
       { type: "text", content: "second" },
     ])
+  })
+})
+
+describe("resume cursors + refresh persistence (Wave 4)", () => {
+  it("exposes in-flight cursors and drops them on the terminal frame", () => {
+    const get = renderProvider()
+    expect(get().inFlightStreamCursors()).toEqual([])
+
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: "hi" },
+      { streamID: "s-1", seq: 3 }
+    )
+    expect(get().inFlightStreamCursors()).toEqual([
+      { threadID: "main", streamID: "s-1", lastSeq: 3 },
+    ])
+
+    // A later seq advances the cursor in place.
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: " there" },
+      { streamID: "s-1", seq: 4 }
+    )
+    expect(get().inFlightStreamCursors()).toEqual([
+      { threadID: "main", streamID: "s-1", lastSeq: 4 },
+    ])
+
+    // Terminal → cursor gone (stream no longer in-flight).
+    get().clearRemoteStream("main")
+    expect(get().inFlightStreamCursors()).toEqual([])
+  })
+
+  it("ignores frames without ordering metadata (no cursor)", () => {
+    const get = renderProvider()
+    get().ingestRemoteStreamEvent("main", { type: "chat.content", data: "x" })
+    expect(get().inFlightStreamCursors()).toEqual([])
+  })
+
+  it("persists the advancing cursor to sessionStorage (debounced)", () => {
+    vi.useFakeTimers()
+    try {
+      const get = renderProvider()
+      get().ingestRemoteStreamEvent(
+        "main",
+        { type: "chat.content", data: "hi" },
+        { streamID: "s-1", seq: 5 }
+      )
+      // Debounced — nothing written synchronously.
+      expect(sessionStorage.getItem(STREAM_RESUME_STORAGE_KEY)).toBeNull()
+
+      vi.advanceTimersByTime(500)
+      expect(readPersistedStreamResume()).toEqual([
+        { threadID: "main", streamID: "s-1", lastSeq: 5 },
+      ])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("clears the persisted marker on the terminal frame", () => {
+    writePersistedStreamResume([
+      { threadID: "main", streamID: "s-1", lastSeq: 5 },
+    ])
+    const get = renderProvider()
+    // Seeded cursor is visible until the stream terminates.
+    expect(get().inFlightStreamCursors()).toEqual([
+      { threadID: "main", streamID: "s-1", lastSeq: 5 },
+    ])
+
+    get().clearRemoteStream("main")
+    expect(get().inFlightStreamCursors()).toEqual([])
+    // clearRemoteStream flushes the persist immediately → key removed.
+    expect(readPersistedStreamResume()).toEqual([])
+  })
+
+  it("seeds cursors from persisted sessionStorage markers on cold load", () => {
+    writePersistedStreamResume([
+      { threadID: "main", streamID: "s-7", lastSeq: 8 },
+    ])
+    const get = renderProvider()
+    expect(get().inFlightStreamCursors()).toEqual([
+      { threadID: "main", streamID: "s-7", lastSeq: 8 },
+    ])
+  })
+
+  it("does not seed from a poisoned/shape-mismatched blob", () => {
+    sessionStorage.setItem(STREAM_RESUME_STORAGE_KEY, "{corrupt")
+    const get = renderProvider()
+    expect(get().inFlightStreamCursors()).toEqual([])
   })
 })

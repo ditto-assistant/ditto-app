@@ -45,6 +45,12 @@ import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
+import {
+  clearPersistedStreamResume,
+  readPersistedStreamResume,
+  type StreamResumeMarker,
+  writePersistedStreamResume,
+} from "@/lib/streamResume"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -211,6 +217,15 @@ interface ConversationContextType {
   ) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
   clearRemoteStream: (sessionId: string) => void
+  /**
+   * Snapshot of every in-flight (threadID, streamID) with its highest applied
+   * seq — the resume cursors (Wave 4). The ChatSocket bridge sends one `resume`
+   * verb per cursor on each (re)connect; a cold load seeds these from
+   * sessionStorage so a mid-stream refresh resumes instead of restarting. A
+   * cursor is present only while its stream is in-flight (dropped on the terminal
+   * frame via clearRemoteStream, and on account switch).
+   */
+  inFlightStreamCursors: () => StreamResumeMarker[]
   /** Refetch a single conversation feed by resolved session id. */
   invalidateConversation: (sessionId: string) => void
   /** Refetch every conversation feed (all users/graphs/sessions). */
@@ -327,6 +342,59 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // dropped when a thread's stream clears, and on account switch.
   const lastSeqByThread = new Map<string, Map<string, number>>()
 
+  // Wave 4 refresh resume: seed the dedupe/resume cursors from any markers a
+  // prior page persisted to sessionStorage. This is a GUARDED read (see
+  // streamResume.ts — every read is try/catch'd and shape-validated, dropping
+  // silently on any version/shape mismatch) so a stale or poisoned blob can never
+  // brick startup or resurrect a ghost stream. The seeded lastSeq is what we tell
+  // the server to resume PAST — it re-sends Seq > lastSeq (or resume.miss, which
+  // rehydrates), so we don't render token content from before the refresh; the
+  // terminal frame pulls the durable pair. Entries clear on terminal/account swap.
+  for (const marker of readPersistedStreamResume()) {
+    let perStream = lastSeqByThread.get(marker.threadID)
+    if (!perStream) {
+      perStream = new Map()
+      lastSeqByThread.set(marker.threadID, perStream)
+    }
+    perStream.set(marker.streamID, marker.lastSeq)
+  }
+
+  // Collect the current in-flight resume cursors from the dedupe map. One entry
+  // per (threadID, streamID) that has applied at least one seq'd frame.
+  const collectInFlightStreamCursors = (): StreamResumeMarker[] => {
+    const cursors: StreamResumeMarker[] = []
+    for (const [threadID, perStream] of lastSeqByThread) {
+      for (const [streamID, lastSeq] of perStream) {
+        if (lastSeq > 0) cursors.push({ threadID, streamID, lastSeq })
+      }
+    }
+    return cursors
+  }
+
+  // Light-debounce the sessionStorage write: persistence rides on each admitted
+  // frame, but we never want to serialize on every token synchronously. A single
+  // trailing write ~500ms after activity captures the latest cursor. NEVER writes
+  // token content — only { threadID -> { streamID, lastSeq } }.
+  const STREAM_RESUME_PERSIST_MS = 500
+  let persistResumeTimer: ReturnType<typeof setTimeout> | undefined
+  const persistStreamResumeSoon = () => {
+    if (persistResumeTimer) return
+    persistResumeTimer = setTimeout(() => {
+      persistResumeTimer = undefined
+      writePersistedStreamResume(collectInFlightStreamCursors())
+    }, STREAM_RESUME_PERSIST_MS)
+  }
+  const flushStreamResumePersist = () => {
+    if (persistResumeTimer) {
+      clearTimeout(persistResumeTimer)
+      persistResumeTimer = undefined
+    }
+    writePersistedStreamResume(collectInFlightStreamCursors())
+  }
+  onCleanup(() => {
+    if (persistResumeTimer) clearTimeout(persistResumeTimer)
+  })
+
   // The session whose stream the single-argument mutators
   // (updateOptimisticResponse, addToolCall*, moderation, finalize, …) target.
   // The socket/SSE driver produces events for one active stream at a time under
@@ -419,6 +487,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingArgs(new Map())
     resetModerationRevealState()
     lastSeqByThread.clear()
+    // Account switch / full reset: drop persisted resume markers too, so the new
+    // account never resumes the previous one's streams.
+    clearPersistedStreamResume()
     // Per-session refactor: clear every session's stream slot + the top-level
     // composer rollback. (The old single-session fields now live per-slot in
     // bySession, so a full reset just empties the map.)
@@ -1558,6 +1629,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const lastSeq = perStream.get(streamID) ?? 0
     if (seq <= lastSeq) return false // duplicate / already applied (dedupe)
     perStream.set(streamID, seq)
+    // The advanced cursor is now a resume point — persist it (debounced) so a
+    // refresh mid-stream can resume from here instead of restarting the turn.
+    persistStreamResumeSoon()
     return true
   }
 
@@ -1605,6 +1679,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // arrives under a fresh streamID (so it would start clean regardless; this
     // just bounds memory as threads churn over a long session).
     lastSeqByThread.delete(key)
+    // The turn is done: drop its persisted resume marker so a later refresh does
+    // not try to resume a finished (and possibly evicted) stream.
+    flushStreamResumePersist()
     clearSessionStream(key)
   }
 
@@ -1654,6 +1731,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     startRemoteStream,
     ingestRemoteStreamEvent,
     clearRemoteStream,
+    inFlightStreamCursors: collectInFlightStreamCursors,
     invalidateConversation,
     invalidateAllConversations,
   }

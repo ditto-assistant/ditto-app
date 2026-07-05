@@ -5,15 +5,22 @@
  * - Ticket: POST /api/v5/agents/chat/ws-session -> { ticket, expiresAt }
  * - Connect: GET /api/v5/agents/chat/ws?ticket=&sinceEventID=&replayActive=
  *   with subprotocol "ditto-agent-chat"
- * - Client verbs: subscribe / enqueue / claim / update / status
+ * - Client verbs: subscribe / enqueue / claim / update / status / resume
  * - Server events: ready / keepalive / subscribed / queue.summary.snapshot /
  *   queue.messages.snapshot / message / stream.start / stream.content /
- *   stream.done / stream.error / prompt.status / sync.required / error
+ *   stream.done / stream.error / prompt.status / sync.required / resume.miss /
+ *   error
  * - Topics: "user:<uid>", "thread:<ownerUid>\x00<threadID>", and the unified
  *   fan-out "userstream:<uid>" (every stream frame the user may see, across all
  *   their threads/graphs — see Wave 3 multi-stream ingest)
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
+ * - Per-STREAM resume (Wave 4): on every (re)connect the client re-sends its
+ *   subscription set AND a `resume { threadID, streamID, lastSeq }` verb for each
+ *   in-flight stream cursor (supplied by getResumeCursors). The server replays
+ *   ring frames with Seq > lastSeq to this connection, or answers with a
+ *   `resume.miss { threadID, streamID }` when the stream is unknown/evicted, and
+ *   callers rehydrate the durable pair via REST.
  *
  * Pure API layer: no UI imports. Reconnection (exponential backoff w/ jitter,
  * ticket re-mint, online/visibility wakeups) lives inside the client so UI
@@ -84,6 +91,10 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "stream.error",
   "prompt.status",
   "sync.required",
+  // Wave 4: the server's answer when a `resume` verb names a stream it no longer
+  // has (unknown/evicted from the ring). The client rehydrates the durable pair
+  // via REST instead of waiting for a replay that will never come.
+  "resume.miss",
   "error",
 ] as const
 
@@ -154,6 +165,17 @@ export type ChatQueueSummaryList = z.infer<typeof ChatQueueSummaryListSchema>
 export type ChatSocketTicket = z.infer<typeof ChatSocketTicketSchema>
 
 export type ChatMessageTerminalStatus = "completed" | "failed" | "canceled"
+
+/**
+ * A single in-flight stream's resume cursor: the point up to which this device
+ * has already applied frames for `streamID` on `threadID`. Sent as a `resume`
+ * verb on every (re)connect so the server replays only `Seq > lastSeq`.
+ */
+export interface StreamResumeCursor {
+  threadID: string
+  streamID: string
+  lastSeq: number
+}
 
 export interface EnqueueChatMessageInput {
   clientMessageID: string
@@ -398,6 +420,14 @@ export interface ChatSocketClientOptions {
   maxPendingSends?: number
   /** Jitter source (tests). Defaults to Math.random. */
   random?: () => number
+  /**
+   * In-flight stream cursors to RESUME on every (re)connect (Wave 4). Called
+   * once per open, right after the subscription set is re-sent; the client emits
+   * one `resume { threadID, streamID, lastSeq }` verb per returned cursor. Reads
+   * are best-effort — a throw is swallowed so a cursor-source hiccup can't break
+   * the connection. Omitted → no per-stream resume (e.g. tests without streams).
+   */
+  getResumeCursors?: () => StreamResumeCursor[]
 }
 
 export interface ChatSocketClient {
@@ -463,6 +493,7 @@ export function createChatSocketClient(
     maxReconnectDelayMs = 30_000,
     maxPendingSends = 200,
     random = Math.random,
+    getResumeCursors,
   } = options
 
   let started = false
@@ -584,6 +615,35 @@ export function createChatSocketClient(
     sendFullSubscribe(target)
   }
 
+  // Wave 4 per-stream resume: after the subscription set is re-sent, replay each
+  // in-flight cursor so the server re-delivers only the frames this device hasn't
+  // applied (Seq > lastSeq), or answers resume.miss. Runs on the initial connect
+  // AND every reconnect (a refresh seeds the cursors from sessionStorage). The
+  // cursor read is best-effort: a throw must not abort the (re)connect.
+  function sendResumeFrames(target: ChatWebSocketLike) {
+    if (!getResumeCursors) return
+    let cursors: StreamResumeCursor[]
+    try {
+      cursors = getResumeCursors()
+    } catch (error) {
+      if (import.meta.env.DEV) {
+        console.warn("[chatSocket] resume cursor read failed:", error)
+      }
+      return
+    }
+    for (const cursor of cursors) {
+      if (!cursor.threadID || !cursor.streamID || cursor.lastSeq <= 0) continue
+      target.send(
+        JSON.stringify({
+          type: "resume",
+          threadID: cursor.threadID,
+          streamID: cursor.streamID,
+          lastSeq: cursor.lastSeq,
+        })
+      )
+    }
+  }
+
   function scheduleReconnect() {
     if (!started || reconnectTimer !== null || dialing) return
     if (!isOnline() || !chatSocketRoutesAvailable()) {
@@ -676,6 +736,9 @@ export function createChatSocketClient(
       if (socket !== ws || !started) return
       socketOpen = true
       sendSubscribes(ws)
+      // Resume in-flight streams AFTER (re)subscribing so the server has the
+      // topic set registered before it replays ring frames for this connection.
+      sendResumeFrames(ws)
       for (const payload of pendingSends.splice(0)) {
         ws.send(payload)
       }

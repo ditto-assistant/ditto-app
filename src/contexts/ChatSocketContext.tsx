@@ -5,7 +5,12 @@
  * - ONE ChatSocketClient per authenticated app session (created on login,
  *   closed on logout / uid swap). Reconnect/backoff/resume live inside the
  *   client (modeled on the LiveModeContext reconnect precedent) — this layer
- *   only wires lifecycle, topics, and cache invalidation.
+ *   only wires lifecycle, topics, and cache invalidation. It also supplies the
+ *   client's per-stream resume cursors (Wave 4): getResumeCursors reads the
+ *   conversation store's in-flight (threadID, streamID, lastSeq) set so every
+ *   (re)connect replays the tail of any live stream, and a cold load resumes from
+ *   sessionStorage-seeded cursors. A server `resume.miss` (stream evicted) clears
+ *   the live slot and rehydrates that thread's durable pair via REST.
  * - Keeps the topic set aligned with the app's focus: always the user's own
  *   topic AND the unified per-user stream fan-out ("userstream:<uid>", Wave 3 —
  *   every stream frame the user may see, across all threads/graphs), plus the
@@ -47,6 +52,7 @@ import {
   type ChatSocketStatus,
   createChatSocketClient,
   isLocallyStreaming,
+  parseThreadTopic,
   publishChatSocketConnected,
   userStreamTopic,
   userTopic,
@@ -218,7 +224,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     teardownClient()
     if (!uid) return
 
-    const next = createChatSocketClient({ userID: uid })
+    const next = createChatSocketClient({
+      userID: uid,
+      // Wave 4: on every (re)connect the client re-sends its subscription set and
+      // then a `resume` verb per in-flight stream cursor. The cursors come from
+      // the conversation store's dedupe map (live in-flight streams), seeded on a
+      // cold load from sessionStorage so a mid-stream refresh resumes too.
+      getResumeCursors: () => conversation.inFlightStreamCursors(),
+    })
     disposeStatus = next.onStatus((nextStatus) => {
       setStatus(nextStatus)
       // Mirror open/closed health to the module-level signal so background
@@ -241,6 +254,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // rest and gives a visible signal even when nothing is awaiting.
       if (event.type === "error") {
         surfaceChatError(event)
+        return
+      }
+
+      // 0b. resume.miss → the stream we asked to resume is unknown/evicted on the
+      // server (its ring frames are gone). Drop any live slot we were rendering
+      // for that thread and rehydrate the durable pair from REST — no crash, no
+      // dangling half-stream. Mirrors the terminal-frame rehydrate path.
+      if (event.type === "resume.miss") {
+        const sessionId =
+          event.threadID ||
+          (event.topic ? parseThreadTopic(event.topic)?.threadID : "") ||
+          MAIN_SESSION_ID
+        conversation.clearRemoteStream(sessionId)
+        conversation.invalidateConversation(sessionId)
         return
       }
 
