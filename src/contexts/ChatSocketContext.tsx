@@ -40,9 +40,11 @@ import {
   type ChatSocketEvent,
   type ChatSocketStatus,
   createChatSocketClient,
+  isLocallyStreaming,
   publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
+import { streamFrameToStreamEvent } from "@/api/LLM"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
@@ -189,6 +191,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // Socket callbacks run outside any reactive scope; these reads are
       // point-in-time snapshots, not subscriptions.
 
+      // A turn the local composer is streaming itself (streamAppChatOverSocket)
+      // owns its OWN render, error surfacing, and queue presentation — skip all
+      // of its echoes here so it is handled by exactly one consumer (this
+      // replaces the old session-keyed `isLocalSessionStreaming` suppress).
+      if (isLocallyStreaming(event.clientMessageID)) return
+
       // 0. Error frames → surface the failure. Enqueue/update rejections for a
       // specific clientMessageID are also observed by the composer's own ack
       // listener (which rejects its pending promise); this toast covers the
@@ -210,50 +218,21 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         applyQueuePatches(snapshotPatches)
         return
       }
+
       const messagePatches = planQueueMessage(event)
       if (messagePatches) {
         applyQueuePatches(messagePatches)
       }
 
-      // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
-      // device's own in-flight turn (the local optimistic/finalize path owns
-      // them); render a REMOTE stream LIVE on the thread the user is viewing;
-      // rehydrate a REMOTE stream's feed on its terminal frame.
-      const streamPlan = planStreamEvent(event, {
-        isLocalSessionStreaming: (sessionId) =>
-          conversation.isLocalSessionStreaming(sessionId),
-        activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
-      })
-      // TEMP DIAGNOSTIC (remove before merge): trace queued-message stream frames.
-      if (event.type.startsWith("stream.") || event.type === "message") {
-        console.log(
-          "[QSTREAM]",
-          event.type,
-          "topic=",
-          event.topic,
-          "active=",
-          activeThreadId() ?? MAIN_SESSION_ID,
-          "kind=",
-          streamPlan.kind,
-          "clen=",
-          (event.content ?? "").length
+      // 2. Stream frames → per-thread streaming store. Render EVERY non-locally
+      // owned turn from WS via the shared applyStreamEvent dispatch (queued
+      // dequeues, other devices); rehydrate the feed on the terminal frame.
+      const streamPlan = planStreamEvent(event)
+      if (streamPlan.kind === "apply") {
+        conversation.ingestRemoteStreamEvent(
+          streamPlan.sessionId,
+          streamFrameToStreamEvent(streamPlan.event)
         )
-      }
-      if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
-        return
-      }
-      if (streamPlan.kind === "stream") {
-        // Live token rendering for a queued turn on the active thread: `start`
-        // opens the slot (and pulls the durable user row into the feed);
-        // `content` appends each DELTA token to that slot's output.
-        if (streamPlan.phase === "start") {
-          conversation.startRemoteStream(streamPlan.sessionId)
-        } else {
-          conversation.appendRemoteStream(
-            streamPlan.sessionId,
-            streamPlan.content
-          )
-        }
         return
       }
       if (streamPlan.kind === "rehydrate") {

@@ -269,83 +269,74 @@ export function promptStatusThreadWaiting(
 // Stream events → per-thread streaming-store plan
 // ---------------------------------------------------------------------------
 
-const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
+/** Lifecycle frames that OPEN a streaming slot for a thread. */
+const STREAM_START_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
+  // Legacy Wave-1 delta frame; normalized to chat.content downstream. Kept here
+  // so a start-less delta stream still opens a slot.
   "stream.content",
+])
+
+/** Lifecycle frames that TERMINATE a thread's stream. */
+const STREAM_TERMINAL_TYPES: ReadonlySet<string> = new Set([
   "stream.done",
   "stream.error",
 ])
 
 /**
- * What the caller should do with a stream.* frame for a given thread topic:
- * - `none`     — not a stream frame (or not a thread topic): fall through to the
- *   invalidation bridge.
- * - `suppress` — the resolved session already has a LOCAL optimistic pair in
- *   flight, so this frame is an echo of THIS device's own turn. Dropping it
- *   dedupes by keeping the local optimistic/finalize path the sole writer (a
- *   double-write would clobber the in-flight pair). Parity with
- *   chatEventInvalidations' hasActivePendingMessage suppression.
- * - `stream`   — an in-flight (start/content) frame for a REMOTE stream on the
- *   session the user is CURRENTLY VIEWING (the active thread). Drives a
- *   per-session streaming slot so a dequeued queued message renders its tokens
- *   live, exactly like the local turn does. `phase` mirrors the frame type and
- *   `content` is the per-frame DELTA (append semantics).
- * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream on a
- *   session the user is NOT viewing: nothing to render live on an off-screen
- *   feed, and nothing durable to write yet; the terminal frame rehydrates.
- * - `rehydrate`— a terminal (done/error) frame for a REMOTE stream: refetch that
- *   session's feed to pull the durable pair the backend saved. Finalizes both
- *   the live-rendered active thread (the caller also clears its live slot) and
- *   the sanctioned background-completion path (a feed the user isn't viewing).
+ * Semantic render events (canonical SSE EventTypes) the unified WS pipeline
+ * publishes for a turn. Each is dispatched through applyStreamEvent by the
+ * caller (via the conversation store's remote-stream ingestion).
+ */
+const SEMANTIC_STREAM_TYPES: ReadonlySet<string> = new Set([
+  "chat.content",
+  "chat.content.pending",
+  "chat.content.approved",
+  "chat.content.reveal_all",
+  "prompt.moderation",
+  "reasoning.content",
+  "reasoning.complete",
+  "tool.call.progress",
+  "tool.call.completed",
+  "tool.result",
+  "tool.calls",
+  "artifact.present",
+  "image.partial",
+  "image.completed",
+  "seed.memories",
+  "pair.created",
+])
+
+/**
+ * What the caller should do with a thread-scoped stream frame:
+ * - `none`      — not a thread stream frame: fall through to the invalidation
+ *   bridge.
+ * - `apply`     — an in-flight frame (stream.start or a semantic render event):
+ *   ingest it into the frame's session's streaming slot via applyStreamEvent,
+ *   in wire order.
+ * - `rehydrate` — a terminal frame (stream.done/error): clear the live slot and
+ *   refetch that session's feed to pull the durable pair the backend saved.
+ *
+ * There is deliberately NO `suppress`: every app turn is rendered from WS by a
+ * single consumer, chosen by clientMessageID ownership at the CALL SITE (see
+ * isLocallyStreaming in chatSocket.ts) — not by a session-keyed local-echo
+ * check. A turn the composer is streaming itself is simply skipped there.
  */
 export type StreamEventPlan =
   | { kind: "none" }
-  | { kind: "suppress" }
-  | { kind: "ignore" }
-  | {
-      kind: "stream"
-      sessionId: string
-      phase: "start" | "content"
-      content: string
-    }
+  | { kind: "apply"; sessionId: string; event: ChatSocketEvent }
   | { kind: "rehydrate"; sessionId: string }
 
-export interface StreamPlanScope {
-  /**
-   * Whether the session has a LOCAL (SSE-driven) optimistic pair — this is the
-   * suppression signal. It must EXCLUDE remote WS-stream slots: a remote stream
-   * is driven by these very frames, so suppressing it would drop every
-   * stream.content after the first (startRemoteStream sets a pendingMessageId,
-   * which the broader "is streaming" check would then treat as a local echo).
-   */
-  isLocalSessionStreaming: (sessionId: string) => boolean
-  /** Resolved session id of the thread the user is currently viewing. */
-  activeSessionId: string
-}
-
-export function planStreamEvent(
-  event: ChatSocketEvent,
-  scope: StreamPlanScope
-): StreamEventPlan {
-  if (!STREAM_EVENT_TYPES.has(event.type)) return { kind: "none" }
+export function planStreamEvent(event: ChatSocketEvent): StreamEventPlan {
+  const isStart = STREAM_START_TYPES.has(event.type)
+  const isTerminal = STREAM_TERMINAL_TYPES.has(event.type)
+  const isSemantic = SEMANTIC_STREAM_TYPES.has(event.type)
+  if (!isStart && !isTerminal && !isSemantic) return { kind: "none" }
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   if (!parsed) return { kind: "none" }
   const sessionId = parsed.threadID || MAIN_SESSION_ID
-  if (scope.isLocalSessionStreaming(sessionId)) return { kind: "suppress" }
-  if (event.type === "stream.done" || event.type === "stream.error") {
-    return { kind: "rehydrate", sessionId }
-  }
-  // In-flight (start/content) REMOTE frame: render live only on the thread the
-  // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
-  if (sessionId === scope.activeSessionId) {
-    return {
-      kind: "stream",
-      sessionId,
-      phase: event.type === "stream.start" ? "start" : "content",
-      content: event.content,
-    }
-  }
-  return { kind: "ignore" }
+  if (isTerminal) return { kind: "rehydrate", sessionId }
+  return { kind: "apply", sessionId, event }
 }
 
 // ---------------------------------------------------------------------------

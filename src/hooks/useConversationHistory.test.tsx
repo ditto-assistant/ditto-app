@@ -91,14 +91,20 @@ describe("remote stream ingestion", () => {
     const get = renderProvider()
 
     // start → a slot exists and renders through streamingAssistant()
-    get().startRemoteStream("main")
+    get().ingestRemoteStreamEvent("main", { type: "stream.start" })
     expect(get().streamingAssistant()).not.toBeNull()
     expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
     expect(get().isSessionStreaming("main")).toBe(true)
 
     // content deltas append into a single text block (mirrors the local turn)
-    get().appendRemoteStream("main", "Hello")
-    get().appendRemoteStream("main", " world")
+    get().ingestRemoteStreamEvent("main", {
+      type: "chat.content",
+      data: "Hello",
+    })
+    get().ingestRemoteStreamEvent("main", {
+      type: "chat.content",
+      data: " world",
+    })
     expect(get().streamingAssistant()!.output).toEqual([
       { type: "text", content: "Hello world" },
     ])
@@ -128,15 +134,21 @@ describe("remote stream ingestion", () => {
     const get = renderProvider()
     spy.mockClear()
 
-    get().startRemoteStream("main")
+    get().ingestRemoteStreamEvent("main", { type: "stream.start" })
     expect(spy).toHaveBeenCalledWith({
       queryKey: ["conversations", "user-1", "", "main"],
     })
   })
 
-  it("does not append to a session with no live slot", () => {
+  it("lazily opens a slot when a delta arrives with no prior start", () => {
     const get = renderProvider()
-    get().appendRemoteStream("main", "orphan")
-    expect(get().streamingAssistant()).toBeNull()
+    get().ingestRemoteStreamEvent("main", {
+      type: "chat.content",
+      data: "orphan",
+    })
+    expect(get().streamingAssistant()).not.toBeNull()
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "orphan" },
+    ])
   })
 })

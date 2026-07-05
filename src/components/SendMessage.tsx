@@ -48,8 +48,9 @@ import {
   type ArtifactPresentedEventData,
   cancelPrompt,
   getStreamStatus,
-  prompt,
   type PromptV2Content,
+  streamAppChatOverSocket,
+  type StreamEventCallbacks,
 } from "@/api/LLM"
 import { startTokenCheckout } from "@/api/buyTokens"
 import { getSubscriptionTiers } from "@/api/subscriptions"
@@ -1439,6 +1440,15 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
 
+      // Interactive turns now stream over the unified chat WebSocket (enqueue +
+      // WS frames), not the /prompt SSE endpoint. Bail before we lock the
+      // composer if the socket isn't available.
+      const client = chatSocket.client()
+      if (!client) {
+        toast.error("Reconnecting to chat — try again in a moment.")
+        return
+      }
+
       const messageText = message()
 
       setIsWaitingForResponse(true)
@@ -1547,7 +1557,12 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        addOptimisticMessage(optimisticInput, targetThreadId)
+        // The optimistic pair's temp id doubles as the enqueue clientMessageID
+        // so the WS frames for this turn correlate to the bubble we just showed.
+        const clientMessageID = addOptimisticMessage(
+          optimisticInput,
+          targetThreadId
+        )
 
         if (shouldActivateTargetThread) {
           setActiveThreadId(targetThreadId, {
@@ -1583,10 +1598,17 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        await prompt({
-          input,
-          sessionId: targetThreadId,
-          kgID: activeKgID(),
+        // Content rides as text; the full input array (incl. attachment refs)
+        // travels in metadata so the worker replays the turn exactly like the
+        // former /prompt path did.
+        const primaryText =
+          input.find((item) => item.type === "text")?.content ?? messageText
+        const targetTopic = activeThreadChatTopic(
+          activeKgID(),
+          userID,
+          targetThreadId
+        )
+        const streamCallbacks: StreamEventCallbacks = {
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -1642,6 +1664,14 @@ export default function SendMessage(props: SendMessageProps) {
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
           },
+        }
+        await streamAppChatOverSocket({
+          client,
+          topic: targetTopic,
+          clientMessageID,
+          content: primaryText,
+          metadata: { input, kgID: activeKgID() },
+          opts: streamCallbacks,
         })
 
         // Immediately reset waiting state when prompt completes

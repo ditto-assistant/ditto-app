@@ -1,5 +1,11 @@
 import { z } from "zod"
 import { getToken } from "@/api/auth"
+import {
+  type ChatSocketClient,
+  type ChatSocketEvent,
+  markLocalStreamEnd,
+  markLocalStreamStart,
+} from "@/api/chatSocket"
 import { routes } from "@/firebaseConfig"
 import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
@@ -305,6 +311,390 @@ export async function getStreamStatus(userID: string) {
   )
 }
 
+// ---------------------------------------------------------------------------
+// Pure stream-render dispatch (transport-agnostic)
+// ---------------------------------------------------------------------------
+
+/**
+ * The render callbacks a stream transport drives. Extracted from `prompt`'s
+ * option bag so BOTH transports feed the exact same render path:
+ * - the SSE `prompt()` caller (artifact edits, and any remaining direct callers)
+ * - the unified WebSocket chat pipeline (ChatSocketContext → conversation store)
+ *
+ * Wave 1b of the backend publishes each streamer event as a WS frame whose
+ * `type` is the canonical SSE EventType (e.g. "chat.content") and whose payload
+ * is byte-identical to the corresponding `sse.Event`. So the FE reuses this
+ * dispatch verbatim; only the transport feeding it changes.
+ */
+export interface StreamEventCallbacks {
+  textCallback?: TextCallback | null
+  pendingTextCallback?: TextCallback | null
+  approvedTextCallback?: TextCallback | null
+  revealTextCallback?: TextCallback | null
+  inputModerationCallback?: (payload: Record<string, unknown>) => void
+  onPairID?: (pairID: string) => void
+  onImagePartial?: (toolCallId: string, index: number, b64: string) => void
+  onImageCompleted?: (toolCallId: string, url: string, title: string) => void
+  onToolCalls?: (toolCalls: ToolCallInfo[]) => void
+  onToolCallProgress?: (toolCallData: any) => void
+  onToolCallCompleted?: (id: string, name: string) => void
+  onToolResult?: (toolResult: { id: string; output: string }) => void
+  onArtifactPresented?: (data: ArtifactPresentedEventData) => void
+  onReasoningContent?: (content: string) => void
+  onReasoningComplete?: () => void
+  onSeedMemories?: SeedMemoriesCallback
+}
+
+export type SeedMemoriesCallback = (seedMemories: SeedMemoriesPayload) => void
+
+export interface SeedMemoriesPayload {
+  memories: Array<{
+    pairID: string
+    parent?: string
+    preview?: string
+    timestamp?: string
+    cosineSim?: number
+    recencyScore?: number
+    frequencyScore?: number
+    compositeScore?: number
+    recencyExp?: number
+    subjectSemMatch?: number
+    sessionContinuity?: number
+    neighborDensity?: number
+    reranked?: boolean
+    crossEncoderScore?: number
+    rankBefore?: number
+    rankAfter?: number
+  }>
+  retrieval?: {
+    w1Similarity: number
+    w2Recency: number
+    w3Frequency: number
+    predictedIntent: string
+    v2Cosine?: number
+    v2RecencyLinear?: number
+    v2RecencyExp?: number
+    v2SubjectFrequency?: number
+    v2SubjectSemMatch?: number
+    v2SessionContinuity?: number
+    v2NeighborDensity?: number
+    v2Scale?: number
+    variant?: string
+    reranked?: boolean
+  }
+}
+
+/**
+ * A single decoded stream event. `type` is the canonical SSE/WS EventType; the
+ * remaining fields mirror the `sse.Event` payload shape the switch reads:
+ * - `data`    — most events (delta strings, tool payloads, image frames, …)
+ * - `id`      — `pair.created`
+ * - `message` — moderation/error metadata
+ */
+export interface StreamEvent {
+  type: string
+  data?: unknown
+  id?: string
+  message?: string
+}
+
+/**
+ * PURE render dispatch: map one decoded stream event to the matching render
+ * callback. No transport coupling, no accumulation, no throwing — lifecycle
+ * frames (stream.start/done/error) and the SSE `error` control frame are the
+ * caller's responsibility. Both the SSE and WS transports call this.
+ */
+export function applyStreamEvent(
+  event: StreamEvent,
+  opts: StreamEventCallbacks
+): void {
+  switch (event.type) {
+    case "chat.content": {
+      // Backend sends: EventContent{Data: delta} -> {"data": "text content"}
+      opts.textCallback?.(String(event.data ?? ""))
+      break
+    }
+
+    case "chat.content.pending": {
+      opts.pendingTextCallback?.(String(event.data ?? ""))
+      break
+    }
+
+    case "chat.content.approved": {
+      opts.approvedTextCallback?.(String(event.data ?? ""))
+      break
+    }
+
+    case "chat.content.reveal_all": {
+      opts.revealTextCallback?.(String(event.data ?? ""))
+      break
+    }
+
+    case "prompt.moderation": {
+      const moderationPayload = moderationBlockedPayloadFrom(event)
+      if (moderationPayload) {
+        opts.inputModerationCallback?.(moderationPayload)
+      }
+      break
+    }
+
+    case "reasoning.content": {
+      opts.onReasoningContent?.(String(event.data ?? ""))
+      break
+    }
+
+    case "reasoning.complete": {
+      devLog("✅ [LLM] Reasoning complete")
+      opts.onReasoningComplete?.()
+      break
+    }
+
+    case "tool.call.progress": {
+      if (event.data != null && opts.onToolCallProgress) {
+        opts.onToolCallProgress(event.data)
+      }
+      break
+    }
+
+    case "tool.call.completed": {
+      const toolCallCompletedData = asRecord(event.data)
+      if (toolCallCompletedData && opts.onToolCallCompleted) {
+        const id = String(toolCallCompletedData.id ?? "")
+        const name = String(toolCallCompletedData.name ?? "")
+        if (id) {
+          devLog("✅ [LLM] Tool call completed", { id, name })
+          opts.onToolCallCompleted(id, name)
+        }
+      }
+      break
+    }
+
+    case "tool.result": {
+      const toolResultData = asRecord(event.data)
+      if (toolResultData && opts.onToolResult) {
+        const id = firstString(toolResultData.id, toolResultData.ID)
+        const output = stringifyToolOutput(
+          toolResultData.output ?? toolResultData.Output
+        )
+        if (id && output) {
+          devLog("✅ [LLM] Tool result received", { id })
+          opts.onToolResult({ id, output })
+        }
+      }
+      break
+    }
+
+    case "artifact.present": {
+      const artifactPresentData = asRecord(event.data)
+      if (artifactPresentData && opts.onArtifactPresented) {
+        devLog("✅ [LLM] Artifact presented", {
+          uri: artifactPresentData.uri,
+        })
+        opts.onArtifactPresented(event.data as ArtifactPresentedEventData)
+      }
+      break
+    }
+
+    case "pair.created": {
+      // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
+      const pairId = String(event.id ?? "")
+      if (pairId) {
+        devLog("✅ [LLM] Pair created", { pairId })
+        opts.onPairID?.(pairId)
+      }
+      break
+    }
+
+    case "image.partial": {
+      const imgData = asRecord(event.data)
+      const imgPartialId = String(imgData?.id ?? "")
+      const idx = Number(imgData?.index ?? 0)
+      const b64 = String(imgData?.b64 ?? "")
+      if (!Number.isNaN(idx) && b64) {
+        opts.onImagePartial?.(imgPartialId, idx, b64)
+      }
+      break
+    }
+
+    case "image.completed": {
+      // Legacy image event sends {id, url, alt}; tolerate artifact-backed
+      // shapes from newer streams and fallback paths.
+      const { toolCallId, url, title } = getImageCompletionData(event.data)
+      if (url && toolCallId) {
+        devLog("✅ [LLM] Image completed", { toolCallId, title })
+        opts.onImageCompleted?.(toolCallId, url, title)
+      }
+      break
+    }
+
+    case "seed.memories": {
+      const seedMemoriesData = asRecord(event.data)
+      if (seedMemoriesData && opts.onSeedMemories) {
+        devLog("✅ [LLM] Seed memories received", {
+          count: Array.isArray(seedMemoriesData.memories)
+            ? seedMemoriesData.memories.length
+            : 0,
+        })
+        opts.onSeedMemories(event.data as SeedMemoriesPayload)
+      }
+      break
+    }
+
+    case "tool.calls": {
+      const toolCalls = (event.data ?? []) as ToolCallInfo[]
+      if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
+      break
+    }
+
+    case "chat.done":
+    case "done":
+      break
+
+    default:
+      break
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Unified WebSocket chat transport
+// ---------------------------------------------------------------------------
+
+/**
+ * Normalize a raw chat-socket frame to the {@link StreamEvent} shape the render
+ * dispatch reads. Wave 1b of the backend publishes each streamer event as a
+ * frame whose `type` is the canonical SSE EventType and whose payload matches
+ * the SSE `sse.Event`, so the mapping is a straight field copy. The one
+ * exception is text deltas: the unified backend
+ * (agentChatQueueStreamer.SendChatContent) rides the delta on the WS envelope's
+ * `content` field, not `data` — for both the canonical `chat.content` type and
+ * the legacy `stream.content` type — so normalize both to `chat.content` with
+ * the delta in `data` (where applyStreamEvent's chat.content case reads it).
+ */
+export function streamFrameToStreamEvent(frame: ChatSocketEvent): StreamEvent {
+  if (frame.type === "chat.content" || frame.type === "stream.content") {
+    return { type: "chat.content", data: frame.content }
+  }
+  return {
+    type: frame.type,
+    data: frame.data,
+    id: frame.id,
+    message: frame.error || undefined,
+  }
+}
+
+export interface StreamAppChatParams {
+  client: ChatSocketClient
+  /** Thread topic the turn is enqueued on (thread:<ownerUid>\x00<threadID>). */
+  topic: string
+  /** Idempotency + frame-correlation key; also the optimistic pair's temp id. */
+  clientMessageID: string
+  /** The turn's text (the full input array — incl. attachments — rides metadata). */
+  content: string
+  metadata?: Record<string, unknown>
+  opts: StreamEventCallbacks
+}
+
+/**
+ * Send an interactive chat turn over the unified WebSocket pipeline and render
+ * its response from the streamed frames. Mirrors {@link prompt}'s contract so
+ * callers keep their existing optimistic/finalize/error handling verbatim:
+ * - resolves with the accumulated assistant text on `stream.done`
+ * - rejects (ModerationBlockedError / Error) on `stream.error` / `error`
+ * - drives {@link applyStreamEvent} for every semantic frame in wire order
+ *
+ * The frame listener is registered BEFORE the enqueue so a fast first frame is
+ * never missed, and the turn is marked locally-owned for its lifetime so the
+ * central ChatSocketContext bridge does not also render it.
+ */
+export function streamAppChatOverSocket(
+  params: StreamAppChatParams
+): Promise<string> {
+  const { client, topic, clientMessageID, content, metadata, opts } = params
+  return new Promise<string>((resolve, reject) => {
+    const responseChunks: string[] = []
+    let settled = false
+    let dispose: (() => void) | undefined
+    const finish = (run: () => void) => {
+      if (settled) return
+      settled = true
+      dispose?.()
+      markLocalStreamEnd(clientMessageID)
+      run()
+    }
+
+    // Accumulate the assistant text for the resolved value, mirroring prompt().
+    const wrappedOpts: StreamEventCallbacks = {
+      ...opts,
+      textCallback: (c) => {
+        responseChunks.push(c)
+        opts.textCallback?.(c)
+      },
+      revealTextCallback: (c) => {
+        responseChunks.length = 0
+        responseChunks.push(c)
+        opts.revealTextCallback?.(c)
+      },
+    }
+
+    const rejectFromFrame = (frame: ChatSocketEvent, fallback: string) => {
+      const moderationPayload = moderationBlockedPayloadFrom(frame)
+      if (moderationPayload) {
+        finish(() => reject(new ModerationBlockedError(moderationPayload)))
+        return
+      }
+      finish(() => reject(new Error(frame.error || fallback)))
+    }
+
+    markLocalStreamStart(clientMessageID)
+    dispose = client.onEvent((frame) => {
+      // Only this turn's frames. Semantic frames without a clientMessageID are
+      // accepted (single active interactive turn per composer under Wave 2).
+      if (frame.clientMessageID && frame.clientMessageID !== clientMessageID) {
+        return
+      }
+      switch (frame.type) {
+        case "stream.start":
+          return
+        case "stream.done":
+          finish(() => resolve(responseChunks.join("")))
+          return
+        case "stream.error":
+          rejectFromFrame(frame, "The response stream failed.")
+          return
+        case "error":
+          rejectFromFrame(frame, "The server rejected your message.")
+          return
+        // Non-render lifecycle/queue frames: ignore (completion is driven by the
+        // stream.* lifecycle above).
+        case "message":
+        case "keepalive":
+        case "ready":
+        case "subscribed":
+        case "prompt.status":
+        case "queue.summary.snapshot":
+        case "queue.messages.snapshot":
+        case "sync.required":
+          return
+        default:
+          applyStreamEvent(streamFrameToStreamEvent(frame), wrappedOpts)
+      }
+    })
+
+    const enqueued = client.enqueue(topic, {
+      clientMessageID,
+      content,
+      metadata,
+    })
+    if (!enqueued) {
+      finish(() =>
+        reject(
+          new Error("Couldn't send your message. Reconnecting — try again.")
+        )
+      )
+    }
+  })
+}
+
 // New simplified V2 caller that builds and sends `input` array (types.Content shape)
 export async function prompt(opts: {
   input: PromptV2Content[]
@@ -481,6 +871,36 @@ export async function prompt(opts: {
       headers["X-Ditto-Android-Streaming-Moderation"] =
         ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
     }
+
+    // Wrap the caller's callbacks so the SHARED render dispatch (applyStreamEvent)
+    // still gets the SSE transport's extras: Android reveal pacing, response
+    // accumulation for the return value, and the pair.created flush-then-finalize.
+    const wrappedOpts: StreamEventCallbacks = {
+      ...opts,
+      textCallback: (content) => {
+        approvedTextDisplay.enqueue(content)
+        if (!sawPendingAndroidContent) responseChunks.push(content)
+      },
+      pendingTextCallback: (content) => {
+        sawPendingAndroidContent = true
+        opts.pendingTextCallback?.(content)
+        responseChunks.push(content)
+      },
+      approvedTextCallback: (content) => {
+        if (opts.approvedTextCallback) opts.approvedTextCallback(content)
+        else approvedTextDisplay.enqueue(content)
+      },
+      revealTextCallback: (content) => {
+        approvedTextDisplay.cancel()
+        opts.revealTextCallback?.(content)
+        responseChunks.length = 0
+        responseChunks.push(content)
+      },
+      onPairID: (pairId) => {
+        approvedTextDisplay.flush().then(() => opts.onPairID?.(pairId))
+      },
+    }
+
     await fetchEventSource(routes.promptV2, {
       method: "POST",
       headers,
@@ -496,195 +916,24 @@ export async function prompt(opts: {
         try {
           const eventData = JSON.parse(message.data)
 
-          // Handle all SSE events based on the event type
-          switch (message.event) {
-            case "chat.content": {
-              // Backend sends: EventContent{Data: delta} -> {"data": "text content"}
-              const content = String(eventData?.data || "")
-              approvedTextDisplay.enqueue(content)
-              if (!sawPendingAndroidContent) {
-                responseChunks.push(content)
-              }
-              break
-            }
-
-            case "chat.content.pending": {
-              const content = String(eventData?.data || "")
-              sawPendingAndroidContent = true
-              opts.pendingTextCallback?.(content)
-              responseChunks.push(content)
-              break
-            }
-
-            case "chat.content.approved": {
-              const content = String(eventData?.data || "")
-              if (opts.approvedTextCallback) {
-                opts.approvedTextCallback(content)
-              } else {
-                approvedTextDisplay.enqueue(content)
-              }
-              break
-            }
-
-            case "chat.content.reveal_all": {
-              const content = String(eventData?.data || "")
+          // `error` is a transport CONTROL frame (moderation block / fatal): it
+          // aborts the stream by throwing, so it stays here rather than in the
+          // pure render dispatch.
+          if (message.event === "error") {
+            // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
+            const moderationPayload = moderationBlockedPayloadFrom(eventData)
+            if (moderationPayload) {
               approvedTextDisplay.cancel()
-              opts.revealTextCallback?.(content)
-              responseChunks.length = 0
-              responseChunks.push(content)
-              break
+              throw new ModerationBlockedError(moderationPayload)
             }
-
-            case "prompt.moderation": {
-              const moderationPayload = moderationBlockedPayloadFrom(eventData)
-              if (moderationPayload) {
-                opts.inputModerationCallback?.(moderationPayload)
-              }
-              break
-            }
-
-            case "reasoning.content": {
-              // Backend sends: EventContent{Data: reasoningContent} -> {"data": "reasoning text"}
-              const reasoningContent = String(eventData?.data || "")
-              if (opts.onReasoningContent)
-                opts.onReasoningContent(reasoningContent)
-              break
-            }
-
-            case "reasoning.complete":
-              // Backend sends: EventContent{} -> {}
-              devLog("✅ [LLM] Reasoning complete")
-              if (opts.onReasoningComplete) opts.onReasoningComplete()
-              break
-
-            case "tool.call.progress": {
-              // Backend sends: EventContent{Data: {"id": "...", "name": "...", "arguments": "...", "type": "image_preview", "b64": "..."}}
-              const toolCallProgressData = eventData?.data
-              if (toolCallProgressData && opts.onToolCallProgress) {
-                opts.onToolCallProgress(toolCallProgressData)
-              }
-              break
-            }
-
-            case "tool.call.completed": {
-              // Backend sends: EventContent{Data: {"id": "...", "name": "..."}} -> {"data": {"id": "...", "name": "..."}}
-              const toolCallCompletedData = eventData?.data
-              if (toolCallCompletedData && opts.onToolCallCompleted) {
-                const id = String(toolCallCompletedData.id || "")
-                const name = String(toolCallCompletedData.name || "")
-                if (id) {
-                  devLog("✅ [LLM] Tool call completed", { id, name })
-                  opts.onToolCallCompleted(id, name)
-                }
-              }
-              break
-            }
-
-            case "tool.result": {
-              // Backend sends: EventContent{Data: ToolCallResponse{ID, Output}} -> {"data": {"id": "...", "output": "..."}}
-              const toolResultData = eventData?.data
-              if (toolResultData && opts.onToolResult) {
-                const id = firstString(toolResultData.id, toolResultData.ID)
-                const output = stringifyToolOutput(
-                  toolResultData.output ?? toolResultData.Output
-                )
-                if (id && output) {
-                  devLog("✅ [LLM] Tool result received", { id })
-                  opts.onToolResult({ id, output })
-                }
-              }
-              break
-            }
-
-            case "artifact.present": {
-              // Backend sends: EventContent{Data: {artifact, uri, markdownLink, presented}}
-              const artifactPresentData = eventData?.data
-              if (artifactPresentData && opts.onArtifactPresented) {
-                devLog("✅ [LLM] Artifact presented", {
-                  uri: artifactPresentData.uri,
-                })
-                opts.onArtifactPresented(
-                  artifactPresentData as ArtifactPresentedEventData
-                )
-              }
-              break
-            }
-
-            case "pair.created": {
-              // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
-              const pairId: string = String(eventData?.id || "")
-              if (pairId) {
-                devLog("✅ [LLM] Pair created", { pairId })
-                if (opts.onPairID) {
-                  approvedTextDisplay
-                    .flush()
-                    .then(() => opts.onPairID?.(pairId))
-                }
-              }
-              break
-            }
-
-            case "image.partial": {
-              // Backend sends: EventContent{Data: {"id": "...", "index": 0, "b64": "..."}} -> {"data": {"id": "...", "index": 0, "b64": "..."}}
-              const imgPartialId = String(eventData?.data?.id || "")
-              const idx = Number(eventData?.data?.index ?? 0)
-              const b64 = String(eventData?.data?.b64 || "")
-              if (!Number.isNaN(idx) && b64)
-                opts.onImagePartial?.(imgPartialId, idx, b64)
-              break
-            }
-
-            case "image.completed": {
-              // Legacy image event sends {id, url, alt}; tolerate artifact-backed
-              // shapes from newer streams and fallback paths.
-              const { toolCallId, url, title } = getImageCompletionData(
-                eventData?.data
-              )
-              if (url && toolCallId) {
-                devLog("✅ [LLM] Image completed", { toolCallId, title })
-                opts.onImageCompleted?.(toolCallId, url, title)
-              }
-              break
-            }
-
-            case "seed.memories": {
-              // Backend sends: EventContent{Data: {"memories": [{pairID, parent?}]}} -> {"data": {"memories": [...]}}
-              const seedMemoriesData = eventData?.data
-              if (seedMemoriesData && opts.onSeedMemories) {
-                devLog("✅ [LLM] Seed memories received", {
-                  count: seedMemoriesData.memories?.length || 0,
-                })
-                opts.onSeedMemories(seedMemoriesData)
-              }
-              break
-            }
-
-            case "tool.calls": {
-              // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
-              const toolCalls: ToolCallInfo[] = eventData?.data ?? []
-              if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
-              break
-            }
-
-            case "chat.done":
-              break
-
-            case "error": {
-              // Backend sends: EventContent{Message: msg} -> {"message": "error message"}
-              const moderationPayload = moderationBlockedPayloadFrom(eventData)
-              if (moderationPayload) {
-                approvedTextDisplay.cancel()
-                throw new ModerationBlockedError(moderationPayload)
-              }
-              const msg: string = String(eventData?.message || message.data)
-              approvedTextDisplay.cancel()
-              throw new Error(msg)
-            }
-
-            default:
-              console.warn("Unknown event: ", message.event)
-              break
+            const msg: string = String(eventData?.message || message.data)
+            approvedTextDisplay.cancel()
+            throw new Error(msg)
           }
+
+          const payload =
+            eventData && typeof eventData === "object" ? eventData : {}
+          applyStreamEvent({ ...payload, type: message.event }, wrappedOpts)
         } catch (e) {
           console.error("Error parsing SSE event:", e, message.data)
           // Propagate critical parsing errors to the error handler

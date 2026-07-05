@@ -145,6 +145,38 @@ export function newClientMessageID(): string {
 }
 
 // ---------------------------------------------------------------------------
+// Locally-owned stream registry (turn-scoped, keyed by clientMessageID)
+// ---------------------------------------------------------------------------
+
+/**
+ * clientMessageIDs whose stream this device is ACTIVELY rendering itself
+ * (the composer's just-sent interactive turn, driven by
+ * streamAppChatOverSocket). The central ChatSocketContext bridge skips these
+ * frames so a turn is rendered by exactly ONE consumer — no double-write.
+ *
+ * This replaces the old session-keyed `isLocalSessionStreaming` /
+ * `kind: "suppress"` dedupe: ownership is now turn-scoped by clientMessageID,
+ * which is unambiguous under interleaving (a queued turn dequeued on the same
+ * session is a DIFFERENT clientMessageID, so it is still rendered centrally).
+ */
+const locallyStreamingClientMessageIDs = new Set<string>()
+
+export function markLocalStreamStart(clientMessageID: string): void {
+  if (clientMessageID) locallyStreamingClientMessageIDs.add(clientMessageID)
+}
+
+export function markLocalStreamEnd(clientMessageID: string): void {
+  if (clientMessageID) locallyStreamingClientMessageIDs.delete(clientMessageID)
+}
+
+/** True while this device's composer owns the render for `clientMessageID`. */
+export function isLocallyStreaming(clientMessageID: string): boolean {
+  return (
+    !!clientMessageID && locallyStreamingClientMessageIDs.has(clientMessageID)
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Missing-route detector
 // ---------------------------------------------------------------------------
 

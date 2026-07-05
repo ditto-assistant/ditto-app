@@ -504,156 +504,61 @@ describe("promptStatusThreadWaiting", () => {
 })
 
 describe("planStreamEvent", () => {
-  // `idle`: no local pair, and the user is viewing a DIFFERENT (inactive)
-  // thread than the frame's `main` session — so remote in-flight frames stay
-  // `ignore`. `streaming`: the session has a local optimistic pair.
-  const idle = {
-    isLocalSessionStreaming: () => false,
-    activeSessionId: "inactive-session",
-  }
-  const streaming = {
-    isLocalSessionStreaming: () => true,
-    activeSessionId: MAIN_SESSION_ID,
-  }
-  // The user is viewing the `main` thread (the frame's session).
-  const viewingMain = {
-    isLocalSessionStreaming: () => false,
-    activeSessionId: MAIN_SESSION_ID,
-  }
   const mainStream = (type: string, extra: Record<string, unknown> = {}) =>
     event({ type, topic: threadTopic(SELF, MAIN_SESSION_ID), ...extra })
 
   it("returns none for non-stream frames and non-thread topics", () => {
-    expect(planStreamEvent(event({ type: "message" }), idle)).toEqual({
+    expect(planStreamEvent(event({ type: "message" }))).toEqual({
       kind: "none",
     })
     expect(
-      planStreamEvent(
-        event({ type: "stream.done", topic: userTopic(SELF) }),
-        idle
-      )
+      planStreamEvent(event({ type: "stream.done", topic: userTopic(SELF) }))
     ).toEqual({ kind: "none" })
   })
 
-  it("suppresses ANY stream frame when the session has a local pair (dedupe)", () => {
+  it("applies stream.start and every semantic render frame to the frame's session", () => {
     for (const type of [
       "stream.start",
       "stream.content",
-      "stream.done",
-      "stream.error",
+      "chat.content",
+      "reasoning.content",
+      "tool.call.progress",
+      "image.partial",
+      "seed.memories",
+      "pair.created",
     ]) {
-      expect(planStreamEvent(mainStream(type), streaming)).toEqual({
-        kind: "suppress",
+      const frame = mainStream(type)
+      expect(planStreamEvent(frame)).toEqual({
+        kind: "apply",
+        sessionId: MAIN_SESSION_ID,
+        event: frame,
       })
     }
   })
 
-  it("rehydrates a REMOTE stream's session on its terminal frame", () => {
-    expect(planStreamEvent(mainStream("stream.done"), idle)).toEqual({
+  it("rehydrates a stream's session on its terminal frame", () => {
+    expect(planStreamEvent(mainStream("stream.done"))).toEqual({
       kind: "rehydrate",
       sessionId: MAIN_SESSION_ID,
     })
     expect(
       planStreamEvent(
-        event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") }),
-        idle
+        event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") })
       )
     ).toEqual({ kind: "rehydrate", sessionId: "t-1" })
   })
 
-  it("still rehydrates a terminal frame even for the ACTIVE thread (no live stream kind)", () => {
-    expect(planStreamEvent(mainStream("stream.done"), viewingMain)).toEqual({
-      kind: "rehydrate",
-      sessionId: MAIN_SESSION_ID,
-    })
-    expect(planStreamEvent(mainStream("stream.error"), viewingMain)).toEqual({
-      kind: "rehydrate",
-      sessionId: MAIN_SESSION_ID,
-    })
-  })
-
-  it("renders in-flight REMOTE frames LIVE for the ACTIVE thread (stream kind)", () => {
-    expect(planStreamEvent(mainStream("stream.start"), viewingMain)).toEqual({
-      kind: "stream",
-      sessionId: MAIN_SESSION_ID,
-      phase: "start",
-      content: "",
-    })
-    expect(
-      planStreamEvent(
-        mainStream("stream.content", { content: "tok" }),
-        viewingMain
-      )
-    ).toEqual({
-      kind: "stream",
-      sessionId: MAIN_SESSION_ID,
-      phase: "content",
-      content: "tok",
-    })
-  })
-
-  it("does NOT suppress content frames once a REMOTE slot exists (P1 self-suppression regression)", () => {
-    // startRemoteStream sets a `remote-*` pendingMessageId, so the broader
-    // isSessionStreaming would flip true after stream.start — but the
-    // suppression check uses isLocalSessionStreaming, which stays false for a
-    // remote slot, so stream.content keeps flowing instead of being dropped.
-    const remoteSlotActive = {
-      isLocalSessionStreaming: () => false,
-      activeSessionId: MAIN_SESSION_ID,
-    }
-    expect(
-      planStreamEvent(
-        mainStream("stream.content", { content: "tok2" }),
-        remoteSlotActive
-      )
-    ).toEqual({
-      kind: "stream",
-      sessionId: MAIN_SESSION_ID,
-      phase: "content",
-      content: "tok2",
-    })
-  })
-
-  it("carries the resolved session id for a live stream on a shared-graph thread", () => {
-    expect(
-      planStreamEvent(
-        event({
-          type: "stream.content",
-          topic: threadTopic(OWNER, "t-7"),
-          content: "hi",
-        }),
-        { isLocalSessionStreaming: () => false, activeSessionId: "t-7" }
-      )
-    ).toEqual({
-      kind: "stream",
-      sessionId: "t-7",
-      phase: "content",
+  it("carries the resolved session id for a shared-graph thread", () => {
+    const frame = event({
+      type: "chat.content",
+      topic: threadTopic(OWNER, "t-7"),
       content: "hi",
     })
-  })
-
-  it("ignores in-flight frames of a REMOTE stream on an INACTIVE thread", () => {
-    expect(planStreamEvent(mainStream("stream.start"), idle)).toEqual({
-      kind: "ignore",
+    expect(planStreamEvent(frame)).toEqual({
+      kind: "apply",
+      sessionId: "t-7",
+      event: frame,
     })
-    expect(planStreamEvent(mainStream("stream.content"), idle)).toEqual({
-      kind: "ignore",
-    })
-  })
-
-  it("passes the resolved session id to isLocalSessionStreaming", () => {
-    const seen: string[] = []
-    planStreamEvent(
-      event({ type: "stream.done", topic: threadTopic(OWNER, "t-5") }),
-      {
-        isLocalSessionStreaming: (sessionId) => {
-          seen.push(sessionId)
-          return false
-        },
-        activeSessionId: "t-5",
-      }
-    )
-    expect(seen).toEqual(["t-5"])
   })
 })
 

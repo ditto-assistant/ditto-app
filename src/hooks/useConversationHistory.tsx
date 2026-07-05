@@ -17,7 +17,14 @@ import {
 import { createStore, produce } from "solid-js/store"
 import { z } from "zod"
 import { ContentV2 } from "@/api/getMemories"
-import { cancelPrompt, type PromptV2Content, ToolCallInfo } from "@/api/LLM"
+import {
+  applyStreamEvent,
+  cancelPrompt,
+  type PromptV2Content,
+  type StreamEvent,
+  type StreamEventCallbacks,
+  ToolCallInfo,
+} from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -173,9 +180,6 @@ interface ConversationContextType {
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (local SSE OR remote WS stream). Drives "agent is streaming" UI. */
   isSessionStreaming: (sessionId: string) => boolean
-  /** True only for a LOCAL (SSE) pair — excludes remote WS-stream slots; the
-   *  correct signal for suppressing socket echoes of this device's own turn. */
-  isLocalSessionStreaming: (sessionId: string) => boolean
   /**
    * Finalize a queued turn that streamed on a session the user is NOT viewing:
    * drop the optimistic slot and refetch that feed (no scroll anchor to keep).
@@ -187,8 +191,13 @@ interface ConversationContextType {
    * worker-persisted user row appears above the streaming assistant.
    */
   startRemoteStream: (sessionId: string) => void
-  /** Append a streamed DELTA token to a session's remote streaming slot. */
-  appendRemoteStream: (sessionId: string, delta: string) => void
+  /**
+   * Ingest one WS stream frame for a session that this device is NOT rendering
+   * itself (a queued/dequeued turn, or another device's turn). Opens the slot on
+   * stream.start and drives applyStreamEvent for every semantic render frame, so
+   * remote turns render richly through the SAME dispatch as local ones.
+   */
+  ingestRemoteStreamEvent: (sessionId: string, event: StreamEvent) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
   clearRemoteStream: (sessionId: string) => void
   /** Refetch a single conversation feed by resolved session id. */
@@ -320,19 +329,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore("bySession", key, produce(fn))
   }
 
-  // Target a SPECIFIC session's slot for a produce mutation (NOT the active-stream
-  // pointer, which is reserved for local SSE turns). Used by the remote-stream
-  // ingestion path so a socket-driven queued turn writes its own session's slot.
-  // No-ops when that session has no slot yet.
-  const mutateStream = (
-    sessionId: string,
-    fn: (state: SessionStreamState) => void
-  ) => {
-    const key = getConversationSessionId(sessionId)
-    if (!streamingStore.bySession[key]) return
-    setStreamingStore("bySession", key, produce(fn))
-  }
-
   const clearSessionStream = (key: string) => {
     // MUST use produce + delete: assigning a fresh object to the "bySession"
     // path MERGES (Solid store setters never drop keys), leaving a stale slot
@@ -351,20 +347,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
    *  (LOCAL SSE turn OR a remote WS stream). Drives "agent is streaming" UI. */
   const isSessionStreaming = (sessionId: string) =>
     !!streamingStore.bySession[sessionId]?.pendingMessageId
-
-  /**
-   * True only when the session has a LOCAL (SSE-driven) optimistic pair —
-   * EXCLUDES remote WS-stream slots (whose pendingMessageId is `remote-*`).
-   * This is the correct signal for suppressing socket echoes of THIS device's
-   * own turn: a remote stream is DRIVEN BY the socket, so its own stream.content
-   * frames must NOT be suppressed (they're what renders it). Using the broader
-   * isSessionStreaming here would suppress every content frame after the first,
-   * because startRemoteStream itself sets a pendingMessageId.
-   */
-  const isLocalSessionStreaming = (sessionId: string) => {
-    const id = streamingStore.bySession[sessionId]?.pendingMessageId
-    return !!id && !id.startsWith("remote-")
-  }
 
   const hasActivePendingMessage = () =>
     isSessionStreaming(activeThreadId() ?? "main")
@@ -1493,14 +1475,69 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     invalidateConversation(key)
   }
 
-  // Append a streamed DELTA token to a session's remote slot (mirrors
-  // updateOptimisticResponse, but targets the given session, not the active one).
-  const appendRemoteStream = (sessionId: string, delta: string) => {
-    if (!delta) return
-    mutateStream(sessionId, (state) => {
-      if (!state.pendingMessageId) return
-      appendTextOutput(state.output, delta)
-    })
+  // Render callbacks for a REMOTE (socket-driven) turn. Bound to this store's
+  // mutators, which target the active-stream pointer — ingestRemoteStreamEvent
+  // points that pointer at the frame's session for the duration of each apply.
+  // A remote slot carries EMPTY pendingInput (its user row is the durable server
+  // row), so pair.created does NOT finalize it in place — the terminal frame
+  // rehydrates instead. Live artifact auto-viewing is intentionally omitted for
+  // remote turns; the artifact appears when the durable pair is rehydrated.
+  const remoteStreamCallbacks: StreamEventCallbacks = {
+    textCallback: updateOptimisticResponse,
+    pendingTextCallback: addPendingModerationResponse,
+    approvedTextCallback: approvePendingModerationResponse,
+    revealTextCallback: revealPendingModerationResponse,
+    inputModerationCallback: flagOptimisticInputForAndroidModeration,
+    onPairID: (pairID) => {
+      const slot = activeStreamSlot()
+      if (slot && slot.pendingInput.length > 0) {
+        finalizeOptimisticMessage(pairID)
+      }
+    },
+    onImagePartial: setImagePartial,
+    onImageCompleted: setImageCompleted,
+    onToolCalls: addToolCalls,
+    onToolCallProgress: (toolCallData) => {
+      if (toolCallData?.type === "image_preview") {
+        const tcId = String(toolCallData.id || "")
+        const index = Number(toolCallData.index ?? 0)
+        const b64 = String(toolCallData.b64 || "")
+        if (!Number.isNaN(index) && b64) setImagePartial(tcId, index, b64)
+      } else {
+        addToolCallProgress(toolCallData)
+      }
+    },
+    onToolCallCompleted: addToolCallCompleted,
+    onToolResult: addToolResult,
+    onReasoningContent: addReasoningContent,
+    onReasoningComplete: setReasoningComplete,
+    onSeedMemories: addSeedMemories,
+  }
+
+  // Ingest one WS stream frame for a session this device is NOT rendering itself.
+  // stream.start opens the slot; every semantic frame is dispatched through the
+  // SHARED applyStreamEvent, with the active-stream pointer aimed at this session
+  // for the call (restored after) so the store mutators write the right slot.
+  const ingestRemoteStreamEvent = (sessionId: string, event: StreamEvent) => {
+    const key = getConversationSessionId(sessionId)
+    if (event.type === "stream.start") {
+      if (!streamingStore.bySession[key]?.pendingMessageId) {
+        startRemoteStream(sessionId)
+      }
+      return
+    }
+    // Some backends stream deltas without a preceding stream.start — open a slot
+    // lazily so the first content frame still renders.
+    if (!streamingStore.bySession[key]?.pendingMessageId) {
+      startRemoteStream(sessionId)
+    }
+    const prevActive = activeStreamKey()
+    setActiveStreamKey(key)
+    try {
+      applyStreamEvent(event, remoteStreamCallbacks)
+    } finally {
+      setActiveStreamKey(prevActive)
+    }
   }
 
   // Drop a session's remote streaming slot on its terminal frame. The caller
@@ -1553,10 +1590,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addSeedMemories,
     cancelPrompt,
     isSessionStreaming,
-    isLocalSessionStreaming,
     completeOptimisticMessageWithoutPair,
     startRemoteStream,
-    appendRemoteStream,
+    ingestRemoteStreamEvent,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,
