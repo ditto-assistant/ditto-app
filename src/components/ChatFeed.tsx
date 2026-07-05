@@ -15,6 +15,7 @@ import {
   Switch,
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
+import { useQuery } from "@tanstack/solid-query"
 import "./ChatFeed.css"
 import {
   Briefcase,
@@ -70,6 +71,16 @@ import {
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import {
+  chatHistoryToQueueState,
+  chatQueueKey,
+  MAIN_SESSION_ID,
+} from "@/lib/chatSocketBridge"
+import {
+  chatSocketRoutesAvailable,
+  hasLocalStreamsActive,
+  listChatMessagesREST,
+} from "@/api/chatSocket"
 import {
   expandFrozenMessage,
   messageHeightFreezes,
@@ -183,6 +194,67 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // here — internally guarded against pending queries — and passed down as a
   // plain function so message rows never mount queries of their own.
   const resolveSenderTag = useSenderTagResolver()
+  const { isThreadWaiting } = useComposeContext()
+
+  // ── "Virtual message" scroll model: one bout across a queued handoff ────────
+  // The gesture buffer (the space that "makes room" for a streaming turn above
+  // the sticky composer) must open ONCE on first send and PERSIST across the
+  // whole QUEUE of turns — no collapse-then-re-expand hitch when msg1 finalizes
+  // and a queued msg2 starts a beat later. `streamingAssistant()` is PER-TURN
+  // (null in the gap between finalize and the next `stream.start`), so we drive
+  // the buffer off a broader `boutActive` signal instead. `streamingAssistant()`
+  // still drives everything else (pending-row selection, isSummarizing, aria).
+  const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+
+  // Read the ["chatQueue", agentID] cache for the active agent. The
+  // ChatSocketProvider patches this cache from queue-snapshot socket frames
+  // regardless of this query, so the counts stay live during a bout even while
+  // the fetch below is disabled. We only ENABLE the network fetch while there's
+  // activity (mirrors the sidebar indicator, #1845) so a cold chat surface
+  // never hits the queue route on mount.
+  const queueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(activeAgentId()),
+    queryFn: () =>
+      listChatMessagesREST(activeAgentId()).then((history) =>
+        chatHistoryToQueueState(activeAgentId(), history)
+      ),
+    enabled:
+      !!authUser()?.uid &&
+      chatSocketRoutesAvailable() &&
+      (!!streamingAssistant() ||
+        isThreadWaiting(activeAgentId()) ||
+        hasLocalStreamsActive()),
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+  // GUARD the queue read (CLAUDE.md solid-query rule): reading `.data` while the
+  // query is pending suspends the nearest boundary AND a cold surface would
+  // spuriously report an empty queue mid-bout. isPending → 0 so a cold read
+  // never suspends the list boundary; conditions (1)/(3) still hold the bout
+  // open during the first local turn before the cache is warm.
+  const queuedCount = () =>
+    queueQuery.isPending ? 0 : (queueQuery.data?.queuedCount ?? 0)
+  const runningCount = () =>
+    queueQuery.isPending ? 0 : (queueQuery.data?.runningCount ?? 0)
+
+  // This device sent an interactive turn and is between send and the central
+  // bridge's `stream.start` (where `streamingAssistant()` is still null). The
+  // reactive `isThreadWaiting(agentID)` (driven by pushed prompt.status frames)
+  // provides the recompute trigger; the synchronous `hasLocalStreamsActive()`
+  // (set the instant streamAppChatOverSocket runs) is belt-and-suspenders so the
+  // buffer opens on send, not a socket round-trip later.
+  const hasLocalInFlightTurn = () =>
+    isThreadWaiting(activeAgentId()) || hasLocalStreamsActive()
+
+  // A turn streaming now OR more turns waiting/running OR a local turn in flight.
+  // True for the WHOLE queued bout; only false once the queue FULLY drains.
+  const boutActive = createMemo(
+    () =>
+      !!streamingAssistant() ||
+      queuedCount() + runningCount() > 0 ||
+      hasLocalInFlightTurn()
+  )
+
   let pendingMessageScrollRun = 0
   let surfaceEntryScrollRun = 0
   let surfaceEntryScrollFrame: number | undefined
@@ -619,7 +691,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     streamingAssistant={streamingAssistant()}
                     userAvatarSrc={userAvatarSrc()}
                     resolveSender={resolveSenderTag()}
-                    isStreaming={!!streamingAssistant()}
+                    // Buffer opens for the WHOLE queued bout, not per turn — see
+                    // `boutActive`. MessagesList uses this prop ONLY for the
+                    // gesture-buffer effect; the buffer must persist across a
+                    // finalize→next-stream.start handoff without a hitch.
+                    isStreaming={boutActive()}
                     isSummarizing={liveMode.isSummarizing()}
                   />
                 </Match>
@@ -1451,9 +1527,17 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     })
   })
 
-  // Gesture buffer: extra space below the feed during streaming so users can
-  // scroll the latest exchange above the sticky composer. Collapse after stream
-  // end; smooth animation when pinned to bottom, instant + anchor preserve when reading history.
+  // Gesture buffer: extra space below the feed during a streaming BOUT so users
+  // can scroll the latest exchange above the sticky composer. `props.isStreaming`
+  // is now `boutActive` — true for the whole QUEUE of turns, not one turn — so:
+  //   false→true : expand ONCE (bout start).
+  //   stays true : NO-OP across a finalize→next-stream.start handoff — the buffer
+  //                stays open, no collapse armed, no re-slam (the per-bout reader-
+  //                snapshot reset + guard reinstall fire once per bout, not/turn).
+  //   true→false : arm the 600ms collapse timer (true queue drain; the timer
+  //                debounces transient count flicker between turns).
+  // Collapse: smooth when pinned to bottom, instant + anchor preserve when reading
+  // history.
   createEffect(
     on(
       () => props.isStreaming,

@@ -201,6 +201,18 @@ export function isLocallyStreaming(clientMessageID: string): boolean {
   )
 }
 
+/**
+ * True while THIS device's composer owns at least one actively-rendered turn —
+ * i.e. we have sent an interactive turn and are between `markLocalStreamStart`
+ * and `markLocalStreamEnd`. Used by ChatFeed's "make room" buffer to keep the
+ * gesture buffer open across the first-send window BEFORE the central bridge's
+ * `stream.start` lands (where `streamingAssistant()` and the queue counts are
+ * both still null/zero), so a fresh bout doesn't open with a scroll hitch.
+ */
+export function hasLocalStreamsActive(): boolean {
+  return locallyStreamingClientMessageIDs.size > 0
+}
+
 // ---------------------------------------------------------------------------
 // Missing-route detector
 // ---------------------------------------------------------------------------

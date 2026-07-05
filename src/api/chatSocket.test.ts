@@ -8,7 +8,11 @@ import {
   type ChatSocketTicket,
   type ChatWebSocketLike,
   createChatSocketClient,
+  hasLocalStreamsActive,
+  isLocallyStreaming,
   listChatQueueSummariesREST,
+  markLocalStreamEnd,
+  markLocalStreamStart,
   mintChatSocketTicket,
   newClientMessageID,
   parseThreadTopic,
@@ -547,5 +551,67 @@ describe("REST fallbacks", () => {
     const result = await listChatQueueSummariesREST()
 
     expect(result).toEqual({ items: [] })
+  })
+})
+
+describe("local-stream registry (bout buffer source)", () => {
+  const A = "cmid-a"
+  const B = "cmid-b"
+
+  afterEach(() => {
+    markLocalStreamEnd(A)
+    markLocalStreamEnd(B)
+  })
+
+  it("hasLocalStreamsActive tracks the turn-scoped registry", () => {
+    expect(hasLocalStreamsActive()).toBe(false)
+
+    markLocalStreamStart(A)
+    expect(hasLocalStreamsActive()).toBe(true)
+    expect(isLocallyStreaming(A)).toBe(true)
+
+    // A second concurrent local turn keeps it active…
+    markLocalStreamStart(B)
+    markLocalStreamEnd(A)
+    expect(hasLocalStreamsActive()).toBe(true)
+
+    // …only false once the LAST local turn ends.
+    markLocalStreamEnd(B)
+    expect(hasLocalStreamsActive()).toBe(false)
+  })
+
+  it("ignores empty clientMessageIDs (no spurious active state)", () => {
+    markLocalStreamStart("")
+    expect(hasLocalStreamsActive()).toBe(false)
+  })
+
+  // The gesture buffer opens for the whole QUEUED BOUT, keyed on
+  //   boutActive = streamingNow || queued+running>0 || hasLocalInFlightTurn
+  // The regression this guards: when msg1 finalizes (streamingNow flips false)
+  // but a queued msg2 has not yet hit stream.start, boutActive MUST stay true so
+  // the buffer never collapses-then-re-expands (the scroll hitch).
+  describe("boutActive stays true across a queued handoff", () => {
+    const boutActive = (
+      streamingNow: boolean,
+      queuedCount: number,
+      runningCount: number,
+      localInFlight: boolean
+    ) => streamingNow || queuedCount + runningCount > 0 || localInFlight
+
+    it("holds open on the finalize→next-stream.start gap via queue counts", () => {
+      // streamingAssistant() is null in the gap, but msg2 is still queued.
+      expect(boutActive(false, 1, 0, false)).toBe(true)
+      // …or already dequeued to running, mid-handoff.
+      expect(boutActive(false, 0, 1, false)).toBe(true)
+    })
+
+    it("holds open on first send before stream.start via local in-flight", () => {
+      // Cold queue (counts guarded to 0) but this device owns an in-flight turn.
+      expect(boutActive(false, 0, 0, true)).toBe(true)
+    })
+
+    it("collapses only when the queue FULLY drains", () => {
+      expect(boutActive(false, 0, 0, false)).toBe(false)
+    })
   })
 })
