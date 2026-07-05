@@ -46,6 +46,10 @@ const mocks = vi.hoisted(() => {
     invalidateConversation: vi.fn(),
     clearRemoteStream: vi.fn(),
     ingestRemoteStreamEvent: vi.fn(),
+    // Default to "miss" so a done-frame WITHOUT a pair id falls back to the
+    // legacy rehydrate (clear + refetch); tests that exercise the happy path
+    // override the return value per case.
+    finalizeRemoteStream: vi.fn(() => "miss" as string),
     hasActivePendingMessage: vi.fn(() => false),
     // chat-scroll capture/restore.
     captureChatScrollState: vi.fn(() => ({ tag: "snapshot" })),
@@ -85,6 +89,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     invalidateConversation: mocks.invalidateConversation,
     clearRemoteStream: mocks.clearRemoteStream,
     ingestRemoteStreamEvent: mocks.ingestRemoteStreamEvent,
+    finalizeRemoteStream: mocks.finalizeRemoteStream,
     hasActivePendingMessage: mocks.hasActivePendingMessage,
   }),
 }))
@@ -123,6 +128,8 @@ beforeEach(() => {
   mocks.fakeClient.subscribe.mockClear()
   mocks.invalidateConversation.mockClear()
   mocks.clearRemoteStream.mockClear()
+  mocks.finalizeRemoteStream.mockClear()
+  mocks.finalizeRemoteStream.mockReturnValue("miss")
   mocks.captureChatScrollState.mockClear()
   mocks.restoreReaderScrollAfterLayout.mockClear()
 })
@@ -172,18 +179,85 @@ describe("ChatSocketProvider active-thread subscription", () => {
   })
 })
 
-describe("ChatSocketProvider terminal feed refetch", () => {
-  it("coalesces a burst of terminal frames into ONE scroll-anchored refetch", async () => {
+describe("ChatSocketProvider terminal finalize-in-place", () => {
+  it("finalizes IN PLACE on stream.done with a pair id — no clearRemoteStream, no refetch", async () => {
+    mocks.activeThreadId = () => "t1"
+    // A self-authored whole pair finalizes with nothing left to reconcile.
+    mocks.finalizeRemoteStream.mockReturnValue("finalized")
+    mountProvider()
+    await tick()
+
+    mocks.emit({ type: "stream.done", threadID: "t1", id: "pair-1" })
+
+    // The streamed slot is converted to a durable row keyed by the pair id …
+    expect(mocks.finalizeRemoteStream).toHaveBeenCalledWith("t1", "pair-1")
+    // … and the finished bubble is NEVER removed (no clear) nor re-inserted by a
+    // refetch (the reorder + remove→reappear flicker the fix eliminates).
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.clearRemoteStream).not.toHaveBeenCalled()
+    expect(mocks.invalidateConversation).not.toHaveBeenCalled()
+  })
+
+  it("finalizes in place but reconciles a REMOTE turn's user input with a non-destructive scoped refetch", async () => {
+    mocks.activeThreadId = () => "t1"
+    // Assistant written in place keyed by pair id; user input isn't local.
+    mocks.finalizeRemoteStream.mockReturnValue("finalized-partial")
+    mountProvider()
+    await tick()
+
+    mocks.emit({ type: "stream.done", threadID: "t1", id: "pair-1" })
+
+    // Never clears the finished bubble — the pairID row already exists, so the
+    // reconcile refetch merges the server row IN PLACE (no gap, no reorder).
+    expect(mocks.clearRemoteStream).not.toHaveBeenCalled()
+    // The reconcile refetch is coalesced + scroll-anchored (like the miss path).
+    expect(mocks.invalidateConversation).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.invalidateConversation).toHaveBeenCalledTimes(1)
+    expect(mocks.invalidateConversation).toHaveBeenCalledWith("t1")
+    expect(mocks.captureChatScrollState).toHaveBeenCalled()
+    expect(mocks.restoreReaderScrollAfterLayout).toHaveBeenCalled()
+  })
+
+  it("falls back to clear + refetch on a MISS (done frame with no pair id / content)", async () => {
+    mocks.activeThreadId = () => "t1"
+    mocks.finalizeRemoteStream.mockReturnValue("miss")
+    mountProvider()
+    await tick()
+
+    mocks.emit({ type: "stream.done", threadID: "t1" })
+
+    // Genuine miss → legacy rehydrate: clear the live slot, then refetch.
+    expect(mocks.clearRemoteStream).toHaveBeenCalledWith("t1")
+    expect(mocks.invalidateConversation).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.invalidateConversation).toHaveBeenCalledWith("t1")
+  })
+
+  it("rehydrates (clear + refetch) on a FAILED terminal (stream.error)", async () => {
     mocks.activeThreadId = () => "t1"
     mountProvider()
     await tick()
 
-    // Two queued turns finish back-to-back on the same session.
+    mocks.emit({ type: "stream.error", threadID: "t1" })
+
+    expect(mocks.finalizeRemoteStream).not.toHaveBeenCalled()
+    expect(mocks.clearRemoteStream).toHaveBeenCalledWith("t1")
+    await vi.advanceTimersByTimeAsync(300)
+    expect(mocks.invalidateConversation).toHaveBeenCalledWith("t1")
+  })
+
+  it("coalesces a burst of miss/error terminals into ONE scroll-anchored refetch", async () => {
+    mocks.activeThreadId = () => "t1"
+    mountProvider()
+    await tick()
+
+    // Two queued turns miss back-to-back on the same session.
     mocks.emit({ type: "stream.done", threadID: "t1" })
     mocks.emit({ type: "stream.done", threadID: "t1" })
 
-    // The live slot is cleared immediately per terminal, but the durable-pair
-    // refetch is DEBOUNCED — nothing yet.
+    // Each clears its live slot immediately, but the durable-pair refetch is
+    // DEBOUNCED — nothing yet.
     expect(mocks.clearRemoteStream).toHaveBeenCalledWith("t1")
     expect(mocks.invalidateConversation).not.toHaveBeenCalled()
 

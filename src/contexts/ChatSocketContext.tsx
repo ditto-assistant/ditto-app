@@ -186,6 +186,32 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     }, CONVERSATION_INVALIDATE_DEBOUNCE_MS)
   }
 
+  // Shared terminal bookkeeping for a finished stream (both the happy `finalize`
+  // and the failed `rehydrate` paths run it). A dequeued queued turn completes
+  // over the STREAM (stream.done/error), not a terminal `message` frame, so
+  // nothing else drops its ["chatQueue"] row and it would linger — remove +
+  // tombstone it by the finished turn's streamID/clientMessageID, wrapped in the
+  // chat-scroll capture/restore (like applyQueuePatches) so the panel reflow
+  // never steals a reader's spot. Then refresh thread-list ordering (a completed
+  // stream bumps updatedAt), SCOPED to the active graph and COALESCED so a burst
+  // of queued-turn terminals triggers at most one sessions refetch.
+  function dropFinishedQueueRowAndRefreshList(
+    event: ChatSocketEvent,
+    sessionId: string
+  ) {
+    // agentID falls back to the resolved session id (agent chat keys the queue
+    // by the agent/thread id).
+    const agentID = agentIDForEvent(event) || sessionId
+    if (agentID) {
+      const scrollSnapshot = captureChatScrollState()
+      queryClient.setQueryData<ChatQueueState>(chatQueueKey(agentID), (old) =>
+        old ? dropQueueRowForFinishedStream(old, event) : old
+      )
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+    }
+    scheduleSessionsInvalidation(activeKgID())
+  }
+
   // Surface a server `error` frame. Prefer the human-readable `error` string,
   // falling back to a payload message, then a generic line.
   function surfaceChatError(event: ChatSocketEvent) {
@@ -308,36 +334,41 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         )
         return
       }
-      if (streamPlan.kind === "rehydrate") {
-        // Clear any live slot we were rendering for this session so the
-        // refetched durable pair replaces the stream with no ghost/dupe (no-op
-        // for a background session that never had a live slot).
-        conversation.clearRemoteStream(streamPlan.sessionId)
-        // Reconcile the durable pair with a COALESCED, scroll-anchored refetch:
-        // a burst of queued terminals collapses into ONE anchored refetch (see
-        // scheduleConversationInvalidation) instead of one un-anchored refetch
-        // per turn — the source of the mid-stream reorder + scroll hitch.
-        scheduleConversationInvalidation(streamPlan.sessionId)
-        // A dequeued queued turn completes over the STREAM (stream.done), not a
-        // terminal `message` frame, so nothing else drops its ["chatQueue"] row
-        // and it would linger. Remove + tombstone it by the finished turn's
-        // streamID/clientMessageID. Wrapped in the chat-scroll capture/restore
-        // (like applyQueuePatches) so the panel reflow never steals a reader's
-        // spot. agentID falls back to the resolved session id (agent chat keys
-        // the queue by the agent/thread id).
-        const agentID = agentIDForEvent(event) || streamPlan.sessionId
-        if (agentID) {
-          const scrollSnapshot = captureChatScrollState()
-          queryClient.setQueryData<ChatQueueState>(
-            chatQueueKey(agentID),
-            (old) => (old ? dropQueueRowForFinishedStream(old, event) : old)
-          )
-          restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+      if (streamPlan.kind === "finalize") {
+        // HAPPY-path terminal (stream.done): finalize the streamed slot IN PLACE
+        // keyed by the durable pair id — no clearRemoteStream (which would remove
+        // the finished bubble) and no full-feed refetch on the happy path (which
+        // would re-insert + reorder). The streamed content IS the durable
+        // content; it just becomes a durable feed row keyed by pairID.
+        const result = conversation.finalizeRemoteStream(
+          streamPlan.sessionId,
+          streamPlan.pairID
+        )
+        if (result === "miss") {
+          // No live slot / no resolvable pair id → legacy rehydrate: clear the
+          // slot and refetch the durable pair (coalesced + scroll-anchored).
+          conversation.clearRemoteStream(streamPlan.sessionId)
+          scheduleConversationInvalidation(streamPlan.sessionId)
+        } else if (result === "finalized-partial") {
+          // The assistant was finalized in place keyed by the pair id, but this
+          // remote turn's USER input isn't local. Reconcile it with a NON-
+          // destructive scoped refetch: the pairID row already exists, so the
+          // server row merges IN PLACE (no remove→reappear, no reorder).
+          scheduleConversationInvalidation(streamPlan.sessionId)
         }
-        // Refresh thread-list ordering (a completed stream bumps updatedAt) —
-        // SCOPED to the active graph and COALESCED so a burst of queued-turn
-        // terminals triggers at most one sessions refetch, not one per terminal.
-        scheduleSessionsInvalidation(activeKgID())
+        // result === "finalized": a self-authored whole pair — nothing to refetch.
+        dropFinishedQueueRowAndRefreshList(event, streamPlan.sessionId)
+        return
+      }
+
+      if (streamPlan.kind === "rehydrate") {
+        // FAILED terminal (stream.error): clear any live slot we were rendering
+        // for this session so the refetched durable rows replace the stream with
+        // no ghost/dupe (no-op for a background session that never had a live
+        // slot), then reconcile with a COALESCED, scroll-anchored refetch.
+        conversation.clearRemoteStream(streamPlan.sessionId)
+        scheduleConversationInvalidation(streamPlan.sessionId)
+        dropFinishedQueueRowAndRefreshList(event, streamPlan.sessionId)
         return
       }
 

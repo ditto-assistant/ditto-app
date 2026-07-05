@@ -303,3 +303,79 @@ describe("resume cursors + refresh persistence (Wave 4)", () => {
     expect(get().inFlightStreamCursors()).toEqual([])
   })
 })
+
+describe("remote stream finalize-in-place (stream.done happy path)", () => {
+  const conversationKey = ["conversations", "user-1", "", "main"]
+  type Row = { id: string; input: unknown[]; output: unknown[] }
+  const feedRows = (): Row[] => {
+    const data = queryClient.getQueryData(conversationKey) as
+      | { pages: { items: Row[] }[] }
+      | undefined
+    return data?.pages.flatMap((page) => page.items) ?? []
+  }
+  const settle = () => new Promise((r) => setTimeout(r, 0))
+
+  it("converts the streamed slot into a durable row keyed by the pair id — no clear-gap, no refetch", async () => {
+    const get = renderProvider()
+    await settle() // let the initial fetch + once-per-open refresh land the [] base
+
+    get().ingestRemoteStreamEvent("main", { type: "stream.start" })
+    get().ingestRemoteStreamEvent("main", {
+      type: "chat.content",
+      data: "Answer",
+    })
+
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const result = get().finalizeRemoteStream("main", "pair-1")
+    // Genuine remote turn (empty input) → caller reconciles the user row.
+    expect(result).toBe("finalized-partial")
+
+    // The live slot is gone (no ghost assistant) …
+    expect(get().streamingAssistant()).toBeNull()
+    // … but the streamed content is ALREADY a durable feed row (never removed —
+    // this is the fix for the remove→reappear flicker).
+    const durableRow = feedRows().find(
+      (row) => (row.output as unknown[]).length > 0
+    )
+    expect(durableRow).toBeDefined()
+    expect(durableRow!.output).toEqual([{ type: "text", content: "Answer" }])
+    // finalizeRemoteStream itself triggers NO refetch on the happy path.
+    expect(invalidateSpy).not.toHaveBeenCalled()
+
+    // Phase 2 (RAF): the temp id is swapped to the durable pair id IN PLACE.
+    await new Promise<void>((resolve) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    )
+    const finalRow = feedRows().find((row) => row.id === "pair-1")
+    expect(finalRow).toBeDefined()
+    expect(finalRow!.output).toEqual([{ type: "text", content: "Answer" }])
+  })
+
+  it("uses the pair id captured from pair.created when the done frame omits it", () => {
+    const get = renderProvider()
+    get().ingestRemoteStreamEvent("main", { type: "stream.start" })
+    get().ingestRemoteStreamEvent("main", { type: "chat.content", data: "hi" })
+    // pair.created carries the durable id mid-stream; the slot stashes it.
+    get().ingestRemoteStreamEvent("main", {
+      type: "pair.created",
+      id: "pair-9",
+    })
+
+    // A done frame WITHOUT a pair id still finalizes in place via the captured id.
+    expect(get().finalizeRemoteStream("main")).toBe("finalized-partial")
+    expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("reports a MISS (no live slot, or no resolvable pair id) so the caller rehydrates", () => {
+    const get = renderProvider()
+    // No live slot at all.
+    expect(get().finalizeRemoteStream("main", "pair-x")).toBe("miss")
+
+    // A live slot but neither a frame pair id nor a captured one → miss, and the
+    // slot is left INTACT for the caller's clear + refetch.
+    get().ingestRemoteStreamEvent("main", { type: "stream.start" })
+    get().ingestRemoteStreamEvent("main", { type: "chat.content", data: "x" })
+    expect(get().finalizeRemoteStream("main")).toBe("miss")
+    expect(get().streamingAssistant()).not.toBeNull()
+  })
+})

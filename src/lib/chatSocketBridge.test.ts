@@ -538,11 +538,25 @@ describe("planStreamEvent", () => {
     }
   })
 
-  it("rehydrates a stream's session on its terminal frame", () => {
-    expect(planStreamEvent(mainStream("stream.done"))).toEqual({
-      kind: "rehydrate",
+  it("finalizes a stream's session in place on stream.done, carrying the pair id", () => {
+    // Happy-path terminal → finalize IN PLACE keyed by the done frame's pair id.
+    expect(
+      planStreamEvent(mainStream("stream.done", { id: "pair-1" }))
+    ).toEqual({
+      kind: "finalize",
       sessionId: MAIN_SESSION_ID,
+      pairID: "pair-1",
     })
+    // A done frame with no pair id still routes to finalize (the store falls back
+    // to the id captured from pair.created, else reports a miss to the caller).
+    expect(planStreamEvent(mainStream("stream.done"))).toEqual({
+      kind: "finalize",
+      sessionId: MAIN_SESSION_ID,
+      pairID: "",
+    })
+  })
+
+  it("rehydrates a stream's session on a FAILED terminal (stream.error)", () => {
     expect(
       planStreamEvent(
         event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") })
@@ -583,9 +597,10 @@ describe("planStreamEvent", () => {
           type: "stream.done",
           topic: userStreamTopic(SELF),
           threadID: "t-42",
+          id: "pair-42",
         })
       )
-    ).toEqual({ kind: "rehydrate", sessionId: "t-42" })
+    ).toEqual({ kind: "finalize", sessionId: "t-42", pairID: "pair-42" })
   })
 
   it("prefers threadID over the thread topic when both are present", () => {

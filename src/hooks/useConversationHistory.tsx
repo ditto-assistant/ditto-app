@@ -101,6 +101,13 @@ interface SessionStreamState {
   pendingModerationText: string
   approvedModerationText: string
   generatedImagePartial?: string
+  /**
+   * Durable pair id carried by this turn's `pair.created` frame. Captured for a
+   * REMOTE slot (empty pendingInput) so its terminal frame can finalize the
+   * streamed content IN PLACE — keyed by this id — instead of clearing the live
+   * slot and refetching (the remove→reappear + reorder flicker).
+   */
+  pairID?: string
 }
 
 // Streaming assistant state - only the assistant response is streaming,
@@ -226,6 +233,24 @@ interface ConversationContextType {
    * frame via clearRemoteStream, and on account switch).
    */
   inFlightStreamCursors: () => StreamResumeMarker[]
+  /**
+   * Finalize a REMOTE (socket-driven) stream IN PLACE on its `stream.done`
+   * frame: convert the live streaming slot into a DURABLE feed row keyed by the
+   * server pair id — no clear-then-refetch gap, so the finished bubble never
+   * disappears and keeps its position. `pairID` comes from the done frame; it
+   * falls back to the id captured from this turn's `pair.created`. Returns:
+   *  - "finalized"         — a self-authored pair (user input local) was written
+   *    whole; the caller needs NO refetch.
+   *  - "finalized-partial" — the streamed assistant was written in place keyed by
+   *    the pair id, but this turn's user input isn't local; the caller reconciles
+   *    it with a NON-destructive scoped refetch (merges the server row IN PLACE).
+   *  - "miss"              — no live slot or no resolvable pair id; the caller
+   *    falls back to clearRemoteStream + refetch (the legacy rehydrate).
+   */
+  finalizeRemoteStream: (
+    sessionId: string,
+    pairID?: string
+  ) => "finalized" | "finalized-partial" | "miss"
   /** Refetch a single conversation feed by resolved session id. */
   invalidateConversation: (sessionId: string) => void
   /** Refetch every conversation feed (all users/graphs/sessions). */
@@ -858,6 +883,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
+      pairID: undefined,
     })
     setActiveStreamKey(cacheSessionId)
 
@@ -970,8 +996,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Finalize the pending message by updating its ID and output in-place.
   // Keep this private so Android moderation can delay finalization until the
   // local approved-text reveal queue has drained.
-  const finalizeOptimisticMessageNow = (finalizedPairId: string) => {
-    const key = activeStreamKey()
+  //
+  // `sessionKey` targets which session's slot to finalize; it defaults to the
+  // active-stream pointer (the local SSE/composer turn). The remote-stream
+  // terminal (finalizeRemoteStream) passes an explicit session key so the SAME
+  // in-place, two-phase, scroll-anchored finalize renders a socket-driven turn
+  // without a clear-then-refetch gap.
+  const finalizeOptimisticMessageNow = (
+    finalizedPairId: string,
+    sessionKey: string | null = activeStreamKey()
+  ) => {
+    const key = sessionKey
     const slot = key == null ? undefined : streamingStore.bySession[key]
     const pendingId = slot?.pendingMessageId ?? null
     // key is the resolved session id; fall back to "main" only for the warn path.
@@ -1563,6 +1598,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingModerationText: "",
       approvedModerationText: "",
       generatedImagePartial: undefined,
+      pairID: undefined,
     })
     // NO mid-stream invalidateConversation here. A full-feed refetch WHILE this
     // slot streams live tokens is exactly what reorders the feed (the durable
@@ -1586,9 +1622,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     revealTextCallback: revealPendingModerationResponse,
     inputModerationCallback: flagOptimisticInputForAndroidModeration,
     onPairID: (pairID) => {
-      const slot = activeStreamSlot()
-      if (slot && slot.pendingInput.length > 0) {
+      const key = activeStreamKey()
+      const slot = key == null ? undefined : streamingStore.bySession[key]
+      if (!slot) return
+      if (slot.pendingInput.length > 0) {
+        // A self-authored optimistic pair mid-dispatch (empty for genuine remote
+        // turns): finalize in place as the local path does.
         finalizeOptimisticMessage(pairID)
+        return
+      }
+      // Remote turn (empty input): stash the durable pair id so this session's
+      // terminal frame can finalize the streamed slot IN PLACE keyed by it,
+      // instead of clearing the slot and refetching.
+      if (key != null && pairID) {
+        setStreamingStore("bySession", key, "pairID", pairID)
       }
     },
     onImagePartial: setImagePartial,
@@ -1685,6 +1732,36 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     clearSessionStream(key)
   }
 
+  // Finalize a REMOTE stream IN PLACE on its terminal frame (see the interface
+  // doc). Reuses finalizeOptimisticMessageNow — the SAME two-phase, scroll-
+  // anchored, keep-temp-id-then-swap-to-pairID primitive the local turn uses —
+  // targeted at the frame's session instead of the active-stream pointer. The
+  // durable row occupies the streaming slot's position, so nothing is cleared
+  // first and the finished bubble never blinks out. Returns the reconcile
+  // instruction for the caller (self-authored → no refetch; remote → a NON-
+  // destructive scoped refetch to fill in the user input; miss → legacy
+  // rehydrate).
+  const finalizeRemoteStream = (
+    sessionId: string,
+    pairIDFromFrame?: string
+  ): "finalized" | "finalized-partial" | "miss" => {
+    const key = getConversationSessionId(sessionId)
+    const slot = streamingStore.bySession[key]
+    if (!slot?.pendingMessageId) return "miss"
+    // Prefer the done frame's pair id; fall back to the one captured from this
+    // turn's pair.created. Without either we can't key a durable row → rehydrate.
+    const finalizedPairId = pairIDFromFrame || slot.pairID || ""
+    if (!finalizedPairId) return "miss"
+    // A self-authored optimistic pair carries the user input locally (whole pair
+    // present); a genuine remote turn's slot has empty input (its user row is the
+    // worker-persisted server row, reconciled by the caller's scoped refetch).
+    const isOwnPair = slot.pendingInput.length > 0
+    // finalizeOptimisticMessageNow clears the slot but not the seq bookkeeping.
+    lastSeqByThread.delete(key)
+    finalizeOptimisticMessageNow(finalizedPairId, key)
+    return isOwnPair ? "finalized" : "finalized-partial"
+  }
+
   // Use accessor functions for query properties to maintain SolidJS reactivity.
   // Getters lose reactivity when destructured; accessors are safe in all contexts.
   const value = {
@@ -1732,6 +1809,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ingestRemoteStreamEvent,
     clearRemoteStream,
     inFlightStreamCursors: collectInFlightStreamCursors,
+    finalizeRemoteStream,
     invalidateConversation,
     invalidateAllConversations,
   }

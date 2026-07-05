@@ -315,8 +315,12 @@ const SEMANTIC_STREAM_TYPES: ReadonlySet<string> = new Set([
  * - `apply`     — an in-flight frame (stream.start or a semantic render event):
  *   ingest it into the frame's session's streaming slot via applyStreamEvent,
  *   in wire order.
- * - `rehydrate` — a terminal frame (stream.done/error): clear the live slot and
- *   refetch that session's feed to pull the durable pair the backend saved.
+ * - `finalize`  — the HAPPY-path terminal (stream.done): finalize the live slot
+ *   IN PLACE keyed by the durable `pairID` (from the done frame's id, empty when
+ *   absent), so the finished bubble becomes a durable feed row with no
+ *   clear-then-refetch gap. The caller falls back to rehydrate on a miss.
+ * - `rehydrate` — a FAILED terminal (stream.error): clear the live slot and
+ *   refetch that session's feed to pull whatever durable rows the backend saved.
  *
  * There is deliberately NO `suppress`: every app turn is rendered from WS by a
  * single consumer, chosen by clientMessageID ownership at the CALL SITE (see
@@ -326,6 +330,7 @@ const SEMANTIC_STREAM_TYPES: ReadonlySet<string> = new Set([
 export type StreamEventPlan =
   | { kind: "none" }
   | { kind: "apply"; sessionId: string; event: ChatSocketEvent }
+  | { kind: "finalize"; sessionId: string; pairID: string }
   | { kind: "rehydrate"; sessionId: string }
 
 /**
@@ -351,7 +356,16 @@ export function planStreamEvent(event: ChatSocketEvent): StreamEventPlan {
   if (!isStart && !isTerminal && !isSemantic) return { kind: "none" }
   const sessionId = streamFrameSessionId(event)
   if (!sessionId) return { kind: "none" }
-  if (isTerminal) return { kind: "rehydrate", sessionId }
+  if (isTerminal) {
+    // stream.done is the happy path — finalize the streamed slot IN PLACE keyed
+    // by the server pair id (carried on the done frame's `id`; the store falls
+    // back to the id captured from pair.created when it's absent). stream.error
+    // has no durable pair to finalize → clear + refetch.
+    if (event.type === "stream.done") {
+      return { kind: "finalize", sessionId, pairID: event.id || "" }
+    }
+    return { kind: "rehydrate", sessionId }
+  }
   return { kind: "apply", sessionId, event }
 }
 
