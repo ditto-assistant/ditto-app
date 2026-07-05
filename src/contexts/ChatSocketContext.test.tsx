@@ -56,6 +56,8 @@ const mocks = vi.hoisted(() => {
     restoreReaderScrollAfterLayout: vi.fn(),
     // useThreads.activeThreadId — swapped per test to a real Solid signal.
     activeThreadId: (() => null) as () => string | null,
+    // useThreads.touchSession — in-place sessions-list reorder (no refetch).
+    touchSession: vi.fn(),
   }
 })
 
@@ -81,7 +83,10 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
-  useThreads: () => ({ activeThreadId: () => mocks.activeThreadId() }),
+  useThreads: () => ({
+    activeThreadId: () => mocks.activeThreadId(),
+    touchSession: mocks.touchSession,
+  }),
 }))
 
 vi.mock("@/hooks/useConversationHistory", () => ({

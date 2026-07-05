@@ -107,7 +107,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const auth = useAuth()
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
-  const { activeThreadId } = useThreads()
+  const { activeThreadId, touchSession } = useThreads()
   const conversation = useConversationHistory()
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
@@ -134,28 +134,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
-  // Trailing-coalesced invalidation of the sessions LIST. A completing queued
-  // turn bumps its thread's updatedAt (reorders the list), but a burst of
-  // terminals — N queued turns finishing back-to-back — would otherwise fire one
-  // sessions refetch per terminal (the refetch storm the user saw, which also
-  // churned the app shell into a remount loop). Collapse a burst into a single
-  // per-graph invalidation ~1.5s after the FIRST terminal so ordering still
-  // refreshes without the flood. Keyed by kg_id (prefix-matches the query's
-  // ["sessions", kgID, uid] key), NOT the broad ["sessions"] prefix.
-  let sessionsInvalidateTimer: ReturnType<typeof setTimeout> | null = null
-  const pendingSessionsKgIDs = new Set<string>()
-  function scheduleSessionsInvalidation(kgID: string) {
-    pendingSessionsKgIDs.add(kgID)
-    if (sessionsInvalidateTimer !== null) return
-    sessionsInvalidateTimer = setTimeout(() => {
-      sessionsInvalidateTimer = null
-      const kgIDs = [...pendingSessionsKgIDs]
-      pendingSessionsKgIDs.clear()
-      for (const kg of kgIDs) {
-        queryClient.invalidateQueries({ queryKey: ["sessions", kg] })
-      }
-    }, 1500)
-  }
+  // The sessions LIST is re-sorted from WS state IN PLACE via useThreads'
+  // touchSession (bump the affected agent's updatedAt) — NOT by refetching
+  // ["sessions"]. This deletes the whole refetch-storm/coalesce machinery that
+  // fired one sessions refetch per queued-turn terminal, showed the
+  // "Refreshing agents…" loader mid-chat, and remounted the shell (stealing
+  // composer focus). Ordering + queued-count + stream-status are all derivable
+  // from the stream, so nothing here touches the network.
 
   // Trailing-coalesced, SCROLL-ANCHORED refetch of finished remote turns' feeds.
   // A dequeued queued turn finishes with a rehydrate that refetches its durable
@@ -208,8 +193,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         old ? dropQueueRowForFinishedStream(old, event) : old
       )
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+      // Re-sort the sidebar IN PLACE (a completed turn bumps updatedAt) rather
+      // than refetching ["sessions"] — no network, no "Refreshing agents…"
+      // loader mid-chat, no refetch-driven remount that steals composer focus.
+      touchSession(agentID)
     }
-    scheduleSessionsInvalidation(activeKgID())
   }
 
   // Surface a server `error` frame. Prefer the human-readable `error` string,
@@ -382,11 +370,15 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       })
       for (const queryKey of queryKeys) {
         // The conversation FEED key is targeted to the one affected thread —
-        // invalidate it immediately. The sessions LIST key is coalesced: a
-        // queued-turn burst finalizes many messages back-to-back and each would
-        // otherwise fire its own sessions refetch (the storm).
+        // invalidate it immediately. The sessions LIST is re-sorted IN PLACE
+        // (bump the affected agent's updatedAt from WS state) rather than
+        // refetched — no ["sessions"] network fetch, so the "Refreshing agents…"
+        // loader never shows mid-chat and the refetch-driven remount that steals
+        // composer focus is gone (Notion/Linear-style: patch from the stream).
         if (Array.isArray(queryKey) && queryKey[0] === "sessions") {
-          scheduleSessionsInvalidation(String(queryKey[1] ?? ""))
+          const agentID =
+            agentIDForEvent(event) || activeThreadId() || undefined
+          if (agentID) touchSession(agentID)
         } else {
           queryClient.invalidateQueries({ queryKey })
         }
@@ -417,8 +409,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const uid = auth.user()?.uid ?? ""
     if (!activeClient || !uid) return
     const threadId = activeThreadId()
-    // A background ["sessions"] refetch (see scheduleSessionsInvalidation) can
-    // momentarily flip activeThreadId() to null before it resettles on the real
+    // A background ["sessions"] refetch (from elsewhere — e.g. a thread
+    // create/delete/rename) can momentarily flip activeThreadId() to null
+    // before it resettles on the real
     // thread. Recomputing the topic then yields the "main" fallback topic
     // (activeThreadChatTopic maps null → MAIN_SESSION_ID) and CHURNS
     // currentThreadTopic thread:<t> → thread:main → thread:<t>. The first hop can
@@ -438,10 +431,6 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   onCleanup(() => {
     currentUid = ""
-    if (sessionsInvalidateTimer !== null) {
-      clearTimeout(sessionsInvalidateTimer)
-      sessionsInvalidateTimer = null
-    }
     if (conversationInvalidateTimer !== null) {
       clearTimeout(conversationInvalidateTimer)
       conversationInvalidateTimer = null
