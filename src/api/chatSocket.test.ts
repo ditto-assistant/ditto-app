@@ -208,6 +208,40 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("subscribe() for an ALREADY-subscribed topic is a no-op (no frame, no replay re-request); a new topic re-sends the reconciled set once", async () => {
+    const { client, sockets } = makeClient()
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    // onopen sent the initial full-set subscribe.
+    expect(sockets[0].sentFrames()).toEqual([
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
+    ])
+
+    // Re-subscribing the SAME topic on an open socket sends NOTHING — this is
+    // what stops a mid-stream re-subscribe from replaying a just-finished turn.
+    client.subscribe(userTopic("u1"))
+    expect(sockets[0].sentFrames()).toHaveLength(1)
+
+    // A genuinely NEW topic re-sends the full (server-reconciled) set once.
+    client.subscribe(threadTopic("u1", "t1"))
+    expect(sockets[0].sentFrames()).toEqual([
+      { type: "subscribe", topics: [{ topic: "user:u1" }] },
+      {
+        type: "subscribe",
+        topics: [{ topic: "user:u1" }, { topic: "thread:u1\x00t1" }],
+      },
+    ])
+
+    // ...and that new topic is now a no-op on repeat, too.
+    client.subscribe(threadTopic("u1", "t1"))
+    expect(sockets[0].sentFrames()).toHaveLength(2)
+
+    client.close()
+  })
+
   it("buffers verbs until open, then flushes after subscribes", async () => {
     const { client, sockets } = makeClient()
     client.subscribe(userTopic("u1"))

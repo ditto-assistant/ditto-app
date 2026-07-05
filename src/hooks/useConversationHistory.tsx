@@ -1476,8 +1476,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // one-time refetch on start, and MessageRow renders the streaming assistant
   // BENEATH it (a slot with empty input renders no user bubble → no duplicate).
 
-  // Begin (or reset) a remote streaming slot for a session and pull the
-  // worker-saved user row into the feed so it shows ABOVE the streaming slot.
+  // Begin (or reset) a remote streaming slot for a session. The streaming
+  // assistant renders through the normal streamingAssistant() path (the slot's
+  // empty pendingInput means it renders no user bubble → no duplicate).
   const startRemoteStream = (sessionId: string) => {
     const key = getConversationSessionId(sessionId)
     // Reset the shared tool-args signal so no stale local-turn args leak into
@@ -1492,9 +1493,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       approvedModerationText: "",
       generatedImagePartial: undefined,
     })
-    // Refetch ONCE so the durable user row the worker persisted appears; the
-    // streaming assistant renders through the normal streamingAssistant() path.
-    invalidateConversation(key)
+    // NO mid-stream invalidateConversation here. A full-feed refetch WHILE this
+    // slot streams live tokens is exactly what reorders the feed (the durable
+    // rows race the streamed slot until the turn settles). The worker-persisted
+    // durable user+assistant pair is reconciled by the SCOPED, scroll-anchored
+    // refetch on the turn's terminal frame (ChatSocketContext's rehydrate path),
+    // so nothing needs a whole-conversation refetch at start-of-turn.
   }
 
   // Render callbacks for a REMOTE (socket-driven) turn. Bound to this store's

@@ -135,15 +135,13 @@ describe("remote stream ingestion", () => {
     ).toBe(false)
   })
 
-  it("invalidates the active feed on start so the durable user row appears", () => {
+  it("does NOT refetch the feed on start — a mid-stream full-feed refetch is what reorders; the durable pair lands on the terminal rehydrate instead", () => {
     const spy = vi.spyOn(queryClient, "invalidateQueries")
     const get = renderProvider()
     spy.mockClear()
 
     get().ingestRemoteStreamEvent("main", { type: "stream.start" })
-    expect(spy).toHaveBeenCalledWith({
-      queryKey: ["conversations", "user-1", "", "main"],
-    })
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it("lazily opens a slot when a delta arrives with no prior start", () => {

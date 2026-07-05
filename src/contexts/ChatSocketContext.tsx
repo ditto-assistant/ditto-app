@@ -151,6 +151,35 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     }, 1500)
   }
 
+  // Trailing-coalesced, SCROLL-ANCHORED refetch of finished remote turns' feeds.
+  // A dequeued queued turn finishes with a rehydrate that refetches its durable
+  // user+assistant pair into the feed. A burst of queued turns finishing
+  // back-to-back would otherwise fire one full-conversation refetch PER terminal,
+  // none scroll-anchored → the mid-history reader's spot jumps and rows reorder
+  // until everything settles. Collect the affected sessions and refetch them in
+  // ONE batch after the burst settles, wrapped in the SAME chat-scroll
+  // capture/restore as applyQueuePatches so the reflow never steals a reader's
+  // spot. Debounced SHORTER than the sessions-LIST coalesce (1.5s): this refetch
+  // brings the just-finished reply's durable rows into view (the user is waiting
+  // on it), whereas thread-list REORDERING can wait.
+  const CONVERSATION_INVALIDATE_DEBOUNCE_MS = 250
+  let conversationInvalidateTimer: ReturnType<typeof setTimeout> | null = null
+  const pendingConversationSessionIDs = new Set<string>()
+  function scheduleConversationInvalidation(sessionId: string) {
+    pendingConversationSessionIDs.add(sessionId)
+    if (conversationInvalidateTimer !== null) return
+    conversationInvalidateTimer = setTimeout(() => {
+      conversationInvalidateTimer = null
+      const sessionIDs = [...pendingConversationSessionIDs]
+      pendingConversationSessionIDs.clear()
+      const scrollSnapshot = captureChatScrollState()
+      for (const sid of sessionIDs) {
+        conversation.invalidateConversation(sid)
+      }
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
+    }, CONVERSATION_INVALIDATE_DEBOUNCE_MS)
+  }
+
   // Surface a server `error` frame. Prefer the human-readable `error` string,
   // falling back to a payload message, then a generic line.
   function surfaceChatError(event: ChatSocketEvent) {
@@ -257,7 +286,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // refetched durable pair replaces the stream with no ghost/dupe (no-op
         // for a background session that never had a live slot).
         conversation.clearRemoteStream(streamPlan.sessionId)
-        conversation.invalidateConversation(streamPlan.sessionId)
+        // Reconcile the durable pair with a COALESCED, scroll-anchored refetch:
+        // a burst of queued terminals collapses into ONE anchored refetch (see
+        // scheduleConversationInvalidation) instead of one un-anchored refetch
+        // per turn — the source of the mid-stream reorder + scroll hitch.
+        scheduleConversationInvalidation(streamPlan.sessionId)
         // A dequeued queued turn completes over the STREAM (stream.done), not a
         // terminal `message` frame, so nothing else drops its ["chatQueue"] row
         // and it would linger. Remove + tombstone it by the finished turn's
@@ -325,7 +358,20 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const activeClient = client()
     const uid = auth.user()?.uid ?? ""
     if (!activeClient || !uid) return
-    const topic = activeThreadChatTopic(activeKgID(), uid, activeThreadId())
+    const threadId = activeThreadId()
+    // A background ["sessions"] refetch (see scheduleSessionsInvalidation) can
+    // momentarily flip activeThreadId() to null before it resettles on the real
+    // thread. Recomputing the topic then yields the "main" fallback topic
+    // (activeThreadChatTopic maps null → MAIN_SESSION_ID) and CHURNS
+    // currentThreadTopic thread:<t> → thread:main → thread:<t>. The first hop can
+    // introduce a genuinely-new "main" topic mid-stream, whose subscribe frame
+    // re-requests replay of the just-finished turn. Ignore a transient-null read
+    // ONCE we already hold a thread topic — the very first effect run (mount,
+    // currentThreadTopic still "") still establishes the default "main" topic, so
+    // the main thread's queue/prompt.status frames flow; genuine switches to a
+    // real thread (non-null id) keep working.
+    if (threadId == null && currentThreadTopic) return
+    const topic = activeThreadChatTopic(activeKgID(), uid, threadId)
     if (topic === currentThreadTopic) return
     if (currentThreadTopic) activeClient.unsubscribe(currentThreadTopic)
     currentThreadTopic = topic
@@ -337,6 +383,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     if (sessionsInvalidateTimer !== null) {
       clearTimeout(sessionsInvalidateTimer)
       sessionsInvalidateTimer = null
+    }
+    if (conversationInvalidateTimer !== null) {
+      clearTimeout(conversationInvalidateTimer)
+      conversationInvalidateTimer = null
     }
     teardownClient()
   })

@@ -826,6 +826,15 @@ export function createChatSocketClient(
       return () => eventListeners.delete(listener)
     },
     subscribe(topic) {
+      // A per-call subscribe for an ALREADY-tracked topic is a strict no-op: no
+      // frame, no replay re-request. Re-sending the full set (each topic with
+      // its sinceEventID) would ask the server to REPLAY every subscribed topic,
+      // and a mid-stream trigger (the active-thread effect re-running, a churny
+      // sessions invalidation) would then replay a just-finished turn and could
+      // re-open a ghost slot — today only the store's seq high-water marks absorb
+      // those dupes. Only a genuinely NEW topic sends a frame. The reconnect path
+      // (onopen → sendFullSubscribe) still re-sends the whole set on a fresh
+      // socket, which is correct: a new socket has delivered nothing yet.
       if (!topic || topics.has(topic)) return
       topics.add(topic)
       // Send the FULL set (server reconciles to it). Not open: resent in onopen.
