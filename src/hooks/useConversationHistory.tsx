@@ -196,8 +196,19 @@ interface ConversationContextType {
    * itself (a queued/dequeued turn, or another device's turn). Opens the slot on
    * stream.start and drives applyStreamEvent for every semantic render frame, so
    * remote turns render richly through the SAME dispatch as local ones.
+   *
+   * `frameMeta` carries the Wave 3 unified-stream ordering fields: `streamID`
+   * (stable per turn) + `seq` (monotonic from 1). When present, frames are
+   * deduped per (threadID, streamID) — any `seq <= lastSeq` already applied is
+   * dropped — which makes it safe for the SAME frame to arrive on both the
+   * userstream fan-out and the active-thread topic. Omitted (pre-Wave-3 /
+   * tests) → no dedupe, frames apply in arrival order.
    */
-  ingestRemoteStreamEvent: (sessionId: string, event: StreamEvent) => void
+  ingestRemoteStreamEvent: (
+    sessionId: string,
+    event: StreamEvent,
+    frameMeta?: { streamID?: string; seq?: number }
+  ) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
   clearRemoteStream: (sessionId: string) => void
   /** Refetch a single conversation feed by resolved session id. */
@@ -306,6 +317,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     rollbackData: null,
   })
 
+  // Per-turn frame dedupe cursor: threadID → (streamID → lastSeq applied). Wave
+  // 3 fans every stream frame out on the userstream topic AND (belt-and-
+  // suspenders) redelivers the active thread's frames on its thread topic, so a
+  // frame can arrive twice; applying strictly-increasing seq per (thread,
+  // streamID) drops the duplicate/replayed ones. Plain map (not a store): pure
+  // bookkeeping, never rendered. Also the substrate for Wave 4 resume — the
+  // lastSeq per (thread, streamID) is exactly the resume cursor. Entries are
+  // dropped when a thread's stream clears, and on account switch.
+  const lastSeqByThread = new Map<string, Map<string, number>>()
+
   // The session whose stream the single-argument mutators
   // (updateOptimisticResponse, addToolCall*, moderation, finalize, …) target.
   // The socket/SSE driver produces events for one active stream at a time under
@@ -397,6 +418,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const resetStreamingState = () => {
     setStreamingArgs(new Map())
     resetModerationRevealState()
+    lastSeqByThread.clear()
     // Per-session refactor: clear every session's stream slot + the top-level
     // composer rollback. (The old single-session fields now live per-slot in
     // bySession, so a full reset just empties the map.)
@@ -1514,12 +1536,41 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     onSeedMemories: addSeedMemories,
   }
 
+  // Drop already-applied frames for a (thread, streamID). Returns true when the
+  // frame is new and should be applied (and records it as the new lastSeq).
+  // Frames without ordering metadata (streamID/seq) always apply — pre-Wave-3
+  // backends and tests rely on plain arrival order.
+  const admitFrameSeq = (
+    key: string,
+    streamID: string | undefined,
+    seq: number | undefined
+  ): boolean => {
+    if (!streamID || !seq) return true
+    let perStream = lastSeqByThread.get(key)
+    if (!perStream) {
+      perStream = new Map()
+      lastSeqByThread.set(key, perStream)
+    }
+    const lastSeq = perStream.get(streamID) ?? 0
+    if (seq <= lastSeq) return false // duplicate / already applied (dedupe)
+    perStream.set(streamID, seq)
+    return true
+  }
+
   // Ingest one WS stream frame for a session this device is NOT rendering itself.
   // stream.start opens the slot; every semantic frame is dispatched through the
   // SHARED applyStreamEvent, with the active-stream pointer aimed at this session
   // for the call (restored after) so the store mutators write the right slot.
-  const ingestRemoteStreamEvent = (sessionId: string, event: StreamEvent) => {
+  const ingestRemoteStreamEvent = (
+    sessionId: string,
+    event: StreamEvent,
+    frameMeta?: { streamID?: string; seq?: number }
+  ) => {
     const key = getConversationSessionId(sessionId)
+    // Dedupe by (thread, streamID) seq before doing ANY work — the same frame
+    // (incl. stream.start) is fanned out on both the userstream and the active-
+    // thread topic, so this drops the second copy and any reconnect-replayed one.
+    if (!admitFrameSeq(key, frameMeta?.streamID, frameMeta?.seq)) return
     if (event.type === "stream.start") {
       if (!streamingStore.bySession[key]?.pendingMessageId) {
         startRemoteStream(sessionId)
@@ -1545,7 +1596,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // pair replaces the live slot with no lingering ghost assistant. No-op when
   // the session had no live slot (background completion).
   const clearRemoteStream = (sessionId: string) => {
-    clearSessionStream(getConversationSessionId(sessionId))
+    const key = getConversationSessionId(sessionId)
+    // Drop this thread's dedupe cursors — the turn is over, and the next turn
+    // arrives under a fresh streamID (so it would start clean regardless; this
+    // just bounds memory as threads churn over a long session).
+    lastSeqByThread.delete(key)
+    clearSessionStream(key)
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.

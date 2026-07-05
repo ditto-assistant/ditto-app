@@ -47,9 +47,15 @@ vi.mock("@/lib/memoryEvents", () => ({
   onMemoryUpdated: () => () => {},
 }))
 
-vi.mock("@/api/LLM", () => ({
-  cancelPrompt: vi.fn(),
-}))
+// Keep the REAL applyStreamEvent / streamFrameToStreamEvent (pure render
+// dispatch the remote-ingest path drives); only stub the networked cancelPrompt.
+vi.mock("@/api/LLM", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/LLM")>()
+  return {
+    ...actual,
+    cancelPrompt: vi.fn(),
+  }
+})
 
 type ConversationContext = ReturnType<typeof useConversationHistory>
 
@@ -149,6 +155,58 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).not.toBeNull()
     expect(get().streamingAssistant()!.output).toEqual([
       { type: "text", content: "orphan" },
+    ])
+  })
+
+  it("dedupes frames by (thread, streamID) seq — a redelivered seq is dropped", () => {
+    const get = renderProvider()
+    const meta = (seq: number) => ({ streamID: "s-1", seq })
+
+    get().ingestRemoteStreamEvent("main", { type: "stream.start" }, meta(1))
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: "Hello" },
+      meta(2)
+    )
+    // Duplicate of seq 2 (arrives again on the other topic / replay) → ignored.
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: "Hello" },
+      meta(2)
+    )
+    // An out-of-order older frame (seq 1) → also ignored.
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: "dup-start" },
+      meta(1)
+    )
+    // The next monotonic frame still applies.
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: " world" },
+      meta(3)
+    )
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Hello world" },
+    ])
+  })
+
+  it("tracks seq per streamID — a new turn's seq 1 is not blocked by the prior turn", () => {
+    const get = renderProvider()
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: "first" },
+      { streamID: "s-1", seq: 5 }
+    )
+    get().clearRemoteStream("main")
+    // New turn, fresh streamID restarting at seq 1 — must NOT be deduped.
+    get().ingestRemoteStreamEvent(
+      "main",
+      { type: "chat.content", data: "second" },
+      { streamID: "s-2", seq: 1 }
+    )
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "second" },
     ])
   })
 })

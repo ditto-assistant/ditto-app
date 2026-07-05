@@ -3,6 +3,7 @@ import {
   type ChatSocketEvent,
   ChatSocketEventSchema,
   threadTopic,
+  userStreamTopic,
   userTopic,
 } from "@/api/chatSocket"
 import {
@@ -557,6 +558,44 @@ describe("planStreamEvent", () => {
     expect(planStreamEvent(frame)).toEqual({
       kind: "apply",
       sessionId: "t-7",
+      event: frame,
+    })
+  })
+
+  it("routes userstream frames by the explicit threadID, not the topic", () => {
+    // Wave 3: the frame rides the ONE userstream topic (not a thread topic) and
+    // names its thread via threadID — used to buffer background threads.
+    const frame = event({
+      type: "chat.content",
+      topic: userStreamTopic(SELF),
+      threadID: "t-42",
+      content: "bg",
+    })
+    expect(planStreamEvent(frame)).toEqual({
+      kind: "apply",
+      sessionId: "t-42",
+      event: frame,
+    })
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.done",
+          topic: userStreamTopic(SELF),
+          threadID: "t-42",
+        })
+      )
+    ).toEqual({ kind: "rehydrate", sessionId: "t-42" })
+  })
+
+  it("prefers threadID over the thread topic when both are present", () => {
+    const frame = event({
+      type: "chat.content",
+      topic: threadTopic(OWNER, "t-topic"),
+      threadID: "t-explicit",
+    })
+    expect(planStreamEvent(frame)).toEqual({
+      kind: "apply",
+      sessionId: "t-explicit",
       event: frame,
     })
   })

@@ -327,14 +327,29 @@ export type StreamEventPlan =
   | { kind: "apply"; sessionId: string; event: ChatSocketEvent }
   | { kind: "rehydrate"; sessionId: string }
 
+/**
+ * Resolve the thread/session id a stream frame belongs to. Wave 3 fans every
+ * stream frame out on the single userstream topic with an explicit `threadID`,
+ * so prefer that; fall back to parsing the thread topic for frames delivered on
+ * the (belt-and-suspenders) active-thread subscription, which pre-Wave-3
+ * backends and the local active thread still use. Returns null when neither is
+ * present (e.g. a stream frame mis-delivered on the bare user topic) so the
+ * caller drops it instead of guessing a thread.
+ */
+function streamFrameSessionId(event: ChatSocketEvent): string | null {
+  if (event.threadID) return event.threadID
+  const parsed = event.topic ? parseThreadTopic(event.topic) : null
+  if (parsed) return parsed.threadID || MAIN_SESSION_ID
+  return null
+}
+
 export function planStreamEvent(event: ChatSocketEvent): StreamEventPlan {
   const isStart = STREAM_START_TYPES.has(event.type)
   const isTerminal = STREAM_TERMINAL_TYPES.has(event.type)
   const isSemantic = SEMANTIC_STREAM_TYPES.has(event.type)
   if (!isStart && !isTerminal && !isSemantic) return { kind: "none" }
-  const parsed = event.topic ? parseThreadTopic(event.topic) : null
-  if (!parsed) return { kind: "none" }
-  const sessionId = parsed.threadID || MAIN_SESSION_ID
+  const sessionId = streamFrameSessionId(event)
+  if (!sessionId) return { kind: "none" }
   if (isTerminal) return { kind: "rehydrate", sessionId }
   return { kind: "apply", sessionId, event }
 }

@@ -9,7 +9,9 @@
  * - Server events: ready / keepalive / subscribed / queue.summary.snapshot /
  *   queue.messages.snapshot / message / stream.start / stream.content /
  *   stream.done / stream.error / prompt.status / sync.required / error
- * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
+ * - Topics: "user:<uid>", "thread:<ownerUid>\x00<threadID>", and the unified
+ *   fan-out "userstream:<uid>" (every stream frame the user may see, across all
+ *   their threads/graphs — see Wave 3 multi-stream ingest)
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
  *
@@ -35,6 +37,17 @@ export const THREAD_TOPIC_SEPARATOR = "\x00"
 
 export function userTopic(uid: string): string {
   return `user:${uid}`
+}
+
+/**
+ * The unified per-user stream fan-out topic (Wave 3). The server publishes
+ * EVERY stream frame the user is entitled to see — across all their threads,
+ * graphs, and companies — onto this ONE topic, so a single subscription keeps
+ * every in-flight turn caught up in the background regardless of which thread
+ * is on screen. Kept subscribed for the whole session, like the user topic.
+ */
+export function userStreamTopic(uid: string): string {
+  return `userstream:${uid}`
 }
 
 export function threadTopic(ownerUid: string, threadID: string): string {
@@ -90,6 +103,18 @@ export const ChatSocketEventSchema = z.object({
   messageID: z.string().optional().default(""),
   status: z.string().optional().default(""),
   sequence: z.number().optional().default(0),
+  // Wave 3 unified-stream fan-out fields. Every frame on the userstream topic
+  // carries the thread/graph it belongs to (so the client can route it to the
+  // right thread's buffer without a per-thread topic), plus a stable per-turn
+  // `streamID` and a monotonic `seq` (from 1) used to order and DEDUPE frames —
+  // the same stream frame is also delivered on the active-thread topic, so seq
+  // dedupe is what makes the belt-and-suspenders double subscription safe. Also
+  // the substrate for Wave 4 resume (resume-from-lastSeq). All optional so
+  // pre-Wave-3 backends (which omit them) degrade to topic-based routing.
+  streamID: z.string().optional().default(""),
+  seq: z.number().optional().default(0),
+  graphID: z.string().optional().default(""),
+  threadID: z.string().optional().default(""),
   agentID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),

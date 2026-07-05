@@ -7,15 +7,21 @@
  *   client (modeled on the LiveModeContext reconnect precedent) — this layer
  *   only wires lifecycle, topics, and cache invalidation.
  * - Keeps the topic set aligned with the app's focus: always the user's own
- *   topic, plus the ACTIVE thread's topic derived from the active graph's
- *   kg namespace owner + active thread id.
+ *   topic AND the unified per-user stream fan-out ("userstream:<uid>", Wave 3 —
+ *   every stream frame the user may see, across all threads/graphs), plus the
+ *   ACTIVE thread's topic derived from the active graph's kg namespace owner +
+ *   active thread id. The active-thread topic is redundant with userstream for
+ *   stream frames (kept belt-and-suspenders; dupes are deduped by seq) but still
+ *   carries this thread's queue/prompt.status frames.
  * - Bridges server events to solid-query via three tiers (mapping logic is pure
  *   in src/lib/chatSocketBridge.ts): (1) queue snapshots WRITE the per-agent
  *   ["chatQueue", agentID] cache, wrapped in chat-scroll capture/restore; (2)
  *   stream frames drive a per-thread PLAN — suppress echoes of this device's own
- *   in-flight turn, render a remote stream's tokens LIVE on the thread the user
- *   is viewing (per-session streaming slot), rehydrate a remote stream's feed on
- *   its terminal frame; (3) everything else falls back to INVALIDATION (the safe
+ *   in-flight turn, ingest EVERY other thread's frames into that thread's own
+ *   per-session streaming buffer (routed by the frame's threadID, deduped by
+ *   streamID+seq) so background threads stay caught up off screen while the
+ *   active thread renders its buffer live, rehydrate a stream's feed on its
+ *   terminal frame; (3) everything else falls back to INVALIDATION (the safe
  *   refresh primitive for the scroll-anchored feed), suppressed while this
  *   device has its own optimistic pending pair in flight.
  *
@@ -42,6 +48,7 @@ import {
   createChatSocketClient,
   isLocallyStreaming,
   publishChatSocketConnected,
+  userStreamTopic,
   userTopic,
 } from "@/api/chatSocket"
 import { streamFrameToStreamEvent } from "@/api/LLM"
@@ -229,9 +236,17 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // dequeues, other devices); rehydrate the feed on the terminal frame.
       const streamPlan = planStreamEvent(event)
       if (streamPlan.kind === "apply") {
+        // Pass the frame's ordering metadata so the store dedupes by (thread,
+        // streamID) seq — the SAME stream frame is delivered on BOTH the
+        // userstream fan-out and the active-thread topic (we keep both
+        // subscriptions), and reconnect replay can resend it too.
         conversation.ingestRemoteStreamEvent(
           streamPlan.sessionId,
-          streamFrameToStreamEvent(streamPlan.event)
+          streamFrameToStreamEvent(streamPlan.event),
+          {
+            streamID: streamPlan.event.streamID,
+            seq: streamPlan.event.seq,
+          }
         )
         return
       }
@@ -269,6 +284,15 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       }
     })
     next.subscribe(userTopic(uid))
+    // Wave 3: subscribe ONCE, for the whole session, to the unified per-user
+    // stream fan-out. The server publishes every stream frame the user may see
+    // (all their threads, across graphs/companies) here, so background threads
+    // stay caught up even while off screen — the payoff being that sending to N
+    // agents streams all N live in their own threads, and switching to any of
+    // them shows it mid-stream from its already-filled buffer. Kept alongside
+    // the per-user queue topic and the active-thread topic (below); duplicate
+    // stream frames are deduped by (thread, streamID) seq in the store.
+    next.subscribe(userStreamTopic(uid))
     next.connect()
     currentClient = next
     setClient(next)
