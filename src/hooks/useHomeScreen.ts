@@ -46,6 +46,11 @@ const requestSettings = () => {
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
+// Automations lives as a Settings tab; opening it selects that tab.
+const requestAutomations = () => {
+  setSettingsSurfaceTab("automations")
+  requestSettings()
+}
 const requestMemories = () => setMainSurface("memories")
 const requestHome = requestNewChat
 const requestThreadView = requestMainAgent
@@ -84,6 +89,9 @@ export type SettingsSurfaceTab =
   | "usage"
   | "apps"
   | "agents"
+  | "automations"
+  | "recipes"
+  | "code-mode"
   | "archived"
   | "ditto-code"
   | "models"
@@ -92,6 +100,8 @@ export type SettingsSurfaceTab =
   | "storage"
   | "mcp"
   | "developer"
+  | "admin"
+  | "companies"
   | "import"
   | "passport"
   | "dev"
@@ -109,6 +119,9 @@ export const normalizeSettingsSurfaceTab = (
     case "usage":
     case "apps":
     case "agents":
+    case "automations":
+    case "recipes":
+    case "code-mode":
     case "archived":
     case "ditto-code":
     case "models":
@@ -117,12 +130,18 @@ export const normalizeSettingsSurfaceTab = (
     case "storage":
     case "mcp":
     case "developer":
+    case "admin":
+    case "companies":
     case "import":
     case "passport":
     case "dev":
     case "about":
     case "danger":
       return value
+    // Code Mode docs used to be a standalone surface ("code-mode-docs"); map any
+    // lingering deep-link/stored value to the new Settings tab.
+    case "code-mode-docs":
+      return "code-mode"
     case "account":
       return "general"
     // Personality moved out of Settings into the Memories → Insights tab; send
@@ -200,16 +219,10 @@ const setMemoriesTab = (tab: MemoriesTab) => {
   }
 }
 
-// Which knowledge graph the Memories tab is browsing. "main" is the user's
-// primary KG (the default); any other value is an app KG alias (the app id).
-// All Memories data hooks read this and pass it as the ?kg= param so switching
-// graphs refetches scoped data. App KGs are session-only — we always start on
-// main and never persist the selection.
-const [selectedKgAlias, setSelectedKgAliasSignal] = createSignal<string>("main")
-
-const setSelectedKgAlias = (alias: string) => {
-  setSelectedKgAliasSignal(alias || "main")
-}
+// The active knowledge graph now lives in the URL as ?graph= (single source of
+// truth) — see hooks/activeGraphParam.ts (activeGraphAlias/setActiveGraphAlias).
+// It used to be a module signal here; that mirrored-signal approach raced the
+// router and dropped the param on navigation.
 
 // Subjects-tab view filter. "ingesting" narrows the list to subjects still
 // awaiting graph ingestion (their edges aren't built yet).
@@ -232,6 +245,7 @@ export {
   normalizeMemoriesTab,
   requestedFilesWorkspaceId,
   requestAgentTasks,
+  requestAutomations,
   requestFiles,
   requestHome,
   requestMainAgent,
@@ -247,8 +261,6 @@ export {
   settingsSurfaceTab,
   setSettingsSurfaceTab,
   setMainSurface,
-  selectedKgAlias,
-  setSelectedKgAlias,
   subjectsFilter,
   setSubjectsFilter,
   showIngestingSubjects,

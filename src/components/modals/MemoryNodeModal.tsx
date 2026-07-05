@@ -62,6 +62,16 @@ export default function MemoryNodeModal() {
             <>
               <div class="flex-1 overflow-y-auto overflow-x-hidden p-4 max-h-[calc(100%-60px)]">
                 <div class="flex flex-col gap-6 pb-8 w-full">
+                  <Show when={data().source}>
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md bg-muted/50 px-2.5 py-1.5 text-xs text-muted-foreground">
+                      <span class="font-medium text-foreground/70">Source</span>
+                      <span class="break-all">{data().source}</span>
+                      <Show when={data().sourceContext}>
+                        <span class="opacity-50">·</span>
+                        <span class="break-all">{data().sourceContext}</span>
+                      </Show>
+                    </div>
+                  </Show>
                   {(() => {
                     const { prompt, response } = getMemoryText(data())
                     return (

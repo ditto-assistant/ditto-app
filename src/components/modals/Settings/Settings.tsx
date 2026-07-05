@@ -1,6 +1,8 @@
 import { toast } from "sonner-solid"
+import { useNavigate } from "@solidjs/router"
 import {
   createEffect,
+  createMemo,
   For,
   JSX,
   Match,
@@ -14,6 +16,9 @@ import { deleteUserAccount } from "@/api/userContent"
 import AboutTabContent from "@/components/modals/Settings/AboutTabContent"
 import AccountTabContent from "@/components/modals/Settings/AccountTabContent"
 import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentIntegrationsTabContent"
+import AutomationsSurface from "@/components/automations/AutomationsSurface"
+import RecipesSurface from "@/components/recipes/RecipesSurface"
+import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
@@ -24,7 +29,11 @@ import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGra
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
+import AdminReviewTabContent, {
+  isOmniauraEmail,
+} from "@/components/modals/Settings/AdminReviewTabContent"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
+import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
 import PreferencesTabContent from "@/components/modals/Settings/PreferencesTabContent"
 import StorageTabContent from "@/components/modals/Settings/StorageTabContent"
@@ -43,6 +52,12 @@ import { track } from "@/lib/analytics"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
+import { useFeatures } from "@/hooks/useFeatures"
+import {
+  FLAG_APPS,
+  FLAG_COMPANIES,
+  FLAG_DEDICATED_GRAPHS,
+} from "@/api/features"
 import { settingsNavItems } from "./settingsNav"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
@@ -65,12 +80,18 @@ function ShowDesktopSettingsSidebar(props: {
 }
 
 function useSettingsContent() {
+  const navigate = useNavigate()
   const { signOut, user } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
 
   const handleLogout = () => {
     signOut()
+  }
+
+  const handleAddAccount = () => {
+    const currentPath = `${window.location.pathname}${window.location.search}${window.location.hash}`
+    navigate(`/login?redirect=${encodeURIComponent(currentPath)}`)
   }
 
   const handleDeleteAccount = async () => {
@@ -116,7 +137,10 @@ function useSettingsContent() {
   // Create the account tab content.
   const generalTabContent = (
     <div class="h-full">
-      <AccountTabContent onLogout={handleLogout} />
+      <AccountTabContent
+        onLogout={handleLogout}
+        onAddAccount={handleAddAccount}
+      />
     </div>
   )
 
@@ -164,6 +188,12 @@ function useSettingsContent() {
         return <AppsTabContent />
       case "agents":
         return <AgentIntegrationsTabContent />
+      case "automations":
+        return <AutomationsSurface />
+      case "recipes":
+        return <RecipesSurface />
+      case "code-mode":
+        return <CodeModeDocsSurface />
       case "archived":
         return <ArchivedTabContent />
       case "ditto-code":
@@ -180,6 +210,10 @@ function useSettingsContent() {
         return mcpTabContent
       case "developer":
         return <AdminTabContent />
+      case "admin":
+        return <AdminReviewTabContent />
+      case "companies":
+        return <CompaniesTabContent />
       case "import":
         return <ImportTabContent />
       case "passport":
@@ -209,6 +243,40 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const content = useSettingsContent()
+  // Staff-only tabs (omniauraOnly) are hidden from the nav for everyone else;
+  // their content also self-guards so a deep link can't bypass this. Gate on the
+  // VERIFIED Firebase identity (matches the backend's RequireOmniauraAdmin) — NOT
+  // the mutable Ditto profile email, which can read @omniaura.ai even when you're
+  // signed in via a different account (e.g. a personal account that owns the
+  // @omniaura company).
+  const { user: authUser } = useAuth()
+  const isStaff = createMemo(() => {
+    const u = authUser()
+    return !!u?.emailVerified && isOmniauraEmail(u.email)
+  })
+  // Feature-flag gating for the rollout: hide a tab whose flag is off for this
+  // user (the backend also 403s the create actions). Staff bypass is built into
+  // useFeature (the backend grants all flags to verified @omniaura.ai).
+  const features = useFeatures()
+  const flagFor = (id: string): string | undefined =>
+    id === "companies"
+      ? FLAG_COMPANIES
+      : id === "graphs"
+        ? FLAG_DEDICATED_GRAPHS
+        : id === "apps" || id === "developer"
+          ? FLAG_APPS
+          : undefined
+  const featureOn = (flag: string): boolean =>
+    features.isLoading || features.isPending
+      ? false
+      : features.data?.features?.[flag] === true
+  const visibleNavItems = createMemo(() =>
+    settingsNavItems().filter((item) => {
+      if (item.omniauraOnly && !isStaff()) return false
+      const flag = flagFor(item.id)
+      return !flag || featureOn(flag)
+    })
+  )
   let settingsScrollRef: HTMLDivElement | undefined
   let settingsScrollGuards:
     | ReturnType<typeof installSettingsScrollResetGuards>
@@ -246,7 +314,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
-    const items = settingsNavItems()
+    const items = visibleNavItems()
     const currentIndex = items.findIndex(
       (item) => item.id === settingsSurfaceTab()
     )
@@ -292,7 +360,7 @@ export function SettingsSurfaceContent(props: {
           aria-label="Settings sections"
           onKeyDown={handleTabListKeyDown}
         >
-          <For each={settingsNavItems()}>
+          <For each={visibleNavItems()}>
             {(item) => (
               <button
                 id={settingsTabId(item.id)}
@@ -349,6 +417,15 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "agents"}>
               {content.tabContent("agents")}
             </Match>
+            <Match when={settingsSurfaceTab() === "automations"}>
+              {content.tabContent("automations")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "recipes"}>
+              {content.tabContent("recipes")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "code-mode"}>
+              {content.tabContent("code-mode")}
+            </Match>
             <Match when={settingsSurfaceTab() === "archived"}>
               {content.tabContent("archived")}
             </Match>
@@ -372,6 +449,12 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "developer"}>
               {content.tabContent("developer")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "admin"}>
+              {content.tabContent("admin")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "companies"}>
+              {content.tabContent("companies")}
             </Match>
             <Match when={settingsSurfaceTab() === "import"}>
               {content.tabContent("import")}

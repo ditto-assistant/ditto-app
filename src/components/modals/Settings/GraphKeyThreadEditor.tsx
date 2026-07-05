@@ -1,0 +1,112 @@
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  Show,
+} from "solid-js"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { useGraphKeyThreads, useSetGraphKeyThreads } from "@/hooks/useAppStore"
+
+// GraphKeyThreadEditor edits a dedicated-graph key's READ/WRITE thread allow-lists
+// (the source the agent passes to save_memory maps to a thread). Threads are
+// entered by name, comma/space separated; a name that doesn't exist yet is
+// created on first save. Leaving a field EMPTY allows every thread in that
+// direction. Example: an issue-worker key reads "feedback-triage" and writes
+// "issue-worker".
+const GraphKeyThreadEditor: Component<{
+  appId: string
+  keyId: number
+  onSaved?: () => void
+}> = (props) => {
+  const threads = useGraphKeyThreads(
+    () => props.appId,
+    () => props.keyId
+  )
+  const setThreads = useSetGraphKeyThreads()
+
+  const current = createMemo(() =>
+    threads.isLoading || threads.isPending ? [] : (threads.data?.threads ?? [])
+  )
+  // Prefill from the saved grants (use the human label).
+  const [readText, setReadText] = createSignal("")
+  const [writeText, setWriteText] = createSignal("")
+  const [seeded, setSeeded] = createSignal(false)
+  createEffect(() => {
+    if (seeded()) return
+    if (threads.isLoading || threads.isPending) return
+    const rows = threads.data?.threads ?? []
+    setReadText(
+      rows
+        .filter((t) => t.canRead)
+        .map((t) => t.label || t.threadId)
+        .join(", ")
+    )
+    setWriteText(
+      rows
+        .filter((t) => t.canWrite)
+        .map((t) => t.label || t.threadId)
+        .join(", ")
+    )
+    setSeeded(true)
+  })
+
+  const parse = (raw: string): string[] =>
+    raw
+      .split(/[\s,]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+  const save = () => {
+    setThreads.mutate(
+      {
+        appId: props.appId,
+        keyId: props.keyId,
+        read: parse(readText()),
+        write: parse(writeText()),
+      },
+      { onSuccess: () => props.onSaved?.() }
+    )
+  }
+
+  return (
+    <div class="space-y-2">
+      <div class="space-y-1">
+        <Label class="text-[11px]">Readable threads</Label>
+        <Input
+          class="h-8 text-xs"
+          value={readText()}
+          placeholder="feedback-triage, notes  (empty = all threads)"
+          onInput={(e) => setReadText(e.currentTarget.value)}
+        />
+      </div>
+      <div class="space-y-1">
+        <Label class="text-[11px]">Writable threads</Label>
+        <Input
+          class="h-8 text-xs"
+          value={writeText()}
+          placeholder="issue-worker  (empty = all threads)"
+          onInput={(e) => setWriteText(e.currentTarget.value)}
+        />
+      </div>
+      <p class="text-[11px] text-muted-foreground">
+        Comma-separated thread names. Empty = the key may use any thread. New
+        names are created the first time the key saves to them.
+        <Show when={current().length > 0}>
+          {" "}
+          Currently scoped to {current().length} thread
+          {current().length === 1 ? "" : "s"}.
+        </Show>
+      </p>
+      <div class="flex justify-end">
+        <Button size="sm" disabled={setThreads.isPending} onClick={save}>
+          Save
+        </Button>
+      </div>
+    </div>
+  )
+}
+
+export default GraphKeyThreadEditor

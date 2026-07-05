@@ -135,20 +135,22 @@ export interface CommitPassportOptions {
  */
 export function commitPassportImport(
   jobID: string,
-  opts: CommitPassportOptions = {}
+  opts: CommitPassportOptions = {},
+  // The active knowledge graph alias ("main"/omitted = main KG). When set to an
+  // app/dedicated graph, the commit writes the imported memories into THAT graph.
+  kg?: string
 ): Promise<Result<PassportJob>> {
   const body =
     opts.includeSessions && opts.includeSessions.length > 0
       ? { includeSessions: opts.includeSessions }
       : undefined
-  return fetchDittoAPI(
-    `/api/v5/passport/jobs/${jobID}/commit`,
-    PassportJobSchema,
-    {
-      method: "POST",
-      body,
-    }
-  )
+  const base = `/api/v5/passport/jobs/${jobID}/commit`
+  const url =
+    kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  return fetchDittoAPI(url, PassportJobSchema, {
+    method: "POST",
+    body,
+  })
 }
 
 /**
@@ -160,12 +162,17 @@ export function commitPassportImport(
  */
 export async function uploadPassportImport(
   vendor: PassportVendorID,
-  file: File
+  file: File,
+  // The active knowledge graph alias ("main"/omitted = main KG). Targets the
+  // import preview (and therefore the eventual commit) at that graph.
+  kg?: string
 ): Promise<Result<PassportJob>> {
   try {
     const form = new FormData()
     form.append("file", file, file.name)
-    const url = `${getAPIBaseURL()}/api/v5/passport/import?vendor=${encodeURIComponent(vendor)}`
+    // URL already carries ?vendor=, so the graph is appended with &kg=.
+    const kgSuffix = kg && kg !== "main" ? `&kg=${encodeURIComponent(kg)}` : ""
+    const url = `${getAPIBaseURL()}/api/v5/passport/import?vendor=${encodeURIComponent(vendor)}${kgSuffix}`
     const response = await fetchWithDittoHeaders(url, {
       method: "POST",
       body: form,
@@ -238,13 +245,15 @@ export async function pollPassportJob(
 /**
  * Returns approximate counts and zip size before downloading a passport export.
  */
-export function getPassportExportEstimate(): Promise<
-  Result<PassportExportEstimate>
-> {
-  return fetchDittoAPI(
-    "/api/v5/passport/export/estimate",
-    PassportExportEstimateSchema
-  )
+export function getPassportExportEstimate(
+  // The active knowledge graph alias ("main"/omitted = main KG). Scopes the
+  // estimate to the memories/subjects/links in THAT graph.
+  kg?: string
+): Promise<Result<PassportExportEstimate>> {
+  const base = "/api/v5/passport/export/estimate"
+  const url =
+    kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  return fetchDittoAPI(url, PassportExportEstimateSchema)
 }
 
 /**
@@ -256,9 +265,15 @@ export function getPassportExportEstimate(): Promise<
  * Manual fetch (rather than fetchDittoAPI) so 429 / 503 / 413 surface as typed
  * Ditto errors with Retry-After extraction.
  */
-export async function startPassportExport(): Promise<Result<PassportJob>> {
+export async function startPassportExport(
+  // The active knowledge graph alias ("main"/omitted = main KG). The signed
+  // passport then covers THAT graph's memories.
+  kg?: string
+): Promise<Result<PassportJob>> {
   try {
-    const url = `${getAPIBaseURL()}/api/v5/passport/export`
+    const base = `${getAPIBaseURL()}/api/v5/passport/export`
+    const url =
+      kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
     const response = await fetchWithDittoHeaders(url, { method: "POST" })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }

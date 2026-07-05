@@ -139,11 +139,15 @@ const MemoryArraySchema = MemoriesResponseSchema.transform(
  */
 export async function getMemoryById(
   pairID: string,
-  options: { stripImages?: boolean } = {}
+  options: { stripImages?: boolean; kg?: string } = {}
 ) {
   const params = new URLSearchParams()
   if (options.stripImages) {
     params.set("stripImages", "true")
+  }
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  if (options.kg && options.kg !== "main") {
+    params.set("kg", options.kg)
   }
   const queryString = params.toString()
   const url = (userId: string) =>
@@ -263,6 +267,7 @@ export async function searchMemoriesWithDetails(
   options: {
     alreadyFoundPairIDs?: string[]
     stripImages?: boolean
+    kg?: string
   } = {}
 ) {
   if (!queries || queries.length === 0) {
@@ -279,6 +284,10 @@ export async function searchMemoriesWithDetails(
   }
   if (options.stripImages) {
     params.set("stripImages", "true")
+  }
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  if (options.kg && options.kg !== "main") {
+    params.set("kg", options.kg)
   }
   const url = (userID: string) =>
     `/api/v4/users/${userID}/memories/search-with-details?${params.toString()}`

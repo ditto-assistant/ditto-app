@@ -3,6 +3,7 @@ import {
   Hash,
   Loader2,
   MessageSquare,
+  Pin,
   Search,
   Sparkles,
   X,
@@ -38,6 +39,8 @@ import {
   parseCapabilityDeepLink,
   searchCapabilities,
 } from "@/capabilities"
+import { isOmniauraEmail } from "@/components/modals/Settings/AdminReviewTabContent"
+import { useUser } from "@/hooks/useUser"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -47,16 +50,43 @@ import type { Session } from "@/api/sessions"
 import type { Subject } from "@/types/common"
 import { getMemoryText } from "@/lib/memory-utils"
 
+// The kinds of result this palette can show. One component, configured by
+// props — the global ⌘K search shows all of them; the agent/thread picker
+// (the new-chat center tap) passes sections={["agents", "settings"]}.
+export type QuickSearchSection = "agents" | "settings" | "subjects" | "memories"
+const ALL_SECTIONS: QuickSearchSection[] = [
+  "agents",
+  "settings",
+  "subjects",
+  "memories",
+]
+
 interface QuickSearchProps {
   isOpen: boolean
   onClose: () => void
   /** Anchor element for positioning (the search button) */
   anchorRef?: HTMLElement
+  /** Which result sections to show. Defaults to all (the global ⌘K search). */
+  sections?: QuickSearchSection[]
+  /**
+   * Show the agent/thread list even before the user types (so the picker opens
+   * straight onto the agent list). Defaults to false (type-to-search).
+   */
+  showAgentsWhenEmpty?: boolean
+  /** Override the input placeholder. */
+  placeholder?: string
+  /**
+   * When set, picking an agent calls this instead of navigating to its thread —
+   * lets a host (e.g. the new-chat composer) use the palette purely to choose a
+   * target. Settings results still navigate.
+   */
+  onSelectThread?: (thread: QuickSearchThreadResult) => void
 }
 
 type QuickSearchThreadResult = Pick<Session, "title" | "type" | "updatedAt"> & {
   id: string | null
   description?: string
+  pinned?: boolean
 }
 
 type QuickSearchNavigationResult =
@@ -168,9 +198,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
+  const user = useUser()
+  const sections = createMemo(() => props.sections ?? ALL_SECTIONS)
+  const hasSection = (s: QuickSearchSection) => sections().includes(s)
+  // Memory/subject search only runs when those sections are enabled.
+  const memorySearchEnabled = createMemo(
+    () => hasSection("subjects") || hasSection("memories")
+  )
+  const isStaff = createMemo(
+    () =>
+      !user.isLoading && !user.isPending && isOmniauraEmail(user.data?.email)
+  )
+
   const threadResults = createMemo(() => {
+    if (!hasSection("agents")) return []
     const term = inputValue().trim().toLowerCase()
-    if (!term) return []
+    // The picker (showAgentsWhenEmpty) lists agents before any typing; the
+    // global search waits for a term.
+    if (!term && !props.showAgentsWhenEmpty) return []
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
@@ -180,16 +225,28 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
       description: "All conversations",
     }
 
-    const sessionThreads: QuickSearchThreadResult[] = sessions().map(
+    // Order: Main Agent first, then the user's pinned agents, then the rest by
+    // recency (newest first). Within each group we sort by recency. The render
+    // inserts "Pinned"/"Recent" section labels at the group boundaries.
+    const byRecency = (
+      a: QuickSearchThreadResult,
+      b: QuickSearchThreadResult
+    ) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()
+    const sessionThreads = sessions().map<QuickSearchThreadResult>(
       (session) => ({
         id: session.id,
         title: session.title,
         type: session.type,
         updatedAt: session.updatedAt,
+        pinned: session.pinned,
       })
     )
+    const pinnedThreads = sessionThreads.filter((t) => t.pinned).sort(byRecency)
+    const recentThreads = sessionThreads
+      .filter((t) => !t.pinned)
+      .sort(byRecency)
 
-    return [mainThread, ...sessionThreads].filter((thread) => {
+    return [mainThread, ...pinnedThreads, ...recentThreads].filter((thread) => {
       const searchableText = [thread.title, thread.type, thread.description]
         .filter(Boolean)
         .join(" ")
@@ -198,13 +255,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     })
   })
 
-  const visibleThreadResults = createMemo(() => threadResults().slice(0, 6))
+  // Show every agent — the results container scrolls (max-h-[60vh]).
+  const visibleThreadResults = createMemo(() => threadResults())
 
   const settingsResults = createMemo(() => {
+    if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
-    if (!term) return []
+    if (!term) return [] // settings only surface once you type
 
     return settingsNavItems().filter((item) => {
+      // Staff-only tabs (e.g. Admin) must never surface to non-staff — mirror
+      // Settings.tsx's visibleNavItems gate so the picker can't leak them.
+      if (item.omniauraOnly && !isStaff()) return false
       const searchableText = [
         item.label,
         item.pageTitle,
@@ -236,16 +298,20 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   })
 
   const visibleSubjectResults = createMemo(() =>
-    unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
+    hasSection("subjects")
+      ? unifiedSearch.subjects.filter((s) => s.id && s.subjectText).slice(0, 5)
+      : []
   )
 
   const visibleMemoryResults = createMemo(() =>
-    [...unifiedSearch.memories]
-      .sort(
-        (a, b) =>
-          new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
-      )
-      .slice(0, 5)
+    hasSection("memories")
+      ? [...unifiedSearch.memories]
+          .sort(
+            (a, b) =>
+              new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
+          )
+          .slice(0, 5)
+      : []
   )
 
   const navigationResults = createMemo<QuickSearchNavigationResult[]>(() => [
@@ -347,7 +413,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   const handleInput = (value: string) => {
     setInputValue(value)
-    setSelectedResultIndex(value.trim() ? 0 : -1)
+    setSelectedResultIndex(value.trim() || props.showAgentsWhenEmpty ? 0 : -1)
+    if (!memorySearchEnabled()) return // picker mode: local filter only
     clearTimeout(debounceTimer)
     if (!value.trim()) {
       unifiedSearch.clear()
@@ -379,6 +446,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const handleThreadClick = (thread: QuickSearchThreadResult) => {
     track("quick_search", { action: "thread_click" })
     props.onClose()
+    if (props.onSelectThread) {
+      props.onSelectThread(thread)
+      return
+    }
     requestThreadView()
     setActiveThreadId(thread.id)
     focusMainInput()
@@ -543,7 +614,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <input
               ref={setInputRef}
               type="text"
-              placeholder="Search agents, settings, features, and memories..."
+              placeholder={
+                props.placeholder ??
+                "Search agents, settings, features, and memories…"
+              }
               value={inputValue()}
               onInput={(e) => handleInput(e.currentTarget.value)}
               class={cn(
@@ -551,7 +625,10 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 "placeholder:text-muted-foreground/60",
                 "focus:outline-none"
               )}
-              aria-label="Search agents, settings, features, and memories"
+              aria-label={
+                props.placeholder ??
+                "Search agents, settings, features, and memories"
+              }
               aria-activedescendant={
                 navigationResults()[selectedResultIndex()]?.key
               }
@@ -570,9 +647,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
           {/* Results */}
           <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
-            <Show when={!inputValue().trim()}>
+            {/* Idle hint — skipped in picker mode, where agents render up front. */}
+            <Show when={!inputValue().trim() && !props.showAgentsWhenEmpty}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                Search your agents, settings, features, and memories
+                {props.placeholder ??
+                  "Search your agents, settings, features, and memories"}
               </div>
             </Show>
 
@@ -580,8 +659,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               when={
                 inputValue().trim() &&
                 !unifiedSearch.isSearching &&
-                !hasResults() &&
-                unifiedSearch.searchTerm
+                !hasResults()
               }
             >
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">
@@ -597,68 +675,111 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 </div>
                 <div class="space-y-0.5">
                   <For each={visibleThreadResults()}>
-                    {(thread) => {
+                    {(thread, i) => {
                       const resultKey = getThreadResultKey(thread)
                       const selected = () => isSelectedResult(resultKey)
                       const highlighted = () =>
                         selected() || activeThreadId() === thread.id
+                      // Section label ("Pinned"/"Recent") shown at the boundary
+                      // where a thread's group differs from the one before it.
+                      // Main Agent (id === null) is the implicit top, unlabeled.
+                      const groupOf = (t?: QuickSearchThreadResult) =>
+                        !t
+                          ? ""
+                          : t.id === null
+                            ? "main"
+                            : t.pinned
+                              ? "pinned"
+                              : "recent"
+                      const sectionLabel = () => {
+                        const group = groupOf(thread)
+                        if (group !== "pinned" && group !== "recent")
+                          return null
+                        const prev = visibleThreadResults()[i() - 1]
+                        if (i() !== 0 && groupOf(prev) === group) return null
+                        return group === "pinned" ? "Pinned" : "Recent"
+                      }
 
                       return (
-                        <button
-                          id={resultKey}
-                          data-quick-search-result="true"
-                          data-selected={selected() ? "true" : undefined}
-                          onClick={() => handleThreadClick(thread)}
-                          onMouseEnter={() => selectResultByKey(resultKey)}
-                          class={cn(
-                            ROW_BASE,
-                            highlighted()
-                              ? ACCENTS.blue.rowSelected
-                              : ACCENTS.blue.rowHover
-                          )}
-                          aria-current={
-                            activeThreadId() === thread.id ? "true" : undefined
-                          }
-                        >
-                          <span
-                            class={cn(CHIP_BASE, ACCENTS.blue.chip)}
-                            aria-hidden="true"
-                          >
-                            <Bot />
-                          </span>
-                          <div class="flex-1 min-w-0">
-                            <div
-                              class={cn(
-                                "text-sm truncate",
-                                highlighted()
-                                  ? ACCENTS.blue.titleSelected
-                                  : "text-foreground"
-                              )}
-                            >
-                              {thread.title || "Untitled Agent"}
-                            </div>
-                            <Show
-                              when={thread.updatedAt}
-                              fallback={
-                                <div class="text-[10px] text-muted-foreground mt-0.5">
-                                  {thread.description}
-                                </div>
-                              }
-                            >
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {formatTimestamp(thread.updatedAt)}
+                        <>
+                          <Show when={sectionLabel()}>
+                            {(label) => (
+                              <div class="mx-1 my-2 flex items-center gap-2">
+                                <div class="h-px flex-1 bg-border" />
+                                <span class="text-[9px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                                  {label()}
+                                </span>
+                                <div class="h-px flex-1 bg-border" />
                               </div>
-                            </Show>
-                          </div>
-                          <Show when={thread.type === "external"}>
-                            <Badge
-                              variant="outline"
-                              class="ml-auto text-[10px] px-1.5 py-0 h-4 shrink-0"
-                            >
-                              External
-                            </Badge>
+                            )}
                           </Show>
-                        </button>
+                          <button
+                            id={resultKey}
+                            data-quick-search-result="true"
+                            data-selected={selected() ? "true" : undefined}
+                            onClick={() => handleThreadClick(thread)}
+                            onMouseEnter={() => selectResultByKey(resultKey)}
+                            class={cn(
+                              ROW_BASE,
+                              highlighted()
+                                ? ACCENTS.blue.rowSelected
+                                : ACCENTS.blue.rowHover
+                            )}
+                            aria-current={
+                              activeThreadId() === thread.id
+                                ? "true"
+                                : undefined
+                            }
+                          >
+                            <span
+                              class={cn(CHIP_BASE, ACCENTS.blue.chip)}
+                              aria-hidden="true"
+                            >
+                              <Bot />
+                            </span>
+                            <div class="flex-1 min-w-0">
+                              <div
+                                class={cn(
+                                  "text-sm truncate",
+                                  highlighted()
+                                    ? ACCENTS.blue.titleSelected
+                                    : "text-foreground"
+                                )}
+                              >
+                                {thread.title || "Untitled Agent"}
+                              </div>
+                              <Show
+                                when={thread.updatedAt}
+                                fallback={
+                                  <div class="text-[10px] text-muted-foreground mt-0.5">
+                                    {thread.description}
+                                  </div>
+                                }
+                              >
+                                <div class="text-[10px] text-muted-foreground mt-0.5">
+                                  {formatTimestamp(thread.updatedAt)}
+                                </div>
+                              </Show>
+                            </div>
+                            <Show when={thread.pinned}>
+                              <Pin
+                                class="ml-auto size-3 shrink-0 fill-current text-muted-foreground/70"
+                                aria-label="Pinned"
+                              />
+                            </Show>
+                            <Show when={thread.type === "external"}>
+                              <Badge
+                                variant="outline"
+                                class={cn(
+                                  "text-[10px] px-1.5 py-0 h-4 shrink-0",
+                                  thread.pinned ? "ml-1.5" : "ml-auto"
+                                )}
+                              >
+                                External
+                              </Badge>
+                            </Show>
+                          </button>
+                        </>
                       )
                     }}
                   </For>

@@ -21,6 +21,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { useSearchParams } from "@solidjs/router"
 import { toast } from "sonner-solid"
 import {
   commitPassportImport,
@@ -30,15 +31,20 @@ import {
   PassportSample,
   PassportVendor,
   PassportVendorID,
+  PassportVendorIDSchema,
   uploadPassportImport,
 } from "@/api/passport"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
+import GraphSwitcher from "@/components/GraphSwitcher"
 import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
@@ -102,6 +108,27 @@ function extractPastedJSON(raw: string): string {
 
 export default function ImportTabContent() {
   const { showConfirmationDialog } = useConfirmationDialog()
+  // The v5 passport backend resolves ?kg as a FULL kg_id (user_memories_<uid> /
+  // app_<appID>_<uid>), NOT the short ?graph= alias — so pass useActiveGraphKgID()
+  // ("" for main, which the api helper omits). activeGraphAlias() stays for the
+  // display-name lookup only.
+  const activeKgID = useActiveGraphKgID()
+  // The graph the import lands in follows the active ?graph= selection. The API
+  // gets the full kgID (activeKgID above); here we resolve the alias only to
+  // surface the graph NAME so the user always knows which graph they're writing
+  // into. The post-commit insight panel re-keys on activeGraphAlias().
+  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const activeGraph = createMemo(() => {
+    const list = accessibleGraphs.isLoading
+      ? []
+      : (accessibleGraphs.data?.knowledgeGraphs ?? [])
+    return list.find((g) => g.alias === activeGraphAlias()) ?? null
+  })
+  const activeGraphName = createMemo(() => {
+    const g = activeGraph()
+    if (!g || g.isMain) return "your main memory"
+    return g.name || g.alias
+  })
   const [vendorsResource] = createResource(async () => {
     const result = await listPassportVendors()
     if (result.err) {
@@ -110,8 +137,19 @@ export default function ImportTabContent() {
     return result.ok
   })
 
-  const [selectedVendor, setSelectedVendor] =
-    createSignal<PassportVendorID>("paste")
+  // Import source (the vendor) is kept in the URL as `?source=` so it survives a
+  // tab refresh — a user who picked "ChatGPT" and reloaded shouldn't be bounced
+  // back to "paste". The param is the single source of truth; reading falls back
+  // to "paste" when absent.
+  const [params, setParams] = useSearchParams()
+  // safeParse so a garbage/stale ?source= (deep link, manual edit) can't yield a
+  // vendor id that isn't in VENDOR_DETAILS — which would crash on .hint/.instructions.
+  const selectedVendor = (): PassportVendorID => {
+    const parsed = PassportVendorIDSchema.safeParse(params.source)
+    return parsed.success ? parsed.data : "paste"
+  }
+  const setSelectedVendor = (id: PassportVendorID): void =>
+    setParams({ source: id === "paste" ? undefined : id }, { replace: true })
   const [selectedFile, setSelectedFile] = createSignal<File | null>(null)
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
@@ -252,7 +290,7 @@ export default function ImportTabContent() {
       size_bytes: file.size,
     })
     try {
-      const result = await uploadPassportImport(vendor, file)
+      const result = await uploadPassportImport(vendor, file, activeKgID())
       if (result.err || !result.ok) {
         const msg = result.err?.message ?? "Unknown error"
         setErrorMessage(msg)
@@ -281,7 +319,7 @@ export default function ImportTabContent() {
       memories: current.counts.memories,
     })
     try {
-      const result = await commitPassportImport(current.id, {})
+      const result = await commitPassportImport(current.id, {}, activeKgID())
       if (result.err || !result.ok) {
         const msg = result.err?.message ?? "Unknown error"
         setErrorMessage(msg)
@@ -298,9 +336,10 @@ export default function ImportTabContent() {
     const current = job()
     if (!current) return
     const total = current.counts.memories
+    const graphName = activeGraphName()
     showConfirmationDialog({
-      title: "Import into your memory graph?",
-      content: `Ditto will write ${total} memories from this ${current.vendor} export into your live memory graph. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your graph keeps a permanent copy.`,
+      title: `Import into ${graphName}?`,
+      content: `Ditto will write ${total} memories from this ${current.vendor} export into ${graphName}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your graph keeps a permanent copy.`,
       confirmLabel: `Import ${total} memories`,
       cancelLabel: "Cancel",
       onConfirm: () => {
@@ -344,6 +383,12 @@ export default function ImportTabContent() {
           <CardTitle class="text-base">Import your memory</CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs text-muted-foreground" role="status">
+              Importing into
+            </span>
+            <GraphSwitcher />
+          </div>
           <div class="grid gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
             <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               Source

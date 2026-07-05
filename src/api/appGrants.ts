@@ -20,11 +20,21 @@ export const AppGrantSchema = z.object({
   adminEmail: z.string().optional().default(""),
 })
 
+// Per-connected-app summary: display name + launch URL ("Open / Sign in with
+// Ditto" target — the dev's app_url; empty when unset).
+export const AppConnSchema = z.object({
+  appID: z.string(),
+  name: z.string().default(""),
+  launchURL: z.string().optional().default(""),
+})
+
 export const AppGrantsResponseSchema = z.object({
   grants: z.array(AppGrantSchema).default([]),
   pending: z.array(AppGrantSchema).default([]),
+  apps: z.array(AppConnSchema).default([]),
 })
 
+export type AppConn = z.infer<typeof AppConnSchema>
 export type AppGrant = z.infer<typeof AppGrantSchema>
 export type AppGrantsResponse = z.infer<typeof AppGrantsResponseSchema>
 

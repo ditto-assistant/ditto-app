@@ -174,20 +174,26 @@ export default function PersonalitySidebarContent() {
 
   // Derive sync state from API data
   const isSyncing = createMemo(() => {
-    if (jobStatusQuery.isLoading) return false
+    if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return false
     return (
       jobStatusQuery.data?.status.status === "processing" ||
       jobStatusQuery.data?.status.status === "pending"
     )
   })
   const syncStatus = createMemo(() => {
-    if (jobStatusQuery.isLoading) return null
+    if (jobStatusQuery.isLoading || jobStatusQuery.isPending) return null
     return jobStatusQuery.data?.status.errorMessage || null
   })
 
   // Combine rate limit data with job status for full sync status
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
-    if (lastSyncQuery.isLoading || jobStatusQuery.isLoading) return null
+    if (
+      lastSyncQuery.isLoading ||
+      lastSyncQuery.isPending ||
+      jobStatusQuery.isLoading ||
+      jobStatusQuery.isPending
+    )
+      return null
     const lastSyncData = lastSyncQuery.data?.rateLimit
     const jobStatusData = jobStatusQuery.data
     const jobStatus = jobStatusData?.status

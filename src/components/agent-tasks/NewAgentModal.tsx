@@ -11,6 +11,7 @@ import {
 import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -103,6 +104,9 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
   >("ditto_tokens")
   const [submitting, setSubmitting] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
+  // Run the job in the active graph ("" = main). The server gates write access
+  // and tags the job + its artifacts so they stay scoped to that workspace.
+  const activeKgID = useActiveGraphKgID()
 
   const canSubmit = () => prompt().trim().length > 0 && !!props.userId
 
@@ -116,6 +120,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
         prompt: prompt().trim(),
         billingMode: billingMode(),
         repoUrl: repo || undefined,
+        kgID: activeKgID() || undefined,
       })
       if (repo) {
         addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
@@ -213,6 +218,9 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
   >("ditto_tokens")
   const [planned, setPlanned] = createSignal<AgentWorkflow | undefined>()
   const [errorMsg, setErrorMsg] = createSignal("")
+  // Run the workflow in the active graph ("" = main). The server gates write
+  // access and tags the workflow + child jobs so they stay scoped to it.
+  const activeKgID = useActiveGraphKgID()
 
   const canPlan = () =>
     goal().trim().length > 0 && !!props.userId && stage() === "compose"
@@ -225,6 +233,7 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
       goal: goal().trim(),
       billingMode: billingMode(),
       maxParallel: maxParallel(),
+      kgID: activeKgID() || undefined,
     })
     if (res.err) {
       setErrorMsg(res.err.message)

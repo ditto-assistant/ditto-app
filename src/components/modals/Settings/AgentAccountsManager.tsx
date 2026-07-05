@@ -9,7 +9,6 @@ import {
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { AgentAccount, AgentStatus } from "@/api/agentAccounts"
-import { Session, SessionListSchema as SessionsSchema } from "@/api/sessions"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -39,7 +38,7 @@ import {
   useSetAgentThreads,
   useUpdateAgentAccount,
 } from "@/hooks/useAgentAccounts"
-import { useDittoQuery } from "@/lib/useDittoQuery"
+import { useThreads } from "@/hooks/useThreads"
 
 // AgentAccountsManager surfaces the user's claimed agent accounts: status,
 // read-only toggle, pause/resume/revoke, and a per-agent readable-threads
@@ -73,13 +72,15 @@ type SessionOption = { id: string; title: string }
 
 /** Lightweight read-only fetch of the user's threads for the picker. */
 function useSessionOptions() {
-  return useDittoQuery({
-    queryKey: "sessions",
-    url: (userId) => `/api/v3/users/${userId}/sessions?status=active&limit=50`,
-    schema: SessionsSchema,
-    staleTime: 5 * 60 * 1000,
-    fallback: { items: [], nextCursor: "" },
-  })
+  const { sessions, isPending } = useThreads()
+  return {
+    isPending,
+    sessions: () =>
+      sessions().map((s) => ({
+        id: s.id,
+        title: s.title,
+      })),
+  }
 }
 
 const ReadableThreadsPicker: Component<{
@@ -373,12 +374,8 @@ const AgentAccountsManager: Component = () => {
   })
 
   const sessions = createMemo<SessionOption[]>(() => {
-    if (sessionsQuery.isLoading) return []
-    const items: Session[] = sessionsQuery.data?.items ?? []
-    return items.map((s) => ({
-      id: s.id,
-      title: s.title,
-    }))
+    if (sessionsQuery.isPending()) return []
+    return sessionsQuery.sessions()
   })
 
   return (

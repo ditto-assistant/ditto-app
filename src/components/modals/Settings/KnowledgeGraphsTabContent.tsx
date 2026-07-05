@@ -1,4 +1,5 @@
 import {
+  Building2,
   Globe,
   Loader2,
   Lock,
@@ -20,8 +21,10 @@ import {
   Switch as MatchSwitch,
   Show,
 } from "solid-js"
+import { useQueryClient } from "@tanstack/solid-query"
+import { toast } from "sonner-solid"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import type { AppResponse } from "@/api/appStore"
+import type { AppResponse, CompanyGraph, GraphShare } from "@/api/appStore"
 import {
   friendShareDisplayName,
   knowledgeGraphDisplayName,
@@ -40,7 +43,26 @@ import {
   useAccessibleKnowledgeGraphs,
   useDeleteAccessibleKnowledgeGraph,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useGraphs, useRenameGraphSlug } from "@/hooks/useAppStore"
+import {
+  useCompanyGraphs,
+  useGraphs,
+  useGraphShares,
+  useRenameGraphSlug,
+  useRevokeGraphShare,
+  useShareGraph,
+} from "@/hooks/useAppStore"
+import { useCompanies } from "@/hooks/useCompanies"
+import GraphSwitcher from "@/components/GraphSwitcher"
+import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  applyOptimisticCompanyShare,
+  type ManageableCompany,
+  managedCompanyIdForKg,
+  matchManagedCompanyGraph,
+  matchManagedGraph,
+} from "@/components/modals/Settings/knowledgeGraphsAccess"
 import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import {
@@ -224,6 +246,154 @@ function FriendShareManager(props: {
   )
 }
 
+// CompanyAccessManager is the "Company access" block of the sharing panel
+// (Google-Docs "share with a group"): for each company the user belongs to, set
+// the company's role on this graph (No access / Viewer / Editor / Admin). Backed
+// by resource_acl shares. Members inherit the company's role; Editor+ can mint
+// read-write keys, Viewer can mint read-only keys.
+const COMPANY_ROLE_OPTIONS: { value: string; label: string }[] = [
+  { value: "none", label: "No access" },
+  { value: "viewer", label: "Viewer" },
+  { value: "editor", label: "Editor" },
+  { value: "admin", label: "Admin" },
+]
+
+const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
+  props
+) => {
+  const companies = useCompanies()
+  const sharesQuery = useGraphShares(props.appId)
+  const share = useShareGraph(props.appId)
+  const revoke = useRevokeGraphShare(props.appId)
+  const queryClient = useQueryClient()
+  // The per-company change in flight, so only its own selector shows a spinner /
+  // disables — the rest stay interactive.
+  const [pendingCompany, setPendingCompany] = createSignal<string | null>(null)
+
+  const myCompanies = createMemo(() =>
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? []).filter((c) => c.kind === "company")
+  )
+  const companyShares = createMemo(() =>
+    sharesQuery.isLoading || sharesQuery.isPending
+      ? []
+      : (sharesQuery.data?.shares ?? []).filter(
+          (s) => s.subjectType === "company"
+        )
+  )
+  const shareFor = (companyId: string) =>
+    companyShares().find((s) => s.subjectId === companyId)
+
+  // Prefix-matched key (useDittoQuery appends the userId), so optimistic writes
+  // and rollback hit the same cache entry the query reads.
+  const sharesKey = () => ["graphShares", props.appId()]
+
+  // Wire the selector to the share mutation with an optimistic cache update,
+  // a success toast, and rollback + refetch on error. Persistence is the
+  // resource_acl grant (upserted server-side), so it survives a refresh.
+  const setRole = (companyId: string, role: string) => {
+    const existing = shareFor(companyId)
+    const current = existing?.role ?? "none"
+    if (role === current) return
+
+    const snapshot = queryClient.getQueriesData<{ shares: GraphShare[] }>({
+      queryKey: sharesKey(),
+    })
+    queryClient.setQueriesData<{ shares: GraphShare[] }>(
+      { queryKey: sharesKey() },
+      (old) =>
+        old
+          ? {
+              ...old,
+              shares: applyOptimisticCompanyShare(
+                old.shares,
+                companyId,
+                role,
+                `optimistic-${companyId}`
+              ),
+            }
+          : old
+    )
+    setPendingCompany(companyId)
+
+    const callbacks = {
+      onError: () =>
+        snapshot.forEach(([key, data]) => queryClient.setQueryData(key, data)),
+      onSuccess: () => toast.success("Company access updated"),
+      onSettled: () => {
+        setPendingCompany(null)
+        queryClient.invalidateQueries({ queryKey: sharesKey() })
+      },
+    }
+
+    if (role === "none") {
+      if (existing) revoke.mutate(existing.id, callbacks)
+      else setPendingCompany(null)
+      return
+    }
+    share.mutate({ companyId, role }, callbacks)
+  }
+
+  return (
+    <Show when={myCompanies().length > 0}>
+      <div class="space-y-3 border-t border-border/60 pt-3">
+        <div>
+          <h4 class="flex items-center gap-1.5 text-sm font-medium">
+            <Building2 class="h-4 w-4" /> Company access
+          </h4>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Share this graph with a whole company. Members inherit the role —
+            Viewer reads (and can mint read-only keys), Editor reads & writes
+            (and can mint read-write keys for their agents).
+          </p>
+        </div>
+        <ul class="space-y-2" aria-label="Company access">
+          <For each={myCompanies()}>
+            {(c) => {
+              const role = () => shareFor(c.id)?.role ?? "none"
+              const pending = () => pendingCompany() === c.id
+              const selectId = `company-access-${c.id}`
+              return (
+                <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div class="min-w-0">
+                    <p class="truncate text-sm font-medium">{c.name}</p>
+                    <p class="truncate text-xs text-muted-foreground">
+                      @{c.slug}
+                    </p>
+                  </div>
+                  <div class="flex items-center gap-2 sm:shrink-0">
+                    <label for={selectId} class="text-xs text-muted-foreground">
+                      Access
+                    </label>
+                    <div class="relative flex-1 sm:flex-none">
+                      <select
+                        id={selectId}
+                        class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
+                        value={role()}
+                        disabled={pending()}
+                        onChange={(e) => setRole(c.id, e.currentTarget.value)}
+                        aria-label={`Company access for ${c.name}`}
+                      >
+                        <For each={COMPANY_ROLE_OPTIONS}>
+                          {(o) => <option value={o.value}>{o.label}</option>}
+                        </For>
+                      </select>
+                      <Show when={pending()}>
+                        <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                      </Show>
+                    </div>
+                  </div>
+                </li>
+              )
+            }}
+          </For>
+        </ul>
+      </div>
+    </Show>
+  )
+}
+
 function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
@@ -351,6 +521,12 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
 
       <Show when={mode() === "friends"}>
         <FriendShareManager shares={shares()} kg={props.kg} />
+      </Show>
+
+      {/* Company access (Google-Docs "share with a group") — dedicated graphs
+          only; main memory (kg="") has no app to share. */}
+      <Show when={props.kg() !== ""}>
+        <CompanyAccessManager appId={props.kg} />
       </Show>
     </section>
   )
@@ -582,40 +758,6 @@ function SubscribersList(props: { kg: Accessor<string> }) {
   )
 }
 
-// GraphPicker lets the user choose which of their graphs to configure — their
-// main memory or any dedicated graph they own. Sharing + addressing controls
-// below operate on the selected graph.
-function GraphPicker(props: {
-  graphs: AppResponse[]
-  selected: string
-  onSelect: (appId: string) => void
-}) {
-  return (
-    <section class="space-y-2">
-      <label for="kg-graph-picker" class="text-sm font-semibold">
-        Graph
-      </label>
-      <select
-        id="kg-graph-picker"
-        class="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        value={props.selected}
-        onChange={(e) => props.onSelect(e.currentTarget.value)}
-      >
-        <option value="">Main memory</option>
-        <For each={props.graphs}>
-          {(g) => (
-            <option value={g.appID}>{g.name || g.slug || g.appID}</option>
-          )}
-        </For>
-      </select>
-      <p class="text-xs text-muted-foreground">
-        Configure addressing and sharing for your main memory or any dedicated
-        graph you own.
-      </p>
-    </section>
-  )
-}
-
 // SlugRenameCard renames a dedicated graph's handle-namespaced slug (GitHub-repo
 // style). The previous slug keeps resolving via a permanent redirect.
 function SlugRenameCard(props: { graph: AppResponse }) {
@@ -669,7 +811,6 @@ function SlugRenameCard(props: { graph: AppResponse }) {
           Save
         </Button>
       </div>
-      <p class="font-mono text-xs text-muted-foreground">{props.graph.appID}</p>
     </section>
   )
 }
@@ -752,6 +893,10 @@ function AppGraphsPanel() {
 
 export default function KnowledgeGraphsTabContent() {
   const graphsQuery = useGraphs()
+  const companiesQuery = useCompanies()
+  const { user } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+  const activeGraphState = useActiveGraphState()
   // The owner's dedicated graphs (excluding archived). Main memory is implicit.
   // Uses the lightweight owner-scoped graphs list (no developer org required).
   const ownedGraphs = createMemo<AppResponse[]>(() =>
@@ -761,31 +906,124 @@ export default function KnowledgeGraphsTabContent() {
           (a) => !a.archived
         )
   )
-  // "" = main memory; otherwise the selected dedicated graph's appID.
-  const [selectedAppId, setSelectedAppId] = createSignal<string>("")
+  // The caller's companies (with their role + mainKgID), used to recognise a
+  // company MAIN graph the caller manages — that graph is absent from ownedGraphs
+  // above (excluded from /api/v5/graphs on purpose), so it can only be resolved
+  // here. Guarded so a cold load reports "no managed companies" rather than crash.
+  const managedCompanies = createMemo<ManageableCompany[]>(() =>
+    companiesQuery.isLoading || companiesQuery.isPending
+      ? []
+      : (companiesQuery.data?.companies ?? []).map((c) => ({
+          id: c.id,
+          role: c.role,
+          mainKgID: c.mainKgID,
+        }))
+  )
+  // The company (if any) whose MAIN graph is the active graph AND that the caller
+  // manages (owner/admin). Drives a scoped company-graphs fetch below to recover
+  // the graph's appID/name. "" for everything else (main memory, owned dedicated
+  // graphs, and true foreign subscriptions) — so the extra fetch stays disabled.
+  const managedCompanyId = createMemo(() =>
+    managedCompanyIdForKg(managedCompanies(), activeKgID())
+  )
+  const companyGraphsQuery = useCompanyGraphs(managedCompanyId)
+  const companyGraphs = createMemo<CompanyGraph[]>(() =>
+    companyGraphsQuery.isLoading || companyGraphsQuery.isPending
+      ? []
+      : (companyGraphsQuery.data?.graphs ?? [])
+  )
+  const managedCompanyGraph = createMemo<AppResponse | null>(() =>
+    matchManagedCompanyGraph(managedCompanies(), companyGraphs(), activeKgID())
+  )
+  // The graph being configured follows the SAME ?graph= active-graph selection as
+  // the rest of the app (via the shared GraphSwitcher), so it survives reloads and
+  // stays in sync with the sidebar/Memories. "main" (or absent) = main memory; a
+  // graph the caller owns/manages maps to its card; any other alias (a
+  // subscription you don't own) is "foreign" — we can't configure its sharing.
+  // matchManagedGraph correlates owned/dedicated graphs by slug + kg_id;
+  // matchManagedCompanyGraph then catches a COMPANY MAIN graph (aliased by the
+  // company handle, not in the owned list) the caller manages — so a company owner
+  // configures it instead of falsely reading as foreign.
   const selectedGraph = createMemo<AppResponse | null>(
-    () => ownedGraphs().find((g) => g.appID === selectedAppId()) ?? null
+    () =>
+      matchManagedGraph(
+        ownedGraphs(),
+        activeGraphAlias(),
+        activeKgID(),
+        user()?.uid
+      ) ?? managedCompanyGraph()
+  )
+  const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
+  const isMainSelected = createMemo(() => {
+    const alias = activeGraphAlias()
+    return !alias || alias === "main"
+  })
+  // A managed company MAIN graph whose appID hasn't loaded yet: we KNOW the caller
+  // manages it (managedCompanyId resolved) but the company-graphs fetch is still in
+  // flight, so selectedGraph is momentarily null. Show a loader, never the foreign
+  // banner or (worse) main-memory controls keyed on the empty appID.
+  const isConfigLoading = createMemo(
+    () => managedCompanyId() !== "" && !selectedGraph()
+  )
+  // A non-main alias that doesn't resolve to a graph the user owns/manages (e.g.
+  // a subscribed/foreign graph) — once the owned list AND the companies list have
+  // loaded, the active alias's kg_id has resolved, and the graph isn't one the
+  // caller manages via a company (managedCompanyId === "").
+  const isForeignSelected = createMemo(
+    () =>
+      !isMainSelected() &&
+      !graphsQuery.isLoading &&
+      !graphsQuery.isPending &&
+      !companiesQuery.isLoading &&
+      !companiesQuery.isPending &&
+      activeGraphState().status !== "loading" &&
+      managedCompanyId() === "" &&
+      !selectedGraph()
   )
 
   return (
     <div class="space-y-8 p-4">
-      <Show when={ownedGraphs().length > 0}>
-        <GraphPicker
-          graphs={ownedGraphs()}
-          selected={selectedAppId()}
-          onSelect={setSelectedAppId}
-        />
-      </Show>
+      <section class="space-y-2">
+        <label class="text-sm font-semibold">Graph</label>
+        <GraphSwitcher />
+        <p class="text-xs text-muted-foreground">
+          Configure addressing and sharing for your main memory or any graph you
+          own. This follows the graph you have active across the app.
+        </p>
+      </section>
 
-      {/* A dedicated graph you own also shows its address (slug). */}
-      <Show when={selectedGraph()}>
-        {(g) => <SlugRenameCard graph={g()} />}
-      </Show>
+      <Show
+        when={!isForeignSelected()}
+        fallback={
+          <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+            You're viewing a graph you don't own, so there's nothing to
+            configure here. Switch to your main memory or a graph you own.
+          </p>
+        }
+      >
+        {/* A managed company MAIN graph resolves its appID from a follow-up fetch;
+            hold the config controls until it lands so they never render against an
+            empty (main-memory) appID. */}
+        <Show
+          when={!isConfigLoading()}
+          fallback={
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Loading graph settings...
+            </div>
+          }
+        >
+          {/* A dedicated/company graph you own also shows its address (slug). */}
+          <Show when={selectedGraph()}>
+            {(g) => <SlugRenameCard graph={g()} />}
+          </Show>
 
-      {/* Visibility + subscribers for the SELECTED graph (main or a dedicated
-          graph) — same controls as your main memory, per graph. */}
-      <GraphSharingPanel kg={selectedAppId} />
-      <SubscribersList kg={selectedAppId} />
+          {/* Visibility + subscribers for the SELECTED graph (main or a graph you
+              own) — same controls as your main memory, per graph. */}
+          <GraphSharingPanel kg={selectedAppId} />
+          <SubscribersList kg={selectedAppId} />
+        </Show>
+      </Show>
 
       {/* Graphs you follow — these are about you as a subscriber, independent of
           which of your own graphs is selected above. */}

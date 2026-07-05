@@ -516,6 +516,14 @@ const CodeModeSection: Component = () => {
                 automatically once you have more than {CODE_MODE_AUTO_THRESHOLD}{" "}
                 connected tools.
               </p>
+              <a
+                href="/settings/code-mode"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-block text-xs font-medium text-primary underline-offset-2 hover:underline"
+              >
+                How Code Mode works &amp; full tool reference ↗
+              </a>
             </div>
             <Switch
               checked={codeMode.codeMode()}

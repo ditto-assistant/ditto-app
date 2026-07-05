@@ -11,7 +11,11 @@ import {
 import "./ChatFeed.css"
 import { ChevronDown } from "lucide-solid"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
-import { scrollChatFeedToBottom } from "@/lib/chat-scroll"
+import { cn } from "@/lib/utils"
+import {
+  clearChatStreamReaderSnapshot,
+  scrollChatFeedToBottom,
+} from "@/lib/chat-scroll"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import {
   installScrollResetGuard,
@@ -22,6 +26,13 @@ import {
   SCROLL_CONSTANTS,
   UI_CONSTANTS,
 } from "./ChatFeed/constants"
+
+// Re-pin tuning for the fresh-load bottom latch (see scheduleReadyScrollToBottom).
+// After the initial pin settles we keep nudging to the bottom while the feed is
+// still growing, then retire once it has been stable for SETTLE_MS — or after
+// MAX_MS no matter what, so a perpetually-growing feed can't trap the latch.
+const READY_REPIN_SETTLE_MS = 600
+const READY_REPIN_MAX_MS = 4000
 
 interface CustomScrollToBottomProps {
   children: JSX.Element
@@ -34,6 +45,12 @@ interface CustomScrollToBottomProps {
   scrollOnReady?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
+  /**
+   * Whether the assistant is currently streaming a reply. When true and the
+   * reader is scrolled away, the jump button signals that a response is in
+   * progress out of view (standard: "show what's happening out of view").
+   */
+  isStreaming?: boolean
 }
 
 /**
@@ -64,6 +81,108 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
   let readyScrollFrame: number | undefined
   let scrollResetGuard: ScrollResetGuard | undefined
 
+  // After the initial ready-pin lands, keep re-pinning to the bottom while
+  // late-loading content (tall messages, images that resolve after first paint)
+  // grows the feed. A fixed frame budget retires too early, so such threads can
+  // open at scrollTop=0. We disengage the moment the user scrolls (never fight
+  // an intentional scroll-up) or once the feed has been stable for a settle
+  // window. See: tall/image thread fresh-load regression.
+  let readyRepinObserver: ResizeObserver | undefined
+  let readyRepinSettleTimer: ReturnType<typeof setTimeout> | undefined
+  let readyRepinMaxTimer: ReturnType<typeof setTimeout> | undefined
+  let readyRepinAbort: AbortController | undefined
+  let userScrolledDuringReady = false
+
+  const teardownReadyRepin = () => {
+    if (readyRepinObserver) {
+      readyRepinObserver.disconnect()
+      readyRepinObserver = undefined
+    }
+    if (readyRepinSettleTimer !== undefined) {
+      clearTimeout(readyRepinSettleTimer)
+      readyRepinSettleTimer = undefined
+    }
+    if (readyRepinMaxTimer !== undefined) {
+      clearTimeout(readyRepinMaxTimer)
+      readyRepinMaxTimer = undefined
+    }
+    readyRepinAbort?.abort()
+    readyRepinAbort = undefined
+  }
+
+  const startReadyRepin = (runId: number) => {
+    teardownReadyRepin()
+    if (!scrollContainerRef || userScrolledDuringReady) return
+
+    const scheduleSettle = () => {
+      if (readyRepinSettleTimer !== undefined) {
+        clearTimeout(readyRepinSettleTimer)
+      }
+      readyRepinSettleTimer = setTimeout(
+        teardownReadyRepin,
+        READY_REPIN_SETTLE_MS
+      )
+    }
+
+    // A genuine user scroll (wheel / touch drag / keyboard) retires the latch —
+    // we never yank a reader who chose to scroll up back down to the bottom. We
+    // key off input events rather than the scroll event because our own
+    // re-pinning emits scroll events that would otherwise self-disengage.
+    const abort = new AbortController()
+    readyRepinAbort = abort
+    const onUserScroll = () => {
+      userScrolledDuringReady = true
+      teardownReadyRepin()
+    }
+    scrollContainerRef.addEventListener("wheel", onUserScroll, {
+      passive: true,
+      signal: abort.signal,
+    })
+    scrollContainerRef.addEventListener("touchmove", onUserScroll, {
+      passive: true,
+      signal: abort.signal,
+    })
+    scrollContainerRef.addEventListener("keydown", onUserScroll, {
+      signal: abort.signal,
+    })
+
+    readyRepinObserver = new ResizeObserver(() => {
+      if (
+        runId !== readyScrollRun ||
+        userScrolledDuringReady ||
+        !scrollContainerRef
+      ) {
+        teardownReadyRepin()
+        return
+      }
+      // Self-guard: only re-pin when the reader is still effectively at the
+      // bottom. Input-event detection above can miss a programmatic or
+      // momentum scroll-up mid-load; this geometry check guarantees we never
+      // yank a reader who has moved away from the bottom back down.
+      const distanceFromBottom =
+        scrollContainerRef.scrollHeight -
+        scrollContainerRef.clientHeight -
+        scrollContainerRef.scrollTop
+      if (
+        distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+      ) {
+        teardownReadyRepin()
+        return
+      }
+      scrollChatFeedToBottom(scrollContainerRef)
+      scrollResetGuard?.remember()
+      scheduleSettle()
+    })
+    readyRepinObserver.observe(scrollContainerRef)
+    if (scrollContainerRef.firstElementChild) {
+      readyRepinObserver.observe(scrollContainerRef.firstElementChild)
+    }
+
+    // Hard cap so a feed that never stops growing can't trap the latch forever.
+    readyRepinMaxTimer = setTimeout(teardownReadyRepin, READY_REPIN_MAX_MS)
+    scheduleSettle()
+  }
+
   const cancelReadyScroll = () => {
     readyScrollRun += 1
     readyScrollPending = false
@@ -71,11 +190,14 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       cancelAnimationFrame(readyScrollFrame)
       readyScrollFrame = undefined
     }
+    teardownReadyRepin()
   }
 
   const scheduleReadyScrollToBottom = () => {
     const runId = ++readyScrollRun
     readyScrollPending = true
+    userScrolledDuringReady = false
+    teardownReadyRepin()
     let attempts = 0
 
     const run = () => {
@@ -101,6 +223,9 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       hasScrolledOnReady = true
       readyScrollPending = false
       readyScrollFrame = undefined
+      // Hand off to the resize-driven re-pin so content that grows after this
+      // initial settle (images, lazy blocks) still lands at the bottom.
+      startReadyRepin(runId)
     }
 
     readyScrollFrame = requestAnimationFrame(run)
@@ -196,6 +321,13 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
     if (behavior === "auto") {
       scrollResetGuard?.remember()
     }
+    // Resume following: clear any mid-stream reader anchor so the per-token
+    // restore stops yanking the reader back to where they had scrolled. Without
+    // this, tapping "jump to latest" during a stream scrolls down and then the
+    // next token snaps the reader back up — the affordance silently fails at the
+    // exact moment it's needed. The listener lives in ChatFeed's MessagesList.
+    clearChatStreamReaderSnapshot()
+    document.dispatchEvent(new CustomEvent("ditto:resume-follow"))
   }
 
   // Mobile scroll selection fix (#549)
@@ -283,6 +415,12 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       style={props.style}
       role={props.role}
       aria-label={props["aria-label"]}
+      // role="log" carries an implicit aria-live="polite"; without this, the
+      // streaming message's per-token innerHTML churn is announced token-by-token
+      // ("spamming on every token"). Marking the log busy while streaming makes
+      // assistive tech withhold updates and present the COMPLETED response once
+      // when busy clears.
+      aria-busy={props.isStreaming ? "true" : undefined}
     >
       <div
         ref={scrollContainerRef}
@@ -300,14 +438,21 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
       <Show when={showScrollToBottom()}>
         <button
           ref={scrollButtonRef}
-          class="follow-button"
+          class={cn(
+            "follow-button",
+            props.isStreaming && "follow-button--streaming"
+          )}
           onClick={(e) => {
             e.stopPropagation()
             e.preventDefault()
             triggerHaptic(HapticPattern.Light)
             scrollToBottom()
           }}
-          aria-label={A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL}
+          aria-label={
+            props.isStreaming
+              ? "Assistant is responding — jump to latest"
+              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_LABEL
+          }
           aria-describedby="scroll-to-bottom-description"
           style={{
             visibility: "visible",
@@ -321,9 +466,21 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
             e.stopPropagation()
           }}
         >
-          <ChevronDown size={18} />
+          {/* While streaming, the circle grows into a pill containing a
+              prominent three-dot typing indicator + the chevron. When idle it's
+              just the chevron in a circle. */}
+          <Show when={props.isStreaming}>
+            <span class="follow-button-dots" aria-hidden="true">
+              <span class="follow-dot" />
+              <span class="follow-dot" />
+              <span class="follow-dot" />
+            </span>
+          </Show>
+          <ChevronDown size={18} class="shrink-0" />
           <span id="scroll-to-bottom-description" class="sr-only">
-            {A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
+            {props.isStreaming
+              ? "A response is still streaming below. Activates to jump to the latest message and resume following."
+              : A11Y_CONSTANTS.SCROLL_TO_BOTTOM_DESCRIPTION}
           </span>
         </button>
       </Show>

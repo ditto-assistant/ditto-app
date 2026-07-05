@@ -1,5 +1,5 @@
 import { Brain, FileText, Lightbulb, Search, Tag, X } from "lucide-solid"
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
+import { createEffect, createSignal, For, on, onCleanup, Show } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
@@ -66,27 +66,36 @@ export function NewThreadModal() {
   const allItems = () => [...subjects(), ...memories(), ...notes()]
   const hasSelected = () => subjects().length > 0 || memories().length > 0
 
-  // Load existing data when editing
-  createEffect(() => {
-    const session = editingSession()
-    if (!session) {
-      // Reset for new agent
-      setTitle("")
-      setSubjects([])
-      setMemories([])
-      setNotes([])
-      setThoughtTrainId(null)
-      setOriginalItemIds(new Map())
-      return
-    }
+  // Load existing data when editing. Key the effect on the session *id* (not the
+  // object reference) so a background sessions() refetch — which produces a new
+  // object with the same id — doesn't re-seed the title and clobber an
+  // in-progress rename. We intentionally don't defer: the modal mounts fresh
+  // with editingSession already set, so the first run must seed the title.
+  createEffect(
+    on(
+      () => editingSession()?.id ?? null,
+      () => {
+        const session = editingSession()
+        if (!session) {
+          // Reset for new agent
+          setTitle("")
+          setSubjects([])
+          setMemories([])
+          setNotes([])
+          setThoughtTrainId(null)
+          setOriginalItemIds(new Map())
+          return
+        }
 
-    setTitle(session.title || "")
-    const ttId = session.metadata?.thought_train_id
-    if (ttId) {
-      setThoughtTrainId(ttId)
-      loadThoughtTrainItems(ttId)
-    }
-  })
+        setTitle(session.title || "")
+        const ttId = session.metadata?.thought_train_id
+        if (ttId) {
+          setThoughtTrainId(ttId)
+          loadThoughtTrainItems(ttId)
+        }
+      }
+    )
+  )
 
   const loadThoughtTrainItems = async (trainId: number) => {
     const uid = user()?.uid
@@ -362,20 +371,21 @@ export function NewThreadModal() {
           </div>
         </Show>
 
-        {/* Seed Context */}
+        {/* Add Context — always available so users can search to seed even
+            when they have no top subjects yet. */}
         <Show when={!isLoadingItems()}>
           <div class="space-y-3">
             {/* Section header */}
             <div class="flex items-center gap-2">
               <div class="h-px flex-1 bg-border" />
               <span class="text-xs font-medium text-muted-foreground uppercase tracking-wider px-1">
-                Seed Context
+                Add Context
               </span>
               <div class="h-px flex-1 bg-border" />
             </div>
             <p class="text-xs text-muted-foreground -mt-1">
-              Prime this agent with relevant subjects, memories, or notes from
-              your knowledge base.
+              Give this agent a head start with relevant subjects, memories, or
+              notes.
             </p>
 
             {/* Selected chips */}
@@ -443,44 +453,57 @@ export function NewThreadModal() {
               </Show>
             </div>
 
-            {/* No search: top subjects */}
+            {/* No search: top subjects, or an empty-state hint when the user
+                  has no top subjects yet (the search above still works). */}
             <Show when={!searchTerm()}>
-              <div class="space-y-2">
-                <div class="flex items-center gap-1.5">
-                  <Lightbulb class="h-3.5 w-3.5 text-amber-500" />
-                  <span class="text-xs font-medium text-muted-foreground">
-                    Your top subjects
-                  </span>
-                </div>
-                <Show
-                  when={!topSubjectsResult.isLoading()}
-                  fallback={
-                    <div class="flex flex-wrap gap-1.5">
-                      <For each={Array(8).fill(null)}>
-                        {() => <Skeleton class="h-6 w-16 rounded-full" />}
+              <Show
+                when={
+                  topSubjectsResult.isLoading() ||
+                  topSubjectsResult.topSubjects().length > 0
+                }
+                fallback={
+                  <p class="text-xs text-muted-foreground px-1">
+                    Just name it and start chatting — you can add context later.
+                  </p>
+                }
+              >
+                <div class="space-y-2">
+                  <div class="flex items-center gap-1.5">
+                    <Lightbulb class="h-3.5 w-3.5 text-amber-500" />
+                    <span class="text-xs font-medium text-muted-foreground">
+                      Your top subjects
+                    </span>
+                  </div>
+                  <Show
+                    when={!topSubjectsResult.isLoading()}
+                    fallback={
+                      <div class="flex flex-wrap gap-1.5">
+                        <For each={Array(8).fill(null)}>
+                          {() => <Skeleton class="h-6 w-16 rounded-full" />}
+                        </For>
+                      </div>
+                    }
+                  >
+                    <div class="flex flex-wrap gap-1.5 max-h-[88px] overflow-y-auto">
+                      <For each={topSubjectsResult.topSubjects()}>
+                        {(s) => {
+                          const isAdded = () =>
+                            subjects().some((x) => x.referenceId === s.id)
+                          return (
+                            <button
+                              onClick={() => addSubjectFromResult(s)}
+                              disabled={isAdded()}
+                              class="px-2.5 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-xs font-medium hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-amber-500/15"
+                            >
+                              {s.subjectText}
+                            </button>
+                          )
+                        }}
                       </For>
                     </div>
-                  }
-                >
-                  <div class="flex flex-wrap gap-1.5 max-h-[88px] overflow-y-auto">
-                    <For each={topSubjectsResult.topSubjects()}>
-                      {(s) => {
-                        const isAdded = () =>
-                          subjects().some((x) => x.referenceId === s.id)
-                        return (
-                          <button
-                            onClick={() => addSubjectFromResult(s)}
-                            disabled={isAdded()}
-                            class="px-2.5 py-1 bg-amber-500/10 text-amber-700 dark:text-amber-400 rounded-full text-xs font-medium hover:bg-amber-500/20 disabled:opacity-40 disabled:cursor-default transition-colors border border-amber-500/15"
-                          >
-                            {s.subjectText}
-                          </button>
-                        )
-                      }}
-                    </For>
-                  </div>
-                </Show>
-              </div>
+                  </Show>
+                </div>
+              </Show>
             </Show>
 
             {/* Search results */}

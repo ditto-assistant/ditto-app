@@ -11,6 +11,7 @@ import {
   onCleanup,
   onMount,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
@@ -54,6 +55,7 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { useUser } from "@/hooks/useUser"
@@ -109,6 +111,11 @@ import CustomScrollToBottom from "./CustomScrollToBottom"
 import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
+import {
+  AgentTasksSkeleton,
+  FilesSkeleton,
+  MemoriesSkeleton,
+} from "./skeletons/SurfaceSkeletons"
 
 const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
   bucket.name?.trim() || bucket.bucket || "Hippius bucket"
@@ -151,7 +158,17 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
+  // "" for main, else the active graph's kgID. Folded into the scroll-arming
+  // keys so switching ?graph= re-pins the feed to newest instead of opening at
+  // the top with the previous graph's latch still satisfied.
+  const activeKgID = useActiveGraphKgID()
   const liveMode = useLiveMode()
+  // Guard the .data read: reading userQuery.data while the query is pending
+  // suspends the nearest boundary (the app-wide AppSkeleton), and optional
+  // chaining does NOT prevent it — the suspense fires on the .data getter. On a
+  // cold/refetching user query during a surface transition this remounted the
+  // whole shell (incl. the composer). Fall back to the auth photo while pending
+  // (the same value the `|| authUser()?.photoURL` branch would yield anyway).
   const userAvatarSource = createMemo(() =>
     userQuery.isLoading || userQuery.isPending
       ? authUser()?.photoURL
@@ -182,13 +199,54 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const runId = ++surfaceEntryScrollRun
     let attempts = 0
 
+    // Disengage the moment the reader shows scroll intent — this ~600ms pin must
+    // never fight a user who returns to chat and scrolls up (standard: "move only
+    // when the reader asked to move"). Mirror startReadyRepin's guards.
+    const abort = new AbortController()
+    const disengage = (event: Event) => {
+      // Ignore keys aimed at the composer textarea/inputs — typing on return
+      // isn't scroll intent (mirrors markUserKeyScroll's editable-target filter).
+      if (event.type === "keydown") {
+        const target = (event as KeyboardEvent).target as HTMLElement | null
+        const tag = target?.tagName
+        if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
+          return
+      }
+      abort.abort()
+      if (runId === surfaceEntryScrollRun) surfaceEntryScrollRun += 1
+    }
+    for (const evt of ["wheel", "touchmove", "keydown", "pointerdown"]) {
+      document.addEventListener(evt, disengage, {
+        passive: true,
+        once: true,
+        signal: abort.signal,
+      })
+    }
+
     const run = () => {
-      if (runId !== surfaceEntryScrollRun) return
+      if (runId !== surfaceEntryScrollRun) {
+        abort.abort()
+        return
+      }
 
       const scrollContainer = document.querySelector(
         DEFAULT_CHAT_SCROLL_SELECTOR
       ) as HTMLElement | null
       if (scrollContainer) {
+        // Geometry self-guard: if the reader has scrolled away from the bottom,
+        // stop — don't drag them back.
+        const distanceFromBottom =
+          scrollContainer.scrollHeight -
+          scrollContainer.scrollTop -
+          scrollContainer.clientHeight
+        if (
+          attempts > 0 &&
+          distanceFromBottom > SCROLL_CONSTANTS.DISTANCE_FROM_BOTTOM_TOLERANCE
+        ) {
+          abort.abort()
+          surfaceEntryScrollFrame = undefined
+          return
+        }
         scrollChatFeedToBottom(scrollContainer)
       }
 
@@ -198,17 +256,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         return
       }
 
+      abort.abort()
       surfaceEntryScrollFrame = undefined
     }
 
     surfaceEntryScrollFrame = requestAnimationFrame(run)
   }
 
+  // Mask on BOTH thread and graph switches: the conversations query keeps the
+  // previous feed rendered via placeholderData, so without masking a kg change
+  // the old graph's messages stay visible (wrong-graph flash) and the late row
+  // swap lands at an arbitrary scroll position once the entry pin has retired.
   createEffect(
     on(
-      () => activeThreadId(),
-      (_id, prevId) => {
-        if (_id !== prevId && prevId !== undefined) {
+      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
+      (_key, prevKey) => {
+        if (_key !== prevKey && prevKey !== undefined) {
           setSwitchingThread(true)
           // Safety timeout — clear after 2s even if query hangs
           clearTimeout(switchTimer)
@@ -332,7 +395,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [feedReadyLatch, setFeedReadyLatch] = createSignal(false)
   createEffect(
     on(
-      () => activeThreadId() ?? "main",
+      () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       () => setFeedReadyLatch(false)
     )
   )
@@ -440,12 +503,37 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   return (
     <div class="chat-feed-container">
+      {/*
+        Coarse, polite status announcer. The transcript itself is held quiet
+        during streaming via aria-busy on the role="log" container (so screen
+        readers aren't spammed token-by-token); this region gives one calm cue
+        when a response starts/finishes — "announce important events at a
+        comfortable pace".
+      */}
+      <div class="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {liveMode.isSummarizing()
+          ? "Summarizing the conversation…"
+          : streamingAssistant()
+            ? "Ditto is responding…"
+            : ""}
+      </div>
       <Switch>
+        {/*
+          Each surface gets its OWN <Suspense> so that a cold/pending query read
+          inside it suspends only THIS region — not the single app-wide
+          <Suspense fallback={<AppSkeleton/>}> at FullApp.tsx:426. Without these
+          inner boundaries, any descendant re-entering `pending` tore down the
+          whole shell (incl. #main-content), losing scroll position AND input
+          focus across every surface at once (the recurring app-wide regression).
+          SettingsSurface already has its own boundary via LazyShow.
+        */}
         <Match when={showFiles()}>
-          <FilesSurface
-            initialWorkspaceId={filesInitialWorkspaceId()}
-            sessions={sessions()}
-          />
+          <Suspense fallback={<FilesSkeleton />}>
+            <FilesSurface
+              initialWorkspaceId={filesInitialWorkspaceId()}
+              sessions={sessions()}
+            />
+          </Suspense>
         </Match>
 
         <Match when={showSettings()}>
@@ -453,11 +541,15 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Match>
 
         <Match when={showAgentTasks()}>
-          <AgentTasksSurface />
+          <Suspense fallback={<AgentTasksSkeleton />}>
+            <AgentTasksSurface />
+          </Suspense>
         </Match>
 
         <Match when={showMemories()}>
-          <MemoriesSurface />
+          <Suspense fallback={<MemoriesSkeleton />}>
+            <MemoriesSurface />
+          </Suspense>
         </Match>
 
         <Match when={true}>
@@ -468,7 +560,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             )}
             scrollViewClassName="messages-scroll-view"
             scrollOnReady={feedReadyLatch() && !showHome()}
-            resetKey={activeThreadId() ?? "main"}
+            resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
+            isStreaming={!!streamingAssistant()}
             style={{
               // opacity: messagesVisible() ? 1 : 0,
               transition: UI_CONSTANTS.OPACITY_TRANSITION,
@@ -476,45 +569,61 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             role="log"
             aria-label="Chat messages"
           >
-            <Switch>
-              <Match when={showLoadingSkeleton()}>
-                <ConversationSkeleton />
-              </Match>
+            {/*
+              Inner boundary for the message list so a conversation-history
+              re-suspend repaints only the messages (ConversationSkeleton) and
+              never the composer below — the composer subtree stays mounted, so
+              the user keeps focus and caret while typing. Also keeps any such
+              suspend off the app-wide AppSkeleton boundary.
+            */}
+            <Suspense fallback={<ConversationSkeleton />}>
+              <Switch>
+                <Match when={showLoadingSkeleton()}>
+                  <ConversationSkeleton />
+                </Match>
 
-              <Match when={showHome() && !activeThreadId()}>
-                <NewChat />
-              </Match>
+                <Match when={showHome() && !activeThreadId()}>
+                  <NewChat />
+                </Match>
 
-              <Match when={!hasContent() && activeThreadId()}>
-                <ThreadEmptyState />
-              </Match>
+                <Match when={!hasContent() && activeThreadId()}>
+                  <ThreadEmptyState />
+                </Match>
 
-              <Match when={!hasContent()}>
-                <OnboardingEmptyState />
-              </Match>
+                <Match when={!hasContent()}>
+                  <OnboardingEmptyState />
+                </Match>
 
-              <Match when={hasContent()}>
-                {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                <LoadMoreButton
-                  hasNextPage={conversationHistory.hasNextPage()}
-                  isLoading={conversationHistory.isLoading()}
-                  isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                  fetchNextPage={fetchNextPageWithScrollPreservation}
-                />
-                {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-                {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-                {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                <MessagesList
-                  messages={displayMessages()}
-                  streamingAssistant={streamingAssistant()}
-                  userAvatarSrc={userAvatarSrc()}
-                  isStreaming={!!streamingAssistant()}
-                  isSummarizing={liveMode.isSummarizing()}
-                />
-              </Match>
-            </Switch>
-            {/* 4. SendMessage - keep one stable DOM subtree across home -> feed. */}
+                <Match when={hasContent()}>
+                  {/* With normal column flow: DOM order = visual order (top to bottom) */}
+                  {/* 1. LoadMoreButton - first in DOM = visual TOP */}
+                  <LoadMoreButton
+                    hasNextPage={conversationHistory.hasNextPage()}
+                    isLoading={conversationHistory.isLoading()}
+                    isFetchingNextPage={conversationHistory.isFetchingNextPage()}
+                    fetchNextPage={fetchNextPageWithScrollPreservation}
+                  />
+                  {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                  {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                  {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                  <MessagesList
+                    messages={displayMessages()}
+                    streamingAssistant={streamingAssistant()}
+                    userAvatarSrc={userAvatarSrc()}
+                    isStreaming={!!streamingAssistant()}
+                    isSummarizing={liveMode.isSummarizing()}
+                  />
+                </Match>
+              </Switch>
+            </Suspense>
+            {/* 4. SendMessage - keep one stable DOM subtree across home -> feed.
+                Wrapped in its OWN <Suspense> so that any cold/pending query read
+                in the composer subtree suspends HERE — contained — instead of
+                bubbling to the app-wide <Suspense fallback={AppSkeleton}> in
+                FullApp, which tears down and remounts the entire shell (and the
+                composer with it) on every cold-query resolution during a fresh
+                home/new-chat mount. That app-wide remount cascade is what makes
+                the mobile keyboard flap on Files -> New Chat (see #1845). */}
             <div
               class={
                 showHome()
@@ -522,7 +631,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
               }
             >
-              {props.sendMessage}
+              <Suspense
+                fallback={
+                  <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
+                }
+              >
+                {props.sendMessage}
+              </Suspense>
             </div>
           </CustomScrollToBottom>
         </Match>
@@ -679,7 +794,7 @@ const FilesSurface: Component<{
                   "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
                   "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
-                aria-label="Select file workspace"
+                aria-label="Filter files by conversation"
               >
                 <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
                 <span class="truncate">{selectedWorkspaceName()}</span>
@@ -1019,7 +1134,7 @@ const ThreadEmptyState: Component = () => {
     return sessions().find((s) => s.id === threadId) ?? null
   })
 
-  const threadTitle = createMemo(() => activeSession()?.title || "New Agent")
+  const threadTitle = createMemo(() => activeSession()?.title || "New chat")
 
   // Fetch dynamic starter prompts from the backend
   const [dynamicPrompts] = createResource(
@@ -1053,7 +1168,7 @@ const ThreadEmptyState: Component = () => {
       <div class="onboarding-welcome">
         <h2 class="onboarding-title">{threadTitle()}</h2>
         <p class="onboarding-subtitle">
-          All your memories from every agent are available here. Let's dive in!
+          Everything Ditto remembers about you is available here.
         </p>
         <Switch>
           <Match when={dynamicPrompts.loading}>
@@ -1253,9 +1368,47 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       captureStreamReaderSnapshot()
     }
 
+    // Keyboard is intent too. A reader scrolling back with PageUp/Arrows/Home
+    // during a stream must disengage follow exactly like wheel/touch — otherwise
+    // their position isn't preserved and the next token disturbs it. Ignore keys
+    // aimed at an editable (the composer): those aren't scroll intent.
+    const SCROLL_KEYS = new Set([
+      "ArrowUp",
+      "ArrowDown",
+      "PageUp",
+      "PageDown",
+      "Home",
+      "End",
+      " ",
+      "Spacebar",
+    ])
+    const markUserKeyScroll = (event: KeyboardEvent) => {
+      if (!shouldTrackStreamReaderScroll()) return
+      if (!SCROLL_KEYS.has(event.key)) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      if (tag === "INPUT" || tag === "TEXTAREA" || target?.isContentEditable)
+        return
+      userScrollDuringStream = true
+      lastStreamScrollIntentAt = performance.now()
+      requestAnimationFrame(captureStreamReaderSnapshot)
+    }
+
+    // "Jump to latest" (CustomScrollToBottom) dispatches this to resume following
+    // mid-stream: drop the stored reader anchor so the per-token restore stops
+    // pulling the reader back to where they had scrolled.
+    const resumeFollow = () => {
+      userScrollDuringStream = false
+      streamReaderSnapshot = null
+    }
+
     document.addEventListener("wheel", markUserScroll, {
       passive: true,
     })
+    document.addEventListener("keydown", markUserKeyScroll, {
+      passive: true,
+    })
+    document.addEventListener("ditto:resume-follow", resumeFollow)
     document.addEventListener("touchstart", markUserScroll, {
       passive: true,
     })
@@ -1275,6 +1428,8 @@ const MessagesList: Component<MessagesListProps> = (props) => {
       document.removeEventListener("wheel", markUserScroll)
       document.removeEventListener("touchstart", markUserScroll)
       document.removeEventListener("pointerdown", markUserScroll)
+      document.removeEventListener("keydown", markUserKeyScroll)
+      document.removeEventListener("ditto:resume-follow", resumeFollow)
       getStreamScrollContainer()?.removeEventListener("scroll", handleScroll)
       document.removeEventListener("scroll", handleScroll, {
         capture: true,

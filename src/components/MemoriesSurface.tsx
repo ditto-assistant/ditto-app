@@ -1,17 +1,19 @@
-import { type Component, For, lazy, Match, Switch } from "solid-js"
-import { ArrowLeft, Hash, Lightbulb, Network } from "lucide-solid"
+import { type Component, For, lazy, Match, Show, Switch } from "solid-js"
+import { ArrowLeft, Hash, Lightbulb, Network, Share2 } from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
-import KnowledgeGraphSelector from "@/components/memories/KnowledgeGraphSelector"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import {
   type MemoriesTab,
   memoriesTab,
   requestMainAgent,
+  requestSettings,
   setActiveSubject,
   setMemoriesTab,
+  setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
+import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -30,6 +32,13 @@ const TABS: ReadonlyArray<{
 ]
 
 const MemoriesSurface: Component = () => {
+  const atlas = useAtlasStatus()
+  // Graph-scoped emptiness: a brand-new user (or an empty graph) has no subjects
+  // yet. Short-circuit on isLoading so we never read atlas.status() while the
+  // query is still pending (which would suspend the surface).
+  const isEmpty = () =>
+    !atlas.isLoading() && (atlas.status()?.totalSubjects ?? 0) === 0
+
   const selectTab = (tab: MemoriesTab) => {
     if (memoriesTab() === tab) return
     setMemoriesTab(tab)
@@ -74,27 +83,75 @@ const MemoriesSurface: Component = () => {
             )}
           </For>
         </div>
-        <KnowledgeGraphSelector />
+        {/* Graph selection lives in the single sidebar Graphs switcher (synced to
+            ?graph=), so the Memories surface no longer has its own dropdown. */}
+        {/* Sharing for the active graph also lives in Settings → Graphs; surface
+            it here so a user browsing their memories can share that graph (with
+            a company / friends / publicly) without hunting through Settings. */}
+        <button
+          type="button"
+          onClick={() => {
+            requestSettings()
+            setSettingsSurfaceTab("graphs")
+            track("memories", { action: "share" })
+          }}
+          class="ml-auto flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+          aria-label="Share this graph"
+          title="Share this graph"
+        >
+          <Share2 class="h-4 w-4" />
+          <span class="hidden sm:inline">Share</span>
+        </button>
       </header>
+
+      {/* Plain-language framing so the Atlas isn't a wall of unexplained nodes.
+          Hidden once a graph is empty — the empty state does the explaining. */}
+      <Show when={memoriesTab() === "map" && !isEmpty()}>
+        <p class="shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
+          Your memories, grouped by topic — each bubble is something Ditto has
+          learned about you.
+        </p>
+      </Show>
 
       <AtlasPipeline />
 
       <div class="min-h-0 flex-1" role="tabpanel">
-        <Switch>
-          <Match when={memoriesTab() === "map"}>
-            <SidebarErrorBoundary context="memories_map">
-              <MemoryMapView />
-            </SidebarErrorBoundary>
-          </Match>
-          <Match when={memoriesTab() === "subjects"}>
-            <SidebarErrorBoundary context="memories_subjects">
-              <SubjectBrowser onBack={() => setActiveSubject(null)} />
-            </SidebarErrorBoundary>
-          </Match>
-          <Match when={memoriesTab() === "insights"}>
-            <InsightsView />
-          </Match>
-        </Switch>
+        <Show
+          when={!isEmpty()}
+          fallback={
+            <div class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
+              <div class="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                <Network class="h-6 w-6" />
+              </div>
+              <p class="max-w-xs text-sm text-muted-foreground">
+                Chat with Ditto and your memory map will grow here.
+              </p>
+              <button
+                type="button"
+                onClick={requestMainAgent}
+                class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90 focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                Start a chat
+              </button>
+            </div>
+          }
+        >
+          <Switch>
+            <Match when={memoriesTab() === "map"}>
+              <SidebarErrorBoundary context="memories_map">
+                <MemoryMapView />
+              </SidebarErrorBoundary>
+            </Match>
+            <Match when={memoriesTab() === "subjects"}>
+              <SidebarErrorBoundary context="memories_subjects">
+                <SubjectBrowser onBack={() => setActiveSubject(null)} />
+              </SidebarErrorBoundary>
+            </Match>
+            <Match when={memoriesTab() === "insights"}>
+              <InsightsView />
+            </Match>
+          </Switch>
+        </Show>
       </div>
     </div>
   )

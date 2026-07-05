@@ -1,3 +1,4 @@
+import { createEffect, on } from "solid-js"
 import { createStore } from "solid-js/store"
 import {
   ComprehensivePairDetails,
@@ -12,6 +13,7 @@ import {
   searchMemoriesWithDetails,
 } from "@/api/memories"
 import { Subject } from "@/types/common"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 
 interface UnifiedSearchState {
@@ -61,8 +63,25 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
     error: null,
   })
 
+  // Monotonically-increasing token to discard results from stale searches.
+  // When the graph switches mid-flight a new search is kicked off; without this
+  // guard whichever request resolves LAST would win and could display the wrong
+  // graph's results.
+  // Resolved kg_id so search scopes to the graph OWNER's namespace on shared/
+  // transferred graphs (v4 search endpoints are owner/ACL-aware). "" = main.
+  const activeKgID = useActiveGraphKgID()
+  let searchSeq = 0
+
   const search = async (term: string) => {
     if (!user()?.uid || !term.trim()) return
+
+    // Capture the active graph alias ONCE so every downstream call in this
+    // search scopes to the same KG, even if the user switches mid-flight.
+    const kg = activeKgID()
+
+    // Claim a sequence number for this invocation; every setState below bails
+    // if a newer search has since started.
+    const seq = ++searchSeq
 
     setState({
       isSearching: true,
@@ -73,8 +92,13 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
     try {
       // Phase 1: Search subjects and memories in parallel
       const [subjectsResult, memoriesResult] = await Promise.allSettled([
-        searchSubjects({ query: term.trim(), topK: 10, minSimilarity: 0.1 }),
-        searchMemoriesWithDetails([term.trim()]),
+        searchSubjects({
+          query: term.trim(),
+          topK: 10,
+          minSimilarity: 0.1,
+          kg,
+        }),
+        searchMemoriesWithDetails([term.trim()], { kg }),
       ])
 
       const subjects: Subject[] =
@@ -106,7 +130,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       if (topMatchedSubjects.length > 0) {
         // Fetch pair IDs for all matching subjects in parallel
         const pairIdResults = await Promise.allSettled(
-          topMatchedSubjects.map((s) => getPairIdsBySubjectId(s.id))
+          topMatchedSubjects.map((s) => getPairIdsBySubjectId(s.id, kg))
         )
 
         // Collect all unique pair IDs, excluding ones we already have
@@ -129,6 +153,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
           // Fetch pair details for metadata (subjects, timestamps)
           const detailsResult = await getComprehensivePairDetails({
             pairIDs: pairIdsToFetch,
+            kg,
           })
           if (detailsResult.ok) {
             pairDetails = { ...pairDetails, ...detailsResult.ok }
@@ -136,7 +161,7 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
 
           // Fetch real memory content in parallel
           const memoryResults = await Promise.allSettled(
-            pairIdsToFetch.map((id) => getMemoryById(id))
+            pairIdsToFetch.map((id) => getMemoryById(id, { kg }))
           )
           memoryResults.forEach((result) => {
             if (result.status === "fulfilled" && result.value?.length > 0) {
@@ -163,6 +188,10 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
         subjectsResult.status === "rejected" &&
         memoriesResult.status === "rejected"
 
+      // A newer search superseded this one (e.g. graph switched mid-flight);
+      // discard these results so the latest invocation's state wins.
+      if (seq !== searchSeq) return
+
       setState({
         isSearching: false,
         searchTerm: term,
@@ -174,6 +203,8 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       })
     } catch (error) {
       console.error("Unified search error:", error)
+      // Don't clobber the latest invocation's state with a stale error.
+      if (seq !== searchSeq) return
       setState({
         isSearching: false,
         error:
@@ -195,6 +226,21 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
       error: null,
     })
   }
+
+  // Re-run the in-flight search when the active graph changes so results always
+  // reflect the currently-selected KG. Deferred so it doesn't fire on mount.
+  createEffect(
+    on(
+      activeKgID,
+      () => {
+        const term = state.searchTerm
+        if (term?.trim()) {
+          void search(term)
+        }
+      },
+      { defer: true }
+    )
+  )
 
   return {
     get subjects() {

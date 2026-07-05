@@ -326,16 +326,37 @@ export default function Modal({
   })
 
   createEffect(() => {
-    if (allowsBackgroundInteraction()) return
     if (!modalState || !modalRef) return
+    // Track allowsBackgroundInteraction() reactively so the trap's lifecycle
+    // stays correct: when the viewport crosses the dock breakpoint and the
+    // modal flips between trapping and background-interactive, the trap is torn
+    // down / recreated to match. Recreating used to steal focus from a field
+    // the user is typing in (e.g. ArtifactsModal rename) on resize/fullscreen;
+    // we now stop the steal at its source below instead of disabling tracking.
+    if (allowsBackgroundInteraction()) return
 
     const activeModalRef = modalRef
     const activeTabsContainerRef = tabsContainerRef
+    // If the user is mid-edit in an editable field inside this modal, point the
+    // trap's initial focus at that element so its focus step is a no-op instead
+    // of yanking the caret to the container/active tab.
+    const active = document.activeElement
+    const editableInModal =
+      active instanceof HTMLElement &&
+      activeModalRef.contains(active) &&
+      (active.isContentEditable ||
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement)
+        ? active
+        : null
     const releaseFocusTrap = activateModalFocusTrap({
       initialFocusTarget:
+        editableInModal ??
         activeTabsContainerRef?.querySelector<HTMLElement>(
           "[data-state=active]"
-        ) ?? null,
+        ) ??
+        null,
       modalElement: activeModalRef,
       onClose: closeModal,
     })
@@ -349,9 +370,21 @@ export default function Modal({
   createEffect(() => {
     if (!modalState || !tabsContainerRef) return
     const activeTab = tabsContainerRef.querySelector(`[data-state=active]`)
-    if (activeTab instanceof HTMLElement) {
-      activeTab.focus()
-    }
+    if (!(activeTab instanceof HTMLElement)) return
+    // Don't steal focus from a field that's already focused inside this modal
+    // (e.g. an autofocused input in the first tab's content, or a rename field
+    // mid-edit). Only grab the tab container when focus isn't already on an
+    // editable element within this modal.
+    const active = document.activeElement
+    const focusIsOnEditableInModal =
+      active instanceof HTMLElement &&
+      !!modalRef?.contains(active) &&
+      (active.isContentEditable ||
+        active instanceof HTMLInputElement ||
+        active instanceof HTMLTextAreaElement ||
+        active instanceof HTMLSelectElement)
+    if (focusIsOnEditableInModal) return
+    activeTab.focus()
   })
 
   const handleTabChange = (tabId: string) => {

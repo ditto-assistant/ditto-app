@@ -22,6 +22,8 @@ import {
 import { AlertCircle, CheckCircle, Eye, EyeOff, MailCheck } from "lucide-solid"
 import {
   createEffect,
+  createMemo,
+  createResource,
   createSignal,
   For,
   Match,
@@ -31,6 +33,7 @@ import {
 } from "solid-js"
 import { Dynamic } from "solid-js/web"
 import { toast } from "sonner-solid"
+import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { createUser } from "@/api/createUser"
 import { getUser } from "@/api/getUser"
 import { Button } from "@/components/ui/button"
@@ -43,6 +46,11 @@ import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { SiApple, SiGithub, SiGoogle, SiTwitter } from "@/lib/brand-icons"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { auth } from "@/lib/firebase"
+import {
+  clearPendingRedirect,
+  getPendingRedirect,
+  setPendingRedirect,
+} from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
 
 const VERIFICATION_MESSAGES = {
@@ -196,8 +204,35 @@ const Login = () => {
   // up front makes every navigate target the original destination.
   // `next` is accepted as an alias for `redirect` so externally-documented URLs
   // like /login?next=/mcp/newkey work without changes here.
-  const postLoginDestination = searchParams.redirect ?? searchParams.next ?? "/"
+  //
+  // Email-link signup leaves the app and returns to a BARE /login (Firebase's
+  // verification/reset link has no way to carry our ?redirect=). To preserve the
+  // join-a-company intent across that round-trip we also stash the destination in
+  // localStorage (see pendingRedirect): persist it when present on this load, and
+  // fall back to it when the URL has none. OAuth keeps working via the in-memory
+  // snapshot; this only adds recovery for the link-out flows.
+  const paramDestination = searchParams.redirect ?? searchParams.next ?? ""
+  if (paramDestination) setPendingRedirect(paramDestination)
+  const postLoginDestination = paramDestination || getPendingRedirect() || "/"
   const redirectTo = (): string => postLoginDestination
+
+  // When the post-login destination is a company invite link, surface the
+  // company name so the page reads "Create an account to join {company}". Public
+  // lookup (no auth needed) — the user may not have an account yet.
+  const joinToken = createMemo(() => {
+    const m = postLoginDestination.match(/\/companies\/join\/([^/?#]+)/)
+    return m ? decodeURIComponent(m[1]) : ""
+  })
+  const [joinCompanyInfo] = createResource(joinToken, async (t) => {
+    if (!t) return null
+    const r = await getCompanyInviteLinkInfo(t)
+    return r.ok ?? null
+  })
+  const joinCompanyName = createMemo(() => {
+    const i = joinCompanyInfo()
+    if (!i) return ""
+    return i.companyName || (i.companySlug ? `@${i.companySlug}` : "")
+  })
 
   let verificationResendCooldownTimeout:
     | ReturnType<typeof setTimeout>
@@ -250,6 +285,9 @@ const Login = () => {
   createEffect(() => {
     const currentUser = authUser()
     if (canAccessAuthenticatedRoutes(currentUser)) {
+      // Intent is being honored now — drop the stashed copy so it can't hijack a
+      // later unrelated sign-in.
+      clearPendingRedirect()
       navigate(redirectTo())
     }
   })
@@ -914,19 +952,28 @@ const Login = () => {
               ? "Verify your email"
               : isPasswordReset()
                 ? "Reset password"
-                : isCreatingAccount()
-                  ? "Create account"
-                  : "Sign in to Ditto"}
+                : joinCompanyName()
+                  ? `Join ${joinCompanyName()}`
+                  : isCreatingAccount()
+                    ? "Create account"
+                    : "Sign in to Ditto"}
           </h1>
           <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
             {createdAccountEmail()
               ? "Check your inbox and verify your email before signing in."
               : isPasswordReset()
                 ? "Enter your email and we will send a reset link."
-                : isCreatingAccount()
-                  ? "Create your account to start building memory with Ditto."
-                  : "Continue to your memories."}
+                : joinCompanyName()
+                  ? `Create an account or sign in to join ${joinCompanyName()} on Ditto.`
+                  : isCreatingAccount()
+                    ? "Create your account to start building memory with Ditto."
+                    : "Continue to your memories."}
           </p>
+          <Show when={!createdAccountEmail() && !isPasswordReset()}>
+            <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
+              The AI assistant that remembers you — across every chat.
+            </p>
+          </Show>
         </div>
 
         <div class="space-y-[clamp(0.75rem,2dvh,1.5rem)] px-5 py-[clamp(1rem,2.6dvh,2rem)] sm:px-8 sm:py-8">

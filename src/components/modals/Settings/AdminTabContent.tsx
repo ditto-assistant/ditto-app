@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Archive,
+  Building2,
   Check,
   ChevronDown,
   ClipboardCopy,
@@ -13,6 +14,7 @@ import {
   Upload,
   X,
 } from "lucide-solid"
+import { useSearchParams } from "@solidjs/router"
 import {
   Component,
   createEffect,
@@ -27,6 +29,8 @@ import { type AppResponse, fileToBase64 } from "@/api/appStore"
 import AppIcon from "@/components/apps/AppIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
+import { AppOAuthConfig } from "@/components/modals/Settings/AppOAuthConfig"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -38,11 +42,12 @@ import {
   useCreateAdminKey,
   useDisableAdmin,
   useEnableAdmin,
-  useRenameAdmin,
-  useRenameAdminSlug,
   useRevokeAdminKey,
   useUpdateAdminKey,
 } from "@/hooks/useAdminKeys"
+import type { Company } from "@/api/companies"
+import { useCompanies } from "@/hooks/useCompanies"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useApps,
   useCreateApp,
@@ -56,6 +61,8 @@ import {
 } from "@/hooks/useAppStore"
 import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
+import { atLimit, RESOURCE_APP, usageLabel } from "@/api/entitlements"
 import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -499,18 +506,23 @@ const EnableAdmin: Component = () => {
 
 // ===== account header (enabled): slug + rename + disable =====
 
+// AdminAccountHeader is the Developer-tab "company placard". Your dev-org IS a
+// company (a kind='personal' company row), so editing its name/handle is now
+// done in ONE canonical place — Settings → Companies. Here we show a read-only
+// summary plus a picker + deep-link out, instead of duplicating the editors.
 const AdminAccountHeader: Component<{
   adminID: string
+  // The dev-org's company UUID — the deep-link target into the Companies editor.
+  companyID: string
   name: string
   // Date on a fresh fetch, but the persisted query cache rehydrates it from JSON
   // as a string — accept both and coerce defensively before formatting.
   freeUntil?: Date | string | null
 }> = (props) => {
-  const user = useUser()
-  const renameAdmin = useRenameAdmin()
   const disableAdmin = useDisableAdmin()
-  const renameSlug = useRenameAdminSlug()
+  const companies = useCompanies()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [, setSearchParams] = useSearchParams()
 
   const freeUntilLabel = createMemo(() => {
     const v = props.freeUntil
@@ -519,28 +531,28 @@ const AdminAccountHeader: Component<{
     return isNaN(d.getTime()) ? "" : d.toLocaleDateString()
   })
 
-  const [editing, setEditing] = createSignal(false)
-  const [name, setName] = createSignal(props.name)
-  // Slug (org ID) editing — the org ID is now renameable in place.
-  const [editingSlug, setEditingSlug] = createSignal(false)
-  const [slug, setSlug] = createSignal(props.adminID)
-
-  const dittoHandle = createMemo(() =>
-    user.isLoading
-      ? ""
-      : (user.data?.handle || user.data?.username || "").trim()
+  // Guard the .data read with isLoading so a pending query doesn't suspend the
+  // whole app (see AGENTS.md "Solid Query").
+  const companyList = createMemo<Company[]>(() =>
+    companies.isLoading ? [] : (companies.data?.companies ?? [])
   )
 
-  const startEdit = () => {
-    setName(props.name)
-    setEditing(true)
-  }
+  // The placard represents the dev-org, but a user can own multiple companies —
+  // let them pick which one to open in the editor. Default to the dev-org.
+  const [selectedId, setSelectedId] = createSignal(props.companyID)
+  createEffect(() => {
+    if (selectedId()) return
+    const fallback = props.companyID || companyList()[0]?.id || ""
+    if (fallback) setSelectedId(fallback)
+  })
 
-  const save = async () => {
-    const next = name().trim()
-    if (!next) return
-    await renameAdmin.mutateAsync({ name: next })
-    setEditing(false)
+  // Editing lives in ONE place now: Settings → Companies. Deep-link there with
+  // the company UUID so the editor auto-expands/scrolls to this company.
+  const editCompany = () => {
+    const id = selectedId() || props.companyID
+    requestSettings()
+    setSettingsSurfaceTab("companies")
+    if (id) setSearchParams({ company: id })
   }
 
   const confirmDisable = () => {
@@ -560,149 +572,67 @@ const AdminAccountHeader: Component<{
     })
   }
 
-  const startEditSlug = () => {
-    setSlug(props.adminID)
-    setEditingSlug(true)
-  }
-  const saveSlug = async () => {
-    const next = slug().trim()
-    if (!next || next === props.adminID) {
-      setEditingSlug(false)
-      return
-    }
-    await renameSlug.mutateAsync({ slug: next })
-    setEditingSlug(false)
-  }
-
   return (
     <div class="space-y-3 rounded-lg border border-border/60 p-4">
-      <Show
-        when={!editing()}
-        fallback={
-          <div class="space-y-3">
-            <div class="space-y-2">
-              <Label for="admin-rename">Organization name</Label>
-              <div class="flex flex-col gap-2 sm:flex-row">
-                <Input
-                  id="admin-rename"
-                  value={name()}
-                  onInput={(e) => setName(e.currentTarget.value)}
-                  class="flex-1"
-                />
-                <Show when={dittoHandle()}>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setName(dittoHandle())}
-                    class="shrink-0"
-                  >
-                    Use my Ditto handle
-                  </Button>
-                </Show>
-              </div>
-            </div>
-            <div class="flex gap-2">
-              <Button
-                size="sm"
-                disabled={renameAdmin.isPending || !name().trim()}
-                onClick={save}
-              >
-                {renameAdmin.isPending ? "Saving…" : "Save"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </Button>
-            </div>
-          </div>
-        }
-      >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="text-base font-semibold">{props.name}</span>
-              <Show
-                when={!editingSlug()}
-                fallback={
-                  <span class="flex items-center gap-1">
-                    <Input
-                      value={slug()}
-                      onInput={(e) => setSlug(e.currentTarget.value)}
-                      class="h-7 w-44 font-mono text-[11px]"
-                      aria-label="Organization ID"
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault()
-                          void saveSlug()
-                        }
-                      }}
-                    />
-                    <Button
-                      size="sm"
-                      disabled={renameSlug.isPending || !slug().trim()}
-                      onClick={saveSlug}
-                    >
-                      {renameSlug.isPending ? "Saving…" : "Save"}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => setEditingSlug(false)}
-                    >
-                      Cancel
-                    </Button>
-                  </span>
-                }
-              >
-                <Badge variant="secondary" class="font-mono text-[11px]">
-                  {props.adminID}
-                </Badge>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  class="h-6 px-1"
-                  onClick={startEditSlug}
-                  aria-label="Edit org ID"
-                >
-                  <Pencil class="h-3.5 w-3.5" />
-                </Button>
-              </Show>
-            </div>
-            <p class="mt-1 text-xs text-muted-foreground">
-              Your org ID is used in the API. You can rename it; the name beside
-              it is just a display label.
-              <Show when={freeUntilLabel()}>
-                {" "}
-                Free until {freeUntilLabel()}.
-              </Show>
-            </p>
-          </div>
-          <div class="flex shrink-0 gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={startEdit}
-              aria-label="Rename org"
+      {/* Read-only org identity. The org ID is the company handle (@slug) used
+          in the API. Rename it (and the display name) in Settings → Companies. */}
+      <div class="min-w-0">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-base font-semibold">{props.name}</span>
+          <Badge variant="secondary" class="font-mono text-[11px]">
+            {props.adminID}
+          </Badge>
+        </div>
+        <p class="mt-1 text-xs text-muted-foreground">
+          Your org ID is your company handle — used in the API. Edit the name,
+          handle, members, and domains in Settings → Companies.
+          <Show when={freeUntilLabel()}> Free until {freeUntilLabel()}.</Show>
+        </p>
+      </div>
+
+      {/* Company picker (when more than one) + deep-link to the canonical editor. */}
+      <div class="flex flex-wrap items-end gap-2">
+        <Show when={companyList().length > 1}>
+          <div class="space-y-1">
+            <Label for="dev-company-select">Company</Label>
+            <select
+              id="dev-company-select"
+              class="h-9 w-full max-w-xs rounded-md border border-input bg-background px-2 text-sm"
+              value={selectedId()}
+              onChange={(e) => setSelectedId(e.currentTarget.value)}
             >
-              <Pencil class="h-4 w-4" />
-            </Button>
+              <For each={companyList()}>
+                {(c) => (
+                  <option value={c.id}>
+                    {c.name} (@{c.slug})
+                  </option>
+                )}
+              </For>
+            </select>
           </div>
-        </div>
-        <div class="flex flex-wrap gap-1">
-          <Button
-            variant="ghost"
-            size="sm"
-            class="text-destructive"
-            disabled={disableAdmin.isPending}
-            onClick={confirmDisable}
-          >
-            Disable Ditto Admin
-          </Button>
-        </div>
-      </Show>
+        </Show>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={editCompany}
+          aria-label="Edit company in Companies settings"
+        >
+          <Building2 class="mr-1.5 h-4 w-4" />
+          Edit company
+        </Button>
+      </div>
+
+      <div class="flex flex-wrap gap-1">
+        <Button
+          variant="ghost"
+          size="sm"
+          class="text-destructive"
+          disabled={disableAdmin.isPending}
+          onClick={confirmDisable}
+        >
+          Disable Ditto Admin
+        </Button>
+      </div>
     </div>
   )
 }
@@ -1255,6 +1185,21 @@ const MyAppsSection: Component = () => {
     apps.isLoading ? [] : (apps.data?.apps ?? [])
   )
 
+  // App entitlement (DB-configured tier limit). Used to show "X of Y" and
+  // pre-disable Create at the cap; the backend still enforces (402). On free
+  // (t0) the app limit is 0, so Create is disabled with an upgrade hint.
+  const entitlements = useEntitlements()
+  // Guard the .data read with isLoading||isPending: an unguarded read while the
+  // query is pending suspends the nearest boundary (app-wide AppSkeleton) — the
+  // documented #1 regression class. Returns undefined until resolved (badge hides).
+  const appUsage = createMemo(() =>
+    entitlements.isLoading || entitlements.isPending
+      ? undefined
+      : usageFor(entitlements.data, RESOURCE_APP)
+  )
+  const appsAtLimit = createMemo(() => atLimit(appUsage()))
+  const appUsageLabel = createMemo(() => usageLabel(appUsage()))
+
   const [expandedAppId, setExpandedAppId] = createSignal("")
   const [newAppName, setNewAppName] = createSignal("")
 
@@ -1304,15 +1249,29 @@ const MyAppsSection: Component = () => {
           placeholder="New app name"
           value={newAppName()}
           onInput={(e) => setNewAppName(e.currentTarget.value)}
+          disabled={createApp.isPending || appsAtLimit()}
         />
         <Button
-          disabled={createApp.isPending || newAppName().trim() === ""}
+          disabled={
+            createApp.isPending || newAppName().trim() === "" || appsAtLimit()
+          }
           onClick={onCreateApp}
+          title={
+            appsAtLimit()
+              ? "You've reached your app limit for this plan"
+              : undefined
+          }
         >
           <Plus class="mr-1.5 h-4 w-4" />
           {createApp.isPending ? "Creating…" : "Create app"}
         </Button>
       </div>
+      <Show when={appUsageLabel()}>
+        <p class="text-xs text-muted-foreground">
+          {appUsageLabel()} apps used
+          <Show when={appsAtLimit()}> — upgrade your plan to create more.</Show>
+        </p>
+      </Show>
 
       <Show
         when={list().length > 0}
@@ -1393,6 +1352,8 @@ const MyAppsSection: Component = () => {
                           </Button>
                         </div>
                       </div>
+                      <AppMetadataEditor app={app} />
+                      <AppOAuthConfig app={app} />
                       <PublishSection
                         appId={app.appID}
                         appName={app.name || app.appID}
@@ -1466,6 +1427,7 @@ const AdminTabContent: Component = () => {
           </div>
           <AdminAccountHeader
             adminID={account.data?.adminID ?? ""}
+            companyID={account.data?.companyID ?? ""}
             name={account.data?.name ?? ""}
             freeUntil={account.data?.freeUntil}
           />

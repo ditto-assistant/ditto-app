@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils"
 type SuggestionSource = (term: Accessor<string>) => {
   data?: FriendUser[]
   isLoading: boolean
+  isPending: boolean
 }
 
 /**
@@ -45,11 +46,14 @@ export const UsernameAutocomplete: Component<{
   // The source is fixed for the component's lifetime, so calling it once here is
   // safe (Solid sets up the query in this scope just like the default).
   const search = (props.useSuggestions ?? useUserSearch)(term)
-  // Suspense-safe: never read search.data unless the query is enabled
-  // (term >= 2, matching useUserSearch) AND not loading — a disabled query is
-  // pending+idle and reading .data would suspend the whole app.
+  // Suspense-safe: never read search.data while pending. isLoading alone is NOT
+  // enough — the query re-keys on every keystroke and passes through
+  // status:pending/fetchStatus:idle where isLoading is false but the .data read
+  // still suspends, unmounting the input mid-typing (focus loss).
   const results = createMemo<FriendUser[]>(() =>
-    term().length >= 2 && !search.isLoading ? (search.data ?? []) : []
+    term().length >= 2 && !search.isLoading && !search.isPending
+      ? (search.data ?? [])
+      : []
   )
   const show = () =>
     open() && term().length >= MIN_CHARS && results().length > 0

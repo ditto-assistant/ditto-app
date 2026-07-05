@@ -33,11 +33,8 @@ import {
   X,
 } from "lucide-solid"
 import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
-import {
-  selectedKgAlias,
-  setActiveSubject,
-  setMemoriesTab,
-} from "@/hooks/useHomeScreen"
+import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
@@ -236,8 +233,12 @@ interface NeighborLink {
 }
 
 const MemoryMapView: Component = () => {
-  // Keyed on the selected KG alias so switching graphs refetches the atlas.
-  const [data] = createResource<KGGraph, string>(selectedKgAlias, (kg) =>
+  // Keyed on the RESOLVED kg_id (not the short ?graph= alias) so the atlas reads
+  // the active graph's OWNER namespace — a transferred/company graph's pairs live
+  // under the original owner's kg_id, so the alias would resolve to the caller's
+  // empty namespace and render an empty map. See useAtlasStatus for rationale.
+  const activeKgID = useActiveGraphKgID()
+  const [data] = createResource<KGGraph, string>(activeKgID, (kg) =>
     getKGGraph({ limit: 2000, maxEdges: 8000, minWeight: 0.02, kg }).then(
       (res) => {
         if (res.err) throw res.err

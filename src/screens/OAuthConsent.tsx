@@ -26,6 +26,7 @@ export default function OAuthConsent() {
     redirect_uri?: string
     response_type?: string
     state?: string
+    nonce?: string
     code_challenge?: string
     code_challenge_method?: string
     scope?: string
@@ -56,6 +57,7 @@ export default function OAuthConsent() {
   const clientId = () => searchParams.client_id ?? ""
   const redirectUri = () => searchParams.redirect_uri ?? ""
   const state = () => searchParams.state ?? ""
+  const nonce = () => searchParams.nonce ?? ""
   const codeChallenge = () => searchParams.code_challenge ?? ""
   const codeChallengeMethod = () => searchParams.code_challenge_method ?? ""
   const responseType = () => searchParams.response_type ?? ""
@@ -91,6 +93,7 @@ export default function OAuthConsent() {
         response_type: responseType(),
         scope: scope() || undefined,
         state: state(),
+        nonce: nonce() || undefined,
       },
       searchParams._api_base
     )

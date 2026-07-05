@@ -1,5 +1,42 @@
 # Ditto App - Development Guide
 
+## Graphs & Companies — GLOSSARY (read this first)
+
+The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
+
+- **graph** = a backend `apps` row `kind='graph'` (an _app_ is `kind='app'`).
+  "Dedicated graph", "company graph", "app graph" are all graphs with different
+  owners. The FE type is `AppResponse` (`appID`, `name`, `kind`, `parentAppID`);
+  a company's graphs use `CompanyGraph` (`appID`, `kgID`, `role`, `isMain`).
+- **kg_id** = the backend graph id `app_<appID>_<ownerUid>` ("" / `main` = the
+  user's main memory). The ACTIVE graph kg is `useActiveGraphKgID()`; pass it as
+  the v5 `?graph=` param (NOT the alias).
+- **company** owns graphs via the backend `resource_acl` (graph→company role).
+  Members inherit the company's role; **Viewer** reads (+ can mint read-only
+  keys), **Editor** reads & writes (+ read-write keys), **Admin/Owner** manage.
+  `Company.role` is the caller's role; `kind` is 'company' vs 'personal'.
+- **graph key** = a CI/agent MCP key scoped to one graph (mint/list/revoke/
+  threads); a Viewer-minted key is read-only.
+- **sharing UI** = General access (Private/Friends/Public) + a **Company access**
+  row (share with a company at a role) — Google-Docs style.
+
+### FE file INDEX (graph + company system)
+
+- API: `src/api/companies.ts` (companies, invite links, join, `joinLinkFor`,
+  company graphs), `src/api/appStore.ts` (graphs, graph keys + threads, graph
+  shares, transfers, `createDedicatedGraph`/`listCompanyGraphs`/`shareGraph`),
+  `src/api/accessibleKnowledgeGraphs.ts`, `src/api/knowledgeGraphs.ts` (sharing
+  settings + friend shares).
+- Hooks: `src/hooks/useCompanies.ts`, `src/hooks/useAppStore.ts`
+  (`useGraphs`/`useCompanyGraphs`/`useProvisionCompanyGraph`/`useMintGraphKey`/
+  `useGraphShares`/`useShareGraph`), `src/hooks/useAccessibleKnowledgeGraphs.ts`,
+  `src/hooks/useActiveGraph.ts` (`useActiveGraphKgID`).
+- UI: `src/components/modals/Settings/CompaniesTabContent.tsx` (members, invite
+  links, **Graphs** subsection, transfers), `DedicatedGraphsSection.tsx` (create/
+  keys/threads/transfer/promote), `KnowledgeGraphsTabContent.tsx`
+  (`GraphSharingPanel` + `CompanyAccessManager`), `GraphKeyThreadEditor.tsx`,
+  `CompanyInviteAccept.tsx` (`/companies/join/:token`).
+
 ## Essential Commands
 
 - Build: `bun run build`
@@ -136,6 +173,7 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
 
 - **`fallback` does NOT prevent suspense.** `useDittoQuery`'s `fallback` only substitutes on fetch/validation error or HTTP 204 — during the initial pending state `.data` is still `undefined` and the read still suspends. Optional chaining (`data?.x`) does not help either; the suspense fires on the `.data` read itself. The only things that prevent suspension are: an `isLoading`/`isPending` guard, an enclosing `<Show when={!q.isLoading && q.data}>`, `placeholderData`/`initialData` (data is defined from first render), or an intentional inner `<Suspense>` that isolates the region.
 - **`fallback` also masks errors.** Because `fallback` makes the query resolve _successfully_ with the fallback value on error, `query.isError` never fires — a failed fetch is indistinguishable from an empty result. Keep `fallback` for trivial/scalar surfaces where empty-on-error is acceptable (badge counts, avatars). **Omit it on content surfaces that should show an error state**, then render an explicit `<Switch>` (`error → loading → empty → content`) or an inner `<Suspense>` + `<ErrorBoundary>`. Gate the error branch on "nothing to show" (`isError && empty`) so a failed _background_ poll doesn't blow away an already-rendered list. Example: `src/components/agent-tasks/AgentJobsList.tsx` (`CombinedListView`).
+- **`isLoading` alone is NOT a sufficient guard — use `isPending`.** We use `PersistQueryClientProvider`, so a query rehydrated from the persist cache (or one just after a re-key) is `status:"pending"` with `fetchStatus:"idle"`: `isLoading` is **false** (it means pending _and_ fetching) but `.data` is still `undefined`, so reading it **still suspends**. A guard like `query.isLoading ? fallback : query.data` therefore leaks the idle-pending case straight to the nearest boundary. Always guard with `isPending` (or `isLoading || isPending`). This was the root cause of the #1845 app-wide remount cascade: many always-mounted shell readers (RegionGate via `useRegionStatus`, `useActiveGraphKgID`, `useWhatsNew`, the avatar/greeting/staff/Hero memos) guarded only on `isLoading`, so on a fresh surface transition their idle-pending reads each suspended the app-root `AppSkeleton` and remounted the whole shell.
 - **Reads in event handlers / `createEffect` / `onMount` never suspend** — suspense only triggers during render tracking. Don't add guards there.
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
@@ -156,6 +194,36 @@ const status = () =>
 ```
 
 Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isLoading`/`isPending`. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
+
+### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
+
+"Guard at the source" is necessary but **not sufficient by itself** — it demands perfect discipline across every shared hook forever, and a single unguarded `.data` read on a hot path silently regresses the **whole app**. This is not hypothetical: the app-wide scroll-reset + focus-loss bug was fixed and then **reintroduced 17 minutes later** by an unrelated "QA remediations" commit. The durable defense is structural, not vigilance.
+
+- The authenticated app has ONE app-wide `<Suspense fallback={<AppSkeleton/>}>` at `FullApp.tsx`. If that boundary is the **nearest** one when any descendant suspends, the entire shell — **including `#main-content`** — is detached and remounted. A remount is the _only_ thing that loses **scroll position AND input focus simultaneously, across every surface at once**. Symptom: scroll jumps to top and the focused `<input>`/textarea blurs — on Files, Settings, Memories, and chat — and it's **intermittent** because only a _cold_ query (first load / gc eviction / invalidate-to-pending) suspends; warm queries don't. That intermittency is why it's so hard to repro and keeps "coming back."
+- Therefore **every top-level surface in `ChatFeed`'s `<Switch>` must be wrapped in its own inner `<Suspense fallback={<…Skeleton/>}>`** (`FilesSkeleton`/`AgentTasksSkeleton`/`MemoriesSkeleton` in `src/components/skeletons/SurfaceSkeletons.tsx`; Settings gets its boundary via `LazyShow`). This bounds the blast radius: a cold read can blank at most that one surface, never the shell. **The app-wide boundary must never be the nearest boundary for surface content.**
+- Keep **always-visible chrome that holds focus or scroll OUTSIDE the inner boundary.** The chat composer (`SendMessage`) lives outside the message-list `<Suspense>`, so a conversation re-suspend repaints only the messages and never tears down the focused textarea.
+- Fallbacks must be **real wireframe skeletons that reuse the surface's layout classes** (`main-surface-*`), not blank `<div>`s — same pattern as `AppSkeleton`/`ConversationSkeleton`, so the loading→loaded transition has no layout shift.
+
+**Pre-merge invariant check (do this for any change to a Suspense boundary, how a surface mounts, or a query key on a shared/always-mounted path):** in the live app, attach a `MutationObserver` to `#root` and confirm `#main-content` is **never removed** while navigating between surfaces, switching graphs (`?graph=`), or typing into a settings input on a cold cache.
+
+```js
+new MutationObserver((muts) =>
+  muts.forEach((m) =>
+    m.removedNodes.forEach((n) => {
+      if (
+        n.nodeType === 1 &&
+        (n.id === "main-content" || n.querySelector?.("#main-content"))
+      )
+        console.warn(
+          "[REGRESSION] #main-content remounted — a descendant suspended the app-wide boundary",
+          performance.now()
+        )
+    })
+  )
+).observe(document.getElementById("root"), { childList: true, subtree: true })
+```
+
+If `#main-content` is removed **without a route change**, a descendant is suspending the app-wide boundary: find the unguarded `.data` read (or the query that re-keyed/reset into `pending`) and either guard it at the source or add the missing inner `<Suspense>`.
 
 ### useDittoQuery - Preferred Pattern for Data Fetching
 
@@ -338,6 +406,7 @@ profile.data // Profile | undefined — check isLoading before use
   - Treat `src/components/ChatFeed.tsx`, `src/components/CustomScrollToBottom.tsx`, `src/hooks/useConversationHistory.tsx`, `src/lib/chat-scroll.ts`, `src/lib/scroll-preservation.ts`, and `scripts/tests/simulator-scroll-harness.ts` as one regression surface.
   - Do not rely on browser `overflow-anchor` alone for ChatFeed streaming, sidebar, image, or query-invalidation changes. Preserve anchors explicitly for mid-history readers and pin bottom-pinned readers during animated buffer collapse.
   - Keep message row identity keyed by stable message IDs, not `Memory` object references. Background refetches create fresh objects and can otherwise recreate the whole DOM list.
+  - The single app-wide `<Suspense>` at `FullApp.tsx`, the per-surface inner `<Suspense>` boundaries in `ChatFeed`'s `<Switch>`, and any query key on a shared/always-mounted path are part of this regression surface too — a cold read that suspends the app-wide boundary remounts `#main-content` and loses scroll + focus everywhere. See "Every top-level surface MUST own its `<Suspense>` boundary" above for the rule and the pre-merge `#main-content` invariant check.
   - When adding any new query used by ChatFeed-adjacent surfaces, add simulator mock coverage so the scroll harness does not fall through to a real backend or retry unrelated failures.
   - Run `bun run test:simulator-scroll` against `bun run simulator --host 127.0.0.1 --port 3001` after touching this surface. CI runs the same harness via `bun run test:simulator-scroll:ci`.
 - **CSS Transition Strategy**:

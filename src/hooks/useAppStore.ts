@@ -7,24 +7,38 @@ import {
   acceptGraphTransfer,
   acceptTryout,
   AppInvitesResponseSchema,
+  type AppResponse,
   AppsListResponseSchema,
   cancelGraphTransfer,
+  type CompanyGraph,
+  CompanyGraphsListSchema,
+  CompanySearchResultsSchema,
   createApp,
   createDedicatedGraph,
   createGraphTransfer,
   declineGraphTransfer,
   deleteApp,
+  type GraphKey,
   GraphKeysListSchema,
+  type GraphKeyThread,
+  GraphKeyThreadsListSchema,
+  type GraphShare,
+  GraphSharesListSchema,
   GraphsListResponseSchema,
+  type IncomingGraphTransfer,
   IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
   promoteGraphToApp,
+  provisionCompanyGraph,
   type PublishRequestInput,
   PublishRequestSchema,
   putTryoutLink,
   renameGraphSlug,
   revokeGraphKey,
+  revokeGraphShare,
+  setGraphKeyThreads,
+  shareGraph,
   StoreAppsResponseSchema,
   submitPublishRequest,
   TryoutLinkSchema,
@@ -32,7 +46,7 @@ import {
   updateGraphKeyTools,
   uploadAppIcon,
 } from "@/api/appStore"
-import { MCPToolsResponseSchema } from "@/api/mcpTools"
+import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -64,7 +78,7 @@ export function useApps() {
     url: "/api/v5/admin/apps",
     schema: AppsListResponseSchema,
     staleTime: 30 * 1000,
-    fallback: { apps: [] },
+    fallback: { apps: [] as AppResponse[] },
   })
 }
 
@@ -81,6 +95,9 @@ export function useCreateApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      // Refresh entitlements usage so the "X of Y apps" badge + disabled state
+      // update right after a create (prefix-matches the userId-suffixed key).
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
       toast.success("App created")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create app"),
@@ -95,7 +112,7 @@ export function useGraphs() {
     url: "/api/v5/graphs",
     schema: GraphsListResponseSchema,
     staleTime: 30 * 1000,
-    fallback: { graphs: [] },
+    fallback: { graphs: [] as AppResponse[] },
   })
 }
 
@@ -106,22 +123,116 @@ export function useCreateDedicatedGraph() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (
-      input: string | { name: string; parentAppID?: string }
+      input: string | { name: string; parentAppID?: string; companyId?: string }
     ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const name = typeof input === "string" ? input : input.name
-      const parentAppID =
-        typeof input === "string" ? undefined : input.parentAppID
-      const result = await createDedicatedGraph(name, parentAppID)
+      const opts =
+        typeof input === "string"
+          ? undefined
+          : { parentAppID: input.parentAppID, companyId: input.companyId }
+      const result = await createDedicatedGraph(name, opts)
       if (result.err) throw result.err
       return result.ok
     },
-    onSuccess: () => {
+    onSuccess: (_data, input) => {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      // Refresh entitlements usage so the "X of Y graphs" badge + disabled state
+      // update right after a create (prefix-matches the userId-suffixed key).
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+      // Company-owned graph also shows under that company's graphs list.
+      const companyId = typeof input === "string" ? undefined : input.companyId
+      if (companyId) {
+        queryClient.invalidateQueries({
+          queryKey: ["companyGraphs", companyId],
+        })
+      }
       toast.success("Graph created")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+  }))
+}
+
+// Graphs the company owns or has been shared (member-scoped).
+export function useCompanyGraphs(companyId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["companyGraphs", companyId()],
+    url: `/api/v5/companies/${encodeURIComponent(companyId())}/graphs`,
+    schema: CompanyGraphsListSchema,
+    enabled: () => companyId().length > 0,
+    fallback: { graphs: [] as CompanyGraph[] },
+    staleTime: 15 * 1000,
+  })
+}
+
+// Mint the company's default/main graph (manager-only, idempotent).
+export function useProvisionCompanyGraph() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (companyId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await provisionCompanyGraph(companyId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (_data, companyId) => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs", companyId] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      toast.success("Company graph created")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+  }))
+}
+
+// A graph's resource_acl shares (company/user/agent grants), for the sharing UI.
+export function useGraphShares(appId: Accessor<string>) {
+  return useDittoQuery({
+    queryKey: ["graphShares", appId()],
+    url: `/api/v5/graphs/${encodeURIComponent(appId())}/shares`,
+    schema: GraphSharesListSchema,
+    enabled: () => appId().length > 0,
+    fallback: { shares: [] as GraphShare[] },
+    staleTime: 15 * 1000,
+  })
+}
+
+export function useShareGraph(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      companyId?: string
+      userUid?: string
+      userEmail?: string
+      role: string
+    }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await shareGraph(appId(), input)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
+    onError: (e: Error) => toast.error(e.message || "Failed to update sharing"),
+  }))
+}
+
+export function useRevokeGraphShare(appId: Accessor<string>) {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (shareId: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await revokeGraphShare(appId(), shareId)
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
+    onError: (e: Error) => toast.error(e.message || "Failed to update sharing"),
   }))
 }
 
@@ -141,8 +252,9 @@ export function usePromoteGraph() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
+      // A company-owned graph can also be promoted by a company manager.
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success("Graph promoted to an app")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to promote graph"),
@@ -153,6 +265,7 @@ export function usePromoteGraph() {
 // response (incl. the plaintext apiKey, shown once) so the caller can display it.
 export function useMintGraphKey() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -163,6 +276,10 @@ export function useMintGraphKey() {
       const result = await mintGraphKey(input.appId, input.name, input.tools)
       if (result.err) throw result.err
       return result.ok
+    },
+    onSuccess: (_data, input) => {
+      // The new key should show up in that graph's keys list right away.
+      queryClient.invalidateQueries({ queryKey: ["graphKeys", input.appId] })
     },
     onError: (e: Error) => toast.error(e.message || "Failed to mint key"),
   }))
@@ -175,7 +292,7 @@ export function useGraphKeys(appId: Accessor<string>) {
     url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
     schema: GraphKeysListSchema,
     staleTime: 15 * 1000,
-    fallback: { keys: [] },
+    fallback: { keys: [] as GraphKey[] },
   })
 }
 
@@ -217,6 +334,51 @@ export function useUpdateGraphKeyTools() {
   }))
 }
 
+// A graph key's read/write thread allow-lists (for the per-key thread editor).
+export function useGraphKeyThreads(
+  appId: Accessor<string>,
+  keyId: Accessor<number>
+) {
+  return useDittoQuery({
+    queryKey: ["graphKeyThreads", appId(), keyId()],
+    url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys/${keyId()}/threads`,
+    schema: GraphKeyThreadsListSchema,
+    enabled: () => appId().length > 0 && keyId() > 0,
+    fallback: { threads: [] as GraphKeyThread[] },
+    staleTime: 15 * 1000,
+  })
+}
+
+// Replace-all a key's read/write thread allow-lists. Invalidates only that key's
+// threads query so an open editor isn't torn down.
+export function useSetGraphKeyThreads() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (input: {
+      appId: string
+      keyId: number
+      read: string[]
+      write: string[]
+    }) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await setGraphKeyThreads(input.appId, input.keyId, {
+        read: input.read,
+        write: input.write,
+      })
+      if (result.err) throw result.err
+      return result.ok
+    },
+    onSuccess: (_data, input) => {
+      queryClient.invalidateQueries({
+        queryKey: ["graphKeyThreads", input.appId, input.keyId],
+      })
+      toast.success("Thread access updated")
+    },
+    onError: (e: Error) => toast.error(e.message || "Failed to update threads"),
+  }))
+}
+
 // Rename a dedicated graph's handle-namespaced slug. The old slug keeps
 // resolving via a permanent redirect; refreshes the apps + accessible-graphs
 // caches so the new slug shows everywhere.
@@ -234,6 +396,7 @@ export function useRenameGraphSlug() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success("Graph renamed")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to rename graph"),
@@ -246,19 +409,48 @@ export function useCreateGraphTransfer() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (input: { appId: string; target: string }) => {
+    mutationFn: async (input: {
+      appId: string
+      target?: string
+      targetCompanyId?: string
+      targetCompanySlug?: string
+    }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createGraphTransfer(input.appId, input.target)
+      const result = await createGraphTransfer(input.appId, {
+        target: input.target,
+        targetCompanyId: input.targetCompanyId,
+        targetCompanySlug: input.targetCompanySlug,
+      })
       if (result.err) throw result.err
       return result.ok
     },
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
-      toast.success(`Transfer sent to @${res?.targetUsername || "the account"}`)
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
+      toast.success(
+        res?.companyName
+          ? `Transfer sent to ${res.companyName}`
+          : `Transfer sent to @${res?.targetUsername || "the account"}`
+      )
     },
     onError: (e: Error) => toast.error(e.message || "Failed to send transfer"),
   }))
+}
+
+// Company-handle typeahead for the transfer form. Returns FriendUser[]-shaped
+// rows (username=slug, firstName=name) so it can be passed as UsernameAutocomplete's
+// `useSuggestions` source. Enabled once the trimmed term reaches 2 chars.
+export function useCompanySearch(term: Accessor<string>) {
+  const q = () => term().trim().replace(/^@/, "")
+  return useDittoQuery({
+    queryKey: () => ["company-search", q()],
+    url: () => `/api/v5/companies/search?q=${encodeURIComponent(q())}`,
+    schema: CompanySearchResultsSchema,
+    enabled: () => q().length >= 2,
+    fallback: [],
+    staleTime: 30 * 1000,
+  })
 }
 
 // Cancel a graph's pending outgoing transfer (owner).
@@ -275,6 +467,7 @@ export function useCancelGraphTransfer() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success("Transfer cancelled")
     },
     onError: (e: Error) =>
@@ -289,7 +482,7 @@ export function useIncomingGraphTransfers() {
     url: "/api/v5/graph-transfers/incoming",
     schema: IncomingGraphTransfersSchema,
     staleTime: 30 * 1000,
-    fallback: { transfers: [] },
+    fallback: { transfers: [] as IncomingGraphTransfer[] },
   })
 }
 
@@ -310,6 +503,7 @@ export function useAcceptGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success("Graph transferred to you")
     },
     onError: (e: Error) => toast.error(e.message || "Accept failed"),
@@ -343,7 +537,7 @@ export function useMCPTools() {
     url: "/api/v5/mcp/tools",
     schema: MCPToolsResponseSchema,
     staleTime: 5 * 60 * 1000,
-    fallback: { tools: [] },
+    fallback: { tools: [] as MCPTool[] },
   })
 }
 
@@ -356,6 +550,13 @@ export function useUpdateApp() {
       name?: string
       enabled?: boolean
       archived?: boolean
+      description?: string
+      landingURL?: string
+      appURL?: string
+      xURL?: string
+      youtubeURL?: string
+      instagramURL?: string
+      linkedinURL?: string
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const { appId, ...updates } = input
@@ -366,6 +567,9 @@ export function useUpdateApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      // Company managers can archive/rename company graphs from the
+      // Companies tab; keep that list fresh too.
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
     },
     onError: (e: Error) => toast.error(e.message || "Failed to update app"),
   }))
@@ -386,6 +590,7 @@ export function useDeleteApp() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success("App deleted")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to delete app"),
@@ -456,7 +661,7 @@ export function useTryoutLink(appId: Accessor<string>) {
         token: "",
         acceptURL: "",
         enabled: false,
-        requestedScopes: [],
+        requestedScopes: [] as string[],
         scopesLocked: false,
         createdAt: "",
         rotatedAt: null,

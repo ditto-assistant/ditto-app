@@ -94,6 +94,16 @@
   --input: oklch(99% 0.006 85);
   --ring: color-mix(in oklch, var(--brass-deep) 45%, transparent);
 
+  /* Code editor (CodeMirror) syntax colors — tuned for contrast on the light
+     paper background (WCAG AA against --background). */
+  --cm-keyword: oklch(45% 0.16 300);
+  --cm-string: oklch(43% 0.13 145);
+  --cm-number: oklch(48% 0.14 55);
+  --cm-comment: oklch(52% 0.02 65);
+  --cm-function: oklch(46% 0.15 250);
+  --cm-property: oklch(45% 0.1 210);
+  --cm-operator: var(--muted-foreground);
+
   /* Status colors */
   --status-positive: oklch(45% 0.1 145);
   --status-positive-foreground: var(--paper);
@@ -262,6 +272,16 @@
   --border-dark: oklch(14% 0.025 260);
   --input: oklch(25% 0.028 260);
   --ring: color-mix(in oklch, var(--primary) 50%, transparent);
+
+  /* Code editor (CodeMirror) syntax colors — brighter tones for contrast on the
+     dark night-ground background (WCAG AA against --background). */
+  --cm-keyword: oklch(80% 0.13 300);
+  --cm-string: oklch(82% 0.14 145);
+  --cm-number: oklch(84% 0.13 70);
+  --cm-comment: oklch(64% 0.03 260);
+  --cm-function: oklch(82% 0.12 240);
+  --cm-property: oklch(84% 0.1 205);
+  --cm-operator: var(--muted-foreground);
 
   --status-positive: oklch(72% 0.11 145);
   --status-positive-foreground: var(--night);

@@ -99,6 +99,9 @@ export interface UpdateAgentArtifactContentInput {
   title?: string
   baseRevision?: number
   silent?: boolean
+  // The active knowledge graph ("" = main). Writes must be scoped like reads
+  // so a shared/subscribed graph resolves to the OWNER's artifact rows.
+  kg?: string
 }
 
 export interface RenameAgentArtifactInput {
@@ -108,6 +111,8 @@ export interface RenameAgentArtifactInput {
   title?: string
   baseRevision?: number
   silent?: boolean
+  // See UpdateAgentArtifactContentInput.kg.
+  kg?: string
 }
 
 export interface ListAgentArtifactsOptions {
@@ -132,6 +137,9 @@ export interface ListAgentArtifactsOptions {
   // size (up to 1000). Tree/folder views set this so a big project loads in one
   // request; previews are presigned on the per-artifact read instead.
   compact?: boolean
+  // The active knowledge graph ("" = main). Scopes the list to that workspace and,
+  // for a subscribed/shared graph, lets the server read the OWNER's artifacts.
+  kg?: string
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -141,6 +149,8 @@ const artifactsPath = (agentId: string) =>
 
 const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
+
+const kgQuery = (kg?: string) => (kg ? `?kg=${encodeURIComponent(kg)}` : "")
 
 export function listAgentArtifactsPage(
   agentId: string,
@@ -160,6 +170,7 @@ export function listAgentArtifactsPage(
   if (options.projectDir) params.set("projectDir", options.projectDir)
   if (options.kind) params.set("kind", options.kind)
   if (options.compact) params.set("compact", "true")
+  if (options.kg) params.set("kg", options.kg)
 
   return fetchDittoAPIOrThrow(
     () => `${artifactsPath(agentId)}?${params.toString()}`,
@@ -196,16 +207,22 @@ export const AgentProjectsResponseSchema = z.object({
 
 // listAgentProjectsPage returns one aggregated row per DittoCode project for the
 // agent, so the Projects view never has to page through every file artifact.
-export function listAgentProjectsPage(agentId: string) {
+export function listAgentProjectsPage(agentId: string, kg?: string) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    () => projectsPath(agentId),
+    () => `${projectsPath(agentId)}${qs}`,
     AgentProjectsResponseSchema
   )
 }
 
-export function readAgentArtifact(agentId: string, artifactId: string) {
+export function readAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () => `${artifactPath(agentId, artifactId)}${qs}`,
     AgentArtifactReadResultSchema
   )
 }
@@ -234,7 +251,8 @@ export function updateAgentArtifactContent(
   input: UpdateAgentArtifactContentInput
 ) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(input.agentId, input.artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
       method: "PATCH",
@@ -252,7 +270,8 @@ export function updateAgentArtifactContent(
 
 export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(input.agentId, input.artifactId),
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
     AgentArtifactSchema,
     {
       method: "PATCH",
@@ -267,9 +286,13 @@ export function renameAgentArtifact(input: RenameAgentArtifactInput) {
   )
 }
 
-export function deleteAgentArtifact(agentId: string, artifactId: string) {
+export function deleteAgentArtifact(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
   return fetchDittoAPIOrThrow(
-    () => artifactPath(agentId, artifactId),
+    () => `${artifactPath(agentId, artifactId)}${kgQuery(kg)}`,
     z.void(),
     {
       method: "DELETE",

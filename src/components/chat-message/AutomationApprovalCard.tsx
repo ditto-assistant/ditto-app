@@ -1,0 +1,292 @@
+import {
+  AlertTriangle,
+  CalendarClock,
+  Check,
+  Loader2,
+  Pencil,
+  X,
+} from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import { z } from "zod"
+import type { AutomationWriteSpec } from "@/api/automations"
+import { Button } from "@/components/ui/button"
+import { AutomationForm } from "@/components/automations/AutomationForm"
+import { formatCron } from "@/components/automations/cronFormat"
+import { useAutomationByKey, useCreateAutomation } from "@/hooks/useAutomations"
+
+/**
+ * AutomationApprovalProposalSchema mirrors the backend automationProposal
+ * emitted by the in-chat create_automation tool
+ * (pkg/api/v2/chatv2-automation-tool.go). The tool only PROPOSES; this card
+ * creates the automation when the user clicks Apply (POST .../automations).
+ */
+export const AutomationWriteSpecSchema = z.object({
+  name: z.string(),
+  description: z.string().optional(),
+  // The backend serializes *bool as null when unset (json:"enabled", no
+  // omitzero), so accept null — otherwise the whole proposal fails to parse and
+  // the card silently falls back to the raw JSON tool-result view.
+  enabled: z.boolean().nullable().optional(),
+  triggerType: z.enum(["cron", "once"]),
+  cronExpr: z.string().optional(),
+  timezone: z.string().optional(),
+  runAt: z.string().nullable().optional(),
+  executionMode: z.enum(["agentic", "script", "recipe"]),
+  goal: z.string().optional(),
+  script: z.string().optional(),
+  recipeId: z.string().optional(),
+  model: z.string().optional(),
+  // Nil Go slices serialize as null (e.g. an automation allowed to use all
+  // tools), so accept null and normalize to [] rather than failing to parse.
+  allowedTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  autoApproveTools: z
+    .array(z.string())
+    .nullable()
+    .optional()
+    .transform((v) => v ?? []),
+  maxCostMillicents: z.number().optional(),
+  timeoutSeconds: z.number().optional(),
+  maxToolCalls: z.number().optional(),
+  maxTurns: z.number().optional(),
+  budgetMillicents: z.number().optional(),
+  maxRuns: z.number().optional(),
+  disableOnFailureCount: z.number().optional(),
+  startAt: z.string().nullable().optional(),
+  expiresAt: z.string().nullable().optional(),
+  concurrencyPolicy: z.enum(["skip", "allow"]).optional(),
+})
+
+export const AutomationApprovalProposalSchema = z.object({
+  kind: z.literal("automation_proposal"),
+  status: z.string(),
+  spec: AutomationWriteSpecSchema,
+  scheduleSummary: z.string().default(""),
+  implications: z.array(z.string()).nullable().optional(),
+})
+
+export type AutomationApprovalProposal = z.infer<
+  typeof AutomationApprovalProposalSchema
+>
+
+export function parseAutomationApprovalProposal(
+  value: unknown
+): AutomationApprovalProposal | null {
+  const result = AutomationApprovalProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+// Backend proposals are emitted with status "awaiting_confirmation". A persisted
+// applied/committed status means the user already created this automation, so on
+// a chat reload the card should render terminal instead of a fresh Apply button.
+const APPLIED_PROPOSAL_STATUSES = new Set([
+  "applied",
+  "committed",
+  "created",
+  "confirmed",
+])
+
+export const AutomationApprovalCard: Component<{
+  proposal: AutomationApprovalProposal
+  // Stable tool-call id; stamped on Apply so a repeat create is a server-side
+  // no-op, and used to self-heal the card to its terminal state on reload.
+  idempotencyKey?: string
+}> = (props) => {
+  const mutation = useCreateAutomation()
+  // The proposal seed is inert on reload (the backend never persists an applied
+  // status), so treat it as one input and derive the real state below.
+  const seededApplied = () =>
+    APPLIED_PROPOSAL_STATUSES.has(props.proposal.status)
+  // Optimistic override for the in-flight click / dismiss; null = derive from
+  // seed + self-heal query.
+  const [override, setOverride] = createSignal<
+    "applying" | "applied" | "cancelled" | "error" | null
+  >(null)
+  const [editing, setEditing] = createSignal(false)
+  const [errorMsg, setErrorMsg] = createSignal("")
+
+  // Self-heal: if this card would show pending but the automation was already
+  // created under this key (e.g. Apply clicked before a chat reload), the
+  // by-key lookup returns it and we render terminal instead of a fresh Apply
+  // button. Gated so the fetch fires only when actually needed.
+  const healEnabled = () =>
+    !!props.idempotencyKey && !seededApplied() && override() === null
+  const healed = useAutomationByKey(() => props.idempotencyKey, healEnabled)
+
+  const state = createMemo<
+    "pending" | "applying" | "applied" | "cancelled" | "error"
+  >(() => {
+    const o = override()
+    if (o) return o
+    if (seededApplied()) return "applied"
+    if (!healed.isPending && healed.data) return "applied"
+    return "pending"
+  })
+  const setState = setOverride
+
+  const spec = () => props.proposal.spec
+  const implications = createMemo(() => props.proposal.implications ?? [])
+
+  // Prefer a friendly, human-readable schedule for recurring automations;
+  // fall back to the backend's summary (one-shot runs, or an expression the
+  // formatter can't represent).
+  const scheduleText = createMemo(() => {
+    const s = spec()
+    if (s.triggerType === "cron" && s.cronExpr)
+      return formatCron(s.cronExpr, s.timezone)
+    return props.proposal.scheduleSummary
+  })
+
+  const fmtCost = (mc: number) => `$${(mc / 100_000).toFixed(2)}`
+  const fmtDate = (s: string) => new Date(s).toLocaleString()
+
+  // Human-readable summary of the non-default lifecycle / budget / limit controls.
+  const controlLines = createMemo(() => {
+    const s = spec()
+    const lines: string[] = []
+    if (s.budgetMillicents)
+      lines.push(`Lifetime budget ${fmtCost(s.budgetMillicents)}`)
+    if (s.maxCostMillicents)
+      lines.push(`Per-run cap ${fmtCost(s.maxCostMillicents)}`)
+    if (s.maxRuns) lines.push(`Stops after ${s.maxRuns} runs`)
+    if (s.disableOnFailureCount)
+      lines.push(`Pauses after ${s.disableOnFailureCount} consecutive failures`)
+    if (s.startAt) lines.push(`Starts ${fmtDate(s.startAt)}`)
+    if (s.expiresAt) lines.push(`Expires ${fmtDate(s.expiresAt)}`)
+    if (s.concurrencyPolicy === "allow") lines.push("Allows overlapping runs")
+    if (s.timeoutSeconds) lines.push(`Timeout ${s.timeoutSeconds}s`)
+    return lines
+  })
+
+  const onApply = async () => {
+    setState("applying")
+    try {
+      const key = props.idempotencyKey
+      await mutation.mutateAsync(
+        key ? { ...spec(), idempotencyKey: key } : spec()
+      )
+      setState("applied")
+    } catch (e) {
+      setState("error")
+      setErrorMsg(
+        e instanceof Error ? e.message : "Failed to create automation"
+      )
+    }
+  }
+
+  // Editing swaps the summary for the full AutomationForm seeded with the
+  // proposal spec, so the user can adjust any setting before creating. A
+  // successful create marks the card applied; Cancel returns to the summary.
+  return (
+    <Show
+      when={!editing()}
+      fallback={
+        <div class="my-2 rounded-lg border border-border bg-card p-4">
+          <AutomationForm
+            initialSpec={spec() as AutomationWriteSpec}
+            autosave={false}
+            onCreated={() => setState("applied")}
+            onDone={() => setEditing(false)}
+          />
+        </div>
+      }
+    >
+      <div class="my-2 rounded-lg border border-border bg-card p-4">
+        <div class="flex items-start gap-3">
+          <CalendarClock size={18} class="mt-0.5 text-muted-foreground" />
+          <div class="min-w-0 flex-1">
+            <h3 class="font-medium">{spec().name}</h3>
+            <Show when={spec().description}>
+              <p class="text-sm text-muted-foreground">{spec().description}</p>
+            </Show>
+            <p class="mt-1 text-xs text-muted-foreground">{scheduleText()}</p>
+
+            <div class="mt-2 text-sm">
+              <span class="text-muted-foreground">Mode: </span>
+              {spec().executionMode}
+            </div>
+            <Show when={spec().executionMode === "agentic" && spec().goal}>
+              <p class="mt-1 whitespace-pre-wrap text-sm">{spec().goal}</p>
+            </Show>
+
+            <Show when={(spec().allowedTools ?? []).length > 0}>
+              <p class="mt-2 text-xs text-muted-foreground">
+                Tools: {(spec().allowedTools ?? []).join(", ")}
+              </p>
+            </Show>
+
+            <Show when={controlLines().length > 0}>
+              <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
+                <For each={controlLines()}>{(line) => <li>{line}</li>}</For>
+              </ul>
+            </Show>
+
+            {/* Implications warning: destructive/outbound tools pre-authorized
+              to run automatically without per-run approval. */}
+            <Show when={implications().length > 0}>
+              <div class="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-2.5">
+                <div class="flex items-center gap-1.5 text-sm font-medium text-amber-600 dark:text-amber-400">
+                  <AlertTriangle size={14} />
+                  Runs destructive actions automatically
+                </div>
+                <ul class="mt-1 space-y-0.5 text-xs text-amber-700 dark:text-amber-300">
+                  <For each={implications()}>{(line) => <li>{line}</li>}</For>
+                </ul>
+              </div>
+            </Show>
+
+            <Show when={state() === "error"}>
+              <p class="mt-2 text-xs text-destructive" role="alert">
+                {errorMsg()}
+              </p>
+            </Show>
+
+            <div class="mt-3 flex gap-2" aria-live="polite">
+              <Show
+                when={state() !== "applied" && state() !== "cancelled"}
+                fallback={
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    {state() === "applied" ? "Automation created" : "Dismissed"}
+                  </span>
+                }
+              >
+                <Button
+                  size="sm"
+                  onClick={onApply}
+                  disabled={state() === "applying"}
+                >
+                  <Show
+                    when={state() === "applying"}
+                    fallback={<>Create automation</>}
+                  >
+                    <Loader2 size={14} class="animate-spin" /> Creating…
+                  </Show>
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setEditing(true)}
+                  disabled={state() === "applying"}
+                >
+                  <Pencil size={14} /> Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setState("cancelled")}
+                  disabled={state() === "applying"}
+                >
+                  <X size={14} /> Dismiss
+                </Button>
+              </Show>
+            </div>
+          </div>
+        </div>
+      </div>
+    </Show>
+  )
+}

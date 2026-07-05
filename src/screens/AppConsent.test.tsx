@@ -30,6 +30,13 @@ vi.mock("@solidjs/router", () => ({
   useNavigate: () => mocks.navigate,
 }))
 
+vi.mock("@tanstack/solid-query", async () => {
+  const actual = await vi.importActual<typeof import("@tanstack/solid-query")>(
+    "@tanstack/solid-query"
+  )
+  return { ...actual, useQueryClient: () => ({ invalidateQueries: vi.fn() }) }
+})
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: mocks.user, isLoading: mocks.authLoading }),
 }))

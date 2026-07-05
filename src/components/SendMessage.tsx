@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
   AudioLines,
@@ -296,9 +297,11 @@ interface SendMessageProps {
 
 export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
-  const [images, setImages] = createSignal<Array<string | File>>([])
-  const [documents, setDocuments] = createSignal<File[]>([])
-  const [audios, setAudios] = createSignal<File[]>([])
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
+  // images/documents/audios are provided by ComposeContext (not local signals)
+  // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
+  // on a viewport/scroll change — no longer discards pending attachments.
   const [isUploading, setIsUploading] = createSignal(false)
   // Store for upload progress - wrapped in { value: T | null } since stores can't be null at top level
   const [uploadProgressStore, setUploadProgressStore] = createStore<{
@@ -516,6 +519,12 @@ export default function SendMessage(props: SendMessageProps) {
     registerSubmitCallback,
     beforeSubmit,
     appendToMessage,
+    images,
+    setImages,
+    documents,
+    setDocuments,
+    audios,
+    setAudios,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
@@ -548,7 +557,7 @@ export default function SendMessage(props: SendMessageProps) {
     ).toLowerCase()
   )
   const selectedModelBYOKEnabled = createMemo(() => {
-    if (user.isLoading) return false
+    if (user.isLoading || user.isPending) return false
     switch (currentModelProvider()) {
       case "openrouter":
         return !!user.data?.openRouterKey?.enabled
@@ -568,7 +577,9 @@ export default function SendMessage(props: SendMessageProps) {
     if (selectedModelBYOKEnabled()) return false
     return (
       paymentError() ||
-      (user.isLoading ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
+      (user.isLoading || user.isPending
+        ? false
+        : (user.data?.balance ?? 1_000_000_000) <= 0)
     )
   })
 
@@ -584,13 +595,20 @@ export default function SendMessage(props: SendMessageProps) {
   // Highest available paid tier. Defaults to Infinity while loading/unknown so
   // the upgrade CTA shows by default rather than being hidden prematurely.
   const maxPlanTier = createMemo(() => {
-    if (tiersQuery.isLoading) return Number.POSITIVE_INFINITY
+    // `enabled: showSalesPitch()` keeps this query in status:"pending" /
+    // fetchStatus:"idle" whenever the sales pitch is hidden (isLoading is FALSE
+    // but .data is undefined). This memo is eager, so it runs during the
+    // composer's setup on every New Chat mount; an isLoading-only guard let the
+    // idle-pending `.data` read suspend the app-root <Suspense> and remount the
+    // whole shell (incl. the composer/textarea). Guard with isPending. (#1845)
+    if (tiersQuery.isLoading || tiersQuery.isPending)
+      return Number.POSITIVE_INFINITY
     const tiers = tiersQuery.data?.tiers ?? []
     if (tiers.length === 0) return Number.POSITIVE_INFINITY
     return Math.max(...tiers.map((tier) => tier.planTier))
   })
   const currentPlanTier = createMemo(() =>
-    user.isLoading ? 0 : effectivePlanTier(user.data)
+    user.isLoading || user.isPending ? 0 : effectivePlanTier(user.data)
   )
   // Hide "Upgrade subscription" once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
@@ -624,8 +642,16 @@ export default function SendMessage(props: SendMessageProps) {
   const [mentionIndex, setMentionIndex] = createSignal(0)
   const [mentionStartPos, setMentionStartPos] = createSignal(0)
   const githubRepos = useGitHubRepos({ enabled: mentionActive })
+  // `enabled: mentionActive` keeps this query in status:"pending" /
+  // fetchStatus:"idle" until the user types "@" (isLoading FALSE, .data
+  // undefined). This memo is eager and runs during the composer's setup on
+  // every New Chat mount, so an isLoading-only guard let the idle-pending
+  // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
+  // with isPending. (#1845)
   const mentionRepos = createMemo(() =>
-    githubRepos.isLoading ? [] : (githubRepos.data ?? [])
+    githubRepos.isLoading || githubRepos.isPending
+      ? []
+      : (githubRepos.data ?? [])
   )
 
   const mentionFiltered = createMemo(() => {
@@ -769,10 +795,15 @@ export default function SendMessage(props: SendMessageProps) {
           !isLocalStreamActive()
         ) {
           setIsWaitingForResponse(false)
-          // No invalidateQueries here — the message is already in cache via
-          // finalizeOptimisticMessage. A full refetch replaces all Memory
-          // object references, causing SolidJS For to recreate the entire
-          // DOM list and reset scrollTop to 0.
+          // This branch is a NON-local completion (the stream ran on another
+          // device, or a local SSE that never delivered its finalize). The new
+          // message is therefore NOT in this device's cache, so we DO need to
+          // refresh — otherwise the feed is stale until a reopen/other device
+          // (the long-standing "missing my latest message" bug). This is safe
+          // for scroll now: ChatFeed keys rows by stable message id, so a
+          // refetch reuses existing DOM nodes and only adds the new message
+          // rather than recreating the whole list.
+          void refetchConversationHistory()
         }
       },
       { defer: true } // Don't run on initial mount before query fetches
@@ -994,6 +1025,22 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Please set your model preferences")
       return
     }
+    // Active-graph readiness guard: never send while a non-main graph alias is
+    // still resolving (kgID unknown) or unresolvable. "" is the main-KG sentinel,
+    // so sending during that window would silently save this turn into the user's
+    // MAIN graph instead of the company/dedicated graph they're viewing. Block
+    // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
+    const graph = activeGraph()
+    if (!graph.ready) {
+      if (graph.status === "loading") {
+        toast.info("Loading your graph — try again in a moment.")
+      } else {
+        toast.error(
+          "That graph isn't available right now. Switch graphs and try again."
+        )
+      }
+      return
+    }
 
     submitInFlight = true
     submitCancelled = false
@@ -1140,6 +1187,7 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
+          kgID: activeKgID(),
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -1882,6 +1930,20 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  // Any element the user might be intentionally interacting with — not just
+  // editable fields. We must never yank focus away from these when the window
+  // refocuses or visibility changes.
+  const isInteractiveElement = (element: Element | null): boolean => {
+    // Check editability first: isEditableElement is an `element is HTMLElement`
+    // type guard, so calling it AFTER an `instanceof HTMLElement` narrow would
+    // collapse the else-branch to `never` (and break `.closest` below).
+    if (isEditableElement(element)) return true
+    if (!(element instanceof HTMLElement)) return false
+    return !!element.closest(
+      "button, a[href], select, [role=button], [role=link], [role=menuitem], [role=tab], [role=switch], [role=checkbox], [contenteditable=true], [contenteditable=''], [tabindex]:not([tabindex='-1'])"
+    )
+  }
+
   const focusTextarea = () => {
     if (
       !shouldAutoFocusTextarea() ||
@@ -1892,8 +1954,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     if (document.visibilityState === "hidden") return
     const activeElement = document.activeElement
+    // Already focused — skip re-calling focus(). It's a harmless no-op on desktop,
+    // but on mobile re-focusing an already-focused textarea re-summons the soft
+    // keyboard, and the focus is scheduled as a burst (0/120/320/650/1000ms) AND
+    // re-armed on focus/pageshow/visibilitychange, so the redundant calls flap the
+    // keyboard. We DON'T cancel the pending burst here — if a genuine blur occurs
+    // (e.g. a transient remount during a surface transition) a later attempt must
+    // still restore focus.
+    if (activeElement === textAreaRef) return
     if (activeElement && activeElement !== textAreaRef) {
-      if (isEditableElement(activeElement)) {
+      if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }

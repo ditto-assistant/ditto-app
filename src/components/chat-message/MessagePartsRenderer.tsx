@@ -9,6 +9,7 @@ import {
   Database,
   FileText,
   Globe,
+  Hash,
   Image as ImageIcon,
   Link,
   Palette,
@@ -54,11 +55,24 @@ import {
 } from "./chatImageLayout"
 import { ImageCarousel } from "./ImageCarousel"
 import { MemoryResultCard } from "./MemoryResultCard"
+import { SubjectResultCard } from "./SubjectResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   parseSettingsProposal,
   SettingsProposalCard,
 } from "./SettingsProposalCard"
+import {
+  AutomationApprovalCard,
+  parseAutomationApprovalProposal,
+} from "./AutomationApprovalCard"
+import {
+  parseRecipeApprovalProposal,
+  RecipeApprovalCard,
+} from "./RecipeApprovalCard"
+import {
+  parseRecipeRunProposal,
+  RecipeRunProposalCard,
+} from "./RecipeRunProposalCard"
 import {
   parseWorkflowApprovalProposal,
   WorkflowApprovalCard,
@@ -973,6 +987,37 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (!isStringFallback && parsedOutput?.kind === "automation_proposal") {
+          const proposal = parseAutomationApprovalProposal(parsedOutput)
+          if (proposal) {
+            return (
+              <AutomationApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "recipe_proposal") {
+          const proposal = parseRecipeApprovalProposal(parsedOutput)
+          if (proposal) {
+            return (
+              <RecipeApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+
+        if (!isStringFallback && parsedOutput?.kind === "recipe_run_proposal") {
+          const proposal = parseRecipeRunProposal(parsedOutput)
+          if (proposal) {
+            return <RecipeRunProposalCard proposal={proposal} />
+          }
+        }
+
         if (
           !isStringFallback &&
           parsedOutput?.kind === "capability_walkthrough"
@@ -1199,10 +1244,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                   const getQueryOpen = () =>
                     collapsedStates()[queryKey] ?? false
                   const resultCount = queryData.results?.length || 0
-                  const resultType = queryData.results?.[0]?.id
-                    ? ("memory" as const)
-                    : ("url" as const)
-                  const ResultIcon = resultType === "url" ? Globe : BookOpen
+                  // search_subjects returns SUBJECTS ({id, name, ...}), not
+                  // memories — render them as subjects that open via the v5
+                  // single-subject endpoint, not as "View Memory" cards that fetch
+                  // a conversation by the subject id (→ 404).
+                  const resultType =
+                    originToolName === "search_subjects"
+                      ? ("subject" as const)
+                      : queryData.results?.[0]?.id
+                        ? ("memory" as const)
+                        : ("url" as const)
+                  const ResultIcon =
+                    resultType === "url"
+                      ? Globe
+                      : resultType === "subject"
+                        ? Hash
+                        : BookOpen
 
                   return (
                     <Collapsible
@@ -1218,7 +1275,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                             />
                             <div class="flex-1 text-left">
                               <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                                {queryData.query}
+                                {queryData.query ||
+                                  (resultType === "subject" ? "Subjects" : "")}
                               </div>
                               <div class="text-xs text-muted-foreground">
                                 {resultCount}{" "}
@@ -1247,12 +1305,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                           </div>
                           <div class="space-y-2">
                             <For each={queryData.results || []}>
-                              {(result: any) => (
-                                <MemoryResultCard
-                                  result={result}
-                                  type={resultType}
-                                />
-                              )}
+                              {(result: any) =>
+                                resultType === "subject" ? (
+                                  <SubjectResultCard result={result} />
+                                ) : (
+                                  <MemoryResultCard
+                                    result={result}
+                                    type={resultType}
+                                  />
+                                )
+                              }
                             </For>
                           </div>
                         </CollapsibleContent>

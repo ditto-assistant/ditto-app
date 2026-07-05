@@ -1,4 +1,11 @@
-import { AlertTriangle, Check, ShieldCheck, Trash2, X } from "lucide-solid"
+import {
+  AlertTriangle,
+  Check,
+  ExternalLink,
+  ShieldCheck,
+  Trash2,
+  X,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { AppGrant } from "@/api/appGrants"
 import { Badge } from "@/components/ui/badge"
@@ -157,19 +164,25 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   )
 }
 
-// One connected-app card: active grants with per-scope + whole-app revoke.
-const ConnectedAppCard: Component<{ appID: string; scopes: AppGrant[] }> = (
-  props
-) => {
+// One connected-app card: active grants with per-scope + whole-app revoke, plus
+// a one-click "Open" that launches the app pre-signed-in (the app then runs Sign
+// in with Ditto against the now-open Ditto session).
+const ConnectedAppCard: Component<{
+  appID: string
+  scopes: AppGrant[]
+  name?: string
+  launchURL?: string
+}> = (props) => {
   const revoke = useRevokeAppGrants()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const displayName = () => props.name || props.appID
 
   const confirmRevokeAll = () => {
     showConfirmationDialog({
-      title: `Disconnect ${props.appID}?`,
+      title: `Disconnect ${displayName()}?`,
       content: (
         <span>
-          This revokes all of <span class="font-mono">{props.appID}</span>'s
+          This revokes all of <span class="font-mono">{displayName()}</span>'s
           access to your memories immediately.
         </span>
       ),
@@ -183,19 +196,34 @@ const ConnectedAppCard: Component<{ appID: string; scopes: AppGrant[] }> = (
   return (
     <div class="space-y-3 rounded-lg border border-border/60 p-4">
       <div class="flex items-center justify-between gap-2">
-        <span class="flex items-center gap-2 font-medium">
-          <ShieldCheck class="h-4 w-4 text-green-500" />
-          <span class="font-mono">{props.appID}</span>
+        <span class="flex min-w-0 items-center gap-2 font-medium">
+          <ShieldCheck class="h-4 w-4 shrink-0 text-green-500" />
+          <span class="truncate">{displayName()}</span>
         </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          class="text-destructive"
-          disabled={revoke.isPending}
-          onClick={confirmRevokeAll}
-        >
-          Disconnect
-        </Button>
+        <div class="flex shrink-0 items-center gap-1">
+          <Show when={props.launchURL}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() =>
+                window.open(props.launchURL, "_blank", "noopener,noreferrer")
+              }
+              title={`Open ${displayName()} — signs you in with Ditto`}
+            >
+              <ExternalLink class="mr-1.5 h-4 w-4" />
+              Open
+            </Button>
+          </Show>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="text-destructive"
+            disabled={revoke.isPending}
+            onClick={confirmRevokeAll}
+          >
+            Disconnect
+          </Button>
+        </div>
       </div>
       <div class="space-y-1.5">
         <For each={props.scopes}>
@@ -248,6 +276,11 @@ const AppDataSharing: Component = () => {
           ).entries()
         )
   )
+  // app_id -> { name, launchURL } for labeling + the "Open" affordance.
+  const appMeta = (appID: string) =>
+    grantsQuery.isLoading || grantsQuery.isPending
+      ? undefined
+      : grantsQuery.data?.apps.find((a) => a.appID === appID)
 
   return (
     <div class="space-y-4">
@@ -292,7 +325,12 @@ const AppDataSharing: Component = () => {
           >
             <For each={activeByApp()}>
               {([appID, scopes]) => (
-                <ConnectedAppCard appID={appID} scopes={scopes} />
+                <ConnectedAppCard
+                  appID={appID}
+                  scopes={scopes}
+                  name={appMeta(appID)?.name}
+                  launchURL={appMeta(appID)?.launchURL}
+                />
               )}
             </For>
           </Show>

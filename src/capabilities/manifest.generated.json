@@ -39,6 +39,39 @@
       "source": "curated"
     },
     {
+      "id": "about.code-mode",
+      "title": "How Code Mode works",
+      "summary": "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in automations and recipes.",
+      "category": "about",
+      "kind": "concept",
+      "deepLink": "/settings/code-mode",
+      "exampleQueries": [
+        "what is code mode",
+        "how does ditto handle lots of tools",
+        "why is ditto writing javascript"
+      ],
+      "howTo": [
+        "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically past ~40 connected tools)",
+        "Browse the full tool reference at Settings → Code Mode",
+        "Automation and recipe script steps always run in the same sandbox — deterministic and free per run"
+      ],
+      "keywords": [
+        "code mode",
+        "sandbox",
+        "scripts",
+        "tools",
+        "scaling",
+        "mcp"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "about.dreaming",
       "title": "How Ditto processes memory in the background",
       "summary": "Between conversations, Ditto quietly tidies your memory — building connections, merging duplicate topics, and setting aside trivial chatter so the graph stays clean.",
@@ -907,6 +940,41 @@
       "source": "curated"
     },
     {
+      "id": "agent.automations",
+      "title": "Schedule automations",
+      "summary": "Ask Ditto to run something on a schedule — a daily digest, a weekly report, a topic watch — and it drafts a scheduled automation you approve with one click. Runs happen unattended; destructive actions park for your approval.",
+      "category": "code",
+      "kind": "agent-tool",
+      "deepLink": "/settings/automations",
+      "exampleQueries": [
+        "every morning summarize my memories",
+        "check the news for me daily",
+        "remind me weekly with a report",
+        "schedule this to run at 8am"
+      ],
+      "howTo": [
+        "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
+        "Ditto returns an automation proposal card — review the schedule and job",
+        "Click Apply to create it; manage runs on Settings → Automations",
+        "Scripts run free per-run; agentic runs use a model you can pin and budget"
+      ],
+      "keywords": [
+        "schedule",
+        "cron",
+        "recurring",
+        "daily",
+        "digest",
+        "unattended"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "agent.code-jobs",
       "title": "Run code tasks (Ditto Code)",
       "summary": "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo.",
@@ -962,6 +1030,41 @@
         "art",
         "dall-e",
         "illustration"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
+      "id": "agent.recipes",
+      "title": "Build multi-step recipes",
+      "summary": "Ditto designs multi-step recipes from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, outputs thread between steps, and run-only-if conditions branch or stop the run.",
+      "category": "code",
+      "kind": "agent-tool",
+      "deepLink": "/settings/recipes",
+      "exampleQueries": [
+        "build a workflow that researches then reports",
+        "gather data, summarize it, then save it",
+        "make a pipeline with an approval step",
+        "design a recipe for me"
+      ],
+      "howTo": [
+        "Describe the whole flow in chat — Ditto proposes a recipe card to Apply",
+        "Or open Settings → Recipes and build/edit steps by hand (templates included)",
+        "Run it manually, or schedule it with an automation",
+        "Each run shows per-step status, cost, outputs, and any skipped steps"
+      ],
+      "keywords": [
+        "workflow",
+        "multi-step",
+        "pipeline",
+        "orchestration",
+        "conditions",
+        "steps"
       ],
       "requires": [],
       "platforms": [
@@ -1586,6 +1689,38 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.admin",
+      "title": "App Review",
+      "summary": "Staff-only app review — approve, reject, and moderate developer app publish requests before they reach the store.",
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/admin",
+      "exampleQueries": [
+        "review pending apps",
+        "approve an app submission",
+        "open app review"
+      ],
+      "howTo": [
+        "Open Settings → Admin",
+        "Work the pending publish-request queue and approve or reject each app"
+      ],
+      "keywords": [
+        "admin",
+        "review",
+        "app review",
+        "staff",
+        "moderation",
+        "approve"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.agents",
       "title": "Agents",
       "summary": "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",
@@ -1689,6 +1824,109 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.automations",
+      "title": "Automations",
+      "summary": "Create and manage scheduled automations — recurring or one-time jobs (a goal Ditto pursues, a deterministic script, or a saved recipe) that run unattended on a cron schedule, with run history, budgets, and approval controls.",
+      "category": "code",
+      "kind": "settings-tab",
+      "deepLink": "/settings/automations",
+      "exampleQueries": [
+        "run something every morning",
+        "schedule a daily digest",
+        "manage my automations",
+        "why didn't my automation run"
+      ],
+      "howTo": [
+        "Open Settings → Automations (or just ask in chat — Ditto proposes one for you to Apply)",
+        "Describe the job or pick a template; generate a draft from plain language if you like",
+        "Set the schedule (cron or one-time), review tools and limits, then create it",
+        "Watch runs, outputs, and any pending approvals on the same page"
+      ],
+      "keywords": [
+        "automations",
+        "scheduled",
+        "workflows",
+        "cron"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
+      "id": "settings.code-mode",
+      "title": "Code Mode",
+      "summary": "The Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
+      "category": "code",
+      "kind": "settings-tab",
+      "deepLink": "/settings/code-mode",
+      "exampleQueries": [
+        "what tools can my scripts call",
+        "code mode documentation",
+        "how do I write an automation script"
+      ],
+      "howTo": [
+        "Open Settings → Code Mode to browse the tool reference",
+        "Each tool shows its exact call path, typed inputs, and returns",
+        "The same reference is available beside the script editors in Automations and Recipes"
+      ],
+      "keywords": [
+        "code mode",
+        "code-mode",
+        "script",
+        "scripting",
+        "javascript",
+        "js",
+        "tools reference",
+        "sandbox"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
+      "id": "settings.companies",
+      "title": "Companies",
+      "summary": "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared knowledge graph.",
+      "category": "account",
+      "kind": "settings-tab",
+      "deepLink": "/settings/companies",
+      "exampleQueries": [
+        "create a company",
+        "invite someone to my team",
+        "manage company members",
+        "add a company domain"
+      ],
+      "howTo": [
+        "Open Settings → Companies",
+        "Create a company, then invite members or add a verified domain for auto-join",
+        "Assign each member a role (owner, admin, member, or viewer)"
+      ],
+      "keywords": [
+        "companies",
+        "company",
+        "team",
+        "organization",
+        "org",
+        "members",
+        "invite"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.danger",
       "title": "Danger Zone",
       "summary": "Danger zone — permanently delete your account.",
@@ -1766,7 +2004,6 @@
       ],
       "keywords": [
         "developer",
-        "admin",
         "api keys",
         "apps",
         "publish"
@@ -1957,6 +2194,7 @@
         "mcp",
         "api keys",
         "tools",
+        "connections",
         "model context protocol",
         "cursor",
         "codex",
@@ -2058,6 +2296,7 @@
         "Keep it as a backup, verify it, or import it into another account"
       ],
       "keywords": [
+        "export & backup",
         "passport",
         "export",
         "backup",
@@ -2074,7 +2313,7 @@
     },
     {
       "id": "settings.preferences",
-      "title": "Personalize",
+      "title": "Interface",
       "summary": "Personalize the app — theme (light/dark/system), fonts, text size, chat density, colors, and the Enter-to-send behavior.",
       "category": "account",
       "kind": "settings-tab",
@@ -2092,8 +2331,10 @@
         "Tip: you can also just ask Ditto 'switch to dark mode' in chat"
       ],
       "keywords": [
-        "personalize",
+        "interface",
         "preferences",
+        "personalize",
+        "personalization",
         "customize",
         "appearance",
         "theme",
@@ -2106,6 +2347,40 @@
         "density",
         "ui",
         "look"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
+      "id": "settings.recipes",
+      "title": "Recipes",
+      "summary": "Build recipes — ordered multi-step flows that chain deterministic Code Mode scripts with agentic reasoning steps, thread outputs between steps, and gate steps with run-only-if conditions.",
+      "category": "code",
+      "kind": "settings-tab",
+      "deepLink": "/settings/recipes",
+      "exampleQueries": [
+        "build a multi-step workflow",
+        "chain steps together",
+        "manage my recipes",
+        "run a step only if something happened"
+      ],
+      "howTo": [
+        "Open Settings → Recipes (or ask in chat — Ditto proposes a recipe for you to Apply)",
+        "Add steps: script steps are free and deterministic, agentic steps reason with a model",
+        "Name each step's output and reference it downstream; add run-only-if conditions to skip steps or stop early",
+        "Run it manually, or schedule it by creating an automation that triggers the recipe"
+      ],
+      "keywords": [
+        "recipes",
+        "flows",
+        "orchestration",
+        "steps",
+        "pipelines"
       ],
       "requires": [],
       "platforms": [

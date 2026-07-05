@@ -1,5 +1,6 @@
 import {
   createEffect,
+  createMemo,
   createSignal,
   For,
   Match,
@@ -16,6 +17,7 @@ import {
   useAgentJobDetail,
   useAgentJobsList,
 } from "@/hooks/useAgentJobs"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
@@ -283,10 +285,27 @@ function CombinedListView(props: {
 }) {
   const modal = useModal()
   const openNewAgent = modal.createOpenHandler(ModalId.newAgent)
+  // Hide the "New Agent Task" write control on a read-only/subscribed graph —
+  // the backend rejects the write anyway, but the affordance shouldn't show
+  // (parity with the hidden memory-delete / artifact-publish controls).
+  const isWritable = useSelectedKgWritable()
   const workflows = () =>
     props.workflowsQuery.isPending
       ? []
       : (props.workflowsQuery.data?.workflows ?? [])
+  // Key both <For> lists by stable id (not the workflow/job object), then read
+  // the latest object from an id→object map. Background 15s polls parse fresh
+  // objects every refetch; keying on object identity would recreate every row's
+  // DOM and snap the sidebar list back to the top. Mirrors ServerMessages in
+  // ChatFeed.tsx.
+  const workflowIds = createMemo(() => workflows().map((w) => w.id))
+  const workflowsById = createMemo(
+    () => new Map(workflows().map((w) => [w.id, w]))
+  )
+  const jobIds = createMemo(() => props.standaloneJobs.map((j) => j.id))
+  const jobsById = createMemo(
+    () => new Map(props.standaloneJobs.map((j) => [j.id, j]))
+  )
   const bothEmpty = () =>
     workflows().length === 0 && props.standaloneJobs.length === 0
   const listPending = () =>
@@ -306,15 +325,19 @@ function CombinedListView(props: {
       {/* New Agent Task CTA — visible in every layout that mounts the list.
           Phrased "Agent Task" specifically to disambiguate from the chat
           "Agent" concept (threads / persistent companions) elsewhere in the
-          UI; this button starts a single-shot job or multi-agent workflow. */}
-      <button
-        type="button"
-        onClick={openNewAgent}
-        class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
-      >
-        <Plus class="h-4 w-4" />
-        New Agent Task
-      </button>
+          UI; this button starts a single-shot job or multi-agent workflow.
+          Hidden on read-only graphs (you can browse the owner's runs, not
+          start new ones there). */}
+      <Show when={isWritable()}>
+        <button
+          type="button"
+          onClick={openNewAgent}
+          class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
+        >
+          <Plus class="h-4 w-4" />
+          New Agent Task
+        </button>
+      </Show>
 
       {/* Task state. Ordered error → loading → empty → content: a failed fetch
           surfaces a retry affordance instead of silently falling through to the
@@ -326,14 +349,14 @@ function CombinedListView(props: {
             <Show when={workflows().length > 0}>
               <div class="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <Layers class="h-3 w-3" />
-                Workflows
+                Multi-step tasks
               </div>
-              <For each={workflows()}>
-                {(workflow) => (
+              <For each={workflowIds()}>
+                {(workflowId) => (
                   <AgentWorkflowCard
-                    workflow={workflow}
-                    selected={props.selectedWorkflowId === workflow.id}
-                    onClick={() => props.onSelectWorkflow(workflow.id)}
+                    workflow={workflowsById().get(workflowId)!}
+                    selected={props.selectedWorkflowId === workflowId}
+                    onClick={() => props.onSelectWorkflow(workflowId)}
                     onCancel={props.onCancelWorkflow}
                   />
                 )}
@@ -344,14 +367,14 @@ function CombinedListView(props: {
             <Show when={props.standaloneJobs.length > 0}>
               <div class="mt-2 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
                 <Terminal class="h-3 w-3" />
-                Jobs
+                Tasks
               </div>
-              <For each={props.standaloneJobs}>
-                {(job) => (
+              <For each={jobIds()}>
+                {(jobId) => (
                   <AgentJobCard
-                    job={job}
-                    selected={props.selectedJobId === job.id}
-                    onClick={() => props.onSelectJob(job.id)}
+                    job={jobsById().get(jobId)!}
+                    selected={props.selectedJobId === jobId}
+                    onClick={() => props.onSelectJob(jobId)}
                     onDelete={props.onDeleteJob}
                     onCancel={props.onCancelJob}
                   />
@@ -385,12 +408,23 @@ function CombinedListView(props: {
           <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <Terminal class="h-8 w-8 text-muted-foreground/50" />
             <p class="text-sm text-muted-foreground">No agent tasks yet</p>
-            <p class="max-w-xs text-[12px] text-muted-foreground/70">
-              Click{" "}
-              <span class="font-medium text-foreground">+ New Agent Task</span>{" "}
-              above, or ask Ditto in chat to run a coding, research, or
-              multi-agent task.
-            </p>
+            <Show
+              when={isWritable()}
+              fallback={
+                <p class="max-w-xs text-[12px] text-muted-foreground/70">
+                  This graph has no agent tasks to show.
+                </p>
+              }
+            >
+              <p class="max-w-xs text-[12px] text-muted-foreground/70">
+                Click{" "}
+                <span class="font-medium text-foreground">
+                  + New Agent Task
+                </span>{" "}
+                above, or ask Ditto in chat to run a coding, research, or
+                multi-agent task.
+              </p>
+            </Show>
           </div>
         </Match>
       </Switch>

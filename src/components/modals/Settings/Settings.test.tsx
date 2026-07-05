@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn((tab: string) => {
     mocks.settingsTab = tab
   }),
+  navigate: vi.fn(),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -28,6 +29,10 @@ vi.mock("lucide-solid", () => {
   return {
     Archive: Icon,
     Bot: Icon,
+    Building2: Icon,
+    CalendarClock: Icon,
+    ChefHat: Icon,
+    Code2: Icon,
     FlaskConical: Icon,
     Handshake: Icon,
     HardDrive: Icon,
@@ -40,6 +45,7 @@ vi.mock("lucide-solid", () => {
     Network: Icon,
     Palette: Icon,
     Settings: Icon,
+    ShieldCheck: Icon,
     Skull: Icon,
     SlidersHorizontal: Icon,
     Terminal: Icon,
@@ -52,6 +58,10 @@ vi.mock("lucide-solid", () => {
 
 vi.mock("@/api/userContent", () => ({
   deleteUserAccount: vi.fn(),
+}))
+
+vi.mock("@solidjs/router", () => ({
+  useNavigate: () => mocks.navigate,
 }))
 
 vi.mock("@/components/modals/Settings/AgentIntegrationsTabContent", () => ({
@@ -130,10 +140,37 @@ vi.mock("@/components/ui/buttons/ModalButton", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
+  // `user` is a signal accessor in the real hook — useDittoQuery (pulled in via
+  // query hooks like useUser) calls authUser(), so the mock must be callable.
   useAuth: () => ({
     signOut: mocks.signOut,
-    user: { uid: "test-user" },
+    user: () => ({ uid: "test-user" }),
   }),
+}))
+
+// The staff-tab gate reads useUser(); mock it so the settings surface renders
+// without a QueryClient (non-staff by default → omniauraOnly tabs stay hidden).
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({ data: undefined, isLoading: false }),
+}))
+
+// Feature-flag tab gating reads useFeatures(); mock it (all flags on) so the
+// rollout-gated tabs (graphs/apps/developer/companies) stay visible in tests.
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    isLoading: false,
+    isPending: false,
+    data: {
+      features: {
+        companies: true,
+        dedicated_graphs: true,
+        apps: true,
+        graph_sharing: true,
+        company_group_chat: true,
+      },
+    },
+  }),
+  useFeature: () => () => true,
 }))
 
 vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
@@ -240,7 +277,7 @@ describe("SettingsSurfaceContent", () => {
       name: "Settings sections",
     })
     const accountTab = screen.getByRole("tab", { name: "Account" })
-    const preferencesTab = screen.getByRole("tab", { name: "Personalize" })
+    const preferencesTab = screen.getByRole("tab", { name: "Interface" })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
     expect(accountTab).toHaveAttribute(

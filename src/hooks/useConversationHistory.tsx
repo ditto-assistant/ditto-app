@@ -23,6 +23,7 @@ import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import {
   captureChatScrollState,
+  restoreChatScrollState,
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import {
@@ -31,6 +32,7 @@ import {
 } from "@/lib/memoryEvents"
 import { useAuth } from "@/hooks/useAuth"
 import { useThreads } from "./useThreads"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 
 // Zod schema for conversation list response
 // Note: nextCursor uses omitempty in Go, so it's omitted when empty (no more pages)
@@ -40,10 +42,14 @@ export const ConversationResponseSchema = z.object({
 })
 type ConversationResponse = z.infer<typeof ConversationResponseSchema>
 
-// Query key factory for consistent cache keys
+// Query key factory for consistent cache keys. The active-graph kgID is part of
+// the key so switching workspaces re-keys and refetches the conversation feed
+// scoped to that graph (and never shows another graph's cached feed). EVERY call
+// site below must pass the same kgID, or setQueryData writes won't match the live
+// query's reads.
 const conversationKeys = {
-  list: (uid: string, sessionId: string) =>
-    ["conversations", uid, sessionId] as const,
+  list: (uid: string, kgID: string, sessionId: string) =>
+    ["conversations", uid, kgID, sessionId] as const,
 } as const
 
 // Data needed to restore user input when stopping a stream
@@ -205,12 +211,20 @@ const appendTextOutput = (output: ContentV2[], text: string) => {
 const ConversationContext = createContext<ConversationContextType | null>(null)
 
 export function ConversationProvider(props: { children: JSX.Element }) {
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
+  const activeKgID = useActiveGraphKgID()
   const queryClient = useQueryClient()
   const { activeThreadId, touchSession } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const currentConversationSessionId = () => activeThreadId() ?? "main"
+  const currentConversationScopeKey = () =>
+    [
+      accountScopedStateVersion(),
+      user()?.uid ?? "",
+      activeKgID(),
+      currentConversationSessionId(),
+    ].join(":")
 
   // Streaming assistant store - tracks only the streaming output,
   // the user message is already in the query cache
@@ -281,6 +295,31 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     deferredFinalizePairId = undefined
   }
 
+  const resetStreamingState = () => {
+    setStreamingArgs(new Map())
+    resetModerationRevealState()
+    setStreamingStore({
+      pendingMessageId: null,
+      pendingSessionId: null,
+      pendingInput: [],
+      output: [],
+      pendingModerationText: "",
+      approvedModerationText: "",
+      generatedImagePartial: undefined,
+      rollbackData: null,
+    })
+  }
+
+  createEffect(
+    on(
+      () => `${accountScopedStateVersion()}:${user()?.uid ?? ""}`,
+      () => {
+        resetStreamingState()
+      },
+      { defer: true }
+    )
+  )
+
   const runModerationRevealTick = () => {
     moderationRevealTimer = undefined
 
@@ -332,6 +371,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(
       user()?.uid ?? "",
+      activeKgID(),
       currentConversationSessionId()
     ),
     queryFn: async ({ pageParam }) => {
@@ -347,6 +387,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (sessionId) {
         params.set("session_id", sessionId)
       }
+      // Scope the feed to the active graph ("" = main, sent as no param).
+      if (activeKgID()) {
+        params.set("kg", activeKgID())
+      }
       return fetchDittoAPIOrThrow(
         () => `/api/v2/users/${uid}/conversations?${params}`,
         ConversationResponseSchema
@@ -358,25 +402,62 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     enabled: !!user()?.uid,
     staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
     maxPages: 10, // limits cache to ~50 conversations
-    // Performance: Show cached data immediately without blocking on refetch
+    // Stale-while-revalidate: render the cached feed instantly (placeholderData),
+    // then refetch in the background and let the ID-keyed <For> diff + re-render
+    // only what changed. This fixes the stale-feed bug where a persisted cache
+    // (IndexedDB) survived a reopen and we never refreshed — so the newest message
+    // (saved after a stream error, or on another device) was missing until a hard
+    // reload or a different device.
     placeholderData: (previousData) => previousData,
-    refetchOnMount: false,
-    refetchOnWindowFocus: false,
-    // Prevent refetch when SSE stream closes (browser fires reconnect event)
+    // Respect staleTime on mount: re-opening a thread whose feed is still fresh
+    // (< staleTime) serves the cache with NO network. `"always"` re-fired on every
+    // query-KEY change — and the key includes the active thread's session_id + the
+    // active graph's kg_id — so switching/opening threads hit the network every
+    // time, which is the chat-thread caching regression. The "reopen shows stale
+    // feed" fix is preserved by the once-per-app-open refresh in onMount below
+    // (the provider mounts exactly once per app open) plus the existing stream-end
+    // invalidation and window-focus refetch.
+    refetchOnMount: true,
+    // Refetch when the user returns to the tab/app, EXCEPT mid-stream: a refetch
+    // while a message is in flight would replace the cache with server data that
+    // doesn't yet include the optimistic/streaming pair and make it flicker out.
+    refetchOnWindowFocus: () => (hasActivePendingMessage() ? false : "always"),
+    // Leave reconnect off: an SSE stream close fires a browser reconnect event,
+    // and we don't want that to trigger a feed refetch mid-conversation. Freshness
+    // after a stream ends is handled explicitly by invalidating on stream end.
     refetchOnReconnect: false,
   }))
+
+  // Once-per-app-open freshness: refresh ONLY the currently-active feed once, the
+  // first time we have an authenticated uid (NOT on every thread switch). This
+  // preserves the "reopen shows the newest message" fix while refetchOnMount:true
+  // serves cache on subsequent in-session switches. It must be REACTIVE to uid,
+  // not a fire-once onMount: on a cold relaunch the ConversationProvider mounts
+  // before Firebase auth resolves (user() is null), so an onMount no-op would skip
+  // the refresh entirely and the reopen-fresh fix would silently regress.
+  let initialRefreshScopeKey: string | undefined
+  createEffect(() => {
+    const uid = user()?.uid
+    const scopeKey = `${accountScopedStateVersion()}:${uid ?? ""}`
+    if (!uid || initialRefreshScopeKey === scopeKey) return
+    initialRefreshScopeKey = scopeKey
+    void queryClient.invalidateQueries({
+      queryKey: conversationKeys.list(
+        uid,
+        activeKgID(),
+        currentConversationSessionId()
+      ),
+    })
+  })
 
   // Progressive reveal: track how many pages to display (start with 1 = newest page only)
   const [visiblePageCount, setVisiblePageCount] = createSignal(1)
 
-  // Reset visiblePageCount when user changes
+  // Reset page reveal when the account, graph, or thread changes.
   createEffect(
-    on(
-      () => user()?.uid,
-      () => {
-        setVisiblePageCount(1)
-      }
-    )
+    on(currentConversationScopeKey, () => {
+      setVisiblePageCount(1)
+    })
   )
 
   // Access query.data inside createMemo, only including visible pages.
@@ -387,14 +468,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return visiblePages.flatMap((page) => page.items)
   })
 
-  const [stableMessagesSessionId, setStableMessagesSessionId] = createSignal(
-    currentConversationSessionId()
+  const [stableMessagesScopeKey, setStableMessagesScopeKey] = createSignal(
+    currentConversationScopeKey()
   )
   const [stableMessages, setStableMessages] = createSignal<Memory[]>([])
 
   createEffect(
-    on(currentConversationSessionId, (sessionId) => {
-      setStableMessagesSessionId(sessionId)
+    on(currentConversationScopeKey, (scopeKey) => {
+      setStableMessagesScopeKey(scopeKey)
       setStableMessages([])
     })
   )
@@ -403,21 +484,22 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (query.isLoading || query.isPending) return
     if (
       !query.data &&
-      stableMessagesSessionId() === currentConversationSessionId() &&
+      stableMessagesScopeKey() === currentConversationScopeKey() &&
       stableMessages().length > 0
     ) {
       return
     }
-    setStableMessagesSessionId(currentConversationSessionId())
+    setStableMessagesScopeKey(currentConversationScopeKey())
     setStableMessages(rawMessages())
   })
 
   const messages = createMemo(() => {
     const currentSessionId = currentConversationSessionId()
+    const currentScopeKey = currentConversationScopeKey()
     const isQueryPending = query.isLoading || query.isPending
     const items =
       isQueryPending &&
-      stableMessagesSessionId() === currentSessionId &&
+      stableMessagesScopeKey() === currentScopeKey &&
       stableMessages().length > 0
         ? stableMessages()
         : isQueryPending
@@ -457,8 +539,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Smart "load more" that reveals cached pages first, then fetches from server
   const loadMore = () => {
     if (checkHasUnrevealedPages()) {
-      // Reveal one more cached page
+      // Revealing a cached older page prepends rows at the visual top, which
+      // shoves the viewport down. Capture the reading anchor before the reveal
+      // and restore it after the rows mount — same prepend preservation the
+      // fetch path gets via useScrollPreservation.
+      const snapshot = captureChatScrollState()
       setVisiblePageCount((prev) => prev + 1)
+      requestAnimationFrame(() => {
+        restoreChatScrollState(snapshot, { mode: "prepend" })
+      })
       return
     }
     if (!query.hasNextPage) return
@@ -478,6 +567,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       void queryClient.resetQueries({
         queryKey: conversationKeys.list(
           user()?.uid ?? "",
+          activeKgID(),
           activeThreadId() ?? "main"
         ),
       })
@@ -504,7 +594,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (!memoryId || !uid) return
 
       queryClient.setQueryData(
-        conversationKeys.list(uid, activeThreadId() ?? "main"),
+        conversationKeys.list(uid, activeKgID(), activeThreadId() ?? "main"),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -557,7 +647,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       touchSession(sessionId)
     }
 
-    const queryKey = conversationKeys.list(user()?.uid ?? "", cacheSessionId)
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeKgID(),
+      cacheSessionId
+    )
     const existingConversationCache =
       queryClient.getQueryData<InfiniteData<ConversationResponse>>(queryKey)
     const hasHydratedConversationCache =
@@ -631,10 +725,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       streamingStore.pendingSessionId
     )
 
-    // Remove pending message from cache
+    // Remove pending message from cache. Removing the pending pair shrinks the
+    // feed, so preserve the reader's anchor across the layout change — exactly
+    // as finalizeOptimisticMessage does — otherwise stopping/erroring a stream
+    // steals a mid-history reader's position (standard: "handle interruptions
+    // without stealing position").
     if (pendingId) {
+      const scrollSnapshot = captureChatScrollState()
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+        conversationKeys.list(
+          user()?.uid ?? "",
+          activeKgID(),
+          pendingSessionId
+        ),
         (oldData: InfiniteData<ConversationResponse> | undefined) => {
           if (!oldData) return oldData
 
@@ -653,6 +756,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
           }
         }
       )
+      restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     }
 
     // Clear streaming state
@@ -749,7 +853,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", pendingSessionId),
+      conversationKeys.list(user()?.uid ?? "", activeKgID(), pendingSessionId),
       (oldData: InfiniteData<ConversationResponse> | undefined) => {
         if (!oldData) return oldData
         return {
@@ -805,7 +909,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // and recreate the DOM node, which clamps scrollTop and causes a visible
     // jump to the top of the feed. By keeping the temp ID, the <For> sees
     // no change in its items — only the message data (output) updates.
-    const queryKey = conversationKeys.list(user()?.uid ?? "", pendingSessionId)
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeKgID(),
+      pendingSessionId
+    )
 
     queryClient.setQueryData(
       queryKey,

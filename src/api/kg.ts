@@ -153,10 +153,13 @@ export function searchSubjects({
   query,
   topK = 5,
   minSimilarity = 0.1,
+  kg,
 }: {
   query: string
   topK?: number
   minSimilarity?: number
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 }): Promise<Result<SubjectSearchResult>> {
   return fetchDittoAPI((userId) => {
     const params = new URLSearchParams({
@@ -164,6 +167,7 @@ export function searchSubjects({
       topK: String(topK),
       minSimilarity: String(minSimilarity),
     })
+    if (kg && kg !== "main") params.set("kg", kg)
     return `/api/v4/users/${userId}/kg/subjects/search?${params}`
   }, SubjectSearchResultSchema)
 }
@@ -194,13 +198,16 @@ export function getTopSubjects({
  */
 export function getSubjectById({
   subjectId,
+  kg,
 }: {
   subjectId: string
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 }): Promise<Result<Subject>> {
-  return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
-    SubjectSchema
-  )
+  return fetchDittoAPI((userId) => {
+    const base = `/api/v4/users/${userId}/kg/subjects/${subjectId}`
+    return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+  }, SubjectSchema)
 }
 
 interface PatchSubjectRequest {
@@ -223,9 +230,14 @@ export type PatchSubjectResponse = z.infer<typeof PatchSubjectResponseSchema>
 export function patchSubject({
   subjectId,
   updates,
+  kg,
 }: {
   subjectId: string
   updates: PatchSubjectRequest
+  // Knowledge graph alias to scope the write to. Omitted/"main" -> the user's
+  // main KG. Threading this prevents a silent write to main while a dedicated /
+  // app graph is selected.
+  kg?: string
 }): Promise<Result<PatchSubjectResponse>> {
   if (updates.subjectText === undefined && updates.description === undefined) {
     return Promise.resolve({
@@ -236,7 +248,10 @@ export function patchSubject({
   }
 
   return fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/kg/subjects/${subjectId}`,
+    (userId) => {
+      const base = `/api/v4/users/${userId}/kg/subjects/${subjectId}`
+      return kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
+    },
     PatchSubjectResponseSchema,
     { method: "PATCH", body: updates }
   )
@@ -306,13 +321,15 @@ const SubjectPairsResponseSchema = z.object({
  * Returns all memories (as pair IDs) associated with the given subject ID.
  */
 export function getPairIdsBySubjectId(
-  subjectId: string
+  subjectId: string,
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 ): Promise<Result<z.infer<typeof SubjectPairsResponseSchema>>> {
-  return fetchDittoAPI(
-    (userId) =>
-      `/api/v4/users/${userId}/kg/subjects/pairs?subjectIds=${subjectId}`,
-    SubjectPairsResponseSchema
-  )
+  return fetchDittoAPI((userId) => {
+    const params = new URLSearchParams({ subjectIds: subjectId })
+    if (kg && kg !== "main") params.set("kg", kg)
+    return `/api/v4/users/${userId}/kg/subjects/pairs?${params}`
+  }, SubjectPairsResponseSchema)
 }
 
 /**
@@ -324,8 +341,11 @@ export function getPairIdsBySubjectId(
  */
 export async function getComprehensivePairDetails({
   pairIDs,
+  kg,
 }: {
   pairIDs: string[]
+  // Knowledge graph alias to scope to. Omitted/"main" -> the user's main KG.
+  kg?: string
 }): Promise<Result<ComprehensivePairDetailsResponse>> {
   if (pairIDs.length === 0) {
     return Promise.resolve({ ok: {} })
@@ -339,10 +359,10 @@ export async function getComprehensivePairDetails({
 
   const results = await Promise.all(
     pairIDChunks.map((pairIDChunk) => {
-      const pairIdsParam = pairIDChunk.join(",")
+      const params = new URLSearchParams({ pairIds: pairIDChunk.join(",") })
+      if (kg && kg !== "main") params.set("kg", kg)
       return fetchDittoAPI(
-        (userId) =>
-          `/api/v4/users/${userId}/pairs/details?pairIds=${pairIdsParam}`,
+        (userId) => `/api/v4/users/${userId}/pairs/details?${params}`,
         ComprehensivePairDetailsResponseSchema
       )
     })

@@ -1,14 +1,52 @@
 import { z } from "zod"
+import type { FriendUser } from "@/api/friends"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
+
+// Company-handle typeahead (GET /api/v5/companies/search?q=). Shaped into
+// FriendUser[] (username=slug, firstName=name) so it can drive the shared
+// UsernameAutocomplete component just like the user search does.
+export const CompanySearchResultsSchema = z
+  .object({
+    companies: z
+      .array(
+        z.object({
+          id: z.string().default(""),
+          name: z.string().optional().nullable().default(""),
+          slug: z.string().optional().nullable().default(""),
+        })
+      )
+      .default([]),
+  })
+  .transform((r): FriendUser[] =>
+    r.companies.map((c) => ({
+      uid: c.id,
+      username: c.slug ?? "",
+      firstName: c.name ?? "",
+      lastName: "",
+    }))
+  )
 
 // ===== apps (one Ditto Admin account owns N apps) =====
 
 // One app owned by the admin account. Mirrors the backend AppResponse; all
 // fields tolerant so backend additions / partial rows don't break parsing.
+// App listing metadata (links + social) — mirrors backend AppResponse.metadata.
+export const AppMetadataSchema = z.object({
+  description: z.string().optional().default(""),
+  landingURL: z.string().optional().default(""),
+  appURL: z.string().optional().default(""),
+  xURL: z.string().optional().default(""),
+  youtubeURL: z.string().optional().default(""),
+  instagramURL: z.string().optional().default(""),
+  linkedinURL: z.string().optional().default(""),
+})
+export type AppMetadata = z.infer<typeof AppMetadataSchema>
+
 export const AppResponseSchema = z.object({
   appID: z.string().optional().default(""),
   name: z.string().optional().default(""),
+  metadata: AppMetadataSchema.optional(),
   // Handle-namespaced, renameable slug (GitHub-repo style). Falls back to appID
   // server-side when unset, so it's always addressable.
   slug: z.string().optional().default(""),
@@ -61,12 +99,103 @@ export function listGraphs(): Promise<
 // graph OWNED BY one of your apps (so an app can own many graphs).
 export function createDedicatedGraph(
   name: string,
-  parentAppID?: string
+  opts?: { parentAppID?: string; companyId?: string }
 ): Promise<Result<AppResponse>> {
   return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
     method: "POST",
-    body: parentAppID ? { name, parentAppID } : { name },
+    body: {
+      name,
+      ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
+      ...(opts?.companyId ? { companyId: opts.companyId } : {}),
+    },
   })
+}
+
+// ===== company-owned graphs =====
+
+export const CompanyGraphSchema = z.object({
+  appID: z.string().default(""),
+  kgID: z.string().default(""),
+  name: z.string().default(""),
+  kind: z.string().default("graph"),
+  role: z.string().default(""),
+  isMain: z.boolean().default(false),
+})
+export type CompanyGraph = z.infer<typeof CompanyGraphSchema>
+export const CompanyGraphsListSchema = z.object({
+  graphs: z.array(CompanyGraphSchema).default([]),
+})
+
+// Graphs the company owns or has been shared (member-scoped).
+export function listCompanyGraphs(
+  companyId: string
+): Promise<Result<z.infer<typeof CompanyGraphsListSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/companies/${encodeURIComponent(companyId)}/graphs`,
+    CompanyGraphsListSchema
+  )
+}
+
+// Mint the company's default/main graph (idempotent; manager-only). Returns the
+// updated company (with mainKgID populated).
+export function provisionCompanyGraph(
+  companyId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/companies/${encodeURIComponent(companyId)}/provision-graph`,
+    z.unknown(),
+    { method: "POST", body: {} }
+  )
+}
+
+// ===== graph sharing (resource_acl) =====
+
+export const GraphShareSchema = z.object({
+  id: z.string().default(""),
+  subjectType: z.string().default(""),
+  subjectId: z.string().default(""),
+  role: z.string().default(""),
+})
+export type GraphShare = z.infer<typeof GraphShareSchema>
+export const GraphSharesListSchema = z.object({
+  shares: z.array(GraphShareSchema).default([]),
+})
+
+export function listGraphShares(
+  appId: string
+): Promise<Result<z.infer<typeof GraphSharesListSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/shares`,
+    GraphSharesListSchema
+  )
+}
+
+// Share a graph with a company / user / agent at a role (viewer|editor|admin).
+export function shareGraph(
+  appId: string,
+  input: {
+    companyId?: string
+    userUid?: string
+    userEmail?: string
+    role: string
+  }
+): Promise<Result<GraphShare>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/shares`,
+    GraphShareSchema,
+    { method: "POST", body: input }
+  )
+}
+
+export function revokeGraphShare(
+  appId: string,
+  shareId: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `/api/v5/graphs/${encodeURIComponent(appId)}/shares/${encodeURIComponent(shareId)}`,
+    z.unknown(),
+    { method: "DELETE" }
+  )
 }
 
 export const PromoteGraphResponseSchema = z.object({
@@ -173,9 +302,58 @@ export function updateGraphKeyTools(
   )
 }
 
+// ===== per-key thread allow-lists (dedicated-graph multi-thread keys) =====
+
+export const GraphKeyThreadSchema = z.object({
+  threadId: z.string(),
+  label: z.string().default(""),
+  canRead: z.boolean().default(false),
+  canWrite: z.boolean().default(false),
+})
+export type GraphKeyThread = z.infer<typeof GraphKeyThreadSchema>
+export const GraphKeyThreadsListSchema = z.object({
+  threads: z.array(GraphKeyThreadSchema).default([]),
+})
+
+export function getGraphKeyThreads(
+  appId: string,
+  keyId: number
+): Promise<Result<z.infer<typeof GraphKeyThreadsListSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/graph-keys/${keyId}/threads`,
+    GraphKeyThreadsListSchema
+  )
+}
+
+// Replace-all the key's read/write thread allow-lists. `read`/`write` are thread
+// NAMES (the source the agent passes to save_memory); empty = allow every thread
+// in that direction. A name that doesn't exist yet is created on first save.
+export function setGraphKeyThreads(
+  appId: string,
+  keyId: number,
+  input: { read: string[]; write: string[] }
+): Promise<Result<z.infer<typeof GraphKeyThreadsListSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps/${encodeURIComponent(appId)}/graph-keys/${keyId}/threads`,
+    GraphKeyThreadsListSchema,
+    { method: "PUT", body: input }
+  )
+}
+
 export function updateApp(
   appId: string,
-  updates: { name?: string; enabled?: boolean; archived?: boolean }
+  updates: {
+    name?: string
+    enabled?: boolean
+    archived?: boolean
+    description?: string
+    landingURL?: string
+    appURL?: string
+    xURL?: string
+    youtubeURL?: string
+    instagramURL?: string
+    linkedinURL?: string
+  }
 ): Promise<Result<AppResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}`,
@@ -233,20 +411,29 @@ export const GraphTransferResponseSchema = z.object({
   transferId: z.number().optional().default(0),
   appID: z.string().optional().default(""),
   targetUsername: z.string().optional().default(""),
+  targetType: z.string().optional().default("user"),
+  companyName: z.string().optional().default(""),
   expiresAt: z.string().optional().default(""),
 })
 export type GraphTransferResponse = z.infer<typeof GraphTransferResponseSchema>
 
 // Address a transfer of a graph you own to another account, by @username or
 // email. The target approves/denies it in their own Ditto UI (and gets an email).
+// Address a graph transfer to a user (target = @handle/email) OR a company
+// (targetCompanyId for one of your own, or targetCompanySlug to address ANY
+// company by its @handle — its manager approves). Exactly one should be set.
 export function createGraphTransfer(
   appId: string,
-  target: string
+  body: {
+    target?: string
+    targetCompanyId?: string
+    targetCompanySlug?: string
+  }
 ): Promise<Result<GraphTransferResponse>> {
   return fetchDittoAPI(
     `/api/v5/admin/apps/${encodeURIComponent(appId)}/transfer`,
     GraphTransferResponseSchema,
-    { method: "POST", body: { target } }
+    { method: "POST", body }
   )
 }
 
@@ -273,6 +460,10 @@ export const IncomingGraphTransferSchema = z.object({
   graphName: z.string().optional().default(""),
   fromUsername: z.string().optional().default(""),
   fromEmail: z.string().optional().default(""),
+  // "user" (reparented to you) or "company" (you accept on behalf of a company
+  // you manage; companyName is set).
+  targetType: z.string().optional().default("user"),
+  companyName: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
   expiresAt: z.string().optional().default(""),
 })

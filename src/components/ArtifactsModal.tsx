@@ -156,12 +156,15 @@ import {
   setRequestedEditWithDitto,
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
+import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestions"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
@@ -299,7 +302,10 @@ type ArtifactTreeNode =
       name: string
       path: string
       canonicalPath: string
+      /** Set when exactly one agent contributed to this folder. */
       agentId?: string
+      /** Every agent that contributed at least one file under this folder. */
+      agentIds?: string[]
       count: number
       children: ArtifactTreeNode[]
     }
@@ -517,7 +523,8 @@ export function groupArtifactsByProject(
         repos: projectRepos,
         projectDir: dir,
         agentId: groupAgentId,
-        folderKey: artifactFolderId(dir, groupAgentId),
+        // Docs-tree folder ids are unscoped (folders merge across agents).
+        folderKey: artifactFolderId(dir),
         fileCount: 0,
         created: projectCreated || artifact.createdAt || "",
         serviceUrl: "",
@@ -790,7 +797,11 @@ export const buildArtifactTree = (
   const folders = new Map<string, ArtifactTreeNode & { type: "folder" }>([
     ["", root],
   ])
+  const folderAgents = new Map<string, Set<string>>()
 
+  // Same-named folders from different agents merge into a single node; each
+  // contributing agent is recorded so the row can show provenance and expanded
+  // children render the merged contents (files keep their own agent badge).
   const ensureFolder = (
     parent: ArtifactTreeNode & { type: "folder" },
     name: string,
@@ -798,25 +809,30 @@ export const buildArtifactTree = (
     agentId?: string
   ) => {
     const path = parent.path ? `${parent.path}/${name}` : name
-    const folderId = artifactFolderId(path, agentId)
-    const folderKey = options.namespaceByAgent
-      ? scopedArtifactGroupKey(agentId, path)
-      : path
-    const existing = folders.get(folderKey)
-    if (existing) return existing
-
-    const folder: ArtifactTreeNode & { type: "folder" } = {
-      type: "folder",
-      id: folderId,
-      name,
-      path,
-      canonicalPath,
-      ...(agentId ? { agentId } : {}),
-      count: 0,
-      children: [],
+    let folder = folders.get(path)
+    if (!folder) {
+      folder = {
+        type: "folder",
+        id: artifactFolderId(path),
+        name,
+        path,
+        canonicalPath,
+        count: 0,
+        children: [],
+      }
+      folders.set(path, folder)
+      parent.children.push(folder)
     }
-    folders.set(folderKey, folder)
-    parent.children.push(folder)
+    if (agentId) {
+      let agents = folderAgents.get(path)
+      if (!agents) {
+        agents = new Set()
+        folderAgents.set(path, agents)
+      }
+      agents.add(agentId)
+      folder.agentIds = [...agents]
+      folder.agentId = agents.size === 1 ? agentId : undefined
+    }
     return folder
   }
 
@@ -846,6 +862,27 @@ export const buildArtifactTree = (
     parent.children.push({ type: "file", id: item.id, item })
   }
 
+  // Deeply nested single-child chains (e.g. messages/<id>/input-1/<file>)
+  // collapse bottom-up: a NESTED folder whose only content is one file
+  // resolves to the file itself, so the file surfaces at the highest useful
+  // level. Top-level folders (depth 0) are kept so the root stays organized.
+  const resolveSoloFiles = (
+    nodes: ArtifactTreeNode[],
+    depth: number
+  ): ArtifactTreeNode[] =>
+    nodes.map((node) => {
+      if (node.type !== "folder") return node
+      node.children = resolveSoloFiles(node.children, depth + 1)
+      if (
+        depth >= 1 &&
+        node.children.length === 1 &&
+        node.children[0].type === "file"
+      ) {
+        return node.children[0]
+      }
+      return node
+    })
+
   const sortChildren = (nodes: ArtifactTreeNode[]) => {
     nodes.sort((a, b) => {
       if (a.type !== b.type) return a.type === "folder" ? -1 : 1
@@ -863,6 +900,7 @@ export const buildArtifactTree = (
     }
   }
 
+  root.children = resolveSoloFiles(root.children, 0)
   sortChildren(root.children)
   return root.children
 }
@@ -4682,6 +4720,10 @@ export const ArtifactsWorkspace: Component<{
   hippiusBucket?: HippiusStorageBucket | null
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
+  // The active knowledge graph ("" = main). Scopes artifact reads + the artifact
+  // assistant prompt to the active workspace, so a subscribed/shared graph reads
+  // the OWNER's artifacts (read-only) just like SendMessage.
+  const activeKgID = useActiveGraphKgID()
   const { user: authUser } = useAuth()
   const userQuery = useUser()
   const modal = useModal()
@@ -4825,6 +4867,11 @@ export const ArtifactsWorkspace: Component<{
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
+  // Set when an autosave fails with a 409 revision conflict (someone else
+  // saved a newer revision). While set, autosaves pause and the editor shows
+  // a banner with explicit resolve actions instead of silently dropping the
+  // local draft.
+  const [saveConflict, setSaveConflict] = createSignal(false)
   const [downloadMenuArtifactId, setDownloadMenuArtifactId] = createSignal<
     string | null
   >(null)
@@ -4958,7 +5005,8 @@ export const ArtifactsWorkspace: Component<{
         repos: project.repos,
         projectDir: project.projectDir,
         agentId: groupAgentId,
-        folderKey: artifactFolderId(project.projectDir, groupAgentId),
+        // Docs-tree folder ids are unscoped (folders merge across agents).
+        folderKey: artifactFolderId(project.projectDir),
         fileCount: project.fileCount,
         created: project.createdAt,
         serviceUrl: project.serviceURL,
@@ -4988,6 +5036,7 @@ export const ArtifactsWorkspace: Component<{
         page,
         pageSize: 1000,
         compact: true,
+        kg: activeKgID(),
       })
       files.push(...result.items)
       const loaded = files.length
@@ -5013,6 +5062,7 @@ export const ArtifactsWorkspace: Component<{
         path,
         pageSize: 1,
         compact: true,
+        kg: activeKgID(),
       })
       if (result.items.length > 0) return result.items[0]
     }
@@ -5163,7 +5213,11 @@ export const ArtifactsWorkspace: Component<{
     let lastError: unknown
     for (const candidateAgentId of candidates) {
       try {
-        const result = await readAgentArtifact(candidateAgentId, link.id)
+        const result = await readAgentArtifact(
+          candidateAgentId,
+          link.id,
+          activeKgID()
+        )
         const url =
           getArtifactPreviewURL(result.artifact) ||
           getArtifactOpenURL(result.artifact)
@@ -5316,6 +5370,12 @@ export const ArtifactsWorkspace: Component<{
   )
   const publishShare = usePublishAgentArtifactShare()
   const unpublishShare = useUnpublishAgentArtifactShare()
+  // On a read-only graph (a subscribed/shared graph you don't own) you can view
+  // artifacts but must not publish/share them — they're another user's. Gate the
+  // publish controls on graph writability (the backend also rejects the write).
+  const isGraphWritable = useSelectedKgWritable()
+  const canPublishHere = (artifact: AgentArtifact) =>
+    canPublishArtifact(artifact) && isGraphWritable()
 
   const listScrollKey = () =>
     `${workspaceStateKey()}::${filter()}::${searchQuery().trim()}`
@@ -5528,13 +5588,9 @@ export const ArtifactsWorkspace: Component<{
       const parts = promptFolder.split("/")
       setExpandedFolders((current) => {
         const next = { ...current }
-        const ownerAgentId = isAllConversationsList()
-          ? normalizeArtifactAgentId(artifact.agentId)
-          : undefined
+        // Tree folders are merged across agents, so ids are unscoped paths.
         for (let index = 1; index <= parts.length; index += 1) {
-          next[
-            artifactFolderId(parts.slice(0, index).join("/"), ownerAgentId)
-          ] = true
+          next[artifactFolderId(parts.slice(0, index).join("/"))] = true
         }
         return next
       })
@@ -6123,6 +6179,12 @@ export const ArtifactsWorkspace: Component<{
     }
   })
 
+  // Conflicts are per-artifact: switching files clears any pending banner.
+  const conflictArtifactKey = createMemo(() => selectedArtifactId())
+  createEffect(
+    on(conflictArtifactKey, () => setSaveConflict(false), { defer: true })
+  )
+
   const currentDraftSignature = () => {
     const artifact = selectedArtifact()
     if (!artifact) return ""
@@ -6157,6 +6219,7 @@ export const ArtifactsWorkspace: Component<{
   const isSaving = () => updateContent.isPending || renameArtifact.isPending
   const artifactSyncLabel = () => {
     if (isSaving()) return "Saving changes"
+    if (saveConflict()) return "Save conflict"
     if (isDirty()) return "Autosaving soon"
     return "Saved"
   }
@@ -6220,6 +6283,9 @@ export const ArtifactsWorkspace: Component<{
     const read = selectedRead()
     const signature = currentDraftSignature()
     if (!artifact || isSaving() || !isDirty()) return
+    // While a revision conflict is unresolved, autosaves pause; the conflict
+    // banner's explicit actions are the only way forward for silent saves.
+    if (options?.auto && saveConflict()) return
     if (contentIsDirty() && read?.truncated) {
       toast.error("Cannot save a truncated artifact window")
       return
@@ -6256,9 +6322,72 @@ export const ArtifactsWorkspace: Component<{
       }
 
       setLastSavedDraftSignature(signature)
+      setSaveConflict(false)
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
     } catch (error) {
+      if (hasErrorStatus(error, 409) && options?.auto) {
+        // A silent autosave hit a revision conflict: keep the local draft and
+        // surface a persistent banner instead of dropping the edits invisibly.
+        // (Manual saves already toast + refetch in the mutation's onError.)
+        setSaveConflict(true)
+        return
+      }
       console.error("Failed to save artifact:", error)
+    }
+  }
+
+  // "Reload their version": adopt the server's newer revision into the editor,
+  // discarding the local draft and clearing the conflict.
+  const resolveConflictReloadTheirs = async () => {
+    try {
+      const result = await readQuery.refetch()
+      const read = result.data
+      if (!read) {
+        throw result.error ?? new Error("Failed to load latest version")
+      }
+      if (read.artifact.id !== selectedArtifactId()) return
+      const signature = draftSignatureFor(
+        read.artifact.id,
+        read.artifact.title,
+        read.artifact.path,
+        read.content
+      )
+      batch(() => {
+        setDraftTitle(read.artifact.title)
+        setDraftPath(read.artifact.path)
+        setDraftContent(read.content)
+        setDraftSourceArtifactId(read.artifact.id)
+        setDraftSourceSignature(signature)
+        setLastSavedDraftSignature(signature)
+        setSaveConflict(false)
+      })
+      resetEditHistory({
+        artifactId: read.artifact.id,
+        title: read.artifact.title,
+        path: read.artifact.path,
+        content: read.content,
+      })
+    } catch (error) {
+      console.error("Failed to reload latest artifact version:", error)
+      toast.error("Failed to load their version")
+    }
+  }
+
+  // "Keep mine (overwrite)": refetch to get the fresh revision, then save the
+  // local draft on top of it.
+  const resolveConflictKeepMine = async () => {
+    try {
+      const result = await readQuery.refetch()
+      const read = result.data
+      if (!read) {
+        throw result.error ?? new Error("Failed to load latest revision")
+      }
+      if (read.artifact.id !== selectedArtifactId()) return
+      setSaveConflict(false)
+      await handleSave({ baseRevision: read.revision })
+    } catch (error) {
+      console.error("Failed to overwrite with local version:", error)
+      toast.error("Failed to save your version")
     }
   }
 
@@ -6853,6 +6982,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || agentId(),
+        kgID: activeKgID(),
         source: "artifact_image_edit",
         inputSummary: [
           {
@@ -6940,6 +7070,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
+        kgID: activeKgID(),
         source: isGeneratedPdfArtifact(artifact)
           ? "artifact_pdf_source_edit"
           : "artifact_edit",
@@ -7033,7 +7164,8 @@ ${instruction}`
   }
 
   const flushAutosave = () => {
-    if (!isDirty() || isSaving() || selectedIsTruncated()) return
+    if (!isDirty() || isSaving() || selectedIsTruncated() || saveConflict())
+      return
     void handleSave({ auto: true })
   }
 
@@ -7047,6 +7179,7 @@ ${instruction}`
       !isDirty() ||
       isSaving() ||
       selectedIsTruncated() ||
+      saveConflict() ||
       !selectedArtifact()?.editable ||
       !selectedRead()
     ) {
@@ -7270,7 +7403,7 @@ ${instruction}`
     artifact: AgentArtifact,
     options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
   ): Promise<AgentArtifactShareState | null> => {
-    if (!canPublishArtifact(artifact)) {
+    if (!canPublishHere(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
       return null
     }
@@ -7577,6 +7710,9 @@ ${instruction}`
                       />
                     }
                   >
+                    <Show when={filter() === "markdown"}>
+                      <FolderMergeSuggestionsBanner />
+                    </Show>
                     <ArtifactTreeList
                       nodes={artifactTree()}
                       selectedId={selectedArtifactId()}
@@ -8003,10 +8139,17 @@ ${instruction}`
                                     when={isSaving()}
                                     fallback={
                                       <Show
-                                        when={isDirty()}
-                                        fallback={<Check class="h-4 w-4" />}
+                                        when={saveConflict()}
+                                        fallback={
+                                          <Show
+                                            when={isDirty()}
+                                            fallback={<Check class="h-4 w-4" />}
+                                          >
+                                            <RefreshCw class="h-4 w-4" />
+                                          </Show>
+                                        }
                                       >
-                                        <RefreshCw class="h-4 w-4" />
+                                        <AlertCircle class="h-4 w-4 text-amber-500" />
                                       </Show>
                                     }
                                   >
@@ -8093,7 +8236,7 @@ ${instruction}`
                             <Show
                               when={target()}
                               fallback={
-                                <Show when={canPublishArtifact(artifact)}>
+                                <Show when={canPublishHere(artifact)}>
                                   <ShareVisibilityControl
                                     canPublish={true}
                                     busy={shareIsBusy()}
@@ -8551,7 +8694,7 @@ ${instruction}`
                             fallback={
                               <>
                                 <ShareVisibilityControl
-                                  canPublish={canPublishArtifact(artifact)}
+                                  canPublish={canPublishHere(artifact)}
                                   busy={shareIsBusy()}
                                   published={!!selectedShare()?.published}
                                   visibility={selectedShare()?.visibility ?? ""}
@@ -8560,8 +8703,7 @@ ${instruction}`
                                   copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
-                                    !canPublishArtifact(artifact) &&
-                                      "opacity-45"
+                                    !canPublishHere(artifact) && "opacity-45"
                                   )}
                                   onPublish={(visibility) =>
                                     publishArtifactAs(artifact, visibility)
@@ -8926,6 +9068,33 @@ ${instruction}`
                 </div>
               </div>
 
+              <Show when={saveConflict()}>
+                <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
+                  <span class="min-w-0 flex-1">
+                    Someone saved a newer version of this file. Your latest
+                    edits are kept here but not saved yet.
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 shrink-0 px-2 text-xs"
+                    disabled={isSaving() || readQuery.isFetching}
+                    onClick={() => void resolveConflictReloadTheirs()}
+                  >
+                    Reload their version
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="h-7 shrink-0 px-2 text-xs"
+                    disabled={isSaving() || readQuery.isFetching}
+                    onClick={() => void resolveConflictKeepMine()}
+                  >
+                    Keep mine (overwrite)
+                  </Button>
+                </div>
+              </Show>
+
               <Show when={selectedIsTruncated()}>
                 <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
                   Showing the first 400 lines. Editing is disabled until the
@@ -8967,14 +9136,17 @@ ${instruction}`
                       canEdit={
                         artifact.editable &&
                         !selectedIsTruncated() &&
-                        !isReaderMode()
+                        !isReaderMode() &&
+                        isGraphWritable()
                       }
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
                     />
                     <Show
                       when={
-                        artifactAssistantAvailable() && !artifactAssistantOpen()
+                        artifactAssistantAvailable() &&
+                        !artifactAssistantOpen() &&
+                        isGraphWritable()
                       }
                     >
                       <ArtifactFloatingAssistant
@@ -9513,6 +9685,37 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
   )
 }
 
+// FolderAgentBadge labels a folder row in the merged "All conversations" view.
+// A folder built from one agent shows that agent's badge; a super-folder merged
+// from several same-named folders shows how many agents contributed (expanding
+// it reveals each file's own AgentBadge).
+const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
+  const { sessions } = useThreads()
+  const agentLabel = (agentId: string) => {
+    const normalized = normalizeArtifactAgentId(agentId)
+    if (normalized === "main") return "Main Agent"
+    return (
+      sessions()
+        .find((session) => session.id === normalized)
+        ?.title?.trim() || "Agent"
+    )
+  }
+  return (
+    <Show
+      when={props.agentIds.length > 1}
+      fallback={<AgentBadge agentId={props.agentIds[0]} />}
+    >
+      <span
+        class="inline-flex max-w-[9rem] shrink-0 items-center gap-1 rounded-full border border-border bg-muted/40 px-1.5 py-0.5 text-[10px] font-medium leading-none text-muted-foreground"
+        title={`From ${props.agentIds.map(agentLabel).join(", ")}`}
+      >
+        <Bot class="h-2.5 w-2.5 shrink-0" />
+        <span class="truncate">{props.agentIds.length} agents</span>
+      </span>
+    </Show>
+  )
+}
+
 const SavedItemFlatList: Component<{
   items: SavedItem[]
   selectedId: string | null
@@ -9609,8 +9812,10 @@ const ArtifactTreeList: Component<{
                         <FolderOpen class="h-4 w-4 shrink-0 text-[var(--construction-blue-text)]" />
                       </Show>
                       <span class="min-w-0 flex-1 truncate">{folder.name}</span>
-                      <Show when={props.showAgentBadge && folder.agentId}>
-                        <AgentBadge agentId={folder.agentId} />
+                      <Show
+                        when={props.showAgentBadge && folder.agentIds?.length}
+                      >
+                        <FolderAgentBadge agentIds={folder.agentIds!} />
                       </Show>
                       <span class="text-xs font-normal text-muted-foreground">
                         {folder.count}
@@ -9633,9 +9838,15 @@ const ArtifactTreeList: Component<{
                         onClick={(e) => {
                           e.stopPropagation()
                           if (props.confirmDeleteFolder === folder.id) {
+                            // A merged folder spans several agents — delete
+                            // unscoped so every agent's files under the path
+                            // are removed; single-agent folders stay scoped.
                             props.onDeleteFolder?.({
                               path: folder.canonicalPath,
-                              agentId: folder.agentId,
+                              agentId:
+                                folder.agentIds?.length === 1
+                                  ? folder.agentIds[0]
+                                  : folder.agentId,
                             })
                             props.onConfirmDeleteFolder?.(null)
                           } else {
@@ -10618,6 +10829,7 @@ function ProjectCardList(props: {
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
+  const activeKgID = useActiveGraphKgID()
   const projects = createMemo(() => props.projects)
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
@@ -10671,6 +10883,7 @@ function ProjectCardList(props: {
         projectName: project.name,
         projectDir: project.projectDir,
         artifacts: files,
+        kg: activeKgID(),
       })
       if (result.skipped > 0) {
         toast.warning(

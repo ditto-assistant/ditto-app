@@ -168,6 +168,58 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Ditto Code", "Pick a model and add instructions"],
   },
   {
+    tab: "automations",
+    category: "code",
+    summary:
+      "Create and manage scheduled automations — recurring or one-time jobs (a goal Ditto pursues, a deterministic script, or a saved recipe) that run unattended on a cron schedule, with run history, budgets, and approval controls.",
+    exampleQueries: [
+      "run something every morning",
+      "schedule a daily digest",
+      "manage my automations",
+      "why didn't my automation run",
+    ],
+    howTo: [
+      "Open Settings → Automations (or just ask in chat — Ditto proposes one for you to Apply)",
+      "Describe the job or pick a template; generate a draft from plain language if you like",
+      "Set the schedule (cron or one-time), review tools and limits, then create it",
+      "Watch runs, outputs, and any pending approvals on the same page",
+    ],
+  },
+  {
+    tab: "recipes",
+    category: "code",
+    summary:
+      "Build recipes — ordered multi-step flows that chain deterministic Code Mode scripts with agentic reasoning steps, thread outputs between steps, and gate steps with run-only-if conditions.",
+    exampleQueries: [
+      "build a multi-step workflow",
+      "chain steps together",
+      "manage my recipes",
+      "run a step only if something happened",
+    ],
+    howTo: [
+      "Open Settings → Recipes (or ask in chat — Ditto proposes a recipe for you to Apply)",
+      "Add steps: script steps are free and deterministic, agentic steps reason with a model",
+      "Name each step's output and reference it downstream; add run-only-if conditions to skip steps or stop early",
+      "Run it manually, or schedule it by creating an automation that triggers the recipe",
+    ],
+  },
+  {
+    tab: "code-mode",
+    category: "code",
+    summary:
+      "The Code Mode reference — runtime rules, a worked example, and a live searchable catalog of every tool your scripts can call, generated from your connected apps.",
+    exampleQueries: [
+      "what tools can my scripts call",
+      "code mode documentation",
+      "how do I write an automation script",
+    ],
+    howTo: [
+      "Open Settings → Code Mode to browse the tool reference",
+      "Each tool shows its exact call path, typed inputs, and returns",
+      "The same reference is available beside the script editors in Automations and Recipes",
+    ],
+  },
+  {
     tab: "models",
     category: "models",
     summary:
@@ -330,6 +382,40 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     exampleQueries: ["delete my account", "close my account"],
     howTo: ["Open Settings → Danger Zone", "Follow the deletion flow"],
   },
+  {
+    tab: "admin",
+    category: "account",
+    summary:
+      "Staff-only app review — approve, reject, and moderate developer app publish requests before they reach the store.",
+    exampleQueries: [
+      "review pending apps",
+      "approve an app submission",
+      "open app review",
+    ],
+    howTo: [
+      "Open Settings → Admin",
+      "Work the pending publish-request queue and approve or reject each app",
+    ],
+    keywords: ["review", "app review", "staff", "moderation", "approve"],
+  },
+  {
+    tab: "companies",
+    category: "account",
+    summary:
+      "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared knowledge graph.",
+    exampleQueries: [
+      "create a company",
+      "invite someone to my team",
+      "manage company members",
+      "add a company domain",
+    ],
+    howTo: [
+      "Open Settings → Companies",
+      "Create a company, then invite members or add a verified domain for auto-join",
+      "Assign each member a role (owner, admin, member, or viewer)",
+    ],
+    keywords: ["company", "team", "organization", "org", "members", "invite"],
+  },
 ]
 
 /**
@@ -408,6 +494,84 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: ["Start an agent workflow from the agent tasks surface"],
     keywords: ["parallel", "multi-agent", "orchestrate", "audit"],
+  },
+  {
+    id: "agent.automations",
+    title: "Schedule automations",
+    summary:
+      "Ask Ditto to run something on a schedule — a daily digest, a weekly report, a topic watch — and it drafts a scheduled automation you approve with one click. Runs happen unattended; destructive actions park for your approval.",
+    category: "code",
+    kind: "agent-tool",
+    deepLink: "/settings/automations",
+    exampleQueries: [
+      "every morning summarize my memories",
+      "check the news for me daily",
+      "remind me weekly with a report",
+      "schedule this to run at 8am",
+    ],
+    howTo: [
+      "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
+      "Ditto returns an automation proposal card — review the schedule and job",
+      "Click Apply to create it; manage runs on Settings → Automations",
+      "Scripts run free per-run; agentic runs use a model you can pin and budget",
+    ],
+    keywords: [
+      "schedule",
+      "cron",
+      "recurring",
+      "daily",
+      "digest",
+      "unattended",
+    ],
+  },
+  {
+    id: "agent.recipes",
+    title: "Build multi-step recipes",
+    summary:
+      "Ditto designs multi-step recipes from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, outputs thread between steps, and run-only-if conditions branch or stop the run.",
+    category: "code",
+    kind: "agent-tool",
+    deepLink: "/settings/recipes",
+    exampleQueries: [
+      "build a workflow that researches then reports",
+      "gather data, summarize it, then save it",
+      "make a pipeline with an approval step",
+      "design a recipe for me",
+    ],
+    howTo: [
+      "Describe the whole flow in chat — Ditto proposes a recipe card to Apply",
+      "Or open Settings → Recipes and build/edit steps by hand (templates included)",
+      "Run it manually, or schedule it with an automation",
+      "Each run shows per-step status, cost, outputs, and any skipped steps",
+    ],
+    keywords: [
+      "workflow",
+      "multi-step",
+      "pipeline",
+      "orchestration",
+      "conditions",
+      "steps",
+    ],
+  },
+  {
+    id: "about.code-mode",
+    title: "How Code Mode works",
+    summary:
+      "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in automations and recipes.",
+    category: "about",
+    kind: "concept",
+    deepLink: "/settings/code-mode",
+    exampleQueries: [
+      "what is code mode",
+      "how does ditto handle lots of tools",
+      "why is ditto writing javascript",
+    ],
+    howTo: [
+      "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically past ~40 connected tools)",
+      "Browse the full tool reference at Settings → Code Mode",
+      "Automation and recipe script steps always run in the same sandbox — deterministic and free per run",
+    ],
+    keywords: ["code mode", "sandbox", "scripts", "tools", "scaling", "mcp"],
   },
   // --- Memory surfaces ---
   {

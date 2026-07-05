@@ -1,0 +1,259 @@
+import { ArrowLeft, Check, X } from "lucide-solid"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import type { RecipeProposedAction, RecipeStepRun } from "@/api/recipes"
+import { Button } from "@/components/ui/button"
+import Spinner from "@/components/ui/Spinner"
+import { useRecipeRunDetail, useResolveRecipeAction } from "@/hooks/useRecipes"
+import {
+  fmtCost,
+  fmtDateTime,
+  StatusBadge,
+} from "@/components/automations/automationsShared"
+
+/**
+ * RecipeRunDetail makes one recipe run observable: overall status, usage, the
+ * per-step timeline (each step's status, output, tokens/cost), and any
+ * destructive/outbound actions a step parked — which the user can Apply (runs
+ * the tool now and resumes the run) or Reject.
+ */
+export const RecipeRunDetail: Component<{
+  runId: string
+  onBack: () => void
+}> = (props) => {
+  const detail = useRecipeRunDetail(() => props.runId)
+  const resolve = useResolveRecipeAction()
+  const [resolvingId, setResolvingId] = createSignal<string | null>(null)
+
+  const run = () => detail.data
+  const steps = () => detail.data?.stepRuns ?? []
+  const actions = () => detail.data?.actions ?? []
+  const pending = createMemo(() =>
+    actions().filter((a) => a.status === "pending")
+  )
+  const resolved = createMemo(() =>
+    actions().filter((a) => a.status !== "pending")
+  )
+
+  const act = (a: RecipeProposedAction, apply: boolean) => {
+    setResolvingId(a.id)
+    resolve.mutate(
+      { actionId: a.id, apply, runId: props.runId },
+      { onSettled: () => setResolvingId(null) }
+    )
+  }
+
+  return (
+    <div class="flex flex-col gap-4">
+      <button
+        type="button"
+        class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        onClick={props.onBack}
+      >
+        <ArrowLeft size={14} /> Back to recipe
+      </button>
+
+      <Show
+        when={run()}
+        fallback={
+          <Show
+            when={detail.isError}
+            fallback={
+              <Show when={detail.isLoading}>
+                <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                  <Spinner /> Loading run…
+                </div>
+              </Show>
+            }
+          >
+            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+              <span>Couldn't load this run.</span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => detail.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          </Show>
+        }
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <StatusBadge status={run()!.status} />
+          <span class="text-xs text-muted-foreground">
+            {run()!.trigger} · started {fmtDateTime(run()!.startedAt)}
+            <Show when={run()!.finishedAt}>
+              {" · finished "}
+              {fmtDateTime(run()!.finishedAt)}
+            </Show>
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-2 text-sm">
+          <Metric label="Cost" value={fmtCost(run()!.costMillicents)} />
+          <Metric
+            label="Input tokens"
+            value={run()!.inputTokens.toLocaleString()}
+          />
+          <Metric
+            label="Output tokens"
+            value={run()!.outputTokens.toLocaleString()}
+          />
+        </div>
+
+        <Show when={run()!.errorMessage}>
+          <div class="rounded-md border border-destructive/40 bg-destructive/10 p-2.5 text-sm text-destructive">
+            {run()!.errorMessage}
+          </div>
+        </Show>
+
+        {/* Parked actions awaiting approval — resolving all of them resumes the
+            suspended run from the next step. */}
+        <Show when={pending().length > 0}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">Awaiting your approval</h4>
+            <p class="mb-1.5 text-xs text-muted-foreground">
+              This recipe is paused. Applying runs the action and resumes the
+              run; rejecting skips it.
+            </p>
+            <div class="flex flex-col gap-2">
+              <For each={pending()}>
+                {(a) => (
+                  <div class="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                    <p class="font-mono text-sm">{a.toolName}</p>
+                    <Show when={a.summary}>
+                      <p class="mt-0.5 break-all text-xs text-muted-foreground">
+                        {a.summary}
+                      </p>
+                    </Show>
+                    <div class="mt-2 flex gap-2">
+                      <Button
+                        size="sm"
+                        onClick={() => act(a, true)}
+                        disabled={resolvingId() === a.id}
+                      >
+                        <Check size={14} /> Apply
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => act(a, false)}
+                        disabled={resolvingId() === a.id}
+                      >
+                        <X size={14} /> Reject
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+
+        {/* Per-step timeline */}
+        <section>
+          <h4 class="mb-1 text-sm font-medium">Steps</h4>
+          <Show
+            when={steps().length > 0}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                No steps have run yet.
+              </p>
+            }
+          >
+            <div class="flex flex-col gap-2">
+              <For each={steps()}>{(sr) => <StepRunCard step={sr} />}</For>
+            </div>
+          </Show>
+        </section>
+
+        <Show when={resolved().length > 0}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">Resolved actions</h4>
+            <div class="flex flex-col gap-1">
+              <For each={resolved()}>
+                {(a) => (
+                  <div class="flex items-center justify-between gap-2 rounded border border-border px-2 py-1 text-xs">
+                    <span class="font-mono">{a.toolName}</span>
+                    <StatusBadge status={a.status} />
+                  </div>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+      </Show>
+    </div>
+  )
+}
+
+const StepRunCard: Component<{ step: RecipeStepRun }> = (props) => {
+  const s = () => props.step
+  const [open, setOpen] = createSignal(false)
+  const outputText = createMemo(() => {
+    const o = s().output
+    if (o == null) return ""
+    return typeof o === "string" ? o : JSON.stringify(o, null, 2)
+  })
+  return (
+    <div class="rounded-md border border-border bg-muted/30 p-2.5 text-sm">
+      <button
+        type="button"
+        class="flex w-full items-center gap-2 text-left"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+          {s().position + 1}
+        </span>
+        <span class="truncate font-medium">{s().name}</span>
+        <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
+          {s().kind}
+        </span>
+        <span class="ml-auto shrink-0">
+          <StatusBadge status={s().status} />
+        </span>
+      </button>
+      <div class="mt-1 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+        <span>{fmtCost(s().costMillicents)}</span>
+        <span>{s().inputTokens.toLocaleString()} in</span>
+        <span>{s().outputTokens.toLocaleString()} out</span>
+        <Show when={s().toolCalls > 0}>
+          <span>{s().toolCalls} tool calls</span>
+        </Show>
+      </div>
+      <Show when={s().errorMessage}>
+        {/* A skipped step's message is the run-only-if explanation, not an error. */}
+        <p
+          class={
+            s().status === "skipped"
+              ? "mt-1 text-xs text-muted-foreground"
+              : "mt-1 text-xs text-destructive"
+          }
+        >
+          {s().errorMessage}
+        </p>
+      </Show>
+      <Show when={outputText()}>
+        <button
+          type="button"
+          class="mt-1 text-[11px] font-medium text-primary hover:underline"
+          onClick={() => setOpen((v) => !v)}
+        >
+          {open() ? "Hide" : "Show"} output
+        </button>
+        <Show when={open()}>
+          <pre class="mt-1 max-h-56 overflow-auto whitespace-pre-wrap rounded border border-border bg-background/60 p-2 text-xs">
+            {outputText()}
+          </pre>
+        </Show>
+      </Show>
+    </div>
+  )
+}
+
+const Metric: Component<{ label: string; value: string }> = (props) => (
+  <div class="rounded-md border border-border p-2">
+    <div class="text-xs text-muted-foreground">{props.label}</div>
+    <div class="font-medium tabular-nums">{props.value}</div>
+  </div>
+)

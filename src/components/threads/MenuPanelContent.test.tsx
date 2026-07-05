@@ -80,6 +80,12 @@ vi.mock("@/components/threads/ThreadSidebarContent", () => ({
   ThreadSidebarContent: () => <div>Threads</div>,
 }))
 
+// GraphSwitcher pulls in useAccessibleKnowledgeGraphs (useDittoQuery); stub it so
+// the menu panel renders without a QueryClient/Auth provider.
+vi.mock("@/components/GraphSwitcher", () => ({
+  default: () => <div>Graph switcher</div>,
+}))
+
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({
     count: () => 0,
