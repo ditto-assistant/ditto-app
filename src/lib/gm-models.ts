@@ -31,7 +31,7 @@ export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
       ? "Runs through GM confidential inference"
       : "Routes through GM",
     strengths: "Uses the GM privacy-first inference gateway",
-    weaknesses: "Availability and limits depend on your GM access",
+    weaknesses: "Availability and limits depend on GM",
     avatarStyle: "default",
     minimumTier: 0,
     catalogProvider: "gm",
