@@ -208,18 +208,62 @@ export function newClientMessageID(): string {
  */
 const locallyStreamingClientMessageIDs = new Set<string>()
 
+// A local turn's TERMINAL frame (stream.done/error) is fan-delivered TWICE — once
+// on the thread topic and once on the userstream fan-out — and reconnect replay
+// can resend it later still. The composer unregisters the id the instant it
+// processes its OWN copy (markLocalStreamEnd), so without a grace window the
+// DUPLICATE terminal arrives a beat later, no longer matches the ownership guard
+// in ChatSocketContext, and the central bridge spuriously "finalizes" it: a
+// finalizeRemoteStream MISS → clearRemoteStream + a feed refetch. On a cold
+// agent that refetch reads the conversation query while pending and suspends the
+// app-wide <Suspense>, remounting #main-content and stealing composer focus.
+// Keep the id recognized as locally-owned for a short TTL after it ends so every
+// duplicate/replayed terminal is still skipped by exactly the one owner.
+const LOCAL_STREAM_GRACE_MS = 5000
+const recentlyLocalClientMessageIDs = new Map<
+  string,
+  ReturnType<typeof setTimeout>
+>()
+
+function clearGrace(clientMessageID: string): void {
+  const timer = recentlyLocalClientMessageIDs.get(clientMessageID)
+  if (timer !== undefined) {
+    clearTimeout(timer)
+    recentlyLocalClientMessageIDs.delete(clientMessageID)
+  }
+}
+
 export function markLocalStreamStart(clientMessageID: string): void {
-  if (clientMessageID) locallyStreamingClientMessageIDs.add(clientMessageID)
+  if (!clientMessageID) return
+  clearGrace(clientMessageID)
+  locallyStreamingClientMessageIDs.add(clientMessageID)
 }
 
 export function markLocalStreamEnd(clientMessageID: string): void {
-  if (clientMessageID) locallyStreamingClientMessageIDs.delete(clientMessageID)
+  if (!clientMessageID) return
+  if (!locallyStreamingClientMessageIDs.delete(clientMessageID)) return
+  // Move to the grace set (populated SYNCHRONOUSLY; the timer only schedules
+  // eviction) so a duplicate terminal delivered right after this call is still
+  // recognized as locally-owned.
+  clearGrace(clientMessageID)
+  recentlyLocalClientMessageIDs.set(
+    clientMessageID,
+    setTimeout(() => {
+      recentlyLocalClientMessageIDs.delete(clientMessageID)
+    }, LOCAL_STREAM_GRACE_MS)
+  )
 }
 
-/** True while this device's composer owns the render for `clientMessageID`. */
+/**
+ * True while this device's composer owns the render for `clientMessageID` —
+ * either actively streaming OR within the post-terminal grace window (so the
+ * duplicate/replayed terminal frame is suppressed by the same one owner).
+ */
 export function isLocallyStreaming(clientMessageID: string): boolean {
   return (
-    !!clientMessageID && locallyStreamingClientMessageIDs.has(clientMessageID)
+    !!clientMessageID &&
+    (locallyStreamingClientMessageIDs.has(clientMessageID) ||
+      recentlyLocalClientMessageIDs.has(clientMessageID))
   )
 }
 

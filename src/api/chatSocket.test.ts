@@ -699,6 +699,36 @@ describe("local-stream registry (bout buffer source)", () => {
     expect(hasLocalStreamsActive()).toBe(false)
   })
 
+  it("keeps ownership through a post-terminal grace window so the DUPLICATE terminal is still suppressed", () => {
+    vi.useFakeTimers()
+    try {
+      markLocalStreamStart(A)
+      expect(isLocallyStreaming(A)).toBe(true)
+
+      // End: the ACTIVE registry drops it at once (the bout buffer closes), but
+      // ownership persists through the grace window. This is what makes the
+      // central bridge skip the SECOND (userstream) copy of stream.done — which
+      // arrives just after markLocalStreamEnd — instead of spuriously finalizing
+      // + refetching (the cold-agent app-shell remount).
+      markLocalStreamEnd(A)
+      expect(hasLocalStreamsActive()).toBe(false)
+      expect(isLocallyStreaming(A)).toBe(true)
+
+      // Once the grace window elapses, ownership is released.
+      vi.advanceTimersByTime(5000)
+      expect(isLocallyStreaming(A)).toBe(false)
+
+      // A brand-new turn reusing nothing clears any residue and re-owns cleanly.
+      markLocalStreamStart(A)
+      expect(isLocallyStreaming(A)).toBe(true)
+      markLocalStreamEnd(A)
+      vi.advanceTimersByTime(5000)
+      expect(isLocallyStreaming(A)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   // The gesture buffer opens for the whole QUEUED BOUT, keyed on
   //   boutActive = streamingNow || queued+running>0 || hasLocalInFlightTurn
   // The regression this guards: when msg1 finalizes (streamingNow flips false)
