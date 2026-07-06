@@ -45,6 +45,47 @@ describe("MarkdownRenderer link text formatting", () => {
     )
   })
 
+  it("renders blockquotes with a copy button carrying the quote's plain text", () => {
+    const source = "> **Bold** quote line\n> second line"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const button = screen.getByRole("button", {
+      name: "Copy quote to clipboard",
+    })
+    expect(button).toHaveClass("quote-copy-button")
+    // data-code holds rendered plain text, not raw markdown
+    expect(button.dataset.code).toBe("Bold quote line\nsecond line")
+    expect(
+      document.querySelector(".blockquote-wrapper > blockquote")
+    ).toBeInTheDocument()
+  })
+
+  it("copies multi-paragraph quotes with paragraph breaks preserved", () => {
+    const source = "> First paragraph\n>\n> Second paragraph"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const button = screen.getByRole("button", {
+      name: "Copy quote to clipboard",
+    })
+    expect(button.dataset.code).toBe("First paragraph\n\nSecond paragraph")
+  })
+
+  it("nests blockquote copy buttons per quote level", () => {
+    const source = "> outer quote\n>\n> > inner quote"
+
+    render(() => <MarkdownRenderer>{source}</MarkdownRenderer>)
+
+    const buttons = screen.getAllByRole("button", {
+      name: "Copy quote to clipboard",
+    })
+    // Outer button copies the whole quote including the nested one; the
+    // nested button exists in markup but is hidden by CSS.
+    expect(buttons[0].dataset.code).toContain("outer quote")
+    expect(buttons[0].dataset.code).toContain("inner quote")
+  })
+
   it("renders escaped safe styled HTML in markdown artifacts", () => {
     const source =
       "&lt;div style=&quot;color: #f0d020; font-style: italic;&quot;&gt;Legacy glow&lt;/div&gt;"

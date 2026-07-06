@@ -1,4 +1,4 @@
-import { marked, Marked } from "marked"
+import { marked, Marked, type Tokens } from "marked"
 import {
   createEffect,
   createMemo,
@@ -31,6 +31,22 @@ const unescapeTextarea = document.createElement("textarea")
 const unescapeHtml = (html: string) => {
   unescapeTextarea.innerHTML = html
   return unescapeTextarea.value
+}
+
+// Plain-text extraction for the blockquote copy button: block boundaries and
+// <br>s become newlines so multi-paragraph quotes copy readably.
+const quoteTextContainer = document.createElement("div")
+const extractQuotePlainText = (html: string) => {
+  quoteTextContainer.innerHTML = html
+  quoteTextContainer
+    .querySelectorAll("br")
+    .forEach((br) => br.replaceWith("\n"))
+  quoteTextContainer
+    .querySelectorAll("p, li, blockquote, pre, h1, h2, h3, h4, h5, h6")
+    .forEach((block) => block.append("\n"))
+  const text = quoteTextContainer.textContent ?? ""
+  quoteTextContainer.innerHTML = ""
+  return text.replace(/\n{3,}/g, "\n\n").trim()
 }
 
 const escapedSafeHtmlTagPattern =
@@ -359,6 +375,20 @@ marked.use({
         </div>
       </div>`
     },
+    blockquote({ tokens }: Tokens.Blockquote) {
+      const body = this.parser.parse(tokens) as string
+      // Agent replies often put copy-worthy prose in quotes, so quotes get a
+      // copy button like code blocks. The rendered plain text (not the raw
+      // markdown) is what lands on the clipboard.
+      const quoteText = extractQuotePlainText(body)
+      const escapedQuote = escapeHtml(quoteText).replace(/"/g, "&quot;")
+      return `<div class="blockquote-wrapper">
+        <button class="quote-copy-button" data-code="${escapedQuote}" title="Copy quote" aria-label="Copy quote to clipboard">
+          <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+        </button>
+        <blockquote>${body}</blockquote>
+      </div>`
+    },
     codespan({ text }: { text: string }) {
       const escapedCode = escapeHtml(text)
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" data-code="${escapedCode.replace(/"/g, "&quot;")}" title="Copy code" aria-label="Copy code to clipboard"><svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></button></span>`
@@ -547,8 +577,12 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
     const inlineButton = target.closest(
       ".inline-copy-button"
     ) as HTMLButtonElement
+    // Check for blockquote copy button
+    const quoteButton = target.closest(
+      ".quote-copy-button"
+    ) as HTMLButtonElement
 
-    const button = codeBlockButton || inlineButton
+    const button = codeBlockButton || inlineButton || quoteButton
     const isInline = !!inlineButton
 
     if (button && button.dataset.code) {
@@ -559,7 +593,7 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
       const code = unescapeHtml(button.dataset.code)
 
       // Use appropriate icon size based on button type
-      const iconSize = isInline ? "10" : "16"
+      const iconSize = isInline ? "10" : quoteButton ? "14" : "16"
 
       // copyTextToClipboard falls back to execCommand on mobile WebViews
       // where navigator.clipboard is unavailable (#1552).
@@ -571,12 +605,14 @@ const MarkdownRenderer = (props: MarkdownRendererProps) => {
         triggerHaptic(HapticPattern.Light)
         // Visual feedback - temporarily change icon to checkmark
         const originalHTML = button.innerHTML
-        button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
+        const originalLabel =
+          button.getAttribute("aria-label") ?? "Copy code to clipboard"
         button.setAttribute("aria-label", "Copied!")
+        button.innerHTML = `<svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`
         button.classList.add("copied")
         setTimeout(() => {
           button.innerHTML = originalHTML
-          button.setAttribute("aria-label", "Copy code to clipboard")
+          button.setAttribute("aria-label", originalLabel)
           button.classList.remove("copied")
         }, 2000)
       })
