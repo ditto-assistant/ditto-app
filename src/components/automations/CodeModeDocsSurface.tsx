@@ -32,7 +32,7 @@ export const CodeModeDocsSurface: Component = () => {
         </div>
       </div>
       <div class="main-surface-body">
-        <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
+        <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-3xl space-y-4">
             <p class="text-sm text-muted-foreground">
               Code Mode calls your Ditto tools directly in JavaScript —

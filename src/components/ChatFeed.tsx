@@ -884,7 +884,7 @@ const FilesSurface: Component<{
         <Show
           when={mobileFilesTab() === "files"}
           fallback={
-            <div class="h-full overflow-y-auto">
+            <div class="native-bottom-reachability-scroll h-full overflow-y-auto">
               <AgentJobsList />
             </div>
           }
@@ -900,6 +900,7 @@ const FilesSurface: Component<{
             onSourceFilterChange={setSourceFilter}
             hippiusBucket={selectedHippiusBucket()}
             hideBrowserTitle
+            nativeBottomReachability
             browserPaneWidth="w-[420px]"
           />
         </Show>

@@ -1695,7 +1695,7 @@ const MemoryMapView: Component = () => {
                       </button>
                     </div>
 
-                    <div class="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+                    <div class="native-bottom-reachability-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
                       <Show
                         when={s().description}
                         fallback={

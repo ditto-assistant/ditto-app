@@ -393,7 +393,7 @@ export function SettingsSurfaceContent(props: {
           }}
           role="tabpanel"
           aria-labelledby={settingsTabId(settingsSurfaceTab())}
-          class="settings-surface-scroll min-h-0 flex-1 overflow-auto"
+          class="settings-surface-scroll native-bottom-reachability-scroll min-h-0 flex-1 overflow-auto"
         >
           <Switch fallback={content.tabContent("general")}>
             <Match when={settingsSurfaceTab() === "general"}>

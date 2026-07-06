@@ -16,7 +16,7 @@ export function AgentTasksSurface() {
           </h1>
         </div>
       </div>
-      <div class="main-surface-body">
+      <div class="main-surface-body native-bottom-reachability-scroll">
         {/* AgentJobsList renders its own "+ New Agent Task" CTA so the
             button appears in both layouts (right-pane tab mounts the list
             directly; center-pane wraps it with this surface). */}

@@ -90,7 +90,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
         <div class="w-72 shrink-0 border-r border-border overflow-y-auto">
           <SubjectList />
         </div>
-        <div class="flex-1 min-w-0 overflow-y-auto">
+        <div class="native-bottom-reachability-scroll flex-1 min-w-0 overflow-y-auto">
           <Show
             when={hasSelectedSubject()}
             fallback={
@@ -105,7 +105,7 @@ export const SubjectBrowser: Component<{ onBack?: () => void }> = (props) => {
       </div>
 
       {/* Mobile: single panel */}
-      <div class="h-full overflow-y-auto md:hidden">
+      <div class="native-bottom-reachability-scroll h-full overflow-y-auto md:hidden">
         <Show when={hasSelectedSubject()} fallback={<SubjectList />}>
           <Show when={props.onBack}>
             <button
@@ -231,7 +231,7 @@ const SubjectList: Component = () => {
         </div>
       </div>
 
-      <div class="flex-1 min-h-0 overflow-y-auto px-3 pb-3">
+      <div class="native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3">
         <Show
           when={!isListLoading()}
           fallback={
