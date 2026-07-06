@@ -129,7 +129,11 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const liveSatisfied = createMemo(() => {
-    if (userQuery.isLoading) return false
+    // isPending, not isLoading: an idle-pending user query (PersistQueryClient
+    // rehydrate, or a cold load, or the balance invalidation image-gen triggers)
+    // is isLoading:false but .data undefined — reading `.data` here would suspend
+    // the app-wide <Suspense> and remount #main-content (CLAUDE.md → Solid Query).
+    if (userQuery.isLoading || userQuery.isPending) return false
     return patchSatisfiedBy(patch(), userQuery.data?.preferences)
   })
 
