@@ -586,6 +586,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    setTokenUsage,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
@@ -1731,6 +1732,9 @@ export default function SendMessage(props: SendMessageProps) {
           },
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
+          },
+          onUsage: (usage) => {
+            setTokenUsage(usage)
           },
         })
 
