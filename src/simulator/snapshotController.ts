@@ -3,11 +3,14 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import {
+  normalizeMemoriesTab,
   normalizeSettingsSurfaceTab,
   requestFiles,
   requestMainAgent,
+  requestMemories,
   requestNewChat,
   requestSettings,
+  setMemoriesTab,
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
@@ -46,6 +49,17 @@ export function installSimulatorSnapshotController(threads: ThreadsContext) {
       threads.setActiveThreadId("main", { invalidateConversations: false })
       requestMainAgent()
       markSnapshotReady()
+      return
+    }
+
+    // Memories snapshots: "memories" or "memories:<tab>" (map | subjects |
+    // insights) opens the Memories surface, optionally on a specific tab.
+    // Used by the docs screen-render pipeline.
+    if (snapshot === "memories" || snapshot.startsWith("memories:")) {
+      const tab = normalizeMemoriesTab(snapshot.slice("memories:".length))
+      if (tab) setMemoriesTab(tab)
+      requestMemories()
+      window.setTimeout(markSnapshotReady, 800)
       return
     }
 
