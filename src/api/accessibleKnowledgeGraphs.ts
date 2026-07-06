@@ -63,7 +63,7 @@ export async function deleteAccessibleKnowledgeGraph(
     if (!response.ok) {
       const errorText = await response.text()
       return new Error(
-        `Failed to delete graph: HTTP ${response.status} - ${errorText}`
+        `Failed to delete workspace: HTTP ${response.status} - ${errorText}`
       )
     }
     return { ok: true }

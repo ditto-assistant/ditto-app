@@ -1301,8 +1301,8 @@ export const AutomationForm: Component<{
           every run to it (binding is permanent — kgId is create-only). */}
       <Show when={!editingActive() && boundKgId() !== ""}>
         <p class="text-xs text-muted-foreground">
-          Runs in this workspace — memory, artifacts, and agent tasks stay
-          scoped to it.
+          Runs in this workspace. Memory, artifacts, and agent tasks stay scoped
+          to it.
         </p>
       </Show>
 

@@ -77,7 +77,7 @@ export function groupGraphSwitcherGraphs(
   if (personal.length)
     groups.push({
       key: "personal",
-      label: "Your graphs",
+      label: "Your workspaces",
       kind: "personal",
       items: personal,
     })

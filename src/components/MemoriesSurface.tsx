@@ -96,8 +96,8 @@ const MemoriesSurface: Component = () => {
             track("memories", { action: "share" })
           }}
           class="ml-auto flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
-          aria-label="Share this graph"
-          title="Share this graph"
+          aria-label="Share this workspace"
+          title="Share this workspace"
         >
           <Share2 class="h-4 w-4" />
           <span class="hidden sm:inline">Share</span>

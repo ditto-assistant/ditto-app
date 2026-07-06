@@ -107,7 +107,7 @@ function GraphIdentity(props: { graph: KnowledgeGraphSubscription }) {
       >
         {/* Not unpausable by you — the owner controls sharing. */}
         <p class="mt-1 text-xs text-muted-foreground">
-          The owner stopped sharing this graph, so it's excluded from memory
+          The owner stopped sharing this workspace, so it's excluded from memory
           search. Remove it, or it resumes if they share again.
         </p>
       </Show>
@@ -140,19 +140,21 @@ const VISIBILITY_OPTIONS: {
     id: "private",
     label: "Private",
     icon: Lock,
-    description: "Only you can access your graph.",
+    description: "Only you can access your workspace.",
   },
   {
     id: "friends",
     label: "Specific friends",
     icon: Users,
-    description: "Only the friends you choose can search and read your graph.",
+    description:
+      "Only the friends you choose can search and read your workspace.",
   },
   {
     id: "public",
     label: "Public",
     icon: Globe,
-    description: "Anyone can search and read your graph, but cannot edit it.",
+    description:
+      "Anyone can search and read your workspace, but cannot edit it.",
   },
 ]
 
@@ -177,7 +179,7 @@ function FriendShareManager(props: {
   const confirmRevoke = (s: KnowledgeGraphFriendShare) => {
     showConfirmationDialog({
       title: "Revoke access",
-      content: `Revoke graph access for @${s.friendUsername}?`,
+      content: `Revoke workspace access for @${s.friendUsername}?`,
       confirmLabel: "Revoke",
       variant: "destructive",
       onConfirm: () => revoke.mutate(s.friendUsername),
@@ -214,7 +216,10 @@ function FriendShareManager(props: {
           </p>
         </Match>
         <Match when={props.shares.length > 0}>
-          <ul class="space-y-2" aria-label="Friends your graph is shared with">
+          <ul
+            class="space-y-2"
+            aria-label="Friends your workspace is shared with"
+          >
             <For each={props.shares}>
               {(s) => (
                 <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
@@ -343,7 +348,7 @@ const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
             <Building2 class="h-4 w-4" /> Company access
           </h4>
           <p class="mt-1 text-xs text-muted-foreground">
-            Share this graph with a whole company. Members inherit the role:
+            Share this workspace with a whole company. Members inherit the role:
             Viewer reads (and can mint read-only keys), Editor reads & writes
             (and can mint read-write keys for their agents).
           </p>
@@ -454,10 +459,10 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
     }
     if (existing.length > 0) {
       showConfirmationDialog({
-        title: "Make graph private",
+        title: "Make workspace private",
         content: `This stops sharing with ${existing.length} ${
           existing.length === 1 ? "friend" : "friends"
-        } and turns off public access. Only you will be able to read your graph.`,
+        } and turns off public access. Only you will be able to read your workspace.`,
         confirmLabel: "Make private",
         variant: "destructive",
         onConfirm: goPrivate,
@@ -474,16 +479,16 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
     <section aria-labelledby="kg-sharing-heading" class="space-y-3">
       <div>
         <h3 id="kg-sharing-heading" class="text-sm font-semibold">
-          Graph sharing
+          Workspace sharing
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          Choose who can subscribe to your graph as read-only context.
+          Choose who can subscribe to your workspace as read-only context.
         </p>
       </div>
 
       <div
         role="radiogroup"
-        aria-label="Graph visibility"
+        aria-label="Workspace visibility"
         class="grid grid-cols-3 gap-2"
       >
         <For each={VISIBILITY_OPTIONS}>
@@ -553,11 +558,11 @@ function SharedWithYouPanel() {
             Shared with you
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            A friend shared their graph with you. Subscribe to include it in
+            A friend shared their workspace with you. Subscribe to include it in
             memory search, or dismiss the invitation.
           </p>
         </div>
-        <ul class="space-y-2" aria-label="Graphs shared with you">
+        <ul class="space-y-2" aria-label="Workspaces shared with you">
           <For each={shares()}>
             {(s) => (
               <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
@@ -622,10 +627,10 @@ function SubscribePanel() {
     <section aria-labelledby="kg-subscribe-heading" class="space-y-3">
       <div>
         <h3 id="kg-subscribe-heading" class="text-sm font-semibold">
-          Subscribe to a graph
+          Subscribe to a workspace
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
-          Subscribed graphs are included in memory search and fetch.
+          Subscribed workspaces are included in memory search and fetch.
         </p>
       </div>
       <div class="flex max-w-md gap-2">
@@ -666,14 +671,14 @@ function SubscriptionsList() {
   return (
     <section aria-labelledby="kg-subscriptions-heading" class="space-y-3">
       <h3 id="kg-subscriptions-heading" class="text-sm font-semibold">
-        Subscribed graphs
+        Subscribed workspaces
       </h3>
       <MatchSwitch>
         <Match
           when={subscriptionsQuery.isError && subscriptions().length === 0}
         >
           <p class="text-sm text-destructive">
-            Could not load graph subscriptions.
+            Could not load workspace subscriptions.
           </p>
         </Match>
         <Match
@@ -681,19 +686,19 @@ function SubscriptionsList() {
         >
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
-            Loading graphs...
+            Loading workspaces...
           </div>
         </Match>
         <Match when={subscriptions().length === 0}>
           <div class="flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center">
             <Network class="h-6 w-6 text-muted-foreground" />
             <p class="text-sm text-muted-foreground">
-              No graph subscriptions yet.
+              No workspace subscriptions yet.
             </p>
           </div>
         </Match>
         <Match when={subscriptions().length > 0}>
-          <ul class="space-y-2" aria-label="Subscribed knowledge graphs">
+          <ul class="space-y-2" aria-label="Subscribed workspaces">
             <For each={subscriptions()}>
               {(graph) => (
                 <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
@@ -739,11 +744,11 @@ function SubscribersList(props: { kg: Accessor<string> }) {
         </Match>
         <Match when={subscribers().length === 0}>
           <p class="text-sm text-muted-foreground">
-            No one is subscribed to your graph.
+            No one is subscribed to your workspace.
           </p>
         </Match>
         <Match when={subscribers().length > 0}>
-          <ul class="space-y-2" aria-label="Knowledge graph subscribers">
+          <ul class="space-y-2" aria-label="Workspace subscribers">
             <For each={subscribers()}>
               {(subscriber) => (
                 <li class="flex items-center gap-3 rounded-lg border bg-card p-3">
@@ -779,7 +784,7 @@ function SlugRenameCard(props: { graph: AppResponse }) {
   return (
     <section class="space-y-3">
       <div>
-        <h3 class="text-sm font-semibold">Graph address</h3>
+        <h3 class="text-sm font-semibold">Workspace address</h3>
         <p class="mt-1 text-sm text-muted-foreground">
           A handle-namespaced slug, like a GitHub repo. Renaming keeps the old
           address working via a permanent redirect.
@@ -789,9 +794,9 @@ function SlugRenameCard(props: { graph: AppResponse }) {
         <Input
           value={draft()}
           onInput={(e) => setDraft(e.currentTarget.value)}
-          placeholder="graph-slug"
+          placeholder="workspace-slug"
           class="h-8 font-mono text-xs"
-          aria-label="Graph slug"
+          aria-label="Workspace slug"
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault()
@@ -839,8 +844,8 @@ function AppGraphsPanel() {
     const label = g.name || g.alias || g.appID
     showConfirmationDialog({
       title: `Delete your data in ${label}?`,
-      content: `This permanently deletes your memories and content in this app graph. The app itself is unaffected and can create a fresh empty graph if you use it again. This can't be undone.`,
-      confirmLabel: "Delete graph",
+      content: `This permanently deletes your memories and content in this app workspace. The app itself is unaffected and can create a fresh empty workspace if you use it again. This can't be undone.`,
+      confirmLabel: "Delete workspace",
       cancelLabel: "Cancel",
       variant: "destructive",
       onConfirm: () => deleteGraph.mutate(g.appID),
@@ -852,14 +857,14 @@ function AppGraphsPanel() {
       <section aria-labelledby="kg-app-graphs-heading" class="space-y-3">
         <div>
           <h3 id="kg-app-graphs-heading" class="text-sm font-semibold">
-            App graphs
+            App workspaces
           </h3>
           <p class="mt-1 text-sm text-muted-foreground">
-            Graphs other apps created for you. Deleting one removes your data in
-            it without affecting the app.
+            Workspaces other apps created for you. Deleting one removes your
+            data in it without affecting the app.
           </p>
         </div>
-        <ul class="space-y-2" aria-label="App knowledge graphs">
+        <ul class="space-y-2" aria-label="App workspaces">
           <For each={appGraphs()}>
             {(g) => (
               <li class="flex items-center justify-between gap-3 rounded-lg border bg-card p-3">
@@ -995,11 +1000,11 @@ export default function KnowledgeGraphsTabContent() {
   return (
     <div class="space-y-8 p-4">
       <section class="space-y-2">
-        <label class="text-sm font-semibold">Graph</label>
+        <label class="text-sm font-semibold">Workspace</label>
         <GraphSwitcher />
         <p class="text-xs text-muted-foreground">
-          Configure addressing and sharing for your main memory or any graph you
-          own. This follows the graph you have active across the app.
+          Configure addressing and sharing for your main memory or any workspace
+          you own. This follows the workspace you have active across the app.
         </p>
       </section>
 
@@ -1007,8 +1012,8 @@ export default function KnowledgeGraphsTabContent() {
         when={!isForeignSelected()}
         fallback={
           <p class="rounded-lg border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
-            You're viewing a graph you don't own, so there's nothing to
-            configure here. Switch to your main memory or a graph you own.
+            You're viewing a workspace you don't own, so there's nothing to
+            configure here. Switch to your main memory or a workspace you own.
           </p>
         }
       >
@@ -1020,7 +1025,7 @@ export default function KnowledgeGraphsTabContent() {
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
-              Loading graph settings...
+              Loading workspace settings...
             </div>
           }
         >
