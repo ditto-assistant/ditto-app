@@ -1547,7 +1547,17 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        addOptimisticMessage(optimisticInput, targetThreadId)
+        // Per-turn id for this interactive turn: recorded on the optimistic slot
+        // AND sent to the backend so THIS turn's WS echo frames carry it and the
+        // socket bridge suppresses only them. Without it, a rapidly-queued
+        // second send's frames could be suppressed under the old per-session
+        // check and its message would stall on an empty skeleton (dropped).
+        const interactiveClientMessageID = newClientMessageID()
+        addOptimisticMessage(
+          optimisticInput,
+          targetThreadId,
+          interactiveClientMessageID
+        )
 
         if (shouldActivateTargetThread) {
           setActiveThreadId(targetThreadId, {
@@ -1587,6 +1597,7 @@ export default function SendMessage(props: SendMessageProps) {
           input,
           sessionId: targetThreadId,
           kgID: activeKgID(),
+          clientMessageID: interactiveClientMessageID,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },

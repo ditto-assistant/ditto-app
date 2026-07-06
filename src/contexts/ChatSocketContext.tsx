@@ -220,8 +220,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // them); render a REMOTE stream LIVE on the thread the user is viewing;
       // rehydrate a REMOTE stream's feed on its terminal frame.
       const streamPlan = planStreamEvent(event, {
-        isLocalSessionStreaming: (sessionId) =>
-          conversation.isLocalSessionStreaming(sessionId),
+        isLocalEcho: (sessionId, clientMessageID) =>
+          conversation.isLocalEcho(sessionId, clientMessageID),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
       })
       // TEMP DIAGNOSTIC (remove before merge): trace queued-message stream frames.

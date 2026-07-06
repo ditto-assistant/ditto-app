@@ -506,18 +506,19 @@ describe("promptStatusThreadWaiting", () => {
 describe("planStreamEvent", () => {
   // `idle`: no local pair, and the user is viewing a DIFFERENT (inactive)
   // thread than the frame's `main` session — so remote in-flight frames stay
-  // `ignore`. `streaming`: the session has a local optimistic pair.
+  // `ignore`. `streaming`: the session's local optimistic pair owns EVERY frame
+  // (mock echo-matches all), i.e. the single-turn dedupe case.
   const idle = {
-    isLocalSessionStreaming: () => false,
+    isLocalEcho: () => false,
     activeSessionId: "inactive-session",
   }
   const streaming = {
-    isLocalSessionStreaming: () => true,
+    isLocalEcho: () => true,
     activeSessionId: MAIN_SESSION_ID,
   }
   // The user is viewing the `main` thread (the frame's session).
   const viewingMain = {
-    isLocalSessionStreaming: () => false,
+    isLocalEcho: () => false,
     activeSessionId: MAIN_SESSION_ID,
   }
   const mainStream = (type: string, extra: Record<string, unknown> = {}) =>
@@ -535,7 +536,7 @@ describe("planStreamEvent", () => {
     ).toEqual({ kind: "none" })
   })
 
-  it("suppresses ANY stream frame when the session has a local pair (dedupe)", () => {
+  it("suppresses a frame that IS this device's own local turn echo (dedupe)", () => {
     for (const type of [
       "stream.start",
       "stream.content",
@@ -546,6 +547,82 @@ describe("planStreamEvent", () => {
         kind: "suppress",
       })
     }
+  })
+
+  it("suppresses ONLY the matching turn: a concurrent turn on the same active session still renders", () => {
+    // Local optimistic turn A holds the session's slot; the user is viewing it.
+    // isLocalEcho matches ONLY clientMessageID "cmid-A" (turn A's own echo).
+    const concurrent = {
+      isLocalEcho: (_sessionId: string, clientMessageID: string) =>
+        clientMessageID === "cmid-A",
+      activeSessionId: MAIN_SESSION_ID,
+    }
+    // Turn A's own frames (matching clientMessageID) are suppressed…
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { clientMessageID: "cmid-A", content: "" }),
+        concurrent
+      )
+    ).toEqual({ kind: "suppress" })
+    expect(
+      planStreamEvent(
+        mainStream("stream.content", {
+          clientMessageID: "cmid-A",
+          content: "a",
+        }),
+        concurrent
+      )
+    ).toEqual({ kind: "suppress" })
+    // …but turn B's frames (different clientMessageID, same active session) are
+    // NOT suppressed — they render live instead of stalling on an empty skeleton
+    // (the rapid dual-send drop this fix targets).
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { clientMessageID: "cmid-B", content: "" }),
+        concurrent
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "",
+    })
+    expect(
+      planStreamEvent(
+        mainStream("stream.content", {
+          clientMessageID: "cmid-B",
+          content: "tok",
+        }),
+        concurrent
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "tok",
+    })
+    // Turn B's terminal frame rehydrates its own session (not suppressed).
+    expect(
+      planStreamEvent(
+        mainStream("stream.done", { clientMessageID: "cmid-B" }),
+        concurrent
+      )
+    ).toEqual({ kind: "rehydrate", sessionId: MAIN_SESSION_ID })
+  })
+
+  it("passes the frame's clientMessageID through to isLocalEcho", () => {
+    const seen: Array<[string, string]> = []
+    planStreamEvent(
+      mainStream("stream.content", { clientMessageID: "cmid-Z", content: "x" }),
+      {
+        isLocalEcho: (sessionId, clientMessageID) => {
+          seen.push([sessionId, clientMessageID])
+          return false
+        },
+        activeSessionId: MAIN_SESSION_ID,
+      }
+    )
+    expect(seen).toEqual([[MAIN_SESSION_ID, "cmid-Z"]])
   })
 
   it("rehydrates a REMOTE stream's session on its terminal frame", () => {
@@ -593,12 +670,11 @@ describe("planStreamEvent", () => {
   })
 
   it("does NOT suppress content frames once a REMOTE slot exists (P1 self-suppression regression)", () => {
-    // startRemoteStream sets a `remote-*` pendingMessageId, so the broader
-    // isSessionStreaming would flip true after stream.start — but the
-    // suppression check uses isLocalSessionStreaming, which stays false for a
-    // remote slot, so stream.content keeps flowing instead of being dropped.
+    // startRemoteStream sets a `remote-*` pendingMessageId; isLocalEcho excludes
+    // remote slots (returns false) so stream.content keeps flowing instead of
+    // being dropped.
     const remoteSlotActive = {
-      isLocalSessionStreaming: () => false,
+      isLocalEcho: () => false,
       activeSessionId: MAIN_SESSION_ID,
     }
     expect(
@@ -622,7 +698,7 @@ describe("planStreamEvent", () => {
           topic: threadTopic(OWNER, "t-7"),
           content: "hi",
         }),
-        { isLocalSessionStreaming: () => false, activeSessionId: "t-7" }
+        { isLocalEcho: () => false, activeSessionId: "t-7" }
       )
     ).toEqual({
       kind: "stream",
@@ -641,19 +717,23 @@ describe("planStreamEvent", () => {
     })
   })
 
-  it("passes the resolved session id to isLocalSessionStreaming", () => {
-    const seen: string[] = []
+  it("passes the resolved session id (and clientMessageID) to isLocalEcho", () => {
+    const seen: Array<[string, string]> = []
     planStreamEvent(
-      event({ type: "stream.done", topic: threadTopic(OWNER, "t-5") }),
+      event({
+        type: "stream.done",
+        topic: threadTopic(OWNER, "t-5"),
+        clientMessageID: "cmid-5",
+      }),
       {
-        isLocalSessionStreaming: (sessionId) => {
-          seen.push(sessionId)
+        isLocalEcho: (sessionId, clientMessageID) => {
+          seen.push([sessionId, clientMessageID])
           return false
         },
         activeSessionId: "t-5",
       }
     )
-    expect(seen).toEqual(["t-5"])
+    expect(seen).toEqual([["t-5", "cmid-5"]])
   })
 })
 
