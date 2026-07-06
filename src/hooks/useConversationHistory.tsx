@@ -170,13 +170,27 @@ interface ConversationContextType {
     }
   }) => void
   cancelPrompt: () => Promise<boolean>
-  /** True when the given resolved session id ("main") has an in-flight pair. */
+  /** True when the given resolved session id ("main") has an in-flight pair
+   *  (local SSE OR remote WS stream). Drives "agent is streaming" UI. */
   isSessionStreaming: (sessionId: string) => boolean
+  /** True only for a LOCAL (SSE) pair — excludes remote WS-stream slots; the
+   *  correct signal for suppressing socket echoes of this device's own turn. */
+  isLocalSessionStreaming: (sessionId: string) => boolean
   /**
    * Finalize a queued turn that streamed on a session the user is NOT viewing:
    * drop the optimistic slot and refetch that feed (no scroll anchor to keep).
    */
   completeOptimisticMessageWithoutPair: (sessionId: string) => void
+  /**
+   * Begin live rendering a REMOTE (socket-driven) stream on the given session:
+   * reset that session's streaming slot and refetch the feed once so the
+   * worker-persisted user row appears above the streaming assistant.
+   */
+  startRemoteStream: (sessionId: string) => void
+  /** Append a streamed DELTA token to a session's remote streaming slot. */
+  appendRemoteStream: (sessionId: string, delta: string) => void
+  /** Drop a session's remote streaming slot (on its terminal frame). */
+  clearRemoteStream: (sessionId: string) => void
   /** Refetch a single conversation feed by resolved session id. */
   invalidateConversation: (sessionId: string) => void
   /** Refetch every conversation feed (all users/graphs/sessions). */
@@ -306,6 +320,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore("bySession", key, produce(fn))
   }
 
+  // Target a SPECIFIC session's slot for a produce mutation (NOT the active-stream
+  // pointer, which is reserved for local SSE turns). Used by the remote-stream
+  // ingestion path so a socket-driven queued turn writes its own session's slot.
+  // No-ops when that session has no slot yet.
+  const mutateStream = (
+    sessionId: string,
+    fn: (state: SessionStreamState) => void
+  ) => {
+    const key = getConversationSessionId(sessionId)
+    if (!streamingStore.bySession[key]) return
+    setStreamingStore("bySession", key, produce(fn))
+  }
+
   const clearSessionStream = (key: string) => {
     // MUST use produce + delete: assigning a fresh object to the "bySession"
     // path MERGES (Solid store setters never drop keys), leaving a stale slot
@@ -320,9 +347,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (activeStreamKey() === key) setActiveStreamKey(null)
   }
 
-  /** True when the given resolved session id ("main") has an in-flight pair. */
+  /** True when the given resolved session id ("main") has an in-flight pair
+   *  (LOCAL SSE turn OR a remote WS stream). Drives "agent is streaming" UI. */
   const isSessionStreaming = (sessionId: string) =>
     !!streamingStore.bySession[sessionId]?.pendingMessageId
+
+  /**
+   * True only when the session has a LOCAL (SSE-driven) optimistic pair —
+   * EXCLUDES remote WS-stream slots (whose pendingMessageId is `remote-*`).
+   * This is the correct signal for suppressing socket echoes of THIS device's
+   * own turn: a remote stream is DRIVEN BY the socket, so its own stream.content
+   * frames must NOT be suppressed (they're what renders it). Using the broader
+   * isSessionStreaming here would suppress every content frame after the first,
+   * because startRemoteStream itself sets a pendingMessageId.
+   */
+  const isLocalSessionStreaming = (sessionId: string) => {
+    const id = streamingStore.bySession[sessionId]?.pendingMessageId
+    return !!id && !id.startsWith("remote-")
+  }
 
   const hasActivePendingMessage = () =>
     isSessionStreaming(activeThreadId() ?? "main")
@@ -1418,6 +1460,57 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     invalidateConversation(key)
   }
 
+  // ---------------------------------------------------------------------------
+  // Remote stream ingestion (queued/background-dequeued turns)
+  // ---------------------------------------------------------------------------
+  // A dequeued queued message runs on the backend worker with NO local SSE on
+  // this device, so its stream frames arrive over the chat socket. For the
+  // thread the user is VIEWING we render those tokens live by driving that
+  // session's slot directly (never the active-stream pointer, which is only for
+  // local SSE turns). The slot carries an EMPTY pendingInput: the user's message
+  // is the worker-persisted durable server row, pulled into the feed by a
+  // one-time refetch on start, and MessageRow renders the streaming assistant
+  // BENEATH it (a slot with empty input renders no user bubble → no duplicate).
+
+  // Begin (or reset) a remote streaming slot for a session and pull the
+  // worker-saved user row into the feed so it shows ABOVE the streaming slot.
+  const startRemoteStream = (sessionId: string) => {
+    const key = getConversationSessionId(sessionId)
+    // Reset the shared tool-args signal so no stale local-turn args leak into
+    // this slot's render (remote text streams carry no tool-call args).
+    setStreamingArgs(new Map())
+    setStreamingStore("bySession", key, {
+      pendingMessageId: `remote-${Date.now()}`,
+      pendingSessionId: sessionId,
+      pendingInput: [],
+      output: [],
+      pendingModerationText: "",
+      approvedModerationText: "",
+      generatedImagePartial: undefined,
+    })
+    // Refetch ONCE so the durable user row the worker persisted appears; the
+    // streaming assistant renders through the normal streamingAssistant() path.
+    invalidateConversation(key)
+  }
+
+  // Append a streamed DELTA token to a session's remote slot (mirrors
+  // updateOptimisticResponse, but targets the given session, not the active one).
+  const appendRemoteStream = (sessionId: string, delta: string) => {
+    if (!delta) return
+    mutateStream(sessionId, (state) => {
+      if (!state.pendingMessageId) return
+      appendTextOutput(state.output, delta)
+    })
+  }
+
+  // Drop a session's remote streaming slot on its terminal frame. The caller
+  // also refetches the feed (invalidateConversation), so the finalized durable
+  // pair replaces the live slot with no lingering ghost assistant. No-op when
+  // the session had no live slot (background completion).
+  const clearRemoteStream = (sessionId: string) => {
+    clearSessionStream(getConversationSessionId(sessionId))
+  }
+
   // Use accessor functions for query properties to maintain SolidJS reactivity.
   // Getters lose reactivity when destructured; accessors are safe in all contexts.
   const value = {
@@ -1460,7 +1553,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addSeedMemories,
     cancelPrompt,
     isSessionStreaming,
+    isLocalSessionStreaming,
     completeOptimisticMessageWithoutPair,
+    startRemoteStream,
+    appendRemoteStream,
+    clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,
   }

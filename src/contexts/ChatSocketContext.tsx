@@ -13,10 +13,11 @@
  *   in src/lib/chatSocketBridge.ts): (1) queue snapshots WRITE the per-agent
  *   ["chatQueue", agentID] cache, wrapped in chat-scroll capture/restore; (2)
  *   stream frames drive a per-thread PLAN — suppress echoes of this device's own
- *   in-flight turn, rehydrate a remote stream's feed on its terminal frame; (3)
- *   everything else falls back to INVALIDATION (the safe refresh primitive for
- *   the scroll-anchored feed), suppressed while this device has its own
- *   optimistic pending pair in flight.
+ *   in-flight turn, render a remote stream's tokens LIVE on the thread the user
+ *   is viewing (per-session streaming slot), rehydrate a remote stream's feed on
+ *   its terminal frame; (3) everything else falls back to INVALIDATION (the safe
+ *   refresh primitive for the scroll-anchored feed), suppressed while this
+ *   device has its own optimistic pending pair in flight.
  *
  * In simulator builds createChatSocketClient returns the no-network stub, and
  * the ws-session endpoint is mocked in src/simulator/mockFetchDittoAPI.ts, so
@@ -186,15 +187,50 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
       // 2. Stream frames → per-thread streaming store. Suppress echoes of THIS
       // device's own in-flight turn (the local optimistic/finalize path owns
-      // them); rehydrate a REMOTE stream's feed on its terminal frame.
+      // them); render a REMOTE stream LIVE on the thread the user is viewing;
+      // rehydrate a REMOTE stream's feed on its terminal frame.
       const streamPlan = planStreamEvent(event, {
-        isSessionStreaming: (sessionId) =>
-          conversation.isSessionStreaming(sessionId),
+        isLocalSessionStreaming: (sessionId) =>
+          conversation.isLocalSessionStreaming(sessionId),
+        activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
       })
+      // TEMP DIAGNOSTIC (remove before merge): trace queued-message stream frames.
+      if (event.type.startsWith("stream.") || event.type === "message") {
+        console.log(
+          "[QSTREAM]",
+          event.type,
+          "topic=",
+          event.topic,
+          "active=",
+          activeThreadId() ?? MAIN_SESSION_ID,
+          "kind=",
+          streamPlan.kind,
+          "clen=",
+          (event.content ?? "").length
+        )
+      }
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
         return
       }
+      if (streamPlan.kind === "stream") {
+        // Live token rendering for a queued turn on the active thread: `start`
+        // opens the slot (and pulls the durable user row into the feed);
+        // `content` appends each DELTA token to that slot's output.
+        if (streamPlan.phase === "start") {
+          conversation.startRemoteStream(streamPlan.sessionId)
+        } else {
+          conversation.appendRemoteStream(
+            streamPlan.sessionId,
+            streamPlan.content
+          )
+        }
+        return
+      }
       if (streamPlan.kind === "rehydrate") {
+        // Clear any live slot we were rendering for this session so the
+        // refetched durable pair replaces the stream with no ghost/dupe (no-op
+        // for a background session that never had a live slot).
+        conversation.clearRemoteStream(streamPlan.sessionId)
         conversation.invalidateConversation(streamPlan.sessionId)
         // Refresh thread-list ordering (a completed stream bumps updatedAt).
         queryClient.invalidateQueries({ queryKey: ["sessions"] })

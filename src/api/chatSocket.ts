@@ -476,13 +476,26 @@ export function createChatSocketClient(
     return true
   }
 
-  function sendSubscribes(target: ChatWebSocketLike) {
-    for (const topic of topics) {
-      const frame: Record<string, unknown> = { type: "subscribe", topic }
+  // The server's subscribe handler treats each frame as the FULL desired topic
+  // set (it reads `topics` and UNSUBSCRIBES anything not in it), so we must send
+  // the whole set in ONE frame keyed `topics`. Sending one `{topic}` frame per
+  // topic (the old shape) left `topics` empty server-side, so thread topics
+  // never registered and only the auto-subscribed `user:` topic delivered —
+  // which is why queued-message stream frames never reached the client.
+  function sendFullSubscribe(target: ChatWebSocketLike) {
+    // Nothing desired yet → no frame (the server auto-keeps the personal topic).
+    if (topics.size === 0) return
+    const topicSubs = [...topics].map((topic) => {
+      const sub: Record<string, unknown> = { topic }
       const sinceEventID = lastEventIDs[topic]
-      if (sinceEventID) frame.sinceEventID = sinceEventID
-      target.send(JSON.stringify(frame))
-    }
+      if (sinceEventID) sub.sinceEventID = sinceEventID
+      return sub
+    })
+    target.send(JSON.stringify({ type: "subscribe", topics: topicSubs }))
+  }
+
+  function sendSubscribes(target: ChatWebSocketLike) {
+    sendFullSubscribe(target)
   }
 
   function scheduleReconnect() {
@@ -729,16 +742,22 @@ export function createChatSocketClient(
     subscribe(topic) {
       if (!topic || topics.has(topic)) return
       topics.add(topic)
+      // Send the FULL set (server reconciles to it). Not open: resent in onopen.
       if (socket && socketOpen && socket.readyState === WS_OPEN) {
-        const frame: Record<string, unknown> = { type: "subscribe", topic }
-        const sinceEventID = lastEventIDs[topic]
-        if (sinceEventID) frame.sinceEventID = sinceEventID
-        socket.send(JSON.stringify(frame))
+        sendFullSubscribe(socket)
       }
-      // Not open: the whole topic set is (re)sent in onopen.
     },
-    unsubscribe(topic) {
-      topics.delete(topic)
+    unsubscribe() {
+      // Intentionally ADDITIVE: keep thread subscriptions for the session and
+      // never drop them here. The server's subscribe reconciler drops whatever
+      // is absent from a received set, so shrinking the set (then re-sending it
+      // on the next subscribe) races the churny ChatSocketContext effect: after
+      // each turn's `["sessions"]` invalidation, activeThreadId()/activeKgID()
+      // can transiently flip, re-running the effect and — if we dropped — killing
+      // the live thread subscription mid-stream (the "streams stop after 1-2
+      // messages" bug). Extra subscriptions are harmless (the FE renders only the
+      // active thread; off-thread frames are ignored/rehydrated) and are exactly
+      // the multi-stream direction. The set is re-sent verbatim on reconnect.
     },
     subscribedTopics: () => [...topics],
     lastEventID: (topic) => lastEventIDs[topic] ?? "",
