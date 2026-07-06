@@ -56,6 +56,8 @@ GEMINI_SESSION_LOG.md
 ios/App/Pods
 ios/DerivedData
 android/.gradle
-android/app/buildsimulator/snapshots/*.html
+android/app/build
+simulator/snapshots/*.html
+simulator/docs-screens/
 .playwright-mcp/
 pglite-debug.log
