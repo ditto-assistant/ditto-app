@@ -1116,6 +1116,18 @@ export default function SendMessage(props: SendMessageProps) {
   const userBalance = createMemo(() =>
     user.isPending ? undefined : user.data?.balance
   )
+  const selectedOpenRouterFreeModelRequiresBYOK = createMemo(() => {
+    const model = currentModelDetails()
+    if (!model || currentModelProvider() !== "openrouter") return false
+    return (model.openrouterName || model.name || "")
+      .trim()
+      .toLowerCase()
+      .endsWith(":free")
+  })
+  const showOpenRouterFreeBYOKRequired = createMemo(
+    () =>
+      selectedOpenRouterFreeModelRequiresBYOK() && !selectedModelBYOKEnabled()
+  )
   createEffect(() => {
     if (!paymentError()) return
 
@@ -1132,9 +1144,13 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const showSalesPitch = createMemo(() => {
+    if (showOpenRouterFreeBYOKRequired()) return false
     if (selectedModelBYOKEnabled()) return false
     return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
   })
+  const showComposerBlock = createMemo(
+    () => showSalesPitch() || showOpenRouterFreeBYOKRequired()
+  )
 
   // Subscription tiers — only needed to know whether plan management is useful.
   // The depleted-balance recovery path should lead with credits, not a forced
@@ -4721,7 +4737,8 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const focusTextarea = () => {
-    if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
+    if (!shouldAutoFocusTextarea() || isUploading() || showComposerBlock())
+      return
     const textarea = textAreaRef
     if (!canFocusTextareaNode(textarea)) return
     const activeElement = document.activeElement
@@ -4800,7 +4817,7 @@ export default function SendMessage(props: SendMessageProps) {
       const textarea = textAreaRef
       if (
         isUploading() ||
-        showSalesPitch() ||
+        showComposerBlock() ||
         !canFocusTextareaNode(textarea)
       ) {
         return
@@ -4984,34 +5001,54 @@ export default function SendMessage(props: SendMessageProps) {
             </div>
           </Show>
           <Show
-            when={!showSalesPitch()}
+            when={!showComposerBlock()}
             fallback={
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    <T>You're out of tokens</T>
+                    <Show
+                      when={showOpenRouterFreeBYOKRequired()}
+                      fallback={<T>You're out of tokens</T>}
+                    >
+                      <T>OpenRouter key required</T>
+                    </Show>
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
-                  <T>
-                    Keep using{" "}
-                    <Badge variant="outline" class="font-medium ml-1">
-                      {preferences.preferences?.mainModel || ""}
-                    </Badge>{" "}
-                    with one of the options below.
-                  </T>
+                  <Show
+                    when={showOpenRouterFreeBYOKRequired()}
+                    fallback={
+                      <T>
+                        Keep using{" "}
+                        <Badge variant="outline" class="font-medium ml-1">
+                          {preferences.preferences?.mainModel || ""}
+                        </Badge>{" "}
+                        with one of the options below.
+                      </T>
+                    }
+                  >
+                    <T>
+                      Connect OpenRouter in Usage settings to use{" "}
+                      <Badge variant="outline" class="font-medium ml-1">
+                        {preferences.preferences?.mainModel || ""}
+                      </Badge>
+                      .
+                    </T>
+                  </Show>
                 </CardContent>
                 <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
-                  <Button
-                    type="button"
-                    variant="default"
-                    size="sm"
-                    class="w-full justify-start"
-                    onClick={handleBuyTokens}
-                  >
-                    <Coins class="mr-2 h-4 w-4" />
-                    <T>Buy credits</T>
-                  </Button>
+                  <Show when={showSalesPitch()}>
+                    <Button
+                      type="button"
+                      variant="default"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleBuyTokens}
+                    >
+                      <Coins class="mr-2 h-4 w-4" />
+                      <T>Buy credits</T>
+                    </Button>
+                  </Show>
                   <Button
                     type="button"
                     variant="outline"
@@ -5022,7 +5059,7 @@ export default function SendMessage(props: SendMessageProps) {
                     <KeyRound class="mr-2 h-4 w-4" />
                     <T>Add your own API key</T>
                   </Button>
-                  <Show when={showUpgradeCta()}>
+                  <Show when={showSalesPitch() && showUpgradeCta()}>
                     <Button
                       type="button"
                       variant="outline"
@@ -5961,7 +5998,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 size="icon"
                                 onClick={() => handleSubmit()}
                                 disabled={
-                                  showSalesPitch() ||
+                                  showComposerBlock() ||
                                   isUploading() ||
                                   isAuthLoading() ||
                                   !!composerWriteBlockedReason()
@@ -6008,6 +6045,9 @@ export default function SendMessage(props: SendMessageProps) {
                         </TooltipTrigger>
                         <TooltipContent>
                           <Switch fallback={<T>Send message</T>}>
+                            <Match when={showOpenRouterFreeBYOKRequired()}>
+                              <T>Add an OpenRouter key to use this model</T>
+                            </Match>
                             <Match when={showSalesPitch()}>
                               <T>Buy credits or add an API key</T>
                             </Match>

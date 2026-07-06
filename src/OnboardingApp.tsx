@@ -9,6 +9,7 @@ const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
+const OpenRouterConnect = lazy(() => import("@/screens/OpenRouterConnect"))
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
 const ConnectorOAuthCallback = lazy(
   () => import("@/screens/ConnectorOAuthCallback")
@@ -76,6 +77,14 @@ const OnboardingApp = () => (
       component={() => (
         <Suspense fallback={<FullScreenSpinner />}>
           <ClaudeConnect />
+        </Suspense>
+      )}
+    />
+    <Route
+      path="/connect/openrouter"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <OpenRouterConnect />
         </Suspense>
       )}
     />

@@ -143,6 +143,7 @@ let mockModelDetailsData:
         | "google-ai"
       modelFamilyDisplayName?: string
       modelFlavor?: string
+      openrouterName?: string
       attachableImageCount?: number
       attachableFileCount?: number
       attachableAudioFiles?: number
@@ -6571,6 +6572,31 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       // The textarea should not be rendered when showSalesPitch is true
+      expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+    })
+
+    it("requires OpenRouter BYOK for OpenRouter free models", () => {
+      mockModelPreferences.mainModel = "meta-llama/llama-4-maverick:free"
+      mockModelDetailsData = {
+        displayName: "Llama 4 Maverick Free",
+        name: "meta-llama/llama-4-maverick:free",
+        openrouterName: "meta-llama/llama-4-maverick:free",
+        provider: "openrouter",
+        catalogProvider: "openrouter",
+      }
+      Object.assign(mockUserData, {
+        balance: 10_000_000_000,
+        planTier: 1,
+        openRouterKey: {
+          configured: false,
+          enabled: false,
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.getByText("OpenRouter key required")).toBeInTheDocument()
+      expect(screen.getByText("Add your own API key")).toBeInTheDocument()
+      expect(screen.queryByText("Buy tokens")).not.toBeInTheDocument()
       expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
   })
