@@ -1239,6 +1239,18 @@ const handleSimulatorRequest = (
     }
   }
 
+  // --- Agent composer drafts (usePromptStorage) ---
+  // Per-agent draft storage: GET returns an empty draft (nothing in progress in
+  // the simulator); PATCH/DELETE ack with no content. Keyed by agent id so a
+  // switch re-fetches the right agent's draft.
+  const agentDraftMatch = path.match(/\/api\/v5\/agents\/[^/?]+\/draft(?:\?|$)/)
+  if (agentDraftMatch) {
+    if (method === "PATCH" || method === "DELETE") {
+      return { handled: true, status: 204 }
+    }
+    return { handled: true, status: 200, body: { prompt: "" } }
+  }
+
   // --- Agent tasks (jobs + workflows) success scenario ---
   // Order matters: list/events patterns are checked before the bare-id detail
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.
@@ -2452,14 +2464,6 @@ const handleSimulatorRequest = (
         regionNotice: null,
         blocked: false,
       },
-    }
-  }
-
-  if (/^\/api\/v3\/users\/[^/]+\/drafts/.test(path)) {
-    return {
-      handled: true,
-      status: 200,
-      body: options.method === "PATCH" ? undefined : { prompt: "" },
     }
   }
 
