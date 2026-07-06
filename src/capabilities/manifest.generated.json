@@ -1010,6 +1010,36 @@
       "source": "curated"
     },
     {
+      "id": "agent.image-edit",
+      "title": "Edit images",
+      "summary": "Ditto can refine an existing image — change colors, add or remove elements, adjust composition — instead of regenerating it from scratch.",
+      "category": "chat",
+      "kind": "agent-tool",
+      "exampleQueries": [
+        "add a blue border to that image",
+        "remove the background",
+        "make the sky more colorful",
+        "edit this image"
+      ],
+      "howTo": [
+        "Ask Ditto to change an image it just made or one you uploaded"
+      ],
+      "keywords": [
+        "edit",
+        "modify",
+        "refine",
+        "image",
+        "restyle"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "curated"
+    },
+    {
       "id": "agent.image-generation",
       "title": "Generate images",
       "summary": "Ditto can create images from a text description, right inside the chat.",

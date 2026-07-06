@@ -84,6 +84,11 @@ interface SessionStreamState {
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
   pendingInput: PromptV2Content[]
+  // The clientMessageID this turn was enqueued/sent with, so the chat-socket
+  // bridge can match THIS turn's own WS echo frames and suppress only them
+  // (per-turn dedupe). "" when the send path supplied none — an empty-id frame
+  // is then treated as an unidentifiable echo (see isLocalEcho).
+  clientMessageID: string
   output: ContentV2[]
   pendingModerationText: string
   approvedModerationText: string
@@ -124,7 +129,8 @@ interface ConversationContextType {
   setRollbackData: (data: RollbackData | null) => void
   addOptimisticMessage: (
     input: PromptV2Content[],
-    sessionId?: string | null
+    sessionId?: string | null,
+    clientMessageID?: string
   ) => string
   updateOptimisticResponse: (responseChunk: string) => void
   addPendingModerationResponse: (responseChunk: string) => void
@@ -173,9 +179,11 @@ interface ConversationContextType {
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (local SSE OR remote WS stream). Drives "agent is streaming" UI. */
   isSessionStreaming: (sessionId: string) => boolean
-  /** True only for a LOCAL (SSE) pair — excludes remote WS-stream slots; the
-   *  correct signal for suppressing socket echoes of this device's own turn. */
-  isLocalSessionStreaming: (sessionId: string) => boolean
+  /** True only when the given WS frame is the echo of THIS device's own
+   *  in-flight LOCAL (SSE) turn on that session, matched PER-TURN by
+   *  clientMessageID — excludes remote WS-stream slots. The correct signal for
+   *  suppressing a device's own turn WITHOUT dropping a concurrent turn's frames. */
+  isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
   /**
    * Finalize a queued turn that streamed on a session the user is NOT viewing:
    * drop the optimistic slot and refetch that feed (no scroll anchor to keep).
@@ -353,17 +361,43 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     !!streamingStore.bySession[sessionId]?.pendingMessageId
 
   /**
-   * True only when the session has a LOCAL (SSE-driven) optimistic pair —
-   * EXCLUDES remote WS-stream slots (whose pendingMessageId is `remote-*`).
-   * This is the correct signal for suppressing socket echoes of THIS device's
-   * own turn: a remote stream is DRIVEN BY the socket, so its own stream.content
-   * frames must NOT be suppressed (they're what renders it). Using the broader
-   * isSessionStreaming here would suppress every content frame after the first,
-   * because startRemoteStream itself sets a pendingMessageId.
+   * True only when the incoming WS frame is the echo of THIS device's own
+   * in-flight LOCAL (SSE-driven) turn on the session — matched PER-TURN by
+   * clientMessageID. This is what the chat-socket bridge suppresses.
+   *
+   * Why per-turn (not per-session): two near-simultaneous sends on ONE session
+   * — an interactive turn plus a rapidly-queued follow-up — both live under one
+   * session slot. A per-session "does this session have a local pair" check
+   * (the old isLocalSessionStreaming) can only represent ONE of them, so the
+   * OTHER turn's real content frames were wrongly suppressed and its message
+   * stalled on an empty skeleton (dropped). Matching the frame's clientMessageID
+   * against the slot's own recorded id suppresses ONLY the turn that owns the
+   * local slot; a different turn's frames fall through and render live.
+   *
+   * Exclusions / edge cases:
+   * - Remote WS-stream slots (pendingMessageId `remote-*`) are NEVER echoes:
+   *   they are DRIVEN by these frames, so return false and let them render.
+   * - Empty clientMessageID (older/edge frames, or a slot that recorded none):
+   *   we cannot positively identify the frame as a DIFFERENT turn, and a local
+   *   optimistic pair is in flight, so we conservatively treat it as this turn's
+   *   own (possibly unstamped) echo and suppress — never clobbering the
+   *   locally-rendered SSE slot with a spurious remote stream. Queued follow-ups
+   *   always carry a real clientMessageID, so this never drops them.
    */
-  const isLocalSessionStreaming = (sessionId: string) => {
-    const id = streamingStore.bySession[sessionId]?.pendingMessageId
-    return !!id && !id.startsWith("remote-")
+  const isLocalEcho = (sessionId: string, clientMessageID: string) => {
+    const slot = streamingStore.bySession[sessionId]
+    const id = slot?.pendingMessageId
+    // No LOCAL optimistic slot on this session (or it's a remote stream slot):
+    // this frame is not an echo of a local turn → render it.
+    if (!id || id.startsWith("remote-")) return false
+    const localCmid = slot?.clientMessageID ?? ""
+    // Both ids known → exact per-turn match: suppress only THIS turn's echo, so
+    // a concurrent turn (different clientMessageID) renders instead of dropping.
+    if (clientMessageID && localCmid) return clientMessageID === localCmid
+    // Ambiguous (frame or slot lacks a clientMessageID) while a local pair is in
+    // flight → treat as this turn's own echo and suppress (safe: preserves the
+    // pre-fix single-send behavior and never renders a duplicate/ghost turn).
+    return true
   }
 
   const hasActivePendingMessage = () =>
@@ -725,7 +759,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Note: rollbackData should already be set via setRollbackData() before calling this
   const addOptimisticMessage = (
     input: PromptV2Content[],
-    sessionId: string | null = activeThreadId()
+    sessionId: string | null = activeThreadId(),
+    clientMessageID = ""
   ): string => {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
@@ -779,6 +814,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: tempPairId,
       pendingSessionId: sessionId,
       pendingInput: input,
+      // Recorded so the socket bridge suppresses only THIS turn's own WS echo
+      // (per-turn dedupe), letting a concurrent turn on the same session render.
+      clientMessageID,
       output: [],
       pendingModerationText: "",
       approvedModerationText: "",
@@ -1483,6 +1521,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingMessageId: `remote-${Date.now()}`,
       pendingSessionId: sessionId,
       pendingInput: [],
+      // Remote slots are never treated as a local echo (isLocalEcho excludes
+      // `remote-*` slots), so this id is unused for suppression; kept for shape.
+      clientMessageID: "",
       output: [],
       pendingModerationText: "",
       approvedModerationText: "",
@@ -1553,7 +1594,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addSeedMemories,
     cancelPrompt,
     isSessionStreaming,
-    isLocalSessionStreaming,
+    isLocalEcho,
     completeOptimisticMessageWithoutPair,
     startRemoteStream,
     appendRemoteStream,

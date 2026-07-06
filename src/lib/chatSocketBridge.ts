@@ -280,11 +280,13 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  * What the caller should do with a stream.* frame for a given thread topic:
  * - `none`     — not a stream frame (or not a thread topic): fall through to the
  *   invalidation bridge.
- * - `suppress` — the resolved session already has a LOCAL optimistic pair in
- *   flight, so this frame is an echo of THIS device's own turn. Dropping it
- *   dedupes by keeping the local optimistic/finalize path the sole writer (a
- *   double-write would clobber the in-flight pair). Parity with
- *   chatEventInvalidations' hasActivePendingMessage suppression.
+ * - `suppress` — this frame is an echo of THIS device's own in-flight LOCAL
+ *   optimistic turn (matched PER-TURN by clientMessageID, not per-session).
+ *   Dropping it keeps the local optimistic/SSE/finalize path the sole writer for
+ *   that turn (a double-write would clobber the in-flight pair). Crucially this
+ *   is scoped to the one turn: a DIFFERENT turn's frames on the same session
+ *   (e.g. a rapidly-queued follow-up that runs on the worker) carry a different
+ *   clientMessageID and fall through to `stream`/`ignore` so they still render.
  * - `stream`   — an in-flight (start/content) frame for a REMOTE stream on the
  *   session the user is CURRENTLY VIEWING (the active thread). Drives a
  *   per-session streaming slot so a dequeued queued message renders its tokens
@@ -312,13 +314,19 @@ export type StreamEventPlan =
 
 export interface StreamPlanScope {
   /**
-   * Whether the session has a LOCAL (SSE-driven) optimistic pair — this is the
-   * suppression signal. It must EXCLUDE remote WS-stream slots: a remote stream
-   * is driven by these very frames, so suppressing it would drop every
-   * stream.content after the first (startRemoteStream sets a pendingMessageId,
-   * which the broader "is streaming" check would then treat as a local echo).
+   * Whether this frame is the echo of THIS device's own in-flight LOCAL
+   * optimistic turn on the given session — matched PER-TURN by the frame's
+   * clientMessageID, NOT merely "the session has any local pair". This is the
+   * suppression signal. Keying it per-turn (rather than per-session) is what
+   * lets two near-simultaneous sends on ONE session coexist: the second turn
+   * takes the local slot while the first turn's frames (a different
+   * clientMessageID) still render live instead of being dropped.
+   *
+   * It must EXCLUDE remote WS-stream slots: a remote stream is driven by these
+   * very frames, so treating it as an echo would drop every stream.content
+   * after the first (startRemoteStream sets a `remote-*` pendingMessageId).
    */
-  isLocalSessionStreaming: (sessionId: string) => boolean
+  isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
   /** Resolved session id of the thread the user is currently viewing. */
   activeSessionId: string
 }
@@ -331,7 +339,8 @@ export function planStreamEvent(
   const parsed = event.topic ? parseThreadTopic(event.topic) : null
   if (!parsed) return { kind: "none" }
   const sessionId = parsed.threadID || MAIN_SESSION_ID
-  if (scope.isLocalSessionStreaming(sessionId)) return { kind: "suppress" }
+  if (scope.isLocalEcho(sessionId, event.clientMessageID))
+    return { kind: "suppress" }
   if (event.type === "stream.done" || event.type === "stream.error") {
     return { kind: "rehydrate", sessionId }
   }

@@ -364,6 +364,11 @@ export async function prompt(opts: {
   personalitySummary?: string
   memoryStats?: string
   sessionId?: string | null
+  // Per-turn idempotency/echo id. Sent so the backend stamps this turn's WS
+  // stream frames with it, letting the chat-socket bridge match and suppress
+  // only THIS device's own turn (per-turn dedupe) instead of every stream frame
+  // on the session.
+  clientMessageID?: string
   // kgID is the active knowledge graph this turn saves into. Empty/omitted = the
   // user's main KG. A company graph requires write access (enforced server-side).
   kgID?: string
@@ -455,6 +460,9 @@ export async function prompt(opts: {
     }
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
+    }
+    if (opts.clientMessageID) {
+      body.clientMessageID = opts.clientMessageID
     }
     if (opts.kgID) {
       body.kgID = opts.kgID

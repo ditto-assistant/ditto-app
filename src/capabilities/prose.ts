@@ -442,6 +442,22 @@ export const curatedCapabilities: AuthoredCapability[] = [
     keywords: ["draw", "picture", "art", "dall-e", "illustration"],
   },
   {
+    id: "agent.image-edit",
+    title: "Edit images",
+    summary:
+      "Ditto can refine an existing image — change colors, add or remove elements, adjust composition — instead of regenerating it from scratch.",
+    category: "chat",
+    kind: "agent-tool",
+    exampleQueries: [
+      "add a blue border to that image",
+      "remove the background",
+      "make the sky more colorful",
+      "edit this image",
+    ],
+    howTo: ["Ask Ditto to change an image it just made or one you uploaded"],
+    keywords: ["edit", "modify", "refine", "image", "restyle"],
+  },
+  {
     id: "agent.web-search",
     title: "Search the web",
     summary:

@@ -1574,10 +1574,11 @@ describe("SendMessage", () => {
         })
       )
 
-      // 3. Creates optimistic message
+      // 3. Creates optimistic message (with a per-turn clientMessageID)
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "Hello Ditto!" }],
-        null
+        null,
+        expect.any(String)
       )
 
       // 4. Calls prompt with correct input
@@ -1717,7 +1718,8 @@ describe("SendMessage", () => {
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "Hello agent!" }],
-        "agent-thread-123"
+        "agent-thread-123",
+        expect.any(String)
       )
       expect(mockPrompt.mock.calls[0]![0]).toEqual(
         expect.objectContaining({ sessionId: "agent-thread-123" })
@@ -1745,7 +1747,8 @@ describe("SendMessage", () => {
 
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "Hello agent!" }],
-        "agent-thread-123"
+        "agent-thread-123",
+        expect.any(String)
       )
       expect(mockSetActiveThreadId).toHaveBeenCalledWith("agent-thread-123", {
         invalidateConversations: false,

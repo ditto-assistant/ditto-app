@@ -1547,7 +1547,17 @@ export default function SendMessage(props: SendMessageProps) {
           )
         )
 
-        addOptimisticMessage(optimisticInput, targetThreadId)
+        // Per-turn id for this interactive turn: recorded on the optimistic slot
+        // AND sent to the backend so THIS turn's WS echo frames carry it and the
+        // socket bridge suppresses only them. Without it, a rapidly-queued
+        // second send's frames could be suppressed under the old per-session
+        // check and its message would stall on an empty skeleton (dropped).
+        const interactiveClientMessageID = newClientMessageID()
+        addOptimisticMessage(
+          optimisticInput,
+          targetThreadId,
+          interactiveClientMessageID
+        )
 
         if (shouldActivateTargetThread) {
           setActiveThreadId(targetThreadId, {
@@ -1587,6 +1597,7 @@ export default function SendMessage(props: SendMessageProps) {
           input,
           sessionId: targetThreadId,
           kgID: activeKgID(),
+          clientMessageID: interactiveClientMessageID,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -2690,10 +2701,14 @@ export default function SendMessage(props: SendMessageProps) {
                                     </div>
                                   </div>
                                   {/* A running row is executing — no actions.
-                                    Queued rows reveal steer/edit/trash on hover
-                                    (focus-within keeps them keyboard-reachable). */}
+                                    Queued rows expose steer/edit/trash. They must
+                                    be discoverable on TOUCH (no hover), so they are
+                                    always at least partly visible; desktop dims them
+                                    to opacity-60 at rest and reveals full on hover /
+                                    keyboard focus, while pointer/hover-less devices
+                                    (mobile) keep them fully visible. */}
                                   <Show when={row.status === "queued"}>
-                                    <div class="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                    <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                                       <Button
                                         type="button"
                                         variant="ghost"
