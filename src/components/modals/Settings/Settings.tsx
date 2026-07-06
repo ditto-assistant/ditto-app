@@ -63,6 +63,10 @@ import { settingsNavItems } from "./settingsNav"
 
 const SETTINGS_SURFACE_PANEL_ID = "settings-surface-panel"
 const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
+// The mobile tab strip renders the same tabs as the desktop sidebar, so its
+// buttons need their own id namespace to keep ids unique when both are in the
+// DOM (the strip is CSS-hidden on md+, the sidebar on <md).
+const settingsMobileTabId = (tabId: string) => `settings-mobile-tab-${tabId}`
 
 function ShowDesktopSettingsSidebar(props: {
   when: boolean
@@ -328,42 +332,62 @@ export function SettingsSurfaceContent(props: {
     content.handleTabChange(tabId)
   }
 
-  const focusSettingsTab = (tabId: string) => {
-    queueMicrotask(() => document.getElementById(settingsTabId(tabId))?.focus())
+  const focusSettingsTab = (elementId: string) => {
+    queueMicrotask(() => document.getElementById(elementId)?.focus())
   }
 
-  const handleTabListKeyDown = (event: KeyboardEvent) => {
-    const items = visibleNavItems()
-    const currentIndex = items.findIndex(
-      (item) => item.id === settingsSurfaceTab()
-    )
-    if (currentIndex < 0) return
+  // Shared roving-focus keyboard handler for both settings tablists (desktop
+  // sidebar + mobile strip); `idFor` picks the id namespace to move focus in.
+  const makeTabListKeyDownHandler =
+    (idFor: (tabId: string) => string) => (event: KeyboardEvent) => {
+      const items = visibleNavItems()
+      const currentIndex = items.findIndex(
+        (item) => item.id === settingsSurfaceTab()
+      )
+      if (currentIndex < 0) return
 
-    let nextIndex: number | null = null
-    switch (event.key) {
-      case "ArrowDown":
-      case "ArrowRight":
-        nextIndex = (currentIndex + 1) % items.length
-        break
-      case "ArrowUp":
-      case "ArrowLeft":
-        nextIndex = (currentIndex - 1 + items.length) % items.length
-        break
-      case "Home":
-        nextIndex = 0
-        break
-      case "End":
-        nextIndex = items.length - 1
-        break
-      default:
-        return
+      let nextIndex: number | null = null
+      switch (event.key) {
+        case "ArrowDown":
+        case "ArrowRight":
+          nextIndex = (currentIndex + 1) % items.length
+          break
+        case "ArrowUp":
+        case "ArrowLeft":
+          nextIndex = (currentIndex - 1 + items.length) % items.length
+          break
+        case "Home":
+          nextIndex = 0
+          break
+        case "End":
+          nextIndex = items.length - 1
+          break
+        default:
+          return
+      }
+
+      event.preventDefault()
+      const nextTab = items[nextIndex]
+      selectTab(nextTab.id)
+      focusSettingsTab(idFor(nextTab.id))
     }
 
-    event.preventDefault()
-    const nextTab = items[nextIndex]
-    selectTab(nextTab.id)
-    focusSettingsTab(nextTab.id)
-  }
+  const handleTabListKeyDown = makeTabListKeyDownHandler(settingsTabId)
+  const handleMobileTabListKeyDown =
+    makeTabListKeyDownHandler(settingsMobileTabId)
+
+  // Keep the active tab visible inside the mobile strip (no-op on md+, where
+  // the strip is display:none, and when the element isn't mounted yet).
+  // Deferred a frame: on first mount (lazy-loaded surface) the effect fires
+  // before the strip has its final layout, and scrollIntoView would no-op.
+  createEffect(() => {
+    const activeTab = settingsSurfaceTab()
+    requestAnimationFrame(() => {
+      document
+        .getElementById(settingsMobileTabId(activeTab))
+        ?.scrollIntoView({ inline: "nearest", block: "nearest" })
+    })
+  })
 
   return (
     <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
@@ -405,6 +429,56 @@ export function SettingsSurfaceContent(props: {
         </nav>
       </ShowDesktopSettingsSidebar>
       <div class="settings-surface-panel flex min-w-0 flex-1 flex-col overflow-hidden">
+        {/* Mobile-only tab strip: on <md the settings nav lives in the app
+            sidebar drawer, which closes after every selection — this strip
+            keeps all tabs one tap away. Hidden on md+ (desktop keeps the
+            sidebar nav unchanged). It sits above the scrollable tabpanel, so
+            it stays pinned while the panel content scrolls. */}
+        <div class="settings-mobile-tabs shrink-0 border-b border-border bg-background md:hidden">
+          <nav
+            role="tablist"
+            aria-label="Settings sections"
+            aria-orientation="horizontal"
+            onKeyDown={handleMobileTabListKeyDown}
+            class="settings-mobile-tabs-scroll flex items-stretch gap-1 overflow-x-auto px-2 py-1.5"
+            style={{
+              /* Hide the horizontal scrollbar but keep scrollability */
+              "scrollbar-width": "none" /* Firefox + Chromium 121+ */,
+              "-ms-overflow-style": "none" /* IE/Edge */,
+            }}
+          >
+            <For each={visibleNavItems()}>
+              {(item) => (
+                <button
+                  id={settingsMobileTabId(item.id)}
+                  type="button"
+                  role="tab"
+                  onClick={() => selectTab(item.id)}
+                  aria-selected={settingsSurfaceTab() === item.id}
+                  aria-controls={SETTINGS_SURFACE_PANEL_ID}
+                  tabIndex={settingsSurfaceTab() === item.id ? 0 : -1}
+                  class={cn(
+                    "flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md px-3 text-sm font-medium transition-colors",
+                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
+                    settingsSurfaceTab() === item.id
+                      ? "bg-muted text-foreground ring-1 ring-border/70"
+                      : "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
+                    item.customClass === "danger" && "text-destructive"
+                  )}
+                >
+                  <span class="shrink-0">{item.icon}</span>
+                  <span>{t(item.label)}</span>
+                </button>
+              )}
+            </For>
+          </nav>
+          {/* WebKit (iOS Safari) has no scrollbar-width; hide it explicitly */}
+          <style>{`
+            .settings-mobile-tabs-scroll::-webkit-scrollbar {
+              display: none;
+            }
+          `}</style>
+        </div>
         <div
           id={SETTINGS_SURFACE_PANEL_ID}
           ref={(element) => {

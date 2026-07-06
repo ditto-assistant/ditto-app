@@ -1,5 +1,5 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { SettingsSurfaceContent } from "./Settings"
@@ -224,17 +224,52 @@ describe("SettingsSurfaceContent", () => {
     sessionStorage.clear()
     mocks.settingsTab = "general"
     mocks.isNative = false
+    // jsdom does not implement scrollIntoView (the mobile strip calls it to
+    // keep the active tab visible).
+    HTMLElement.prototype.scrollIntoView = vi.fn()
   })
 
-  it("uses the external settings menu instead of rendering mobile tab buttons", () => {
+  it("renders the mobile tab strip with the settings tabs", () => {
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
     expect(screen.getByText("Account settings content")).toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Account" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Apps" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Agents" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Archived" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Models" })).toBeNull()
+
+    const tablist = screen.getByRole("tablist", { name: "Settings sections" })
+    const accountTab = within(tablist).getByRole("tab", { name: "Account" })
+    expect(accountTab).toHaveAttribute("aria-selected", "true")
+    expect(accountTab).toHaveAttribute(
+      "aria-controls",
+      "settings-surface-panel"
+    )
+    expect(
+      within(tablist).getByRole("tab", { name: "Models" })
+    ).toHaveAttribute("aria-selected", "false")
+    // Danger Zone keeps its destructive treatment in the strip.
+    expect(
+      within(tablist).getByRole("tab", { name: "Danger Zone" })
+    ).toHaveClass("text-destructive")
+  })
+
+  it("switches tabs when a mobile strip tab is tapped", () => {
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const tablist = screen.getByRole("tablist", { name: "Settings sections" })
+    fireEvent.click(within(tablist).getByRole("tab", { name: "Models" }))
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("models")
+    expect(mocks.track).toHaveBeenCalledWith("settings", {
+      action: "navigate",
+      context: "models",
+    })
+  })
+
+  it("supports arrow-key navigation in the mobile tab strip", () => {
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const tablist = screen.getByRole("tablist", { name: "Settings sections" })
+    fireEvent.keyDown(tablist, { key: "ArrowRight" })
+
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
   })
 
   it("renders the Archived tab content when the archived tab is active", () => {
@@ -305,11 +340,15 @@ describe("SettingsSurfaceContent", () => {
   it("exposes desktop settings navigation as a keyboardable tablist", () => {
     render(() => <SettingsSurfaceContent />)
 
-    const tablist = screen.getByRole("tablist", {
+    // Two tablists render (desktop sidebar + CSS-hidden mobile strip); the
+    // desktop sidebar comes first in the DOM.
+    const [tablist] = screen.getAllByRole("tablist", {
       name: "Settings sections",
     })
-    const accountTab = screen.getByRole("tab", { name: "Account" })
-    const preferencesTab = screen.getByRole("tab", { name: "Interface" })
+    const accountTab = within(tablist).getByRole("tab", { name: "Account" })
+    const preferencesTab = within(tablist).getByRole("tab", {
+      name: "Interface",
+    })
 
     expect(accountTab).toHaveAttribute("aria-selected", "true")
     expect(accountTab).toHaveAttribute(
