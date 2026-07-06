@@ -139,6 +139,48 @@ async function prepareSimulatorContext(page: Page) {
     )
     localStorage.removeItem("show-whats-new-version")
   }, APP_VERSION)
+
+  // Shell-remount invariant (CLAUDE.md → "Every top-level surface MUST own its
+  // <Suspense> boundary"): #main-content must NEVER be detached while navigating
+  // surfaces / switching agents / streaming. A detach means a descendant read a
+  // cold/idle-pending query and suspended the APP-WIDE <Suspense>, remounting the
+  // shell and losing scroll + input focus everywhere (the #1845 cascade). We
+  // install the observer BEFORE app scripts run so the very first mount is
+  // covered, and every scroll scenario (which already navigates + streams +
+  // toggles the sidebar) now also asserts this invariant for free.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __dittoMainContentRemounts: number }
+    w.__dittoMainContentRemounts = 0
+    const attach = () => {
+      const root = document.getElementById("root")
+      if (!root) {
+        requestAnimationFrame(attach)
+        return
+      }
+      new MutationObserver((records) => {
+        for (const record of records) {
+          record.removedNodes.forEach((node) => {
+            if (
+              node.nodeType === 1 &&
+              ((node as Element).id === "main-content" ||
+                (node as Element).querySelector?.("#main-content"))
+            ) {
+              w.__dittoMainContentRemounts += 1
+            }
+          })
+        }
+      }).observe(root, { childList: true, subtree: true })
+    }
+    attach()
+  })
+}
+
+async function readMainContentRemounts(page: Page): Promise<number> {
+  return page.evaluate(
+    () =>
+      (window as unknown as { __dittoMainContentRemounts?: number })
+        .__dittoMainContentRemounts ?? 0
+  )
 }
 
 async function dismissBlockingOverlays(page: Page) {
@@ -447,13 +489,26 @@ async function runScenario(
     await openLongThread(page)
     trace(`${viewport}/${id}: run`)
     const metrics = (await fn()) ?? {}
+    // Shell-remount invariant: if #main-content was detached at any point during
+    // this scenario, a descendant suspended the app-wide <Suspense> — fail hard
+    // even if the scroll assertions passed (they can't see a remount that already
+    // reflowed). See prepareSimulatorContext + CLAUDE.md → Solid Query.
+    const mainContentRemounts = await readMainContentRemounts(page)
+    if (mainContentRemounts > 0) {
+      throw new Error(
+        `#main-content remounted ${mainContentRemounts}x during '${id}' — a descendant ` +
+          `read a cold/idle-pending query and suspended the app-wide <Suspense> ` +
+          `(scroll + focus lost app-wide). Guard the read with isPending or add an ` +
+          `inner <Suspense>. See CLAUDE.md → Solid Query.`
+      )
+    }
     trace(`${viewport}/${id}: pass`)
     return {
       id,
       viewport,
       pass: true,
       durationMs: Date.now() - started,
-      metrics,
+      metrics: { ...metrics, mainContentRemounts },
     }
   } catch (error) {
     return {

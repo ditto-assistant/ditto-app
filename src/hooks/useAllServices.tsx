@@ -199,31 +199,49 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         return openRouterModelsQuery
     }
   }
+  // Guard helpers (CLAUDE.md → Solid Query): reading a catalog query's `.data`
+  // while it is `pending` — which includes a DISABLED provider sitting at
+  // status:"pending"/fetchStatus:"idle", and ANY catalog on a COLD (no-persist)
+  // load — SUSPENDS the nearest <Suspense>. `?.` / `!query.data` do NOT help; the
+  // `.data` ACCESS itself throws. useAllServices feeds the always-mounted composer
+  // model picker, so the nearest boundary is the app-wide AppSkeleton — the read
+  // remounts #main-content and drops scroll + focus app-wide (the #1845 cascade).
+  // Route EVERY catalog `.data` read through these so nothing is touched until the
+  // query actually resolves.
+  const dataOf = <D,>(query: { isPending: boolean; data?: D }): D | undefined =>
+    query.isPending ? undefined : query.data
+  const pagesOf = <P,>(query: {
+    isPending: boolean
+    data?: { pages?: P[] }
+  }): P[] => (query.isPending ? [] : (query.data?.pages ?? []))
   const hasLoadedAnyPromptModels = createMemo(() => {
+    // GUARD every .data read (CLAUDE.md → Solid Query): these catalog queries are
+    // ENABLED per active provider, so the inactive ones sit at status:"pending"
+    // + fetchStatus:"idle" (isLoading FALSE, .data undefined) — and a COLD load
+    // (no persist cache) leaves even the active one bare-pending. Reading `.data`
+    // (optional chaining does NOT help — the access itself throws) on any pending
+    // query here SUSPENDS. useAllServices feeds the always-mounted composer model
+    // picker, so the nearest boundary is the app-wide <Suspense>: the read
+    // remounts #main-content and drops scroll + focus app-wide. `pagesOf` returns
+    // [] for a pending query so nothing is read until it actually resolves.
     if (onlyOpenRouter) {
-      return (activeCatalogQuery().data?.pages ?? []).some(
+      return pagesOf(activeCatalogQuery()).some(
         (page) => (page.models ?? []).length > 0
       )
     }
     return (
-      (modelsQuery.data?.pages ?? []).some(
-        (page) => (page.items ?? []).length > 0
-      ) ||
-      (openRouterModelsQuery.data?.pages ?? []).some(
+      pagesOf(modelsQuery).some((page) => (page.items ?? []).length > 0) ||
+      pagesOf(openRouterModelsQuery).some(
         (page) => (page.models ?? []).length > 0
       ) ||
-      (gmModelsQuery.data?.pages ?? []).some(
+      pagesOf(gmModelsQuery).some((page) => (page.models ?? []).length > 0) ||
+      pagesOf(openAIModelsQuery).some(
         (page) => (page.models ?? []).length > 0
       ) ||
-      (openAIModelsQuery.data?.pages ?? []).some(
+      pagesOf(anthropicModelsQuery).some(
         (page) => (page.models ?? []).length > 0
       ) ||
-      (anthropicModelsQuery.data?.pages ?? []).some(
-        (page) => (page.models ?? []).length > 0
-      ) ||
-      (chutesModelsQuery.data?.pages ?? []).some(
-        (page) => (page.models ?? []).length > 0
-      )
+      pagesOf(chutesModelsQuery).some((page) => (page.models ?? []).length > 0)
     )
   })
   // Only true while genuinely fetching — `!data` would stay true after a
@@ -234,13 +252,13 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       const query = activeCatalogQuery()
       return (
         query.isLoading &&
-        !query.data &&
+        !dataOf(query) &&
         fallbackPromptModelsForActiveCatalog().length === 0
       )
     }
     return (
-      (modelsQuery.isLoading && !modelsQuery.data) ||
-      (openRouterModelsQuery.isLoading && !openRouterModelsQuery.data)
+      (modelsQuery.isLoading && !dataOf(modelsQuery)) ||
+      (openRouterModelsQuery.isLoading && !dataOf(openRouterModelsQuery))
     )
   })
 
@@ -250,13 +268,13 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       const query = activeCatalogQuery()
       return (
         query.isError &&
-        !query.data &&
+        !dataOf(query) &&
         fallbackPromptModelsForActiveCatalog().length === 0
       )
     }
     return (
-      (modelsQuery.isError && !modelsQuery.data) ||
-      (openRouterModelsQuery.isError && !openRouterModelsQuery.data)
+      (modelsQuery.isError && !dataOf(modelsQuery)) ||
+      (openRouterModelsQuery.isError && !dataOf(openRouterModelsQuery))
     )
   })
 
@@ -324,8 +342,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   }
 
   const fallbackPromptModels = createMemo(() => {
-    if (!useFallbackPromptCatalog || !modelsQuery.data) return []
-    return modelsQuery.data.pages
+    if (!useFallbackPromptCatalog) return []
+    return pagesOf(modelsQuery)
       .flatMap((page) => page.items ?? [])
       .map((model) => ({
         ...model,
@@ -341,26 +359,23 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {
-    const openRouterModels = !openRouterModelsQuery.data
+    const openRouterModels = pagesOf(openRouterModelsQuery)
+      .flatMap((page) => page.models)
+      .map(openRouterModelToLLMModel)
+    const gmModels = !isCatalogEnabled("gm")
       ? []
-      : openRouterModelsQuery.data.pages
+      : pagesOf(gmModelsQuery)
           .flatMap((page) => page.models)
-          .map(openRouterModelToLLMModel)
-    const gmModels =
-      !isCatalogEnabled("gm") || !gmModelsQuery.data
-        ? []
-        : gmModelsQuery.data.pages
-            .flatMap((page) => page.models)
-            .map(gmModelToLLMModel)
+          .map(gmModelToLLMModel)
     const directProviderModels = [
       ...(isCatalogEnabled("openai")
-        ? providerQueryModels(openAIModelsQuery.data, "openai")
+        ? providerQueryModels(dataOf(openAIModelsQuery), "openai")
         : []),
       ...(isCatalogEnabled("anthropic")
-        ? providerQueryModels(anthropicModelsQuery.data, "anthropic")
+        ? providerQueryModels(dataOf(anthropicModelsQuery), "anthropic")
         : []),
       ...(isCatalogEnabled("chutes")
-        ? providerQueryModels(chutesModelsQuery.data, "chutes")
+        ? providerQueryModels(dataOf(chutesModelsQuery), "chutes")
         : []),
     ]
     const providerCatalogModels = [
@@ -380,9 +395,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         normalizeLLMModelDisplay
       )
     }
-    const catalogModels = !modelsQuery.data
-      ? []
-      : modelsQuery.data.pages.flatMap((page) => page.items ?? [])
+    const catalogModels = pagesOf(modelsQuery).flatMap(
+      (page) => page.items ?? []
+    )
     return mergePromptModels(
       catalogModels,
       providerCatalogModels,
@@ -407,20 +422,24 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
 
   const filterOptions = createMemo<ModelFilterOptions>(() => {
     const models = allPromptModels()
-    const openRouterOptions = !openRouterModelsQuery.data
-      ? undefined
-      : mergeOpenRouterFilterOptions(
-          openRouterModelsQuery.data.pages.map((page) => page.filterOptions)
-        )
-    const gmOptions = !gmModelsQuery.data
-      ? undefined
-      : mergeOpenRouterFilterOptions(
-          gmModelsQuery.data.pages.map((page) => page.filterOptions)
-        )
+    const openRouterOpenPages = pagesOf(openRouterModelsQuery)
+    const openRouterOptions =
+      openRouterOpenPages.length === 0
+        ? undefined
+        : mergeOpenRouterFilterOptions(
+            openRouterOpenPages.map((page) => page.filterOptions)
+          )
+    const gmOpenPages = pagesOf(gmModelsQuery)
+    const gmOptions =
+      gmOpenPages.length === 0
+        ? undefined
+        : mergeOpenRouterFilterOptions(
+            gmOpenPages.map((page) => page.filterOptions)
+          )
     const providerOptions = [
-      isCatalogEnabled("openai") ? openAIModelsQuery.data : undefined,
-      isCatalogEnabled("anthropic") ? anthropicModelsQuery.data : undefined,
-      isCatalogEnabled("chutes") ? chutesModelsQuery.data : undefined,
+      isCatalogEnabled("openai") ? dataOf(openAIModelsQuery) : undefined,
+      isCatalogEnabled("anthropic") ? dataOf(anthropicModelsQuery) : undefined,
+      isCatalogEnabled("chutes") ? dataOf(chutesModelsQuery) : undefined,
     ].flatMap(
       (data) =>
         data?.pages.map((page) => page.filterOptions).filter(Boolean) ?? []

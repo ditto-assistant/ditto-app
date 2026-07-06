@@ -87,6 +87,12 @@ jobs:
       - name: Run oxfmt (format check)
         run: ./scripts/run-tool.ts oxfmt --check
 
+      # Custom rule: no NEW isLoading-only solid-query guards (the #1845 app-wide
+      # <Suspense> remount that loses scroll + focus). Baselined; blocks only new
+      # occurrences. See scripts/lint-suspense-guards.ts + CLAUDE.md → Solid Query.
+      - name: Run suspense-guard lint (isPending safety)
+        run: bun run lint:suspense
+
   knip:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
