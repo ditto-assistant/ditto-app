@@ -158,6 +158,48 @@
   }
 }
 
+/* iOS long-press text selection: contain selection to message text.
+   Without this, a long-press selection can start on (or bleed into) the
+   chrome around a message — timestamps, avatars, action buttons, adjacent
+   bubbles — which makes placing and adjusting the native selection handles
+   fiddly. Making the feed chrome non-selectable and message content
+   explicitly selectable keeps the selection inside the text you pressed,
+   the same containment pattern native iOS chat apps use. */
+@supports (-webkit-touch-callout: none) {
+  .messages-scroll-view {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* Message text (user + agent bubbles) is selectable */
+  .messages-scroll-view .chat-text-user,
+  .messages-scroll-view .chat-text-agent {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+
+  /* ...but interactive chrome inside the text is not, so a selection can't
+     grab button labels, copy icons, or code-language chips */
+  .messages-scroll-view .ditto-link-button,
+  .messages-scroll-view .code-language-label,
+  .messages-scroll-view .copy-button,
+  .messages-scroll-view .inline-copy-button,
+  .messages-scroll-view .quote-copy-button {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  /* The composer lives inside the scroll view — keep editing surfaces fully
+     selectable (WebKit can refuse caret placement when an ancestor is
+     user-select: none) */
+  .messages-scroll-view input,
+  .messages-scroll-view textarea,
+  .messages-scroll-view [contenteditable="true"] {
+    -webkit-user-select: text;
+    user-select: text;
+  }
+}
+
 /* iOS keyboard open state - prevent VIEWPORT scrolling while allowing internal scrolling */
 @supports (-webkit-touch-callout: none) {
   body.ios-keyboard-open {

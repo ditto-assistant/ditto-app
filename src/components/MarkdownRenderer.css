@@ -1026,6 +1026,78 @@
   font-style: italic;
 }
 
+/* Blockquote copy control — quotes get a copy button like code blocks */
+.blockquote-wrapper {
+  position: relative;
+  margin: 0.5em 0;
+}
+
+.markdown-content .blockquote-wrapper > blockquote {
+  margin: 0; /* the wrapper owns the vertical rhythm */
+  padding-right: 2.75rem; /* keep quote text clear of the copy button */
+}
+
+.quote-copy-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.blockquote-wrapper:hover .quote-copy-button,
+.blockquote-wrapper:focus-within .quote-copy-button,
+.quote-copy-button.copied {
+  opacity: 1;
+}
+
+/* Touch devices have no hover — keep the button visible */
+@media (hover: none) {
+  .quote-copy-button {
+    opacity: 1;
+  }
+}
+
+.quote-copy-button:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+
+.quote-copy-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+  opacity: 1;
+}
+
+.quote-copy-button.copied {
+  color: var(--primary);
+}
+
+/* Nested quotes: only the outermost quote offers copy (the outer button
+   already copies the full quote, nested buttons would just stack up) */
+.markdown-content blockquote .quote-copy-button {
+  display: none;
+}
+
+.markdown-content blockquote .blockquote-wrapper > blockquote {
+  padding-right: 1rem; /* restore normal padding where no button renders */
+}
+
 /* Table styling with enhanced borders */
 .table-wrapper {
   width: 100%;
