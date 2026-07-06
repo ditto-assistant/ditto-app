@@ -10,10 +10,59 @@ on:
     paths:
       - "src/**"
 jobs:
+  select_runner:
+    name: Select production runner
+    runs-on: [self-hosted]
+    permissions:
+      contents: read
+    outputs:
+      deploy_runs_on: ${{ steps.select.outputs.deploy_runs_on }}
+      selected_pool: ${{ steps.select.outputs.selected_pool }}
+    steps:
+      - name: Select deploy runner labels
+        id: select
+        env:
+          RUNNER_QUERY_TOKEN: ${{ secrets.RUNNER_ADMIN_TOKEN }}
+          ORG: ditto-assistant
+          FAST_LABEL: runner-speed-fast
+          FAST_RUNS_ON: '["self-hosted","macOS","runner-speed-fast"]'
+          FALLBACK_RUNS_ON: '["self-hosted","macOS"]'
+        run: |
+          set -euo pipefail
+
+          selected="${FALLBACK_RUNS_ON}"
+          selected_pool="fallback-macos"
+
+          if command -v gh >/dev/null 2>&1; then
+            if [ -n "${RUNNER_QUERY_TOKEN:-}" ]; then
+              export GH_TOKEN="${RUNNER_QUERY_TOKEN}"
+            fi
+
+            fast_idle_count="$(
+              gh api --method GET "orgs/${ORG}/actions/runners?per_page=100" \
+                --jq ".runners | map(select(.status == \"online\" and (.busy | not) and ([.labels[].name] | index(\"${FAST_LABEL}\") and index(\"macOS\")))) | length" \
+                2>/dev/null || true
+            )"
+
+            if [[ "${fast_idle_count}" =~ ^[0-9]+$ ]] && [ "${fast_idle_count}" -gt 0 ]; then
+              selected="${FAST_RUNS_ON}"
+              selected_pool="fast-macos"
+            else
+              echo "::warning::No idle fast macOS runner was visible; using fallback macOS runner labels."
+            fi
+          else
+            echo "::warning::gh is not available; using fallback macOS runner labels."
+          fi
+
+          echo "deploy_runs_on=${selected}" >> "${GITHUB_OUTPUT}"
+          echo "selected_pool=${selected_pool}" >> "${GITHUB_OUTPUT}"
+          echo "Selected production deploy pool: ${selected_pool} (${selected})"
+
   build_and_deploy:
+    needs: select_runner
     # mac-runners have npm (the firebase deploy action needs it); the linux org
     # runners don't.
-    runs-on: [self-hosted, macOS]
+    runs-on: ${{ fromJSON(needs.select_runner.outputs.deploy_runs_on) }}
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
