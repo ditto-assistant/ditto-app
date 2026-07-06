@@ -80,7 +80,7 @@ const RecipesSurface: Component = () => {
       data-main-surface="recipes"
     >
       <div class="main-surface-body">
-        <div class="h-full overflow-y-auto px-4 py-4 sm:px-6">
+        <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-4xl">
             <Show
               when={!form.hasRoute()}

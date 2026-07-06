@@ -4715,6 +4715,7 @@ export const ArtifactsWorkspace: Component<{
   onSearchQueryChange?: (value: string) => void
   sourceFilter?: ArtifactSourceFilter
   onSourceFilterChange?: (value: ArtifactSourceFilter) => void
+  nativeBottomReachability?: boolean
   hideSearchInput?: boolean
   hideBrowserTitle?: boolean
   hippiusBucket?: HippiusStorageBucket | null
@@ -5325,6 +5326,10 @@ export const ArtifactsWorkspace: Component<{
   const isSidebarContext = () => props.context === "sidebar"
   const usesSinglePaneFlow = () =>
     isSidebarContext() || isReaderMode() || !isWideViewport()
+  const nativeBottomReachabilityClass = () =>
+    props.nativeBottomReachability
+      ? "native-bottom-reachability-scroll"
+      : undefined
   const usesMobilePublishedCopyAction = () =>
     !isWideViewport() && selectedShare()?.published
   const shouldAutoSelectFirstItem = createMemo(() => !usesSinglePaneFlow())
@@ -7620,7 +7625,10 @@ ${instruction}`
               scheduleListScrollRestore()
             }}
             onScroll={handleListScroll}
-            class="min-h-0 flex-1 select-none overflow-auto p-2"
+            class={cn(
+              "min-h-0 flex-1 select-none overflow-auto p-2",
+              nativeBottomReachabilityClass()
+            )}
           >
             <Show when={listHasError()}>
               <div class="mb-2 rounded-md border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
@@ -9141,6 +9149,7 @@ ${instruction}`
                       }
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
+                      nativeBottomReachability={props.nativeBottomReachability}
                     />
                     <Show
                       when={
@@ -9987,15 +9996,18 @@ const SavedItemListItem: Component<{
   )
 }
 
-const BookmarkArtifactBody: Component<{ artifact: AgentArtifact }> = (
-  props
-) => {
+const BookmarkArtifactBody: Component<{
+  artifact: AgentArtifact
+  class?: string
+}> = (props) => {
   const userMessage = () => metadataString(props.artifact, "userMessage")
   const assistantMessage = () =>
     metadataString(props.artifact, "assistantMessage")
 
   return (
-    <div class="h-full min-h-0 overflow-auto bg-muted/10 p-5">
+    <div
+      class={cn("h-full min-h-0 overflow-auto bg-muted/10 p-5", props.class)}
+    >
       <div class="mx-auto max-w-3xl space-y-4 lg:max-w-none">
         <Show when={userMessage()}>
           <section class="rounded-md border border-border bg-card p-5">
@@ -10360,6 +10372,7 @@ const ArtifactBody: Component<{
   onSelectImageVersion?: (artifact: AgentArtifact) => void
   twoPane: boolean
   readerMode?: boolean
+  nativeBottomReachability?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
   const displayKind = createMemo(() => {
@@ -10388,11 +10401,18 @@ const ArtifactBody: Component<{
   const generatedPdfSource = createMemo(() =>
     isGeneratedPdfArtifact(props.artifact)
   )
+  const nativeBottomReachabilityClass = () =>
+    props.nativeBottomReachability
+      ? "native-bottom-reachability-scroll"
+      : undefined
 
   return (
     <Switch>
       <Match when={isBookmarkArtifact(props.artifact)}>
-        <BookmarkArtifactBody artifact={props.artifact} />
+        <BookmarkArtifactBody
+          artifact={props.artifact}
+          class={nativeBottomReachabilityClass()}
+        />
       </Match>
       <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
@@ -10603,6 +10623,7 @@ const ArtifactBody: Component<{
             <div
               class={cn(
                 "h-full min-h-0 overflow-auto overscroll-contain bg-background",
+                nativeBottomReachabilityClass(),
                 props.readerMode
                   ? "p-3"
                   : "px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
@@ -10696,7 +10717,12 @@ const ArtifactBody: Component<{
               </div>
             </div>
           </Show>
-          <div class="min-h-0 flex-1 overflow-auto">
+          <div
+            class={cn(
+              "min-h-0 flex-1 overflow-auto",
+              nativeBottomReachabilityClass()
+            )}
+          >
             <button
               type="button"
               class="mx-auto flex min-h-full w-full items-center justify-center bg-background p-0"

@@ -589,6 +589,27 @@ body.kb-open .messages-container.home-surface-active .new-chat-content {
   overflow: hidden;
 }
 
+.native-bottom-reachability-scroll {
+  scroll-padding-bottom: var(--native-bottom-reachability-space, 0px);
+}
+
+body.platform-android:is(.platform-native, .platform-pwa)
+  .native-bottom-reachability-scroll {
+  --native-bottom-reachability-space: max(
+    env(safe-area-inset-bottom, 0px),
+    4.5rem
+  );
+}
+
+body.platform-android:is(.platform-native, .platform-pwa)
+  .native-bottom-reachability-scroll::after {
+  content: "";
+  display: block;
+  flex: 0 0 auto;
+  block-size: var(--native-bottom-reachability-space);
+  pointer-events: none;
+}
+
 body.platform-native .top-bar {
   z-index: 30;
   isolation: isolate;

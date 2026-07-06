@@ -62,7 +62,7 @@ const MemoryInsightsView: Component = () => {
   }
 
   return (
-    <div class="h-full min-h-0 overflow-y-auto">
+    <div class="native-bottom-reachability-scroll h-full min-h-0 overflow-y-auto">
       <div class="mx-auto max-w-3xl space-y-4 px-4 py-5">
         <Show when={writable()}>
           <InsightScopeControls

@@ -317,7 +317,7 @@ export default function PersonalitySidebarContent() {
         fallback={renderAssessmentDetail(selectedAssessment()!)}
       >
         <div class="flex flex-col h-full bg-background text-foreground">
-          <div class="flex-1 overflow-y-auto p-4">
+          <div class="native-bottom-reachability-scroll flex-1 overflow-y-auto p-4">
             {/* Header with Info Button */}
             <div class="flex items-start justify-between mb-4 gap-3">
               <div class="min-w-0 flex-1">

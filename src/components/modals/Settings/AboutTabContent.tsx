@@ -1,5 +1,14 @@
+import { App } from "@capacitor/app"
 import { BookOpen, ExternalLink, Sparkles } from "lucide-solid"
-import { Component, createSignal, For, Show, Suspense } from "solid-js"
+import {
+  Component,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+  Suspense,
+} from "solid-js"
 import {
   ALL_VERSIONS_NEWEST_FIRST,
   type VersionEntry,
@@ -15,6 +24,7 @@ import {
 import Spinner from "@/components/ui/Spinner"
 import useWhatsNew from "@/hooks/useWhatsNew"
 import { track } from "@/lib/analytics"
+import { isNativePlatform } from "@/lib/platform"
 import { version as appVersion } from "../../../../package.json"
 
 const DOCS_URL = "https://heyditto.ai/docs"
@@ -77,6 +87,28 @@ const VersionRow: Component<{
 
 const AboutTabContent: Component = () => {
   const { openWhatsNew } = useWhatsNew()
+  const [nativeAppVersion, setNativeAppVersion] = createSignal<string | null>(
+    null
+  )
+  let disposed = false
+
+  onMount(() => {
+    if (!isNativePlatform()) return
+
+    void App.getInfo()
+      .then((info) => {
+        if (!disposed && info.version) {
+          setNativeAppVersion(info.version)
+        }
+      })
+      .catch((error) => {
+        console.warn("Failed to load native app version", error)
+      })
+  })
+
+  onCleanup(() => {
+    disposed = true
+  })
 
   const handleDocsClick = () => {
     track("settings", { action: "navigate", context: "about_docs" })
@@ -89,12 +121,24 @@ const AboutTabContent: Component = () => {
   return (
     <div class="space-y-6 px-5 py-5">
       <Card>
-        <CardContent class="flex flex-col gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
-              App version
-            </p>
-            <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
+        <CardContent class="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <div>
+              <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                Ditto version
+              </p>
+              <p class="mt-1 text-lg font-semibold">v{appVersion}</p>
+            </div>
+            <Show when={nativeAppVersion()}>
+              {(version) => (
+                <div>
+                  <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    App version
+                  </p>
+                  <p class="mt-1 text-lg font-semibold">v{version()}</p>
+                </div>
+              )}
+            </Show>
           </div>
           <Button
             variant="outline"
