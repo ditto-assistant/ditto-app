@@ -3,6 +3,7 @@
  * Single source of truth for memory-related types used across API and components.
  */
 
+import type { TokenUsage } from "@/api/LLM"
 import { StoredContentType } from "@/types/content"
 
 // ============================================================================
@@ -96,6 +97,10 @@ export interface Memory {
     // True when the cross-encoder reordered the candidate pool
     reranked?: boolean
   }
+  // Persisted per-message token/cost snapshot (same shape as the chat.usage
+  // SSE event) — populated by the conversations endpoint for pairs saved after
+  // usage persistence shipped; older pairs omit it.
+  tokenUsage?: TokenUsage
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
