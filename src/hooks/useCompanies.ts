@@ -76,12 +76,17 @@ export function useRespondToCompanyInvitation() {
 }
 
 export function useCompanyMembers(companyId: Accessor<string>) {
+  // Function-form key + url: the chat sender-tag resolver mounts this hook
+  // while companyId is still "" (companies query cold) and the id resolves
+  // later WITHOUT a remount — a plain array key would be captured stale and
+  // keep the query disabled forever.
   return useDittoQuery({
-    queryKey: ["companyMembers", companyId()],
-    url: `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
+    queryKey: () => ["companyMembers", companyId()],
+    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
     schema: CompanyMembersListSchema,
     enabled: () => companyId().length > 0,
     fallback: { members: [] as CompanyMember[] },
+    staleTime: 60 * 1000,
   })
 }
 

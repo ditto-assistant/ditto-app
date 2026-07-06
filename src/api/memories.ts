@@ -71,6 +71,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   vector_distance: z.number().optional().default(0),
   depth: z.number().optional().default(0),
   similarity: z.number().optional(),
+  // Author attribution for shared (company) group-chat feeds — the UID of the
+  // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
+  authorUID: z.string().optional(),
   source: z.string().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
