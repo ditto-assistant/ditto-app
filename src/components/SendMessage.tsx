@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   AudioLines,
   Bot,
+  Brain,
   Camera,
   Coins,
   CornerDownRight,
@@ -330,6 +331,24 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 
+const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+
+function readMemoryRecallPreference(): boolean {
+  try {
+    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
+  } catch {
+    return true
+  }
+}
+
+function writeMemoryRecallPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
+  } catch {
+    // The current page can still honor the preference when storage is blocked.
+  }
+}
+
 /**
  * Resolve when the server ACKS an enqueue for `clientMessageID` (its `message`
  * echo arrives), reject on a matching `error` frame or after a timeout. The
@@ -392,6 +411,14 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
+    readMemoryRecallPreference()
+  )
+  const toggleMemoryRecall = () => {
+    const next = !memoryRecallEnabled()
+    setMemoryRecallEnabled(next)
+    writeMemoryRecallPreference(next)
+  }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
   const closeModelSwitch = () => {
@@ -1343,7 +1370,10 @@ export default function SendMessage(props: SendMessageProps) {
       const enqueued = client.enqueue(topic, {
         clientMessageID,
         content,
-        metadata: { input },
+        metadata: {
+          input,
+          ...(memoryRecallEnabled() ? {} : { skipMemories: true }),
+        },
       })
       if (!enqueued) {
         // Nothing was sent — no ack will come, so don't leak the listener.
@@ -1742,6 +1772,7 @@ export default function SendMessage(props: SendMessageProps) {
           sessionId: targetThreadId,
           kgID: activeKgID(),
           clientMessageID: interactiveClientMessageID,
+          skipMemories: memoryRecallEnabled() ? undefined : true,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -3312,6 +3343,41 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
+                      <Tooltip>
+                        <TooltipTrigger asChild>
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            onClick={toggleMemoryRecall}
+                            aria-label={
+                              memoryRecallEnabled()
+                                ? "Memory recall on"
+                                : "Memory recall off"
+                            }
+                            aria-pressed={memoryRecallEnabled()}
+                            class={cn(
+                              "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
+                              !memoryRecallEnabled() &&
+                                "text-muted-foreground/60 ring-dashed"
+                            )}
+                            onPointerDown={vibrateLight}
+                          >
+                            <Brain
+                              class={cn(
+                                "h-5 w-5",
+                                !memoryRecallEnabled() && "opacity-50"
+                              )}
+                              aria-hidden="true"
+                            />
+                          </Button>
+                        </TooltipTrigger>
+                        <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                          {memoryRecallEnabled()
+                            ? "Automatic memory recall is on"
+                            : "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"}
+                        </TooltipContent>
+                      </Tooltip>
+
                       <Show when={hasAudioInput()}>
                         {/* Live mode button */}
                         <Tooltip>
