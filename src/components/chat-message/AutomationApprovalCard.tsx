@@ -23,6 +23,11 @@ import { useAutomationByKey, useCreateAutomation } from "@/hooks/useAutomations"
 export const AutomationWriteSpecSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
+  // Workspace binding stamped by the backend proposal (the active chat graph;
+  // "" = main). Must be declared explicitly — zod strips unknown keys, so
+  // without this the Apply spread would silently drop the binding and the
+  // automation would be created in the main workspace.
+  kgId: z.string().optional(),
   // The backend serializes *bool as null when unset (json:"enabled", no
   // omitzero), so accept null — otherwise the whole proposal fails to parse and
   // the card silently falls back to the raw JSON tool-result view.
@@ -222,6 +227,13 @@ export const AutomationApprovalCard: Component<{
               <ul class="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
                 <For each={controlLines()}>{(line) => <li>{line}</li>}</For>
               </ul>
+            </Show>
+
+            {/* Non-main workspace binding: every run stays scoped to it. */}
+            <Show when={spec().kgId}>
+              <p class="mt-2 text-xs text-muted-foreground">
+                Workspace-scoped: runs inside the workspace it was created in.
+              </p>
             </Show>
 
             {/* Implications warning: destructive/outbound tools pre-authorized

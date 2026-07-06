@@ -18,6 +18,7 @@ import {
   updateAutomation,
 } from "@/api/automations"
 import { track } from "@/lib/analytics"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -33,11 +34,25 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
   return r.ok as T
 }
 
-/** List the authenticated user's automations. */
+/**
+ * List automations for the active workspace. On the main workspace ("") this is
+ * all of the caller's own automations (every workspace), unchanged. On a
+ * non-main workspace `?kg=` scopes the list to THAT workspace across all
+ * creators — a company workspace shows every member's automations (read-gated
+ * server-side). Mirrors the useAgentJobsList kg pattern; mutations invalidate
+ * the ["automations"] prefix, which covers every workspace variant of this key.
+ */
 export function useAutomationsList() {
+  // The active workspace ("" = main). Resolved kg_id, not the alias — a read
+  // key re-keys when the alias resolves (see useActiveGraph.ts).
+  const activeKgID = useActiveGraphKgID()
   return useDittoQuery({
-    queryKey: ["automations"],
-    url: (userId) => `/api/v2/users/${userId}/automations`,
+    queryKey: () => ["automations", activeKgID()],
+    url: (userId) => {
+      const kg = activeKgID()
+      const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+      return `/api/v2/users/${userId}/automations${suffix}`
+    },
     schema: AutomationListResponseSchema,
     // Serve cached data instantly on (re)navigation; refresh in the background.
     staleTime: 15_000,

@@ -32,7 +32,10 @@ vi.mock("@/components/automations/AutomationForm", () => ({
   AutomationForm: () => null,
 }))
 
-import { AutomationApprovalCard } from "./AutomationApprovalCard"
+import {
+  AutomationApprovalCard,
+  AutomationApprovalProposalSchema,
+} from "./AutomationApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -101,5 +104,35 @@ describe("AutomationApprovalCard self-heal", () => {
       name: "Daily digest",
       idempotencyKey: "call-1",
     })
+  })
+
+  it("passes the workspace binding (kgId) through on Apply and flags it", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "a1" })
+    const scoped = {
+      ...proposal,
+      spec: { ...proposal.spec, kgId: "app_myapp_u1" },
+    }
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={scoped} idempotencyKey="call-1" />
+      ))
+    )
+    // The card surfaces that runs stay scoped to the proposal's workspace.
+    expect(screen.getByText(/workspace-scoped/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /create automation/i }))
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mocks.mutateAsync.mock.calls[0][0]).toMatchObject({
+      kgId: "app_myapp_u1",
+      idempotencyKey: "call-1",
+    })
+  })
+
+  it("keeps kgId when the proposal payload is parsed (zod must not strip it)", () => {
+    const parsed = AutomationApprovalProposalSchema.safeParse({
+      ...proposal,
+      spec: { ...proposal.spec, kgId: "app_myapp_u1" },
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.spec.kgId).toBe("app_myapp_u1")
   })
 })

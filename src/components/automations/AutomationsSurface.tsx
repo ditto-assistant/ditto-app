@@ -11,6 +11,8 @@ import { useSearchParams } from "@solidjs/router"
 import { Component, createMemo, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
 import { useDraftFormRoute } from "@/hooks/useDraftFormRoute"
 import {
   useAutomationsList,
@@ -38,18 +40,31 @@ const AutomationsSurface: Component = () => {
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
+  const { user } = useAuth()
+
+  // Hide write affordances (New, run-now, pause, delete) on a read-only
+  // workspace — the backend rejects the write anyway, but the affordance
+  // shouldn't show (parity with AgentJobsList's hidden "New Agent Task").
+  const isWritable = useSelectedKgWritable()
+  // A shared/company workspace lists every member's automations; only the
+  // creator can manage (or open) one — others see it read-only. Run history and
+  // lifecycle actions are creator-scoped server-side.
+  const isOwn = (a: Automation) => a.userId === user()?.uid
 
   // Per-user cap from the backend, shown so the limit is visible before create
   // starts failing. 0 until the tools/limits fetch resolves.
   const cap = createMemo(() =>
     tools.isPending ? 0 : (tools.data?.limits?.maxAutomationsPerUser ?? 0)
   )
-  // The cap counts live automations only — drafts don't consume a slot.
+  // The cap counts YOUR live automations only — drafts don't consume a slot,
+  // and other members' automations in a shared workspace count against THEIR
+  // caps, not yours.
   const count = createMemo(() =>
     query.isPending
       ? 0
-      : (query.data?.automations ?? []).filter((a) => a.status === "active")
-          .length
+      : (query.data?.automations ?? []).filter(
+          (a) => a.status === "active" && isOwn(a)
+        ).length
   )
 
   // Selection lives in the URL (?a=<automationId>&run=<runId>) so a refresh or a
@@ -100,9 +115,12 @@ const AutomationsSurface: Component = () => {
       lastSelected = null
       return null
     }
+    // Only the creator's own automations open in detail — another member's
+    // run history / lifecycle endpoints are creator-scoped server-side, so a
+    // deep link (?a=) to a foreign automation falls back to the list.
     const found = query.isPending
       ? undefined
-      : query.data?.automations.find((x) => x.id === id)
+      : query.data?.automations.find((x) => x.id === id && isOwn(x))
     if (found) lastSelected = found
     return lastSelected
   })
@@ -192,7 +210,7 @@ const AutomationsSurface: Component = () => {
                           </p>
                         </Show>
                       </div>
-                      <Show when={!isEmpty()}>
+                      <Show when={!isEmpty() && isWritable()}>
                         <Button size="sm" class="shrink-0" onClick={openNew}>
                           <Plus size={15} /> New
                         </Button>
@@ -225,30 +243,35 @@ const AutomationsSurface: Component = () => {
                           fallback={
                             <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
                               <CalendarClock class="h-7 w-7 text-muted-foreground" />
-                              <p class="text-sm text-muted-foreground">
-                                No automations yet. Create one here, or just ask
-                                Ditto in chat — e.g. "Every morning at 9am,
-                                summarize the memories I saved yesterday."
-                              </p>
-                              <Button onClick={openNew}>
-                                <Plus size={15} /> New automation
-                              </Button>
+                              <Show
+                                when={isWritable()}
+                                fallback={
+                                  <p class="text-sm text-muted-foreground">
+                                    This workspace has no automations to show.
+                                  </p>
+                                }
+                              >
+                                <p class="text-sm text-muted-foreground">
+                                  No automations yet. Create one here, or just
+                                  ask Ditto in chat — e.g. "Every morning at
+                                  9am, summarize the memories I saved
+                                  yesterday."
+                                </p>
+                                <Button onClick={openNew}>
+                                  <Plus size={15} /> New automation
+                                </Button>
+                              </Show>
                             </div>
                           }
                         >
                           <div class="flex flex-col gap-2">
                             <For each={query.data?.automations ?? []}>
-                              {(a) => (
-                                <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
-                                  <button
-                                    type="button"
-                                    class="min-w-0 flex-1 text-left"
-                                    onClick={() =>
-                                      a.status === "draft"
-                                        ? form.openExisting(a)
-                                        : setSelectedId(a.id)
-                                    }
-                                  >
+                              {(a) => {
+                                const own = () => isOwn(a)
+                                // Row body shared by the interactive (own) and
+                                // read-only (another member's) variants.
+                                const body = () => (
+                                  <>
                                     <div class="flex items-center gap-2">
                                       <CalendarClock
                                         size={15}
@@ -271,10 +294,12 @@ const AutomationsSurface: Component = () => {
                                           paused
                                         </span>
                                       </Show>
-                                      <ChevronRight
-                                        size={14}
-                                        class="text-muted-foreground"
-                                      />
+                                      <Show when={own()}>
+                                        <ChevronRight
+                                          size={14}
+                                          class="text-muted-foreground"
+                                        />
+                                      </Show>
                                     </div>
                                     <Show when={a.description}>
                                       <p class="text-sm text-muted-foreground">
@@ -315,76 +340,113 @@ const AutomationsSurface: Component = () => {
                                         Continue editing
                                       </p>
                                     </Show>
-                                  </button>
-                                  <div class="flex shrink-0 gap-1">
-                                    {/* Drafts aren't scheduled — only offer Delete
-                                        (resume/promote happens by opening it). */}
-                                    <Show when={a.status !== "draft"}>
-                                      <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        title="Run now"
-                                        aria-label="Run now"
-                                        onClick={() => runNow.mutate(a.id)}
+                                    <Show when={!own()}>
+                                      <p class="mt-0.5 text-xs text-muted-foreground/70">
+                                        Managed by another workspace member
+                                      </p>
+                                    </Show>
+                                  </>
+                                )
+                                return (
+                                  <div class="flex items-start justify-between gap-3 rounded-lg border border-border p-3">
+                                    {/* Another member's automation is view-only:
+                                        its detail (run history) and lifecycle
+                                        endpoints are creator-scoped, so the row
+                                        doesn't navigate and offers no actions. */}
+                                    <Show
+                                      when={own()}
+                                      fallback={
+                                        <div class="min-w-0 flex-1 text-left">
+                                          {body()}
+                                        </div>
+                                      }
+                                    >
+                                      <button
+                                        type="button"
+                                        class="min-w-0 flex-1 text-left"
+                                        onClick={() =>
+                                          a.status === "draft"
+                                            ? form.openExisting(a)
+                                            : setSelectedId(a.id)
+                                        }
                                       >
-                                        <Run size={15} />
-                                      </Button>
-                                      {/* One-time automations fire a single
+                                        {body()}
+                                      </button>
+                                    </Show>
+                                    <Show when={own()}>
+                                      <div class="flex shrink-0 gap-1">
+                                        {/* Drafts aren't scheduled — only offer Delete
+                                        (resume/promote happens by opening it). */}
+                                        <Show when={a.status !== "draft"}>
+                                          <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            title="Run now"
+                                            aria-label="Run now"
+                                            onClick={() => runNow.mutate(a.id)}
+                                          >
+                                            <Run size={15} />
+                                          </Button>
+                                          {/* One-time automations fire a single
                                           occurrence, so pause/resume is
                                           meaningless — hide it (Delete cancels a
                                           not-yet-fired one-shot). */}
-                                      <Show when={a.triggerType !== "once"}>
+                                          <Show when={a.triggerType !== "once"}>
+                                            <Button
+                                              size="sm"
+                                              variant="ghost"
+                                              title={
+                                                a.enabled ? "Pause" : "Resume"
+                                              }
+                                              aria-label={
+                                                a.enabled
+                                                  ? "Pause automation"
+                                                  : "Resume automation"
+                                              }
+                                              onClick={() =>
+                                                setEnabled.mutate({
+                                                  id: a.id,
+                                                  enabled: !a.enabled,
+                                                })
+                                              }
+                                            >
+                                              <Show
+                                                when={a.enabled}
+                                                fallback={<Play size={15} />}
+                                              >
+                                                <Pause size={15} />
+                                              </Show>
+                                            </Button>
+                                          </Show>
+                                        </Show>
                                         <Button
                                           size="sm"
                                           variant="ghost"
-                                          title={a.enabled ? "Pause" : "Resume"}
+                                          title="Delete"
                                           aria-label={
-                                            a.enabled
-                                              ? "Pause automation"
-                                              : "Resume automation"
+                                            a.status === "draft"
+                                              ? "Delete draft"
+                                              : "Delete automation"
                                           }
-                                          onClick={() =>
-                                            setEnabled.mutate({
-                                              id: a.id,
-                                              enabled: !a.enabled,
-                                            })
-                                          }
+                                          onClick={() => {
+                                            const label =
+                                              a.status === "draft"
+                                                ? "this draft"
+                                                : `automation "${a.name}"`
+                                            if (confirm(`Delete ${label}?`))
+                                              del.mutate(a.id)
+                                          }}
                                         >
-                                          <Show
-                                            when={a.enabled}
-                                            fallback={<Play size={15} />}
-                                          >
-                                            <Pause size={15} />
-                                          </Show>
+                                          <Trash2
+                                            size={15}
+                                            class="text-destructive"
+                                          />
                                         </Button>
-                                      </Show>
+                                      </div>
                                     </Show>
-                                    <Button
-                                      size="sm"
-                                      variant="ghost"
-                                      title="Delete"
-                                      aria-label={
-                                        a.status === "draft"
-                                          ? "Delete draft"
-                                          : "Delete automation"
-                                      }
-                                      onClick={() => {
-                                        const label =
-                                          a.status === "draft"
-                                            ? "this draft"
-                                            : `automation "${a.name}"`
-                                        if (confirm(`Delete ${label}?`))
-                                          del.mutate(a.id)
-                                      }}
-                                    >
-                                      <Trash2
-                                        size={15}
-                                        class="text-destructive"
-                                      />
-                                    </Button>
                                   </div>
-                                </div>
-                              )}
+                                )
+                              }}
                             </For>
                           </div>
                         </Show>

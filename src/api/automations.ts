@@ -8,6 +8,10 @@ import { getErrorStatus } from "@/types/errors"
 export const AutomationSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Workspace binding (artifact convention): "" = the creator's main workspace,
+  // "app_<appID>_<uid>" = a dedicated/company workspace. The backend omits the
+  // field when empty, hence the default.
+  kgId: z.string().optional().default(""),
   name: z.string(),
   description: z.string().default(""),
   enabled: z.boolean(),
@@ -202,6 +206,10 @@ export const AutomationToolsResponseSchema = z.object({
 export interface AutomationWriteSpec {
   name: string
   description?: string
+  // Workspace binding, CREATE-ONLY ("" = the main workspace). The backend gates
+  // a non-main kgId on write access and ignores the field on PATCH — an
+  // automation can never be moved to another workspace after creation.
+  kgId?: string
   // Nullable: the backend serializes the *bool as null when unset.
   enabled?: boolean | null
   // 'draft' autosaves partial work with relaxed validation; omit (or 'active')
@@ -241,10 +249,15 @@ const userBase = (userId: string) =>
   `/api/v2/users/${encodeURIComponent(userId)}`
 const base = (userId: string) => `${userBase(userId)}/automations`
 
+// listAutomations lists automations. Without `kg` it returns all of the
+// caller's own automations (every workspace). With a non-main `kg` it returns
+// THAT workspace's automations across all creators (read-gated server-side).
 export function listAutomations(
-  userId: string
+  userId: string,
+  kg?: string
 ): Promise<Result<z.infer<typeof AutomationListResponseSchema>>> {
-  return fetchDittoAPI(base(userId), AutomationListResponseSchema)
+  const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
+  return fetchDittoAPI(`${base(userId)}${suffix}`, AutomationListResponseSchema)
 }
 
 export function createAutomation(
