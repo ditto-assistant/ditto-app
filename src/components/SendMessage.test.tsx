@@ -1916,9 +1916,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an API key to continue",
+          "Buy credits or add an API key to continue",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "API Keys" }),
+            action: expect.objectContaining({ label: "Usage" }),
           })
         )
       })
@@ -1951,9 +1951,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an API key to continue",
+          "Buy credits or add an API key to continue",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "API Keys" }),
+            action: expect.objectContaining({ label: "Usage" }),
           })
         )
       })
@@ -3203,13 +3203,14 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
-    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
+    it("offers buy credits, BYOK, and plan-management CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
-      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Buy credits")).toBeInTheDocument()
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
+      expect(screen.getByText("Change subscription")).toBeInTheDocument()
+      expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 
     it("does not block composer when selected model provider BYOK is enabled", () => {

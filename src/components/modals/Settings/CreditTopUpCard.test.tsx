@@ -1,0 +1,223 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import CreditTopUpCard from "./CreditTopUpCard"
+
+const mocks = vi.hoisted(() => ({
+  authUser: { uid: "user-1" } as { uid: string } | null,
+  isNative: false,
+  isNativeIOS: false,
+  packsQuery: {
+    data: {
+      packs: [
+        {
+          id: "credits_10",
+          revenueCatProductId: "ditto_credits_10",
+          tokens: 10_000_000_000,
+          label: "$10 credit pack",
+          sortOrder: 1,
+        },
+      ],
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  },
+  productsQuery: {
+    data: [
+      {
+        currencyCode: "USD",
+        description: "10B Ditto credits",
+        price: 9.99,
+        priceText: "$9.99",
+        productId: "ditto_credits_10",
+        title: "Ditto Credits",
+      },
+    ],
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  },
+  purchaseRevenueCatCreditProduct: vi.fn(),
+  refreshRevenueCatCreditPurchase: vi.fn(),
+  startTokenCheckout: vi.fn(),
+  toast: {
+    error: vi.fn(),
+    success: vi.fn(),
+  },
+  userQuery: {
+    data: { balance: 0 },
+    isLoading: false,
+    isPending: false,
+    refetch: vi.fn(),
+  },
+}))
+
+vi.mock("@tanstack/solid-query", () => ({
+  useQuery: (factory: () => { queryKey: unknown[] }) => {
+    const options = factory()
+    return options.queryKey[0] === "revenuecat-credit-products"
+      ? mocks.productsQuery
+      : mocks.packsQuery
+  },
+}))
+
+vi.mock("sonner-solid", () => ({
+  toast: mocks.toast,
+}))
+
+vi.mock("@/api/buyTokens", () => ({
+  DEFAULT_TOKEN_TOPUP_USD: 5,
+  MIN_TOKEN_TOPUP_USD: 5,
+  estimateTokenTopUpTokens: (usd: number) => {
+    switch (usd) {
+      case 10:
+        return 11_000_000_000
+      case 25:
+        return 30_000_000_000
+      case 50:
+        return 65_000_000_000
+      case 75:
+        return 100_000_000_000
+      case 100:
+        return 150_000_000_000
+      default:
+        return usd * 1_000_000_000
+    }
+  },
+  startTokenCheckout: mocks.startTokenCheckout,
+}))
+
+vi.mock("@/api/creditPacks", () => ({
+  getCreditPacks: vi.fn(),
+  refreshRevenueCatCreditPurchase: mocks.refreshRevenueCatCreditPurchase,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => mocks.authUser,
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => mocks.userQuery,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativeIOSPlatform: () => mocks.isNativeIOS,
+  isNativePlatform: () => mocks.isNative,
+}))
+
+vi.mock("@/lib/revenueCatPurchases", () => ({
+  isRevenueCatPurchaseCancelled: () => false,
+  loadRevenueCatCreditProducts: vi.fn(),
+  purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
+}))
+
+describe("CreditTopUpCard", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mocks.authUser = { uid: "user-1" }
+    mocks.isNative = false
+    mocks.isNativeIOS = false
+    mocks.packsQuery.isError = false
+    mocks.packsQuery.isLoading = false
+    mocks.packsQuery.isPending = false
+    mocks.productsQuery.isError = false
+    mocks.productsQuery.isLoading = false
+    mocks.productsQuery.isPending = false
+    mocks.userQuery.data = { balance: 0 }
+  })
+
+  it("uses Stripe token checkout on web", async () => {
+    mocks.userQuery.data = { balance: 2_500_000_000 }
+    mocks.startTokenCheckout.mockResolvedValue(undefined)
+
+    render(() => <CreditTopUpCard />)
+
+    expect(screen.getByText("Top up credits")).toBeInTheDocument()
+    expect(screen.getByText("$2.50")).toBeInTheDocument()
+    expect(screen.getByLabelText("Amount")).toHaveValue(5)
+    expect(screen.getByText("5.000B tokens")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "$25" }))
+    await waitFor(() => {
+      expect(screen.getByText("30.000B tokens")).toBeInTheDocument()
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: /Buy credits/i }))
+
+    await waitFor(() => {
+      expect(mocks.startTokenCheckout).toHaveBeenCalledWith(25)
+    })
+  })
+
+  it("blocks web checkout below the minimum top-up amount", () => {
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.input(screen.getByLabelText("Amount"), {
+      target: { value: "4" },
+    })
+
+    expect(
+      screen.getByText("Enter a whole-dollar amount of at least $5.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: /Buy credits/i })).toBeDisabled()
+    expect(mocks.startTokenCheckout).not.toHaveBeenCalled()
+  })
+
+  it("purchases native iOS credit packs through RevenueCat and refreshes balance", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.purchaseRevenueCatCreditProduct.mockResolvedValue({
+      productIdentifier: "ditto_credits_10",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+      transactionIdentifier: "txn_1",
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
+      alreadyProcessed: false,
+      balance: 10_000_000_000,
+    })
+    mocks.userQuery.refetch.mockResolvedValue({ data: { balance: 10 } })
+
+    render(() => <CreditTopUpCard />)
+
+    expect(screen.getByText("$10 credit pack")).toBeInTheDocument()
+    expect(screen.getByText("$9.99")).toBeInTheDocument()
+    expect(screen.getByText("10.000B tokens")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: /\$10 credit pack/i }))
+
+    await waitFor(() => {
+      expect(mocks.purchaseRevenueCatCreditProduct).toHaveBeenCalledWith(
+        "user-1",
+        "ditto_credits_10"
+      )
+    })
+    expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledWith({
+      productIdentifier: "ditto_credits_10",
+      transactionIdentifier: "txn_1",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+    })
+    await waitFor(() => {
+      expect(mocks.userQuery.refetch).toHaveBeenCalledOnce()
+    })
+    expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
+  })
+
+  it("keeps other native platforms on the web handoff", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = false
+
+    render(() => <CreditTopUpCard />)
+
+    expect(
+      screen.getByRole("link", { name: /Buy credits on web/i })
+    ).toHaveAttribute(
+      "href",
+      "https://assistant.heyditto.ai/login?redirect=%2F%3FopenModal%3Dsettings%26openTab%3Dusage"
+    )
+  })
+})

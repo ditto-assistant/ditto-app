@@ -48,6 +48,7 @@ import {
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
+import CreditTopUpCard from "./CreditTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 
@@ -202,6 +203,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           : "mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
+      <CreditTopUpCard embedded={props.embedded} />
       <Card class="rounded-lg border bg-card/80 shadow-sm">
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base">
@@ -395,11 +397,24 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 }
 
-const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => (
-  <Show when={isNativeIOSPlatform()} fallback={<NativeBillingLink />}>
-    <NativeRevenueCatBillingCard embedded={props.embedded} />
-  </Show>
-)
+const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
+  const content = (
+    <>
+      <CreditTopUpCard embedded />
+      <Show when={isNativeIOSPlatform()} fallback={<NativeBillingLink />}>
+        <NativeRevenueCatBillingCard embedded />
+      </Show>
+    </>
+  )
+
+  if (props.embedded) return content
+
+  return (
+    <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
+      {content}
+    </div>
+  )
+}
 
 const BillingTabContent: Component<{ embedded?: boolean }> = (props) => (
   <Show

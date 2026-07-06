@@ -2,6 +2,7 @@ import type {
   CustomerInfo,
   MakePurchaseResult,
   PurchasesPackage,
+  PurchasesStoreProduct,
 } from "@revenuecat/purchases-capacitor"
 import { isNativeIOSPlatform } from "@/lib/platform"
 
@@ -32,6 +33,23 @@ export interface NativePurchaseResult {
   purchaseActive: boolean
 }
 
+export interface NativeCreditProduct {
+  productId: string
+  price: number
+  title: string
+  description: string
+  priceText: string
+  currencyCode?: string
+}
+
+export interface NativeCreditPurchaseResult {
+  customerInfo: CustomerInfo
+  productIdentifier: string
+  transactionIdentifier: string
+  purchaseDate: string
+  purchaseToken?: string | null
+}
+
 type RevenueCatPurchases = Awaited<
   ReturnType<typeof getRevenueCatModule>
 >["Purchases"]
@@ -44,6 +62,7 @@ const ENABLE_REVENUECAT_DEBUG =
 let configuredAppUserID: string | null = null
 let configurePromise: Promise<void> | null = null
 let latestPackagesByPlanId = new Map<string, PurchasesPackage>()
+let latestCreditProductsByProductId = new Map<string, PurchasesStoreProduct>()
 let revenueCatModulePromise: Promise<
   typeof import("@revenuecat/purchases-capacitor")
 > | null = null
@@ -229,6 +248,7 @@ export async function logOutRevenueCatPurchases(): Promise<void> {
   configuredAppUserID = null
   configurePromise = null
   latestPackagesByPlanId = new Map()
+  latestCreditProductsByProductId = new Map()
 }
 
 function cleanProductTitle(title: string): string {
@@ -358,6 +378,19 @@ function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
   }
 }
 
+function mapStoreProductToCreditProduct(
+  product: PurchasesStoreProduct
+): NativeCreditProduct {
+  return {
+    productId: product.identifier,
+    price: product.price,
+    title: cleanProductTitle(product.title || product.identifier),
+    description: product.description || "Ditto credits",
+    priceText: product.priceString,
+    currencyCode: product.currencyCode,
+  }
+}
+
 function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
   const periodOrder: Record<NativeBillingPeriod, number> = {
     monthly: 0,
@@ -429,6 +462,46 @@ export async function loadRevenueCatPlans(
   return rankedPlans
 }
 
+export async function loadRevenueCatCreditProducts(
+  appUserID: string | undefined,
+  productIdentifiers: string[]
+): Promise<NativeCreditProduct[]> {
+  await initRevenueCatPurchases(appUserID)
+  requireIOSPurchaseSupport()
+
+  const identifiers = [...new Set(productIdentifiers.filter(Boolean))]
+  if (identifiers.length === 0) {
+    latestCreditProductsByProductId = new Map()
+    return []
+  }
+
+  const { PRODUCT_CATEGORY, Purchases } = await getRevenueCatModule()
+  const { products } = await Purchases.getProducts({
+    productIdentifiers: identifiers,
+    type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
+  })
+
+  const productsById = new Map(
+    products.map((product) => [product.identifier, product] as const)
+  )
+  latestCreditProductsByProductId = productsById
+
+  if (ENABLE_REVENUECAT_DEBUG) {
+    console.info("[RevenueCat] credit products loaded", {
+      requestedProductIds: identifiers,
+      productIds: products.map((product) => product.identifier),
+    })
+  }
+
+  return identifiers
+    .map((identifier) => productsById.get(identifier))
+    .filter(
+      (product): product is PurchasesStoreProduct =>
+        typeof product !== "undefined"
+    )
+    .map(mapStoreProductToCreditProduct)
+}
+
 async function getPackageForPlan(
   appUserID: string | undefined,
   planId: string
@@ -443,6 +516,22 @@ async function getPackageForPlan(
   }
 
   return reloadedPackage
+}
+
+async function getCreditProduct(
+  appUserID: string | undefined,
+  productIdentifier: string
+): Promise<PurchasesStoreProduct> {
+  const cachedProduct = latestCreditProductsByProductId.get(productIdentifier)
+  if (cachedProduct) return cachedProduct
+
+  await loadRevenueCatCreditProducts(appUserID, [productIdentifier])
+  const reloadedProduct = latestCreditProductsByProductId.get(productIdentifier)
+  if (!reloadedProduct) {
+    throw new Error("Selected credit pack is no longer available.")
+  }
+
+  return reloadedProduct
 }
 
 export function hasActiveRevenueCatEntitlement(
@@ -560,6 +649,39 @@ export async function purchaseRevenueCatPlan(
   }
 }
 
+export async function purchaseRevenueCatCreditProduct(
+  appUserID: string | undefined,
+  productIdentifier: string
+): Promise<NativeCreditPurchaseResult> {
+  await initRevenueCatPurchases(appUserID)
+  const product = await getCreditProduct(appUserID, productIdentifier)
+  const { Purchases } = await getRevenueCatModule()
+  const result: MakePurchaseResult = await Purchases.purchaseStoreProduct({
+    product,
+  })
+  const transaction = result.transaction
+  const purchasedProductIdentifier =
+    result.productIdentifier ||
+    transaction.productIdentifier ||
+    product.identifier
+
+  logCustomerInfo("customer info after credit purchase", result.customerInfo)
+
+  if (!transaction.transactionIdentifier) {
+    throw new Error(
+      "Apple completed the purchase, but Ditto could not find a transaction identifier."
+    )
+  }
+
+  return {
+    customerInfo: result.customerInfo,
+    productIdentifier: purchasedProductIdentifier,
+    transactionIdentifier: transaction.transactionIdentifier,
+    purchaseDate: transaction.purchaseDate,
+    purchaseToken: transaction.purchaseToken,
+  }
+}
+
 export async function restoreRevenueCatPurchases(
   appUserID: string | undefined
 ): Promise<NativePurchaseResult> {
@@ -602,5 +724,6 @@ export function resetRevenueCatPurchasesForTests(): void {
   configuredAppUserID = null
   configurePromise = null
   latestPackagesByPlanId = new Map()
+  latestCreditProductsByProductId = new Map()
   revenueCatModulePromise = null
 }

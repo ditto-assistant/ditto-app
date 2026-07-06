@@ -40,6 +40,10 @@ vi.mock("./NativeRevenueCatBillingCard", () => ({
   default: () => <div>RevenueCat billing</div>,
 }))
 
+vi.mock("./CreditTopUpCard", () => ({
+  default: () => <div>Credit top-up</div>,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ email: "test@example.com", uid: "user-1" }),
@@ -99,6 +103,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Ditto billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
   })
@@ -110,6 +115,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
   })
 
@@ -120,6 +126,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
   })
 
