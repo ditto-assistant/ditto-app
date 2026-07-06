@@ -27,6 +27,14 @@ import {
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import {
+  finalizePendingPairOutput,
+  insertPendingPair,
+  mapPendingPairInput,
+  removeMemoryFromAllPages,
+  removePendingPairFromFirstPage,
+  swapPendingPairId,
+} from "@/lib/conversationCacheUpdates"
+import {
   type MemoryUpdatedEventDetail,
   onMemoryUpdated,
 } from "@/lib/memoryEvents"
@@ -68,6 +76,18 @@ interface ToolCallProgressData {
   id?: string
   name?: string
   arguments?: string
+}
+
+// Per-session streaming slot. Mirrors the fields the previous single-session
+// store held (minus rollbackData, which is now top-level — see streamingStore).
+interface SessionStreamState {
+  pendingMessageId: string | null // temp ID of message in cache
+  pendingSessionId: string | null
+  pendingInput: PromptV2Content[]
+  output: ContentV2[]
+  pendingModerationText: string
+  approvedModerationText: string
+  generatedImagePartial?: string
 }
 
 // Streaming assistant state - only the assistant response is streaming,
@@ -150,6 +170,17 @@ interface ConversationContextType {
     }
   }) => void
   cancelPrompt: () => Promise<boolean>
+  /** True when the given resolved session id ("main") has an in-flight pair. */
+  isSessionStreaming: (sessionId: string) => boolean
+  /**
+   * Finalize a queued turn that streamed on a session the user is NOT viewing:
+   * drop the optimistic slot and refetch that feed (no scroll anchor to keep).
+   */
+  completeOptimisticMessageWithoutPair: (sessionId: string) => void
+  /** Refetch a single conversation feed by resolved session id. */
+  invalidateConversation: (sessionId: string) => void
+  /** Refetch every conversation feed (all users/graphs/sessions). */
+  invalidateAllConversations: () => void
 }
 
 const isFinalImageResultContent = (content: string | undefined) =>
@@ -233,34 +264,68 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       currentConversationSessionId(),
     ].join(":")
 
-  // Streaming assistant store - tracks only the streaming output,
-  // the user message is already in the query cache
+  // Per-session streaming state - tracks only the streaming output; the user
+  // message is already in the query cache. The store is a map keyed by the
+  // RESOLVED session id ("main" for the default thread) so that N sessions can
+  // hold an in-flight optimistic pair at once (background streams once the
+  // switch-mid-stream nav lock is removed). With a single active session it
+  // holds exactly one entry and behaves byte-identically to the previous
+  // single-session store.
   const [streamingStore, setStreamingStore] = createStore<{
-    pendingMessageId: string | null // temp ID of message in cache
-    pendingSessionId: string | null
-    pendingInput: PromptV2Content[]
-    output: ContentV2[]
-    pendingModerationText: string
-    approvedModerationText: string
-    generatedImagePartial?: string
+    bySession: Record<string, SessionStreamState>
+    // rollbackData is NOT per-session: it is the local composer's restore
+    // payload, set the moment Send is pressed (BEFORE any optimistic pair
+    // exists) and only one local send is initiated at a time. Keeping it
+    // top-level preserves that ordering.
     rollbackData: RollbackData | null
   }>({
-    pendingMessageId: null,
-    pendingSessionId: null,
-    pendingInput: [],
-    output: [],
-    pendingModerationText: "",
-    approvedModerationText: "",
+    bySession: {},
     rollbackData: null,
   })
 
-  const hasActivePendingMessage = () => {
-    if (!streamingStore.pendingMessageId) return false
-    return (
-      getConversationSessionId(streamingStore.pendingSessionId) ===
-      (activeThreadId() ?? "main")
-    )
+  // The session whose stream the single-argument mutators
+  // (updateOptimisticResponse, addToolCall*, moderation, finalize, …) target.
+  // The socket/SSE driver produces events for one active stream at a time under
+  // the current nav lock; addOptimisticMessage points this at the session it
+  // created. Background-session completion uses the explicit
+  // completeOptimisticMessageWithoutPair(sessionId) path instead.
+  const [activeStreamKey, setActiveStreamKey] = createSignal<string | null>(
+    null
+  )
+
+  const activeStreamSlot = (): SessionStreamState | undefined => {
+    const key = activeStreamKey()
+    return key == null ? undefined : streamingStore.bySession[key]
   }
+
+  // Guard + target the active session's slot for a produce mutation. No-ops when
+  // no stream is active — parity with the old `if (!pendingMessageId) return`.
+  const mutateActiveStream = (fn: (state: SessionStreamState) => void) => {
+    const key = activeStreamKey()
+    if (key == null) return
+    setStreamingStore("bySession", key, produce(fn))
+  }
+
+  const clearSessionStream = (key: string) => {
+    // MUST use produce + delete: assigning a fresh object to the "bySession"
+    // path MERGES (Solid store setters never drop keys), leaving a stale slot
+    // whose pendingMessageId keeps streamingAssistant alive and double-renders
+    // the finalized turn. produce mutates the proxy in place and removes the key.
+    setStreamingStore(
+      "bySession",
+      produce((bySession) => {
+        delete bySession[key]
+      })
+    )
+    if (activeStreamKey() === key) setActiveStreamKey(null)
+  }
+
+  /** True when the given resolved session id ("main") has an in-flight pair. */
+  const isSessionStreaming = (sessionId: string) =>
+    !!streamingStore.bySession[sessionId]?.pendingMessageId
+
+  const hasActivePendingMessage = () =>
+    isSessionStreaming(activeThreadId() ?? "main")
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -269,14 +334,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     new Map()
   )
 
-  // Create accessor for consumers
+  // Create accessor for consumers — reflects the ACTIVE THREAD's stream (the one
+  // ChatFeed renders). Byte-identical for a single session (the one stream is in
+  // the active thread); when a background session streams it is not shown here.
   const streamingAssistant = (): StreamingAssistant | null => {
-    if (!streamingStore.pendingMessageId) return null
+    const slot = streamingStore.bySession[activeThreadId() ?? "main"]
+    if (!slot?.pendingMessageId) return null
     return {
-      pendingMessageId: streamingStore.pendingMessageId,
-      output: streamingStore.output,
-      pendingModerationText: streamingStore.pendingModerationText,
-      generatedImagePartial: streamingStore.generatedImagePartial,
+      pendingMessageId: slot.pendingMessageId,
+      output: slot.output,
+      pendingModerationText: slot.pendingModerationText,
+      generatedImagePartial: slot.generatedImagePartial,
       streamingArgs,
     }
   }
@@ -305,14 +373,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const resetStreamingState = () => {
     setStreamingArgs(new Map())
     resetModerationRevealState()
+    // Per-session refactor: clear every session's stream slot + the top-level
+    // composer rollback. (The old single-session fields now live per-slot in
+    // bySession, so a full reset just empties the map.)
     setStreamingStore({
-      pendingMessageId: null,
-      pendingSessionId: null,
-      pendingInput: [],
-      output: [],
-      pendingModerationText: "",
-      approvedModerationText: "",
-      generatedImagePartial: undefined,
+      bySession: {},
       rollbackData: null,
     })
   }
@@ -331,26 +396,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     moderationRevealTimer = undefined
 
     let shouldContinue = false
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId || !state.approvedModerationText) {
-          state.approvedModerationText = ""
-          return
-        }
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId || !state.approvedModerationText) {
+        state.approvedModerationText = ""
+        return
+      }
 
-        const { taken, remaining } = takeLeadingRunes(
-          state.approvedModerationText,
-          ANDROID_MODERATION_REVEAL_RUNES
-        )
-        state.approvedModerationText = remaining
-        state.pendingModerationText = removeLeadingRunes(
-          state.pendingModerationText,
-          textRuneCount(taken)
-        )
-        appendTextOutput(state.output, taken)
-        shouldContinue = remaining.length > 0
-      })
-    )
+      const { taken, remaining } = takeLeadingRunes(
+        state.approvedModerationText,
+        ANDROID_MODERATION_REVEAL_RUNES
+      )
+      state.approvedModerationText = remaining
+      state.pendingModerationText = removeLeadingRunes(
+        state.pendingModerationText,
+        textRuneCount(taken)
+      )
+      appendTextOutput(state.output, taken)
+      shouldContinue = remaining.length > 0
+    })
 
     if (shouldContinue) {
       scheduleModerationReveal()
@@ -512,19 +575,16 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : isQueryPending
           ? []
           : rawMessages()
-    const pendingId = streamingStore.pendingMessageId
+    const slot = streamingStore.bySession[currentSessionId]
+    const pendingId = slot?.pendingMessageId
     if (!pendingId) return items
 
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
-    if (pendingSessionId !== currentSessionId) return items
     if (items.some((item) => item.id === pendingId)) return items
 
     return [
       {
         id: pendingId,
-        input: streamingStore.pendingInput,
+        input: slot.pendingInput,
         output: [],
         timestamp: new Date(),
         score: 0,
@@ -602,17 +662,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
       queryClient.setQueryData(
         conversationKeys.list(uid, activeKgID(), activeThreadId() ?? "main"),
-        (oldData: InfiniteData<ConversationResponse> | undefined) => {
-          if (!oldData) return oldData
-
-          return {
-            ...oldData,
-            pages: oldData.pages.map((page) => ({
-              ...page,
-              items: page.items.filter((item) => item.id !== memoryId),
-            })),
-          }
-        }
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          removeMemoryFromAllPages(oldData, memoryId)
       )
     }
 
@@ -670,55 +721,28 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Add to query cache immediately - user message is now stable DOM
     queryClient.setQueryData(
       queryKey,
-      (oldData: InfiniteData<ConversationResponse> | undefined) => {
-        if (!oldData) {
-          // Create first page with pending message
-          return {
-            pages: [{ items: [pendingMessage], nextCursor: "" }],
-            pageParams: [""],
-          }
-        }
-
-        if (oldData.pages.length === 0) {
-          return {
-            ...oldData,
-            pages: [{ items: [pendingMessage], nextCursor: "" }],
-          }
-        }
-
-        // Add to first page (most recent)
-        return {
-          ...oldData,
-          pages: [
-            {
-              ...oldData.pages[0],
-              items: [pendingMessage, ...oldData.pages[0].items],
-            },
-            ...oldData.pages.slice(1),
-          ],
-        }
-      },
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        insertPendingPair(oldData, pendingMessage),
       // If this send creates the thread cache, keep it stale so activating the
       // thread still fetches existing history instead of showing only pending.
       hasHydratedConversationCache ? undefined : { updatedAt: 0 }
     )
 
-    // Initialize streaming state for the assistant response
-    // Note: rollbackData is preserved - it was already set via setRollbackData()
+    // Initialize streaming state for the assistant response in this session's
+    // slot, and point the active-stream pointer at it. rollbackData is preserved
+    // — it was already set via setRollbackData() and lives at the top level.
     setStreamingArgs(new Map())
     resetModerationRevealState()
-    setStreamingStore(
-      produce((state) => {
-        state.pendingMessageId = tempPairId
-        state.pendingSessionId = sessionId
-        state.pendingInput = input
-        state.output = []
-        state.pendingModerationText = ""
-        state.approvedModerationText = ""
-        state.generatedImagePartial = undefined
-        // Don't touch rollbackData - it's already set
-      })
-    )
+    setStreamingStore("bySession", cacheSessionId, {
+      pendingMessageId: tempPairId,
+      pendingSessionId: sessionId,
+      pendingInput: input,
+      output: [],
+      pendingModerationText: "",
+      approvedModerationText: "",
+      generatedImagePartial: undefined,
+    })
+    setActiveStreamKey(cacheSessionId)
 
     return tempPairId
   }
@@ -727,88 +751,54 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const rollbackOptimisticMessage = (): RollbackData | null => {
     resetModerationRevealState()
     const rollbackData = streamingStore.rollbackData
-    const pendingId = streamingStore.pendingMessageId
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
+    const key = activeStreamKey()
+    const slot = key == null ? undefined : streamingStore.bySession[key]
+    const pendingId = slot?.pendingMessageId ?? null
 
     // Remove pending message from cache. Removing the pending pair shrinks the
     // feed, so preserve the reader's anchor across the layout change — exactly
     // as finalizeOptimisticMessage does — otherwise stopping/erroring a stream
     // steals a mid-history reader's position (standard: "handle interruptions
     // without stealing position").
-    if (pendingId) {
+    if (pendingId && key != null) {
       const scrollSnapshot = captureChatScrollState()
       queryClient.setQueryData(
-        conversationKeys.list(
-          user()?.uid ?? "",
-          activeKgID(),
-          pendingSessionId
-        ),
-        (oldData: InfiniteData<ConversationResponse> | undefined) => {
-          if (!oldData) return oldData
-
-          return {
-            ...oldData,
-            pages: oldData.pages.map((page, idx) => {
-              if (idx === 0) {
-                // Remove pending message from first page
-                return {
-                  ...page,
-                  items: page.items.filter((item) => item.id !== pendingId),
-                }
-              }
-              return page
-            }),
-          }
-        }
+        conversationKeys.list(user()?.uid ?? "", activeKgID(), key),
+        (oldData: InfiniteData<ConversationResponse> | undefined) =>
+          removePendingPairFromFirstPage(oldData, pendingId)
       )
       restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
     }
 
     // Clear streaming state
-    setStreamingStore({
-      pendingMessageId: null,
-      pendingSessionId: null,
-      pendingInput: [],
-      output: [],
-      pendingModerationText: "",
-      approvedModerationText: "",
-      generatedImagePartial: undefined,
-      rollbackData: null,
-    })
+    if (key != null) clearSessionStream(key)
+    setStreamingStore("rollbackData", null)
 
     return rollbackData
   }
 
   // Update the streaming response
   const updateOptimisticResponse = (responseChunk: string) => {
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-        appendTextOutput(state.output, responseChunk)
-      })
-    )
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
+      appendTextOutput(state.output, responseChunk)
+    })
   }
 
   const addPendingModerationResponse = (responseChunk: string) => {
     if (!responseChunk) return
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-        state.pendingModerationText += responseChunk
-      })
-    )
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
+      state.pendingModerationText += responseChunk
+    })
   }
 
   const approvePendingModerationResponse = (responseChunk: string) => {
     if (!responseChunk) return
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-        state.approvedModerationText += responseChunk
-      })
-    )
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
+      state.approvedModerationText += responseChunk
+    })
     scheduleModerationReveal()
   }
 
@@ -816,68 +806,46 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const finalizeAfterReveal = deferredFinalizePairId
     clearModerationRevealTimer()
     deferredFinalizePairId = undefined
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
-        state.pendingModerationText = ""
-        state.approvedModerationText = ""
-        const nonTextOutput = state.output.filter(
-          (item) => item.type !== "text"
-        )
-        state.output.splice(
-          0,
-          state.output.length,
-          {
-            type: "text" as const,
-            content: responseText,
-          },
-          ...nonTextOutput
-        )
-      })
-    )
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
+      state.pendingModerationText = ""
+      state.approvedModerationText = ""
+      const nonTextOutput = state.output.filter((item) => item.type !== "text")
+      state.output.splice(
+        0,
+        state.output.length,
+        {
+          type: "text" as const,
+          content: responseText,
+        },
+        ...nonTextOutput
+      )
+    })
     if (finalizeAfterReveal) {
       finalizeOptimisticMessageNow(finalizeAfterReveal)
     }
   }
 
   const flagOptimisticInputForAndroidModeration = (payload: unknown) => {
-    const pendingId = streamingStore.pendingMessageId
-    if (!pendingId) return
+    const key = activeStreamKey()
+    const slot = key == null ? undefined : streamingStore.bySession[key]
+    const pendingId = slot?.pendingMessageId
+    if (!pendingId || key == null) return
 
     const safety = androidExplicitContentSafetyFromPayload(payload)
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
     function withSafety<T extends { safety?: unknown }>(input: T[]): T[] {
       return input.map((part) => ({ ...part, safety: { ...safety } }))
     }
 
-    setStreamingStore(
-      produce((state) => {
-        state.pendingInput = withSafety(state.pendingInput)
-      })
-    )
+    mutateActiveStream((state) => {
+      state.pendingInput = withSafety(state.pendingInput)
+    })
 
     const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", activeKgID(), pendingSessionId),
-      (oldData: InfiniteData<ConversationResponse> | undefined) => {
-        if (!oldData) return oldData
-        return {
-          ...oldData,
-          pages: oldData.pages.map((page, idx) => {
-            if (idx !== 0) return page
-            return {
-              ...page,
-              items: page.items.map((item) =>
-                item.id === pendingId
-                  ? { ...item, input: withSafety(item.input ?? []) }
-                  : item
-              ),
-            }
-          }),
-        }
-      }
+      conversationKeys.list(user()?.uid ?? "", activeKgID(), key),
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        mapPendingPairInput(oldData, pendingId, (input) => withSafety(input))
     )
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
@@ -886,12 +854,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Keep this private so Android moderation can delay finalization until the
   // local approved-text reveal queue has drained.
   const finalizeOptimisticMessageNow = (finalizedPairId: string) => {
-    const pendingId = streamingStore.pendingMessageId
-    const pendingSessionId = getConversationSessionId(
-      streamingStore.pendingSessionId
-    )
-    const pendingInput = streamingStore.pendingInput
-    const streamedOutput = streamingStore.output
+    const key = activeStreamKey()
+    const slot = key == null ? undefined : streamingStore.bySession[key]
+    const pendingId = slot?.pendingMessageId ?? null
+    // key is the resolved session id; fall back to "main" only for the warn path.
+    const pendingSessionId = key ?? "main"
+    const pendingInput = slot?.pendingInput ?? []
+    const streamedOutput = slot?.output ?? []
 
     if (!pendingId) {
       // Rare edge case: no pending message to finalize
@@ -922,64 +891,20 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       pendingSessionId
     )
 
+    const finalizedMessage: Memory = {
+      id: pendingId,
+      input: pendingInput,
+      output: streamedOutput,
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+
     queryClient.setQueryData(
       queryKey,
-      (oldData: InfiniteData<ConversationResponse> | undefined) => {
-        const finalizedMessage: Memory = {
-          id: pendingId,
-          input: pendingInput,
-          output: streamedOutput,
-          timestamp: new Date(),
-          score: 0,
-          vector_distance: 0,
-          depth: 0,
-        }
-
-        if (!oldData) {
-          return {
-            pages: [{ items: [finalizedMessage], nextCursor: "" }],
-            pageParams: [""],
-          }
-        }
-
-        let foundPending = false
-
-        const nextData = {
-          ...oldData,
-          pages: oldData.pages.map((page, idx) => {
-            if (idx === 0) {
-              // Update output in-place, keep temp ID for DOM stability
-              return {
-                ...page,
-                items: page.items.map((item) => {
-                  if (item.id === pendingId) {
-                    foundPending = true
-                    return {
-                      ...item,
-                      output: streamedOutput,
-                    }
-                  }
-                  return item
-                }),
-              }
-            }
-            return page
-          }),
-        }
-
-        if (foundPending) return nextData
-
-        return {
-          ...nextData,
-          pages: [
-            {
-              ...nextData.pages[0],
-              items: [finalizedMessage, ...(nextData.pages[0]?.items ?? [])],
-            },
-            ...nextData.pages.slice(1),
-          ],
-        }
-      }
+      (oldData: InfiniteData<ConversationResponse> | undefined) =>
+        finalizePendingPairOutput(oldData, pendingId, finalizedMessage)
     )
 
     // Phase 2: Deferred ID swap — update the temp ID to the real pair ID
@@ -990,48 +915,24 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       requestAnimationFrame(() => {
         queryClient.setQueryData(
           queryKey,
-          (oldData: InfiniteData<ConversationResponse> | undefined) => {
-            if (!oldData) return oldData
-            return {
-              ...oldData,
-              pages: oldData.pages.map((page, idx) => {
-                if (idx === 0) {
-                  return {
-                    ...page,
-                    items: page.items.map((item) =>
-                      item.id === pendingId
-                        ? { ...item, id: finalizedPairId }
-                        : item
-                    ),
-                  }
-                }
-                return page
-              }),
-            }
-          }
+          (oldData: InfiniteData<ConversationResponse> | undefined) =>
+            swapPendingPairId(oldData, pendingId, finalizedPairId)
         )
         restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 1 })
       })
     })
 
     // Clear streaming state immediately - user message DOM is stable,
-    // only the assistant message DOM updates (no destruction/recreation)
-    setStreamingStore({
-      pendingMessageId: null,
-      pendingSessionId: null,
-      pendingInput: [],
-      output: [],
-      pendingModerationText: "",
-      approvedModerationText: "",
-      generatedImagePartial: undefined,
-      rollbackData: null,
-    })
+    // only the assistant message DOM updates (no destruction/recreation).
+    // rollbackData is top-level and reset alongside the session slot.
+    clearSessionStream(pendingSessionId)
+    setStreamingStore("rollbackData", null)
 
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   const finalizeOptimisticMessage = (finalizedPairId: string) => {
-    if (streamingStore.approvedModerationText) {
+    if (activeStreamSlot()?.approvedModerationText) {
       deferredFinalizePairId = finalizedPairId
       scheduleModerationReveal()
       return
@@ -1045,53 +946,51 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!b64) return
     const dataUrl = `data:image/png;base64,${b64}`
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        // Primary: match by tool_call_id
-        if (toolCallId) {
-          for (let i = output.length - 1; i >= 0; i--) {
-            if (
-              output[i].type === "tool_result_image" &&
-              output[i].toolCallResponse?.id === toolCallId
-            ) {
-              if (isFinalImageResultContent(output[i].content)) {
-                state.generatedImagePartial = undefined
-                return
-              }
-              output[i].content = dataUrl
+      // Primary: match by tool_call_id
+      if (toolCallId) {
+        for (let i = output.length - 1; i >= 0; i--) {
+          if (
+            output[i].type === "tool_result_image" &&
+            output[i].toolCallResponse?.id === toolCallId
+          ) {
+            if (isFinalImageResultContent(output[i].content)) {
               state.generatedImagePartial = undefined
               return
             }
-          }
-        }
-
-        // Fallback: most recent (handles race where partial arrives before block created)
-        for (let i = output.length - 1; i >= 0; i--) {
-          if (output[i].type === "tool_result_image") {
-            if (isFinalImageResultContent(output[i].content)) continue
             output[i].content = dataUrl
             state.generatedImagePartial = undefined
             return
           }
         }
+      }
 
-        // Create new block if none exists yet
-        const toolResultImageContent: ContentV2 = {
-          type: "tool_result_image",
-          content: dataUrl,
-          toolCallResponse: {
-            id: toolCallId || "",
-            output: JSON.stringify({ title: "Image" }),
-          },
+      // Fallback: most recent (handles race where partial arrives before block created)
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (output[i].type === "tool_result_image") {
+          if (isFinalImageResultContent(output[i].content)) continue
+          output[i].content = dataUrl
+          state.generatedImagePartial = undefined
+          return
         }
-        output.push(toolResultImageContent)
-        state.generatedImagePartial = undefined
-      })
-    )
+      }
+
+      // Create new block if none exists yet
+      const toolResultImageContent: ContentV2 = {
+        type: "tool_result_image",
+        content: dataUrl,
+        toolCallResponse: {
+          id: toolCallId || "",
+          output: JSON.stringify({ title: "Image" }),
+        },
+      }
+      output.push(toolResultImageContent)
+      state.generatedImagePartial = undefined
+    })
   }
 
   const setImageCompleted = (
@@ -1102,94 +1001,93 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ) => {
     if (!url || !toolCallId) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        // Find and update the tool_result_image block with final image
-        for (let i = output.length - 1; i >= 0; i--) {
-          if (
-            output[i].type === "tool_result_image" &&
-            output[i].toolCallResponse?.id === toolCallId
-          ) {
-            const mergedMetadata = mergeImageResultMetadata(
-              output[i].toolCallResponse?.output,
-              title,
-              metadata
-            )
-            output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
-            output[i].toolCallResponse = {
-              id: toolCallId,
-              output: JSON.stringify(mergedMetadata),
-            }
-            state.generatedImagePartial = undefined
-            return
-          }
-        }
-
-        // If not found, create new tool_result_image block
-        const mergedMetadata = mergeImageResultMetadata(
-          undefined,
-          title,
-          metadata
-        )
-        const toolResultImageContent: ContentV2 = {
-          type: "tool_result_image",
-          content: url,
-          toolCallResponse: {
+      // Find and update the tool_result_image block with final image
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (
+          output[i].type === "tool_result_image" &&
+          output[i].toolCallResponse?.id === toolCallId
+        ) {
+          const mergedMetadata = mergeImageResultMetadata(
+            output[i].toolCallResponse?.output,
+            title,
+            metadata
+          )
+          output[i].content = url // Presigned URL (will be replaced with downloadURL on save)
+          output[i].toolCallResponse = {
             id: toolCallId,
             output: JSON.stringify(mergedMetadata),
-          },
+          }
+          state.generatedImagePartial = undefined
+          return
         }
-        output.push(toolResultImageContent)
-        state.generatedImagePartial = undefined
-      })
-    )
+      }
+
+      // If not found, create new tool_result_image block
+      const mergedMetadata = mergeImageResultMetadata(
+        undefined,
+        title,
+        metadata
+      )
+      const toolResultImageContent: ContentV2 = {
+        type: "tool_result_image",
+        content: url,
+        toolCallResponse: {
+          id: toolCallId,
+          output: JSON.stringify(mergedMetadata),
+        },
+      }
+      output.push(toolResultImageContent)
+      state.generatedImagePartial = undefined
+    })
   }
 
   const addToolCalls = (toolCalls: ToolCallInfo[]) => {
     if (!toolCalls || toolCalls.length === 0) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        for (const toolCall of toolCalls) {
-          const existingIndex = output.findIndex(
-            (item) =>
-              item.type === "tool_call" && item.toolCall?.id === toolCall.id
-          )
+      for (const toolCall of toolCalls) {
+        const existingIndex = output.findIndex(
+          (item) =>
+            item.type === "tool_call" && item.toolCall?.id === toolCall.id
+        )
 
-          if (existingIndex >= 0 && output[existingIndex].toolCall) {
-            // Update existing streaming tool call with final parsed args
-            output[existingIndex].toolCall!.args = toolCall.args
-          } else {
-            // Create new tool call block if it doesn't exist (fallback)
-            const toolCallContent: ContentV2 = {
-              type: "tool_call",
-              content: "",
-              toolCall: {
-                id: toolCall.id,
-                name: toolCall.name,
-                args: toolCall.args,
-              },
-            }
-            output.push(toolCallContent)
+        if (existingIndex >= 0 && output[existingIndex].toolCall) {
+          // Update existing streaming tool call with final parsed args
+          output[existingIndex].toolCall!.args = toolCall.args
+        } else {
+          // Create new tool call block if it doesn't exist (fallback)
+          const toolCallContent: ContentV2 = {
+            type: "tool_call",
+            content: "",
+            toolCall: {
+              id: toolCall.id,
+              name: toolCall.name,
+              args: toolCall.args,
+            },
           }
+          output.push(toolCallContent)
         }
-      })
-    )
+      }
+    })
   }
 
   const addToolCallProgress = (toolCallData: ToolCallProgressData) => {
     if (!toolCallData) return
-    if (!streamingStore.pendingMessageId) return
+    const key = activeStreamKey()
+    if (key == null) return
+    const slot = streamingStore.bySession[key]
+    if (!slot?.pendingMessageId) return
 
-    const output = streamingStore.output
+    const output = slot.output
 
     // Find existing block by ID, or fall back to the most recent tool_call block
     let existingIndex = -1
@@ -1227,6 +1125,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
       // Also update store for persistence (used after streaming completes)
       setStreamingStore(
+        "bySession",
+        key,
         "output",
         existingIndex,
         "toolCall",
@@ -1243,6 +1143,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         setStreamingArgs(next)
       }
       setStreamingStore(
+        "bySession",
+        key,
         produce((state) => {
           state.output.push({
             type: "tool_call" as const,
@@ -1262,132 +1164,126 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addToolCallCompleted = (id: string, name: string) => {
     if (!id) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        // Find the tool call with matching ID and mark it as completed
-        let toolCallIndex = -1
-        let toolCallArgs: Record<string, unknown> = {}
+      // Find the tool call with matching ID and mark it as completed
+      let toolCallIndex = -1
+      let toolCallArgs: Record<string, unknown> = {}
 
-        for (let i = 0; i < output.length; i++) {
-          if (output[i].type === "tool_call" && output[i].toolCall?.id === id) {
-            toolCallIndex = i
-            const toolCall = output[i].toolCall
-            if (toolCall?.rawArguments) {
-              try {
-                toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<
-                  string,
-                  unknown
-                >
-              } catch {
-                // Keep rawArguments if parsing fails
-              }
-            } else if (toolCall?.args) {
-              try {
-                toolCallArgs = JSON.parse(toolCall.args) as Record<
-                  string,
-                  unknown
-                >
-              } catch {
-                // Keep default empty args if stored args are malformed.
-              }
+      for (let i = 0; i < output.length; i++) {
+        if (output[i].type === "tool_call" && output[i].toolCall?.id === id) {
+          toolCallIndex = i
+          const toolCall = output[i].toolCall
+          if (toolCall?.rawArguments) {
+            try {
+              toolCallArgs = JSON.parse(toolCall.rawArguments) as Record<
+                string,
+                unknown
+              >
+            } catch {
+              // Keep rawArguments if parsing fails
             }
-            break
+          } else if (toolCall?.args) {
+            try {
+              toolCallArgs = JSON.parse(toolCall.args) as Record<
+                string,
+                unknown
+              >
+            } catch {
+              // Keep default empty args if stored args are malformed.
+            }
           }
+          break
+        }
+      }
+
+      // For create_image tool, create tool_result_image block immediately so partial images can go inside
+      if (name === "create_image" && toolCallIndex >= 0) {
+        const title = (toolCallArgs.title ||
+          toolCallArgs.prompt ||
+          "Image") as string
+        const existingImageResult = output.find(
+          (item) =>
+            item.type === "tool_result_image" &&
+            item.toolCallResponse?.id === id
+        )
+        if (existingImageResult) {
+          existingImageResult.toolCallResponse = {
+            id,
+            output: JSON.stringify(
+              mergeImageResultMetadata(
+                existingImageResult.toolCallResponse?.output,
+                title
+              )
+            ),
+          }
+        } else {
+          const metadata = { title }
+          const toolResultImageContent: ContentV2 = {
+            type: "tool_result_image",
+            content: "", // Finalized by image.completed or artifact.present.
+            toolCallResponse: {
+              id: id,
+              output: JSON.stringify(metadata),
+            },
+          }
+          output.push(toolResultImageContent)
         }
 
-        // For create_image tool, create tool_result_image block immediately so partial images can go inside
-        if (name === "create_image" && toolCallIndex >= 0) {
-          const title = (toolCallArgs.title ||
-            toolCallArgs.prompt ||
-            "Image") as string
-          const existingImageResult = output.find(
-            (item) =>
-              item.type === "tool_result_image" &&
-              item.toolCallResponse?.id === id
-          )
-          if (existingImageResult) {
-            existingImageResult.toolCallResponse = {
-              id,
-              output: JSON.stringify(
-                mergeImageResultMetadata(
-                  existingImageResult.toolCallResponse?.output,
-                  title
-                )
-              ),
-            }
-          } else {
-            const metadata = { title }
-            const toolResultImageContent: ContentV2 = {
-              type: "tool_result_image",
-              content: "", // Finalized by image.completed or artifact.present.
-              toolCallResponse: {
-                id: id,
-                output: JSON.stringify(metadata),
-              },
-            }
-            output.push(toolResultImageContent)
+        // Auto-collapse the tool call now that result is created
+        const toolCall = output[toolCallIndex]?.toolCall
+        if (toolCall) {
+          if (!toolCall.args && toolCall.rawArguments) {
+            toolCall.args = toolCall.rawArguments
           }
-
-          // Auto-collapse the tool call now that result is created
-          const toolCall = output[toolCallIndex]?.toolCall
-          if (toolCall) {
-            if (!toolCall.args && toolCall.rawArguments) {
-              toolCall.args = toolCall.rawArguments
-            }
-            toolCall.rawArguments = undefined
-          }
+          toolCall.rawArguments = undefined
         }
-      })
-    )
+      }
+    })
   }
 
   const addReasoningContent = (reasoningContent: string) => {
     if (!reasoningContent) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
-        const lastIndex = output.length - 1
+      const output = state.output
+      const lastIndex = output.length - 1
 
-        if (lastIndex >= 0 && output[lastIndex]?.type === "reasoning") {
-          // Append to existing reasoning block
-          output[lastIndex].content += reasoningContent
-          output[lastIndex].isStreaming = true
-        } else {
-          // Create new reasoning block
-          const reasoningContentEntry: ContentV2 = {
-            type: "reasoning",
-            content: reasoningContent,
-            isStreaming: true,
-          }
-          output.push(reasoningContentEntry)
+      if (lastIndex >= 0 && output[lastIndex]?.type === "reasoning") {
+        // Append to existing reasoning block
+        output[lastIndex].content += reasoningContent
+        output[lastIndex].isStreaming = true
+      } else {
+        // Create new reasoning block
+        const reasoningContentEntry: ContentV2 = {
+          type: "reasoning",
+          content: reasoningContent,
+          isStreaming: true,
         }
-      })
-    )
+        output.push(reasoningContentEntry)
+      }
+    })
   }
 
   const setReasoningComplete = () => {
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        // Find the last reasoning block and mark it as complete
-        for (let i = output.length - 1; i >= 0; i--) {
-          if (output[i].type === "reasoning") {
-            output[i].isStreaming = false
-            break
-          }
+      // Find the last reasoning block and mark it as complete
+      for (let i = output.length - 1; i >= 0; i--) {
+        if (output[i].type === "reasoning") {
+          output[i].isStreaming = false
+          break
         }
-      })
-    )
+      }
+    })
   }
 
   const addSeedMemories = (seedMemories: {
@@ -1415,88 +1311,111 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }) => {
     if (!seedMemories?.memories || seedMemories.memories.length === 0) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        // Create seed memories content part
-        const seedMemoriesContent: ContentV2 = {
-          type: "seed_memories",
-          content: JSON.stringify(seedMemories),
-        }
+      // Create seed memories content part
+      const seedMemoriesContent: ContentV2 = {
+        type: "seed_memories",
+        content: JSON.stringify(seedMemories),
+      }
 
-        // Insert seed memories at the beginning of output (before reasoning/content)
-        output.unshift(seedMemoriesContent)
-      })
-    )
+      // Insert seed memories at the beginning of output (before reasoning/content)
+      output.unshift(seedMemoriesContent)
+    })
   }
 
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
 
-    setStreamingStore(
-      produce((state) => {
-        if (!state.pendingMessageId) return
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
 
-        const output = state.output
+      const output = state.output
 
-        // Check if this is a tool_result_image (already created)
-        const isImageResult = output.some(
-          (part) =>
-            part.type === "tool_result_image" &&
-            part.toolCallResponse?.id === toolResult.id
-        )
+      // Check if this is a tool_result_image (already created)
+      const isImageResult = output.some(
+        (part) =>
+          part.type === "tool_result_image" &&
+          part.toolCallResponse?.id === toolResult.id
+      )
 
-        if (isImageResult) {
-          for (let i = output.length - 1; i >= 0; i--) {
-            if (
-              output[i].type === "tool_result_image" &&
-              output[i].toolCallResponse?.id === toolResult.id
-            ) {
-              output[i].toolCallResponse = {
-                id: toolResult.id,
-                output: toolResult.output,
-              }
-              break
-            }
-          }
-        } else {
-          // Create regular tool_result block
-          const toolResultContent: ContentV2 = {
-            type: "tool_result",
-            content: "",
-            toolCallResponse: {
+      if (isImageResult) {
+        for (let i = output.length - 1; i >= 0; i--) {
+          if (
+            output[i].type === "tool_result_image" &&
+            output[i].toolCallResponse?.id === toolResult.id
+          ) {
+            output[i].toolCallResponse = {
               id: toolResult.id,
               output: toolResult.output,
-            },
-          }
-          output.push(toolResultContent)
-        }
-
-        // Auto-collapse the corresponding tool call
-        for (let i = 0; i < output.length; i++) {
-          const outputItem = output[i]
-          if (
-            outputItem?.type === "tool_call" &&
-            outputItem.toolCall?.id === toolResult.id
-          ) {
-            // Mark tool call as collapsed by removing rawArguments (signals completion)
-            if (outputItem.toolCall) {
-              if (
-                !outputItem.toolCall.args &&
-                outputItem.toolCall.rawArguments
-              ) {
-                outputItem.toolCall.args = outputItem.toolCall.rawArguments
-              }
-              outputItem.toolCall.rawArguments = undefined
             }
             break
           }
         }
-      })
-    )
+      } else {
+        // Create regular tool_result block
+        const toolResultContent: ContentV2 = {
+          type: "tool_result",
+          content: "",
+          toolCallResponse: {
+            id: toolResult.id,
+            output: toolResult.output,
+          },
+        }
+        output.push(toolResultContent)
+      }
+
+      // Auto-collapse the corresponding tool call
+      for (let i = 0; i < output.length; i++) {
+        const outputItem = output[i]
+        if (
+          outputItem?.type === "tool_call" &&
+          outputItem.toolCall?.id === toolResult.id
+        ) {
+          // Mark tool call as collapsed by removing rawArguments (signals completion)
+          if (outputItem.toolCall) {
+            if (!outputItem.toolCall.args && outputItem.toolCall.rawArguments) {
+              outputItem.toolCall.args = outputItem.toolCall.rawArguments
+            }
+            outputItem.toolCall.rawArguments = undefined
+          }
+          break
+        }
+      }
+    })
+  }
+
+  // Refetch a single conversation feed (by resolved session id, "main" for the
+  // default thread) in the active graph. Used to rehydrate a durable pair after
+  // a background stream completes without a local optimistic finalize.
+  const invalidateConversation = (sessionId: string) =>
+    queryClient.invalidateQueries({
+      queryKey: conversationKeys.list(
+        user()?.uid ?? "",
+        activeKgID(),
+        getConversationSessionId(sessionId)
+      ),
+    })
+
+  // Refetch every conversation feed (all users/graphs/sessions). Prefix-matches
+  // conversationKeys.list. Used on broad resync signals.
+  const invalidateAllConversations = () =>
+    queryClient.invalidateQueries({ queryKey: ["conversations"] })
+
+  // Finalize a queued turn that streamed on a session the user is NOT currently
+  // viewing. There is no local scroll anchor to preserve on a background feed, so
+  // drop the optimistic slot and let the REST feed rehydrate the durable pair on
+  // its next fetch. (The active-thread path uses finalizeOptimisticMessage, which
+  // keeps the scroll anchor via the two-phase temp-id → pair-id swap.)
+  const completeOptimisticMessageWithoutPair = (sessionId: string) => {
+    const key = getConversationSessionId(sessionId)
+    const slot = streamingStore.bySession[key]
+    if (!slot?.pendingMessageId) return
+    clearSessionStream(key)
+    invalidateConversation(key)
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.
@@ -1540,6 +1459,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setReasoningComplete,
     addSeedMemories,
     cancelPrompt,
+    isSessionStreaming,
+    completeOptimisticMessageWithoutPair,
+    invalidateConversation,
+    invalidateAllConversations,
   }
 
   return (

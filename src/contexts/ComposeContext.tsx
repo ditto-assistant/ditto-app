@@ -8,6 +8,7 @@ import {
   Setter,
   useContext,
 } from "solid-js"
+import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
 interface ComposeContextType {
@@ -25,8 +26,22 @@ interface ComposeContextType {
   audios: Accessor<File[]>
   setAudios: Setter<File[]>
   handleSubmit: () => void
+  /**
+   * Back-compat single "is the active composer waiting" flag. Left as a global
+   * boolean so existing consumers (SendMessage, ChatFeed, ComposeModal) keep
+   * their exact behavior. Prefer the per-thread accessors below for anything
+   * background-stream aware.
+   */
   isWaitingForResponse: Accessor<boolean>
   setIsWaitingForResponse: (isWaiting: boolean) => void
+  /**
+   * Per-thread ("agent") waiting state. Keyed by thread/agent id ("main" for
+   * the default thread). Foundation for background-stream awareness where
+   * several agents can be waiting/streaming at once while the user views a
+   * different thread. `isThreadWaiting(id)` is reactive.
+   */
+  setThreadWaiting: (id: string, waiting: boolean) => void
+  isThreadWaiting: (id: string) => boolean
   registerSubmitCallback: (callback: () => void) => void
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -47,6 +62,14 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const promptStorage = usePromptStorage()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
+  // Per-thread waiting map — see ComposeContextType.setThreadWaiting.
+  const [waitingByAgentId, setWaitingByAgentId] = createStore<
+    Record<string, boolean>
+  >({})
+  const setThreadWaiting = (id: string, waiting: boolean) => {
+    setWaitingByAgentId(id, waiting)
+  }
+  const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
@@ -145,6 +168,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,
+        setThreadWaiting,
+        isThreadWaiting,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),
