@@ -9,10 +9,13 @@ import {
   activeThreadChatTopic,
   type ChatBridgeScope,
   chatEventInvalidations,
+  type ComposerScope,
   eventTargetsScope,
   isPairFinalizedEvent,
   kgOwnerUid,
   MAIN_SESSION_ID,
+  promptStatusAttribution,
+  promptStatusComposerIntent,
   promptStatusIsStreaming,
 } from "./chatSocketBridge"
 
@@ -102,6 +105,142 @@ describe("promptStatusIsStreaming", () => {
       )
     ).toBe(false)
     expect(promptStatusIsStreaming(event({ type: "prompt.status" }))).toBe(null)
+  })
+})
+
+describe("promptStatusAttribution", () => {
+  it("reads authorUID + sessionID from the data payload", () => {
+    expect(
+      promptStatusAttribution(
+        event({
+          type: "prompt.status",
+          data: { authorUID: OWNER, sessionID: "t-1" },
+        })
+      )
+    ).toEqual({ authorUID: OWNER, sessionID: "t-1" })
+  })
+
+  it("falls back to metadata per-field", () => {
+    expect(
+      promptStatusAttribution(
+        event({
+          type: "prompt.status",
+          data: { authorUID: OWNER },
+          metadata: { sessionID: "t-1", authorUID: "shadowed" },
+        })
+      )
+    ).toEqual({ authorUID: OWNER, sessionID: "t-1" })
+  })
+
+  it("returns empty strings when attribution is absent or malformed", () => {
+    expect(promptStatusAttribution(event({ type: "prompt.status" }))).toEqual({
+      authorUID: "",
+      sessionID: "",
+    })
+    expect(
+      promptStatusAttribution(
+        event({
+          type: "prompt.status",
+          data: { authorUID: 7, sessionID: ["t-1"] },
+        })
+      )
+    ).toEqual({ authorUID: "", sessionID: "" })
+  })
+})
+
+describe("promptStatusComposerIntent", () => {
+  function composerScope(
+    overrides: Partial<ComposerScope> = {}
+  ): ComposerScope {
+    return { selfUid: SELF, sessionId: MAIN_SESSION_ID, ...overrides }
+  }
+
+  function promptStatus(data: Record<string, unknown>): ChatSocketEvent {
+    return event({ type: "prompt.status", data })
+  }
+
+  it("locks on a same-session self-authored running stream", () => {
+    expect(
+      promptStatusComposerIntent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF,
+          sessionID: MAIN_SESSION_ID,
+        }),
+        composerScope()
+      )
+    ).toBe(true)
+  })
+
+  it("unlocks on a same-session self-authored finished stream", () => {
+    expect(
+      promptStatusComposerIntent(
+        promptStatus({
+          isStreaming: false,
+          authorUID: SELF,
+          sessionID: MAIN_SESSION_ID,
+        }),
+        composerScope()
+      )
+    ).toBe(false)
+  })
+
+  it("ignores another member's stream in a shared graph", () => {
+    for (const isStreaming of [true, false]) {
+      expect(
+        promptStatusComposerIntent(
+          promptStatus({
+            isStreaming,
+            authorUID: OWNER,
+            sessionID: MAIN_SESSION_ID,
+          }),
+          composerScope()
+        )
+      ).toBe(null)
+    }
+  })
+
+  it("ignores the user's own stream in a DIFFERENT session", () => {
+    expect(
+      promptStatusComposerIntent(
+        promptStatus({
+          isStreaming: true,
+          authorUID: SELF,
+          sessionID: "other-thread",
+        }),
+        composerScope()
+      )
+    ).toBe(null)
+  })
+
+  it("treats missing attribution as user-wide status (poll parity)", () => {
+    expect(
+      promptStatusComposerIntent(
+        promptStatus({ isStreaming: true }),
+        composerScope()
+      )
+    ).toBe(true)
+  })
+
+  it("ignores non-prompt.status events, missing isStreaming, and signed-out scopes", () => {
+    expect(
+      promptStatusComposerIntent(
+        event({ type: "stream.start", data: { isStreaming: true } }),
+        composerScope()
+      )
+    ).toBe(null)
+    expect(
+      promptStatusComposerIntent(
+        event({ type: "prompt.status", data: { authorUID: SELF } }),
+        composerScope()
+      )
+    ).toBe(null)
+    expect(
+      promptStatusComposerIntent(
+        promptStatus({ isStreaming: true, authorUID: SELF }),
+        composerScope({ selfUid: "" })
+      )
+    ).toBe(null)
   })
 })
 
