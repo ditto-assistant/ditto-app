@@ -228,7 +228,7 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
-  it("sends claim, update, and status verbs when open", async () => {
+  it("sends claim, update, status, and steer verbs when open", async () => {
     const { client, sockets } = makeClient()
     client.connect()
     await flush()
@@ -239,6 +239,7 @@ describe("createChatSocketClient", () => {
       true
     )
     expect(client.sendStatus(userTopic("u1"), "m1", "completed")).toBe(true)
+    expect(client.steer(userTopic("u1"), "m1")).toBe(true)
 
     expect(sockets[0].sentFrames()).toEqual([
       { type: "claim", topic: "user:u1" },
@@ -249,6 +250,7 @@ describe("createChatSocketClient", () => {
         messageID: "m1",
         status: "completed",
       },
+      { type: "steer", topic: "user:u1", messageID: "m1" },
     ])
     client.close()
   })
