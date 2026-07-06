@@ -1582,10 +1582,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // one-time refetch on start, and MessageRow renders the streaming assistant
   // BENEATH it (a slot with empty input renders no user bubble → no duplicate).
 
-  // Begin (or reset) a remote streaming slot for a session. The streaming
-  // assistant renders through the normal streamingAssistant() path (the slot's
-  // empty pendingInput means it renders no user bubble → no duplicate).
-  const startRemoteStream = (sessionId: string) => {
+  // Begin (or reset) a remote streaming slot for a session. `userInput` is the
+  // turn's user text, carried on the backend's stream.start frame (option 2 —
+  // the WS-driven user message): when present the slot renders the user bubble
+  // FROM the stream, so a queued / other-device turn shows its prompt live and
+  // finalizeRemoteStream writes the WHOLE pair in place (isOwnPair, no refetch).
+  // Empty (`""`/omitted — a pre-Wave-3 backend, or the lazy delta-open path with
+  // no stream.start) preserves the legacy behavior: no user bubble, terminal
+  // refetch fills the durable row.
+  const startRemoteStream = (sessionId: string, userInput?: string) => {
     const key = getConversationSessionId(sessionId)
     // Reset the shared tool-args signal so no stale local-turn args leak into
     // this slot's render (remote text streams carry no tool-call args).
@@ -1593,7 +1598,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore("bySession", key, {
       pendingMessageId: `remote-${Date.now()}`,
       pendingSessionId: sessionId,
-      pendingInput: [],
+      pendingInput: userInput ? [{ type: "text", content: userInput }] : [],
       output: [],
       pendingModerationText: "",
       approvedModerationText: "",
@@ -1698,7 +1703,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!admitFrameSeq(key, frameMeta?.streamID, frameMeta?.seq)) return
     if (event.type === "stream.start") {
       if (!streamingStore.bySession[key]?.pendingMessageId) {
-        startRemoteStream(sessionId)
+        // The backend carries the turn's user text on stream.start (mapped to
+        // event.data by streamFrameToStreamEvent) → seed the slot's user bubble.
+        const userInput = typeof event.data === "string" ? event.data : ""
+        startRemoteStream(sessionId, userInput)
       }
       return
     }
@@ -1752,9 +1760,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // turn's pair.created. Without either we can't key a durable row → rehydrate.
     const finalizedPairId = pairIDFromFrame || slot.pairID || ""
     if (!finalizedPairId) return "miss"
-    // A self-authored optimistic pair carries the user input locally (whole pair
-    // present); a genuine remote turn's slot has empty input (its user row is the
-    // worker-persisted server row, reconciled by the caller's scoped refetch).
+    // Whole pair present locally → finalize in place, no refetch. True for a
+    // self-authored optimistic pair AND (option 2) for a remote/queued turn whose
+    // user text arrived on stream.start and was seeded into the slot. Only the
+    // legacy empty-input path (pre-Wave-3 backend / lazy delta-open with no
+    // stream.start) still needs the terminal refetch to fill the user row.
     const isOwnPair = slot.pendingInput.length > 0
     // finalizeOptimisticMessageNow clears the slot but not the seq bookkeeping.
     lastSeqByThread.delete(key)

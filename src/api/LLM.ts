@@ -574,6 +574,17 @@ export function streamFrameToStreamEvent(frame: ChatSocketEvent): StreamEvent {
   if (frame.type === "chat.content" || frame.type === "stream.content") {
     return { type: "chat.content", data: frame.content }
   }
+  // The backend puts the turn's USER input text on the stream.start frame's
+  // `content` (see agentChatQueueStreamer.publish). Carry it through so the
+  // remote-turn slot renders the user bubble FROM the stream — option 2, the
+  // WS-driven user message — instead of the old empty-input slot that waited on
+  // an unreliable terminal refetch (which dropped the user bubble entirely for
+  // queued / other-device turns). Reconciliation with a self-authored optimistic
+  // pair is by clientMessageID (the central bridge suppresses locally-owned
+  // turns, so there is no double-render).
+  if (frame.type === "stream.start") {
+    return { type: "stream.start", data: frame.content, id: frame.id }
+  }
   return {
     type: frame.type,
     data: frame.data,
