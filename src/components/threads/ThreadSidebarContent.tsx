@@ -1,6 +1,7 @@
+import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
 import {
-  Accessor,
+  type Accessor,
   createMemo,
   createSignal,
   For,
@@ -9,8 +10,12 @@ import {
   Show,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import {
+  chatSocketRoutesAvailable,
+  listChatMessagesREST,
+} from "@/api/chatSocket"
 import type { Session } from "@/api/sessions"
-import { ThreadItem } from "./ThreadItem"
+import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
@@ -18,7 +23,9 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -28,6 +35,11 @@ import {
 } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { track } from "@/lib/analytics"
+import {
+  chatHistoryToQueueState,
+  chatQueueKey,
+  MAIN_SESSION_ID,
+} from "@/lib/chatSocketBridge"
 import { cn } from "@/lib/utils"
 
 interface ThreadSidebarContentProps {
@@ -50,26 +62,31 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isFetchingNextPage,
     updateThread,
   } = useThreads()
-  const { streamingAssistant } = useConversationHistory()
   const modal = useModal()
   // Hide pin/archive actions when the active graph is read-only (Viewer role or
   // subscribed KG). Reuses the same guarded accessor that drives the chat-footer
   // read-only banner in HomeScreen — defaults to writable while loading.
   const isGraphWritable = useSelectedKgWritable()
-  const navigationLocked = createMemo(() => !!streamingAssistant())
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
+  // Scroll metrics that drive the windowed VirtualizedThreadList below.
   const [listScrollTop, setListScrollTop] = createSignal(0)
   const [listViewportHeight, setListViewportHeight] = createSignal(0)
   let listScrollContainer: HTMLDivElement | undefined
-  const newAgentTitle = () =>
-    navigationLocked() ? "Wait for the current response to finish" : "New agent"
-  const isSwitchDisabled = (sessionId: string | null) =>
-    navigationLocked() && activeThreadId() !== sessionId
+
+  // Background-stream indicator for the Main Agent (session id "main").
+  const mainIndicator = useAgentStreamIndicator(() => MAIN_SESSION_ID)
+
+  // The backend now returns a synthetic "main" session (its queue/stream state);
+  // it drives the fixed Main Agent item below, so drop it from the named list to
+  // avoid a duplicate row.
+  const namedSessions = createMemo(() =>
+    sessions().filter((s) => s.id !== MAIN_SESSION_ID)
+  )
 
   const filteredSessions = createMemo(() => {
     const filter = props.searchFilter?.toLowerCase().trim()
-    if (!filter) return sessions()
-    return sessions().filter((s) => s.title.toLowerCase().includes(filter))
+    if (!filter) return namedSessions()
+    return namedSessions().filter((s) => s.title.toLowerCase().includes(filter))
   })
 
   // Split the (already filtered + sorted) list into chat vs external so we can
@@ -113,7 +130,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleNewThread = () => {
-    if (navigationLocked()) return
     track("threads", { action: "open_create", entry: "sidebar" })
     setEditingSession(null)
     focusMenuTrigger()
@@ -122,7 +138,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleSwitch = (sessionId: string | null) => {
-    if (isSwitchDisabled(sessionId)) return
     track("threads", {
       action: "switch",
       context: sessionId ? "named" : "main",
@@ -138,7 +153,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleTogglePinned = async (session: Session) => {
-    if (isSwitchDisabled(session.id)) return
     try {
       await updateThread(session.id, { pinned: !session.pinned })
       track("threads", {
@@ -154,7 +168,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   }
 
   const handleArchive = async (session: Session) => {
-    if (isSwitchDisabled(session.id)) return
     props.onClose?.()
     const wasPinned = session.pinned
     try {
@@ -201,9 +214,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             size="icon"
             class="h-6 w-6"
             onClick={handleNewThread}
-            disabled={navigationLocked()}
             aria-label="New agent"
-            title={newAgentTitle()}
+            title="New agent"
           >
             <Plus class="h-4 w-4" />
           </Button>
@@ -212,8 +224,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
       <Show when={props.compact}>
         <div class="w-full shrink-0 border-b border-border py-1">
           <CompactNewAgentButton
-            disabled={navigationLocked()}
-            title={newAgentTitle()}
+            title="New agent"
             onNewThread={handleNewThread}
           />
         </div>
@@ -234,7 +245,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           <MainAgentItem
             compact={props.compact}
             selected={chatSurfaceIsSelected() && activeThreadId() === null}
-            disabled={isSwitchDisabled(null)}
+            streaming={mainIndicator.streaming()}
+            queuedCount={mainIndicator.queuedCount()}
             onSwitch={() => handleSwitch(null)}
           />
 
@@ -271,10 +283,11 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
 
         {/* Empty state — only after fetch completes with 0 agents */}
-        <Show when={!isPending() && !isFetching() && sessions().length === 0}>
+        <Show
+          when={!isPending() && !isFetching() && namedSessions().length === 0}
+        >
           <EmptyAgentsState
             compact={props.compact}
-            disabled={navigationLocked()}
             onNewThread={handleNewThread}
           />
         </Show>
@@ -284,7 +297,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           when={
             props.searchFilter?.trim() &&
             filteredSessions().length === 0 &&
-            sessions().length > 0
+            namedSessions().length > 0
           }
         >
           <div class="px-4 py-4 text-center">
@@ -301,7 +314,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           activeThreadId={activeThreadId()}
           chatSurfaceIsSelected={chatSurfaceIsSelected()}
           readOnly={!isGraphWritable()}
-          isSwitchDisabled={isSwitchDisabled}
           onSwitch={handleSwitch}
           onTogglePinned={handleTogglePinned}
           onArchive={handleArchive}
@@ -337,7 +349,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
             activeThreadId={activeThreadId()}
             chatSurfaceIsSelected={chatSurfaceIsSelected()}
             readOnly={!isGraphWritable()}
-            isSwitchDisabled={isSwitchDisabled}
             onSwitch={handleSwitch}
             onTogglePinned={handleTogglePinned}
             onArchive={handleArchive}
@@ -357,7 +368,6 @@ function VirtualizedThreadList(props: {
   activeThreadId: string | null
   chatSurfaceIsSelected: boolean
   readOnly: boolean
-  isSwitchDisabled: (sessionId: string | null) => boolean
   onSwitch: (sessionId: string | null) => void
   onTogglePinned: (session: Session) => void
   onArchive: (session: Session) => void
@@ -402,7 +412,7 @@ function VirtualizedThreadList(props: {
                 height: `${rowHeight()}px`,
               }}
             >
-              <ThreadItem
+              <AgentThreadRow
                 session={session}
                 isActive={
                   props.chatSurfaceIsSelected &&
@@ -410,7 +420,6 @@ function VirtualizedThreadList(props: {
                 }
                 variant={props.variant}
                 compact={props.compact}
-                disabled={props.isSwitchDisabled(session.id)}
                 readOnly={props.readOnly}
                 onSwitch={() => props.onSwitch(session.id)}
                 onTogglePinned={() => props.onTogglePinned(session)}
@@ -421,6 +430,77 @@ function VirtualizedThreadList(props: {
         }}
       </For>
     </div>
+  )
+}
+
+/**
+ * Per-agent background-stream state for a sidebar row: is this agent's session
+ * currently streaming (locally OR via a background/cross-device stream), and how
+ * many follow-ups are queued behind it.
+ *
+ * The queued count reads the per-agent ["chatQueue", agentID] cache — the same
+ * cache the composer's queued-messages panel uses, patched in place by the
+ * ChatSocketProvider queue-snapshot bridge. The read is GUARDED (isPending → 0)
+ * and the fetch is GATED on `streaming` (#1845): a non-streaming agent can't have
+ * a live queue, so its query never hits the network — it only reflects whatever
+ * a queue-summary socket frame already wrote to the cache.
+ */
+function useAgentStreamIndicator(agentId: Accessor<string>) {
+  const { isSessionStreaming } = useConversationHistory()
+  const { isThreadWaiting } = useComposeContext()
+  const { user: authUser } = useAuth()
+
+  const streaming = createMemo(
+    () => isSessionStreaming(agentId()) || isThreadWaiting(agentId())
+  )
+
+  const queueQuery = useQuery(() => ({
+    queryKey: chatQueueKey(agentId()),
+    queryFn: () =>
+      listChatMessagesREST(agentId()).then((history) =>
+        chatHistoryToQueueState(agentId(), history)
+      ),
+    enabled: !!authUser()?.uid && chatSocketRoutesAvailable() && streaming(),
+    refetchOnWindowFocus: false,
+    retry: false,
+  }))
+
+  const queuedCount = createMemo(() =>
+    queueQuery.isPending ? 0 : (queueQuery.data?.queuedCount ?? 0)
+  )
+
+  return { streaming, queuedCount }
+}
+
+/**
+ * A named/external agent row wired to its background-stream indicator. Kept as a
+ * component (not inlined in the <For>) so each row owns its own reactive scope +
+ * gated queue query.
+ */
+function AgentThreadRow(props: {
+  session: Session
+  isActive: boolean
+  variant?: "chat" | "external"
+  compact?: boolean
+  readOnly?: boolean
+  onSwitch: () => void
+  onTogglePinned: () => void
+  onArchive: () => void
+}) {
+  const indicator = useAgentStreamIndicator(() => props.session.id)
+  return (
+    <ThreadItem
+      session={props.session}
+      isActive={props.isActive}
+      variant={props.variant}
+      compact={props.compact}
+      readOnly={props.readOnly}
+      streaming={indicator.streaming()}
+      queuedCount={indicator.queuedCount()}
+      onSwitch={props.onSwitch}
+      onTogglePinned={props.onTogglePinned}
+      onArchive={props.onArchive}
+    />
   )
 }
 
@@ -471,12 +551,8 @@ function SidebarLoadingState(props: { compact?: boolean; label: string }) {
 
 function EmptyAgentsState(props: {
   compact?: boolean
-  disabled: boolean
   onNewThread: () => void
 }) {
-  const newAgentTitle = () =>
-    props.disabled ? "Wait for the current response to finish" : "New Agent"
-
   return (
     <Show when={!props.compact}>
       <div class="flex flex-col items-center gap-2 px-4 py-6 text-center">
@@ -492,8 +568,7 @@ function EmptyAgentsState(props: {
           size="sm"
           class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
           onClick={props.onNewThread}
-          disabled={props.disabled}
-          title={newAgentTitle()}
+          title="New Agent"
         >
           <Plus class="h-3.5 w-3.5 mr-1.5" />
           New Agent
@@ -504,7 +579,6 @@ function EmptyAgentsState(props: {
 }
 
 function CompactNewAgentButton(props: {
-  disabled: boolean
   title: string
   onNewThread: () => void
 }) {
@@ -513,12 +587,9 @@ function CompactNewAgentButton(props: {
       <TooltipTrigger
         type="button"
         onClick={props.onNewThread}
-        disabled={props.disabled}
         class={cn(
           "mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors focus:outline-none focus:ring-2 focus:ring-primary/35",
-          props.disabled
-            ? "cursor-not-allowed opacity-45 grayscale"
-            : "hover:bg-muted hover:text-foreground"
+          "hover:bg-muted hover:text-foreground"
         )}
         aria-label="New agent"
         title={props.title}
@@ -535,9 +606,12 @@ function CompactNewAgentButton(props: {
 function MainAgentItem(props: {
   compact?: boolean
   selected: boolean
-  disabled: boolean
+  streaming?: boolean
+  queuedCount?: number
   onSwitch: () => void
 }) {
+  const streamSubtitle = () =>
+    agentStreamSubtitle(!!props.streaming, props.queuedCount ?? 0)
   const renderItem = () => (
     <div
       class={cn(
@@ -546,42 +620,57 @@ function MainAgentItem(props: {
         props.compact
           ? "mx-auto h-10 w-10 justify-center px-0 py-0"
           : "mx-1 gap-2 px-3 py-2.5",
-        props.selected && "bg-muted ring-1 ring-border",
-        props.disabled &&
-          "cursor-not-allowed opacity-45 grayscale hover:bg-transparent"
+        props.selected && "bg-muted ring-1 ring-border"
       )}
       onClick={() => {
-        if (props.disabled) return
         props.onSwitch()
       }}
       role="button"
-      tabIndex={props.disabled ? -1 : 0}
+      tabIndex={0}
       onKeyDown={(e) => {
-        if (props.disabled) return
         if (e.key === "Enter") props.onSwitch()
       }}
       aria-current={props.selected ? "true" : undefined}
-      aria-disabled={props.disabled ? "true" : undefined}
       aria-label="Main Agent"
     >
-      <Home
-        class={cn(
-          props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
-          "flex-shrink-0 text-muted-foreground",
-          props.selected && "text-primary"
-        )}
-      />
+      <AgentIconBadge
+        streaming={props.streaming}
+        queuedCount={props.queuedCount}
+        compact={props.compact}
+      >
+        <Home
+          class={cn(
+            props.compact ? "h-[18px] w-[18px]" : "h-3.5 w-3.5",
+            "text-muted-foreground",
+            props.selected && "text-primary"
+          )}
+        />
+      </AgentIconBadge>
       <Show when={!props.compact}>
         <div class="flex-1 min-w-0">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span
+              class={cn(
+                "text-sm",
+                props.selected && "font-medium text-foreground"
+              )}
+            >
+              Main Agent
+            </span>
+            <Show when={(props.queuedCount ?? 0) > 0}>
+              <span class="shrink-0 rounded-full bg-primary/15 px-1.5 text-[10px] font-semibold leading-4 text-primary">
+                {props.queuedCount}
+              </span>
+            </Show>
+          </div>
           <div
             class={cn(
-              "text-sm",
-              props.selected && "font-medium text-foreground"
+              "text-xs",
+              streamSubtitle() ? "text-primary" : "text-muted-foreground"
             )}
           >
-            Main Agent
+            {streamSubtitle() ?? "All conversations"}
           </div>
-          <div class="text-xs text-muted-foreground">All conversations</div>
         </div>
       </Show>
     </div>
