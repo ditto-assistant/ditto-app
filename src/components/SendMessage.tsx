@@ -2690,10 +2690,14 @@ export default function SendMessage(props: SendMessageProps) {
                                     </div>
                                   </div>
                                   {/* A running row is executing — no actions.
-                                    Queued rows reveal steer/edit/trash on hover
-                                    (focus-within keeps them keyboard-reachable). */}
+                                    Queued rows expose steer/edit/trash. They must
+                                    be discoverable on TOUCH (no hover), so they are
+                                    always at least partly visible; desktop dims them
+                                    to opacity-60 at rest and reveals full on hover /
+                                    keyboard focus, while pointer/hover-less devices
+                                    (mobile) keep them fully visible. */}
                                   <Show when={row.status === "queued"}>
-                                    <div class="flex items-center gap-0.5 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                                    <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                                       <Button
                                         type="button"
                                         variant="ghost"
