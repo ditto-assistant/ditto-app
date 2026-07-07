@@ -52,6 +52,8 @@ import {
   useSlackStatus,
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_SLACK } from "@/api/features"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import {
@@ -985,6 +987,7 @@ const SlackInstallRow: Component<{
 }
 
 const SlackSection: Component = () => {
+  const slackEnabled = useFeature(FLAG_SLACK)
   const status = useSlackStatus()
   const { connect, disconnect, isConnecting } = useSlackOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -1008,73 +1011,78 @@ const SlackSection: Component = () => {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle class="flex items-center gap-2 text-base">
-          <Slack class="h-5 w-5" />
-          Slack
-        </CardTitle>
-      </CardHeader>
-      <CardContent class="space-y-4">
-        <p class="text-sm text-muted-foreground">
-          Connect Slack to chat with Ditto and save memories from your
-          workspaces.
-        </p>
+    <Show when={slackEnabled()}>
+      <Card>
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2 text-base">
+            <Slack class="h-5 w-5" />
+            Slack
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-4">
+          <p class="text-sm text-muted-foreground">
+            Connect Slack to chat with Ditto and save memories from your
+            workspaces.
+          </p>
 
-        <Show
-          when={!status.isLoading && !status.isPending}
-          fallback={
-            <div class="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 class="h-4 w-4 animate-spin" />
-              Checking connection...
-            </div>
-          }
-        >
           <Show
-            when={status.data?.connected && installs().length > 0}
+            when={!status.isLoading && !status.isPending}
             fallback={
-              <Button
-                onClick={connect}
-                disabled={isConnecting()}
-                variant="outline"
-                class="gap-2"
-              >
-                <Show
-                  when={isConnecting()}
-                  fallback={<Slack class="h-4 w-4" />}
-                >
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                </Show>
-                {isConnecting() ? "Connecting..." : "Connect Slack"}
-              </Button>
+              <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Checking connection...
+              </div>
             }
           >
-            <div class="space-y-3">
-              <For each={installs()}>
-                {(install) => (
-                  <SlackInstallRow
-                    install={install}
-                    onDisconnect={() => handleDisconnect(install)}
-                  />
-                )}
-              </For>
-              <Button
-                onClick={connect}
-                disabled={isConnecting()}
-                variant="outline"
-                size="sm"
-                class="gap-2"
-              >
-                <Show when={isConnecting()} fallback={<Plus class="h-4 w-4" />}>
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                </Show>
-                {isConnecting() ? "Connecting..." : "Add workspace"}
-              </Button>
-            </div>
+            <Show
+              when={status.data?.connected && installs().length > 0}
+              fallback={
+                <Button
+                  onClick={connect}
+                  disabled={isConnecting()}
+                  variant="outline"
+                  class="gap-2"
+                >
+                  <Show
+                    when={isConnecting()}
+                    fallback={<Slack class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  {isConnecting() ? "Connecting..." : "Connect Slack"}
+                </Button>
+              }
+            >
+              <div class="space-y-3">
+                <For each={installs()}>
+                  {(install) => (
+                    <SlackInstallRow
+                      install={install}
+                      onDisconnect={() => handleDisconnect(install)}
+                    />
+                  )}
+                </For>
+                <Button
+                  onClick={connect}
+                  disabled={isConnecting()}
+                  variant="outline"
+                  size="sm"
+                  class="gap-2"
+                >
+                  <Show
+                    when={isConnecting()}
+                    fallback={<Plus class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  {isConnecting() ? "Connecting..." : "Add workspace"}
+                </Button>
+              </div>
+            </Show>
           </Show>
-        </Show>
-      </CardContent>
-    </Card>
+        </CardContent>
+      </Card>
+    </Show>
   )
 }
 

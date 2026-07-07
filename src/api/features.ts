@@ -7,6 +7,7 @@ export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
 export const FLAG_APPS = "apps"
 export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
+export const FLAG_SLACK = "slack"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({
