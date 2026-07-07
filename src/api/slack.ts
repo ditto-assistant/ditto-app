@@ -1,0 +1,139 @@
+import { z } from "zod"
+import { getAPIBaseURL } from "@/firebaseConfig"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+
+export const SlackInstallSettingsSchema = z.object({
+  responseMode: z.enum(["mention", "all"]).optional(),
+  allowedChannels: z.array(z.string()).optional(),
+  memorySavesEnabled: z.boolean().optional(),
+  autoApproveWrites: z.boolean().optional(),
+})
+
+export type SlackInstallSettings = z.infer<typeof SlackInstallSettingsSchema>
+
+export const SlackInstallSchema = z.object({
+  id: z.string(),
+  provider: z.literal("slack"),
+  teamId: z.string(),
+  teamName: z.string().optional().default(""),
+  status: z.string(),
+  defaultKgId: z.string().optional().default(""),
+  settings: SlackInstallSettingsSchema.optional().default({}),
+  createdAt: z.string().optional().default(""),
+})
+
+export type SlackInstall = z.infer<typeof SlackInstallSchema>
+
+export const SlackStatusSchema = z.object({
+  connected: z.boolean(),
+  installs: z.array(SlackInstallSchema).optional().default([]),
+})
+
+export type SlackStatus = z.infer<typeof SlackStatusSchema>
+
+export type SlackInstallPatch = {
+  settings?: SlackInstallSettings
+  defaultKgId?: string
+}
+
+export async function getSlackAuthURL(
+  userId: string,
+  redirectUri: string
+): Promise<{ url: string; state: string }> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/slack/auth-url?redirect_uri=${encodeURIComponent(redirectUri)}`
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to get auth URL: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function exchangeSlackCode(
+  userId: string,
+  code: string,
+  state: string,
+  redirectUri: string
+): Promise<SlackInstall> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/slack/callback`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code, state, redirectUri }),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to exchange code: ${res.status}`)
+  }
+  const data = await res.json()
+  return SlackInstallSchema.parse(data)
+}
+
+export async function getSlackStatus(userId: string): Promise<SlackStatus> {
+  if (import.meta.env.VITE_SIMULATOR) {
+    return { connected: false, installs: [] }
+  }
+
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/slack/status`
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to get Slack status: ${res.status}`)
+  }
+  const data = await res.json()
+  return SlackStatusSchema.parse(data)
+}
+
+export async function updateSlackInstall(
+  userId: string,
+  installId: string,
+  patch: SlackInstallPatch
+): Promise<SlackInstall> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/slack/installs/${installId}`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to update Slack install: ${res.status}`)
+  }
+  const data = await res.json()
+  return SlackInstallSchema.parse(data)
+}
+
+export async function deleteSlackInstall(
+  userId: string,
+  installId: string
+): Promise<void> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/slack/installs/${installId}`,
+    { method: "DELETE" }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to remove Slack install: ${res.status}`)
+  }
+}
+
+export async function consumeIdentityLink(token: string): Promise<void> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/identity-links/consume`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token }),
+    }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to link account: ${res.status}`)
+  }
+}

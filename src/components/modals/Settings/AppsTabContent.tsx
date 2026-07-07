@@ -8,6 +8,7 @@ import {
   Lock,
   Plus,
   Search,
+  Slack,
   Trash2,
   Unlink,
 } from "lucide-solid"
@@ -46,6 +47,11 @@ import {
   useGitHubStatus,
 } from "@/hooks/useGitHub"
 import { useGitHubToolPreferences } from "@/hooks/useGitHubToolPreferences"
+import {
+  useSlackOAuth,
+  useSlackStatus,
+  useUpdateSlackInstall,
+} from "@/hooks/useSlack"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import {
@@ -56,6 +62,7 @@ import {
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import type { GoogleAccount } from "@/api/apps"
+import type { SlackInstall } from "@/api/slack"
 
 const AppCard: Component<{
   app: AppInfo
@@ -488,6 +495,8 @@ const AppsTabContent: Component = () => {
       <CodeModeSection />
       {/* GitHub */}
       <GitHubSection />
+      {/* Slack */}
+      <SlackSection />
     </div>
   )
 }
@@ -875,6 +884,193 @@ const GitHubSection: Component = () => {
                 </div>
               )
             }}
+          </Show>
+        </Show>
+      </CardContent>
+    </Card>
+  )
+}
+
+const SlackInstallRow: Component<{
+  install: SlackInstall
+  onDisconnect: () => void
+}> = (props) => {
+  const updateInstall = useUpdateSlackInstall()
+  const memorySavesEnabled = createMemo(
+    () => props.install.settings?.memorySavesEnabled ?? false
+  )
+  const responseMode = createMemo(
+    () => props.install.settings?.responseMode ?? "mention"
+  )
+
+  const handleMemorySavesToggle = (enabled: boolean) => {
+    track("apps", { action: "slack_memory_saves", enabled })
+    updateInstall.mutate({
+      installId: props.install.id,
+      patch: {
+        settings: {
+          ...props.install.settings,
+          memorySavesEnabled: enabled,
+        },
+      },
+    })
+  }
+
+  return (
+    <div class="space-y-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <Slack class="h-8 w-8 text-muted-foreground flex-shrink-0" />
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium truncate">
+                {props.install.teamName || props.install.teamId}
+              </span>
+              <Badge
+                variant="default"
+                class="text-[10px] px-1.5 py-0 gap-1 flex-shrink-0"
+              >
+                <Check class="h-3 w-3" />
+                Connected
+              </Badge>
+            </div>
+            <Show when={props.install.createdAt}>
+              <p class="text-xs text-muted-foreground">
+                Connected{" "}
+                {new Date(props.install.createdAt).toLocaleDateString()}
+              </p>
+            </Show>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={props.onDisconnect}
+          class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+          aria-label={`Disconnect ${props.install.teamName || props.install.teamId}`}
+        >
+          <Unlink class="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Per-install config */}
+      <div class="rounded-lg border p-3 space-y-3">
+        <div class="flex items-center justify-between gap-3">
+          <div class="space-y-0.5">
+            <div class="text-sm font-medium">Save channel memories</div>
+            <p class="text-xs text-muted-foreground">
+              Let Ditto save memories from messages in this workspace. Off by
+              default — turn on only for channels you want Ditto to remember.
+            </p>
+          </div>
+          <Switch
+            checked={memorySavesEnabled()}
+            onChange={handleMemorySavesToggle}
+            disabled={updateInstall.isPending}
+            aria-label="Save channel memories"
+          />
+        </div>
+        <p class="text-xs text-muted-foreground border-t pt-3">
+          Ditto responds{" "}
+          <span class="font-medium">
+            {responseMode() === "all"
+              ? "to every message"
+              : "only when mentioned"}
+          </span>{" "}
+          in this workspace.
+        </p>
+      </div>
+    </div>
+  )
+}
+
+const SlackSection: Component = () => {
+  const status = useSlackStatus()
+  const { connect, disconnect, isConnecting } = useSlackOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const installs = createMemo(() =>
+    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
+  )
+
+  const handleDisconnect = (install: SlackInstall) => {
+    showConfirmationDialog({
+      title: "Remove Slack workspace",
+      content: `Remove ${install.teamName || install.teamId}? Ditto will stop responding in this workspace until you reconnect.`,
+      confirmLabel: "Remove",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        track("apps", { action: "disconnect_slack", teamId: install.teamId })
+        disconnect(install.id)
+      },
+      variant: "destructive",
+    })
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle class="flex items-center gap-2 text-base">
+          <Slack class="h-5 w-5" />
+          Slack
+        </CardTitle>
+      </CardHeader>
+      <CardContent class="space-y-4">
+        <p class="text-sm text-muted-foreground">
+          Connect Slack to chat with Ditto and save memories from your
+          workspaces.
+        </p>
+
+        <Show
+          when={!status.isLoading && !status.isPending}
+          fallback={
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+              <Loader2 class="h-4 w-4 animate-spin" />
+              Checking connection...
+            </div>
+          }
+        >
+          <Show
+            when={status.data?.connected && installs().length > 0}
+            fallback={
+              <Button
+                onClick={connect}
+                disabled={isConnecting()}
+                variant="outline"
+                class="gap-2"
+              >
+                <Show
+                  when={isConnecting()}
+                  fallback={<Slack class="h-4 w-4" />}
+                >
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                {isConnecting() ? "Connecting..." : "Connect Slack"}
+              </Button>
+            }
+          >
+            <div class="space-y-3">
+              <For each={installs()}>
+                {(install) => (
+                  <SlackInstallRow
+                    install={install}
+                    onDisconnect={() => handleDisconnect(install)}
+                  />
+                )}
+              </For>
+              <Button
+                onClick={connect}
+                disabled={isConnecting()}
+                variant="outline"
+                size="sm"
+                class="gap-2"
+              >
+                <Show when={isConnecting()} fallback={<Plus class="h-4 w-4" />}>
+                  <Loader2 class="h-4 w-4 animate-spin" />
+                </Show>
+                {isConnecting() ? "Connecting..." : "Add workspace"}
+              </Button>
+            </div>
           </Show>
         </Show>
       </CardContent>
