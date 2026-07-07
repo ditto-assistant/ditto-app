@@ -1488,9 +1488,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             collapseTimer = undefined
             if (!containerRef) return
             runCollapseCleanup()
+            // Capture intent BEFORE the reset below: if the reader took over
+            // scrolling during the stream, the collapse must not snap to bottom
+            // and hijack their upward scroll (#1709).
+            const readerMovedDuringStream = userScrollDuringStream
             collapseCleanup = collapseGestureBuffer(containerRef, {
               instant: prefersReducedMotion() === true,
               preserveSnapshot: streamReaderSnapshot,
+              userScrolled: readerMovedDuringStream,
             })
             streamReaderSnapshot = null
             userScrollDuringStream = false
