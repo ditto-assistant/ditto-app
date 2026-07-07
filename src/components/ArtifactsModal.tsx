@@ -9105,8 +9105,8 @@ ${instruction}`
 
               <Show when={selectedIsTruncated()}>
                 <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-                  Showing the first 400 lines. Editing is disabled until the
-                  backend exposes a full-content read.
+                  Showing the first 400 lines. Editing and markdown downloads
+                  are disabled for partial previews.
                 </div>
               </Show>
 

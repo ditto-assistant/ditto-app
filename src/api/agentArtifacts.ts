@@ -142,6 +142,13 @@ export interface ListAgentArtifactsOptions {
   kg?: string
 }
 
+export interface ReadAgentArtifactOptions {
+  kg?: string
+  startLine?: number
+  endLine?: number
+  maxLines?: number
+}
+
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
 
 const artifactsPath = (agentId: string) =>
@@ -151,6 +158,26 @@ const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
 
 const kgQuery = (kg?: string) => (kg ? `?kg=${encodeURIComponent(kg)}` : "")
+
+export const agentArtifactReadPath = (
+  agentId: string,
+  artifactId: string,
+  options: ReadAgentArtifactOptions = {}
+) => {
+  const params = new URLSearchParams()
+  if (options.kg) params.set("kg", options.kg)
+  if (options.startLine !== undefined) {
+    params.set("startLine", String(options.startLine))
+  }
+  if (options.endLine !== undefined) {
+    params.set("endLine", String(options.endLine))
+  }
+  if (options.maxLines !== undefined) {
+    params.set("maxLines", String(options.maxLines))
+  }
+  const query = params.toString()
+  return `${artifactPath(agentId, artifactId)}${query ? `?${query}` : ""}`
+}
 
 export function listAgentArtifactsPage(
   agentId: string,
@@ -218,11 +245,11 @@ export function listAgentProjectsPage(agentId: string, kg?: string) {
 export function readAgentArtifact(
   agentId: string,
   artifactId: string,
-  kg?: string
+  options: ReadAgentArtifactOptions | string = {}
 ) {
-  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
+  const readOptions = typeof options === "string" ? { kg: options } : options
   return fetchDittoAPIOrThrow(
-    () => `${artifactPath(agentId, artifactId)}${qs}`,
+    () => agentArtifactReadPath(agentId, artifactId, readOptions),
     AgentArtifactReadResultSchema
   )
 }
