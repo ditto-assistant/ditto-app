@@ -56,6 +56,7 @@ type RevenueCatPurchases = Awaited<
 
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
+const REVENUECAT_PRODUCTS_TIMEOUT_MS = 15_000
 const ENABLE_REVENUECAT_DEBUG =
   import.meta.env.VITE_REVENUECAT_DEBUG === "true" || import.meta.env.DEV
 
@@ -70,6 +71,21 @@ let revenueCatModulePromise: Promise<
 function getRevenueCatModule() {
   revenueCatModulePromise ??= import("@revenuecat/purchases-capacitor")
   return revenueCatModulePromise
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string
+): Promise<T> {
+  let timeoutID: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutID = setTimeout(() => reject(new Error(message)), timeoutMs)
+  })
+
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutID) clearTimeout(timeoutID)
+  })
 }
 
 export function isRevenueCatIOSAvailable(): boolean {
@@ -476,10 +492,14 @@ export async function loadRevenueCatCreditProducts(
   }
 
   const { PRODUCT_CATEGORY, Purchases } = await getRevenueCatModule()
-  const { products } = await Purchases.getProducts({
-    productIdentifiers: identifiers,
-    type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
-  })
+  const { products } = await withTimeout(
+    Purchases.getProducts({
+      productIdentifiers: identifiers,
+      type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
+    }),
+    REVENUECAT_PRODUCTS_TIMEOUT_MS,
+    "Timed out loading App Store credit products."
+  )
 
   const productsById = new Map(
     products.map((product) => [product.identifier, product] as const)

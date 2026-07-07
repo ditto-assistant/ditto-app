@@ -1,9 +1,10 @@
 import type { CustomerInfo } from "@revenuecat/purchases-capacitor"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   hasRevenueCatCancelledRenewal,
   initRevenueCatPurchases,
   isRevenueCatPurchaseCancelled,
+  loadRevenueCatCreditProducts,
   loadRevenueCatPlans,
   logOutRevenueCatPurchases,
   purchaseRevenueCatCreditProduct,
@@ -156,6 +157,10 @@ describe("revenueCatPurchases", () => {
     vi.stubEnv("VITE_REVENUECAT_ENTITLEMENT_PRO", "pro")
     vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "default")
     resetRevenueCatPurchasesForTests()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it("does not configure RevenueCat outside native iOS", async () => {
@@ -391,6 +396,24 @@ describe("revenueCatPurchases", () => {
         purchaseDate: "2026-07-06T12:00:00Z",
         purchaseToken: null,
         transactionIdentifier: "txn_1",
+      })
+    )
+  })
+
+  it("times out when StoreKit never returns credit products", async () => {
+    vi.useFakeTimers()
+    mocks.purchases.getProducts.mockReturnValue(new Promise(() => {}))
+
+    const products = loadRevenueCatCreditProducts("user-1", [
+      "ditto_credits_10",
+    ])
+    const error = products.catch((error: unknown) => error)
+
+    await vi.advanceTimersByTimeAsync(15_001)
+
+    await expect(error).resolves.toEqual(
+      expect.objectContaining({
+        message: "Timed out loading App Store credit products.",
       })
     )
   })
