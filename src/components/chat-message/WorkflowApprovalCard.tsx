@@ -1,4 +1,4 @@
-import { Check, Layers, Loader2, X } from "lucide-solid"
+import { AlertTriangle, Check, Layers, Loader2, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -87,6 +87,24 @@ export const WorkflowApprovalCard: Component<{
     return serverState
   })
 
+  // #1734: flag a card whose workflow was RE-PLANNED after this card rendered.
+  // When a user revises the goal/instructions, an older approval card can linger
+  // beside the corrected one; without a marker the stale one can be approved by
+  // mistake. Server-authoritative via the live fetch: if the workflow is still
+  // awaiting approval but its goal or cost estimate no longer matches the snapshot
+  // this envelope captured, the card is showing an outdated plan. Only meaningful
+  // while still actionable.
+  const isStale = createMemo(() => {
+    if (local() !== "pending") return false
+    if (live.isPending) return false
+    const liveWf = live.data
+    if (!liveWf || liveWf.status !== "awaiting_approval") return false
+    return (
+      liveWf.goal.trim() !== props.proposal.goal.trim() ||
+      liveWf.estimatedMillicents !== props.proposal.estimatedMillicents
+    )
+  })
+
   const subtasks = createMemo(() => props.proposal.plan?.subTasks ?? [])
   const highCost = createMemo(
     () => props.proposal.plan?.estimate?.confidenceHighMillicents ?? 0
@@ -148,10 +166,26 @@ export const WorkflowApprovalCard: Component<{
             Agent: <span class="font-medium text-foreground">Ditto Code</span>
           </div>
         </div>
+        <Show when={isStale()}>
+          <span
+            class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
+            title="This workflow was updated after this card. Open Agent Tasks to review the latest plan before approving."
+          >
+            <AlertTriangle size={11} />
+            Updated
+          </span>
+        </Show>
         <Show when={local() === "applied"}>
           <Check size={16} class="text-green-600 dark:text-green-400" />
         </Show>
       </div>
+
+      <Show when={isStale()}>
+        <div class="border-t border-amber-100 px-3 py-2 text-[11px] text-amber-700 dark:border-amber-900 dark:text-amber-400">
+          This plan was updated after this card was posted. Open Agent Tasks to
+          review the latest version before approving.
+        </div>
+      </Show>
 
       <Show when={subtasks().length > 0}>
         <div class="space-y-1.5 border-t border-blue-100 px-3 py-2 dark:border-blue-900">
