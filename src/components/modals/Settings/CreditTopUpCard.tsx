@@ -82,6 +82,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   const productIds = createMemo(() =>
     creditPacks().map((pack) => pack.revenueCatProductId)
   )
+  const hasProductIds = createMemo(() => productIds().length > 0)
 
   const productsQuery = useQuery(() => {
     const ids = productIds()
@@ -139,6 +140,15 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
     const tokens = estimatedWebTopUpTokens()
     return tokens === null ? "Select amount" : formatTokenBalance(tokens)
   })
+  const isNativeCreditPackLoading = createMemo(
+    () =>
+      packsQuery.isLoading ||
+      packsQuery.isPending ||
+      (hasProductIds() && (productsQuery.isLoading || productsQuery.isPending))
+  )
+  const isNativeCreditPackError = createMemo(
+    () => packsQuery.isError || (hasProductIds() && productsQuery.isError)
+  )
   const isBusy = () => isStartingWebCheckout() || purchasingProductId() !== null
 
   const handleWebCheckout = async () => {
@@ -320,12 +330,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
 
           <Match when={isNativeIOS}>
             <Show
-              when={
-                !packsQuery.isLoading &&
-                !packsQuery.isPending &&
-                !productsQuery.isLoading &&
-                !productsQuery.isPending
-              }
+              when={!isNativeCreditPackLoading()}
               fallback={
                 <div class="grid gap-3 md:grid-cols-3">
                   <Skeleton class="h-32 rounded-lg" />
@@ -335,7 +340,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
               }
             >
               <Show
-                when={!packsQuery.isError && !productsQuery.isError}
+                when={!isNativeCreditPackError()}
                 fallback={
                   <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
                     Credit packs are not available right now.

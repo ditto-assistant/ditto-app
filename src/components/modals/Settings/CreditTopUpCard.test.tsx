@@ -120,9 +120,30 @@ describe("CreditTopUpCard", () => {
     mocks.authUser = { uid: "user-1" }
     mocks.isNative = false
     mocks.isNativeIOS = false
+    mocks.packsQuery.data = {
+      packs: [
+        {
+          id: "credits_10",
+          revenueCatProductId: "ditto_credits_10",
+          tokens: 10_000_000_000,
+          label: "$10 credit pack",
+          sortOrder: 1,
+        },
+      ],
+    }
     mocks.packsQuery.isError = false
     mocks.packsQuery.isLoading = false
     mocks.packsQuery.isPending = false
+    mocks.productsQuery.data = [
+      {
+        currencyCode: "USD",
+        description: "10B Ditto credits",
+        price: 9.99,
+        priceText: "$9.99",
+        productId: "ditto_credits_10",
+        title: "Ditto Credits",
+      },
+    ]
     mocks.productsQuery.isError = false
     mocks.productsQuery.isLoading = false
     mocks.productsQuery.isPending = false
@@ -205,6 +226,21 @@ describe("CreditTopUpCard", () => {
       expect(mocks.userQuery.refetch).toHaveBeenCalledOnce()
     })
     expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
+  })
+
+  it("does not leave native iOS stuck on skeleton when no credit packs are configured", () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.packsQuery.data = { packs: [] }
+    mocks.productsQuery.data = []
+    mocks.productsQuery.isPending = true
+
+    render(() => <CreditTopUpCard />)
+
+    expect(
+      screen.getByText("Credit packs are not available right now.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
   })
 
   it("keeps other native platforms on the web handoff", () => {
