@@ -146,6 +146,7 @@ export interface ReadAgentArtifactOptions {
   kg?: string
   startLine?: number
   endLine?: number
+  maxLines?: number
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
@@ -170,6 +171,9 @@ export const agentArtifactReadPath = (
   }
   if (options.endLine !== undefined) {
     params.set("endLine", String(options.endLine))
+  }
+  if (options.maxLines !== undefined) {
+    params.set("maxLines", String(options.maxLines))
   }
   const query = params.toString()
   return `${artifactPath(agentId, artifactId)}${query ? `?${query}` : ""}`
