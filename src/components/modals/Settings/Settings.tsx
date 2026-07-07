@@ -68,6 +68,15 @@ const settingsTabId = (tabId: string) => `settings-tab-${tabId}`
 // DOM (the strip is CSS-hidden on md+, the sidebar on <md).
 const settingsMobileTabId = (tabId: string) => `settings-mobile-tab-${tabId}`
 
+// The mobile strip's horizontal scroll survives a full remount of the settings
+// surface: a background refetch (e.g. features/entitlements refetching on window
+// focus) can briefly suspend the app-wide boundary, which re-inserts the whole
+// `.settings-surface-content` subtree and resets the strip's scrollLeft to 0.
+// The tabpanel papers over the same remount for its *vertical* scroll via
+// installSettingsScrollResetGuards; this is the strip's horizontal analog.
+// Persisted at module scope so it outlives that remount.
+let lastMobileTabsScrollLeft = 0
+
 function ShowDesktopSettingsSidebar(props: {
   when: boolean
   children: JSX.Element
@@ -389,6 +398,49 @@ export function SettingsSurfaceContent(props: {
     })
   })
 
+  // Preserve the strip's horizontal scroll across surface re-inserts (see
+  // lastMobileTabsScrollLeft above). Remember the user's position on scroll and
+  // restore it when the surface subtree is re-inserted or the tab is resumed
+  // from the background — the events/mutations that reset it.
+  let mobileTabsScrollRef: HTMLElement | undefined
+  const rememberMobileTabsScroll = () => {
+    if (mobileTabsScrollRef) {
+      lastMobileTabsScrollLeft = mobileTabsScrollRef.scrollLeft
+    }
+  }
+  createEffect(() => {
+    const element = mobileTabsScrollRef
+    if (!element) return
+    const restore = () => {
+      const target = lastMobileTabsScrollLeft
+      if (target <= 0) return
+      // The re-insert that clobbers scrollLeft can land a frame or two after the
+      // triggering event/mutation, so re-assert across two frames.
+      requestAnimationFrame(() => {
+        if (element.scrollLeft !== target) element.scrollLeft = target
+        requestAnimationFrame(() => {
+          if (element.scrollLeft !== target) element.scrollLeft = target
+        })
+      })
+    }
+    // A surface remount re-inserts `.settings-surface-content` as a direct child
+    // of `.main-surface-body`; observe that so any refetch-driven re-insert
+    // restores scroll, not just focus-triggered ones.
+    const surface = element.closest(".main-surface-body") ?? document.body
+    const reinsertObserver = new MutationObserver(restore)
+    reinsertObserver.observe(surface, { childList: true })
+    window.addEventListener("focus", restore)
+    window.addEventListener("pageshow", restore)
+    document.addEventListener("visibilitychange", restore)
+    restore()
+    onCleanup(() => {
+      reinsertObserver.disconnect()
+      window.removeEventListener("focus", restore)
+      window.removeEventListener("pageshow", restore)
+      document.removeEventListener("visibilitychange", restore)
+    })
+  })
+
   return (
     <div class="settings-surface-content flex h-full min-h-0 bg-background text-foreground">
       <ShowDesktopSettingsSidebar when={props.showDesktopSidebar !== false}>
@@ -436,10 +488,14 @@ export function SettingsSurfaceContent(props: {
             it stays pinned while the panel content scrolls. */}
         <div class="settings-mobile-tabs shrink-0 border-b border-border bg-background md:hidden">
           <nav
+            ref={(element) => {
+              mobileTabsScrollRef = element
+            }}
             role="tablist"
             aria-label="Settings sections"
             aria-orientation="horizontal"
             onKeyDown={handleMobileTabListKeyDown}
+            onScroll={rememberMobileTabsScroll}
             class="settings-mobile-tabs-scroll flex items-stretch gap-1 overflow-x-auto px-2 py-1.5"
             style={{
               /* Hide the horizontal scrollbar but keep scrollability */
