@@ -1,4 +1,5 @@
 import {
+  AtSign,
   Check,
   Download,
   FolderGit2,
@@ -6,6 +7,7 @@ import {
   Link,
   Loader2,
   Lock,
+  MessageSquare,
   Plus,
   Search,
   Slack,
@@ -961,8 +963,9 @@ const SlackInstallRow: Component<{
           <div class="space-y-0.5">
             <div class="text-sm font-medium">Save channel memories</div>
             <p class="text-xs text-muted-foreground">
-              Let Ditto save memories from messages in this workspace. Off by
-              default — turn on only for channels you want Ditto to remember.
+              When shared channel memory is available, let Ditto remember
+              channel conversations in this workspace. Off by default. Your DMs
+              always save to your personal memory, regardless of this setting.
             </p>
           </div>
           <Switch
@@ -983,6 +986,102 @@ const SlackInstallRow: Component<{
         </p>
       </div>
     </div>
+  )
+}
+
+const SLACK_CODE_CLASS =
+  "rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground"
+const SLACK_STEP_BADGE_CLASS =
+  "flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary"
+
+// SlackSetupGuide explains how to actually use the bot once a workspace is
+// connected. Pre-connect it shows a short capability list; connected it shows
+// step-by-step instructions. Copy is deliberately DM-centric: DMs are the
+// fully memory-backed path today, while channel replies are general answers
+// (shared team memory for channels is not wired yet).
+const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
+  return (
+    <Show
+      when={props.connected}
+      fallback={
+        <ul class="space-y-1.5 text-xs text-muted-foreground">
+          <li class="flex items-start gap-2">
+            <MessageSquare class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>DM Ditto for private, memory-backed answers.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <AtSign class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>
+              Mention <span class="font-medium">@Ditto</span> in a channel, or
+              run <span class="font-medium">/ditto</span> anywhere.
+            </span>
+          </li>
+          <li class="flex items-start gap-2">
+            <Lock class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>
+              Ditto only replies when you address it — it never reads channels
+              passively.
+            </span>
+          </li>
+        </ul>
+      }
+    >
+      <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
+        <div class="text-sm font-medium">Getting started in Slack</div>
+        <ol class="space-y-2.5 text-xs text-muted-foreground">
+          <li class="flex gap-2.5">
+            <span class={SLACK_STEP_BADGE_CLASS}>1</span>
+            <div class="space-y-1 pt-0.5">
+              <div>
+                <span class="font-medium text-foreground">DM Ditto.</span> In
+                Slack, open a direct message with the{" "}
+                <span class="font-medium">Ditto</span> app and ask a question.
+              </div>
+              <div>
+                The first time, Ditto replies with a one-tap link to connect
+                your account — click it and sign in. After that your DMs use and
+                grow your personal memory, just like chatting here.
+              </div>
+            </div>
+          </li>
+          <li class="flex gap-2.5">
+            <span class={SLACK_STEP_BADGE_CLASS}>2</span>
+            <div class="space-y-1 pt-0.5">
+              <div>
+                <span class="font-medium text-foreground">
+                  Add it to a channel.
+                </span>{" "}
+                Type <code class={SLACK_CODE_CLASS}>/invite @Ditto</code> in the
+                channel, then mention it:
+              </div>
+              <div>
+                <code class={SLACK_CODE_CLASS}>
+                  @Ditto what did we decide about pricing?
+                </code>
+              </div>
+              <div>Ditto answers in a thread to keep things tidy.</div>
+            </div>
+          </li>
+          <li class="flex gap-2.5">
+            <span class={SLACK_STEP_BADGE_CLASS}>3</span>
+            <div class="space-y-1 pt-0.5">
+              <div>
+                <span class="font-medium text-foreground">
+                  Or use the slash command.
+                </span>{" "}
+                Run <code class={SLACK_CODE_CLASS}>/ditto your question</code>{" "}
+                from any channel — even ones Ditto hasn't been added to.
+              </div>
+            </div>
+          </li>
+        </ol>
+        <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+          Today, <span class="font-medium">DMs</span> are where Ditto uses and
+          saves your memory. In channels it answers your questions; shared team
+          memory for channels is coming soon.
+        </p>
+      </div>
+    </Show>
   )
 }
 
@@ -1037,23 +1136,27 @@ const SlackSection: Component = () => {
             <Show
               when={status.data?.connected && installs().length > 0}
               fallback={
-                <Button
-                  onClick={connect}
-                  disabled={isConnecting()}
-                  variant="outline"
-                  class="gap-2"
-                >
-                  <Show
-                    when={isConnecting()}
-                    fallback={<Slack class="h-4 w-4" />}
+                <div class="space-y-3">
+                  <Button
+                    onClick={connect}
+                    disabled={isConnecting()}
+                    variant="outline"
+                    class="gap-2"
                   >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                  </Show>
-                  {isConnecting() ? "Connecting..." : "Connect Slack"}
-                </Button>
+                    <Show
+                      when={isConnecting()}
+                      fallback={<Slack class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    {isConnecting() ? "Connecting..." : "Connect Slack"}
+                  </Button>
+                  <SlackSetupGuide connected={false} />
+                </div>
               }
             >
               <div class="space-y-3">
+                <SlackSetupGuide connected={true} />
                 <For each={installs()}>
                   {(install) => (
                     <SlackInstallRow
