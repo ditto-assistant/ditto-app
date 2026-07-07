@@ -43,6 +43,7 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
             {(repo, index) => (
               <button
                 type="button"
+                tabindex={-1}
                 class={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-sm text-left transition-colors ${
                   index() === props.selectedIndex
                     ? "bg-primary/15 text-primary"

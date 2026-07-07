@@ -18,7 +18,13 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
@@ -505,16 +511,23 @@ type MockUseGitHubReposOptions = {
 type MockUseGitHubReposResult = {
   data: GitHubRepo[] | undefined
   isLoading: boolean
+  isPending: boolean
 }
 type MockRepoMentionPopoverProps = {
+  query: string
   repos: GitHubRepo[]
   isLoading: boolean
+  visible: boolean
+  selectedIndex: number
+  onSelect: (repo: GitHubRepo) => void
+  onDismiss: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
     (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
       data: [],
       isLoading: false,
+      isPending: false,
     })
   )
 )
@@ -866,7 +879,11 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
-  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockUseGitHubRepos.mockReturnValue({
+    data: [],
+    isLoading: false,
+    isPending: false,
+  })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
   mockBeforeSubmit.mockReturnValue(undefined)
@@ -927,7 +944,11 @@ describe("SendMessage", () => {
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
-      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+      mockUseGitHubRepos.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isPending: true,
+      })
 
       renderSendMessage()
 
@@ -936,6 +957,62 @@ describe("SendMessage", () => {
         repos: [],
         isLoading: true,
       })
+    })
+
+    it("restores textarea focus after activating repo mentions", async () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      textarea.focus()
+      expect(document.activeElement).toBe(textarea)
+
+      fireEvent.input(textarea, {
+        target: { value: "@" },
+      })
+      textarea.blur()
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea)
+      })
+    })
+
+    it("restores textarea focus after selecting a repo mention", async () => {
+      const repo: GitHubRepo = {
+        id: 1,
+        name: "backend",
+        fullName: "ditto-assistant/backend",
+        private: true,
+        description: "",
+        htmlUrl: "https://github.com/ditto-assistant/backend",
+        cloneUrl: "https://github.com/ditto-assistant/backend.git",
+        language: "Go",
+        defaultBranch: "main",
+      }
+      mockUseGitHubRepos.mockReturnValue({
+        data: [repo],
+        isLoading: false,
+        isPending: false,
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.focus()
+      fireEvent.input(textarea, {
+        target: { value: "@back" },
+      })
+      textarea.blur()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      props?.onSelect(repo)
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea)
+      })
+      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
+      expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
     })
 
     it("does not autofocus installed iOS PWA composers on app launch", () => {
