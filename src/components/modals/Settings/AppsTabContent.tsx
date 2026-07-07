@@ -1,6 +1,7 @@
 import {
   AtSign,
   Check,
+  Copy,
   Download,
   FolderGit2,
   Github,
@@ -10,6 +11,7 @@ import {
   MessageSquare,
   Plus,
   Search,
+  Server,
   Slack,
   Trash2,
   Unlink,
@@ -28,6 +30,8 @@ import {
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import { BASE_URL } from "@/firebaseConfig"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -1076,12 +1080,108 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
           </li>
         </ol>
         <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
-          Today, <span class="font-medium">DMs</span> are where Ditto uses and
-          saves your memory. In channels it answers your questions; shared team
-          memory for channels is coming soon.
+          <span class="font-medium">DMs</span> use and save your personal
+          memory. In channels, Ditto draws on the shared and company knowledge
+          you're authorized to read — never anyone's private notes.
         </p>
       </div>
     </Show>
+  )
+}
+
+// MCP connection values for Slack's "Add MCP Server" dialog. Ditto's MCP server
+// (streamable HTTP at /mcp) speaks OAuth with Dynamic Client Registration, and
+// /userinfo returns {"sub": "<uid>"} — so Slack keys each user to their own Ditto
+// account via $.sub. URLs are derived from the configured API base so each
+// environment shows its own host. See pkg/mcp + pkg/oauth on the backend.
+const MCP_SERVER_URL = `${BASE_URL}/mcp`
+const MCP_IDENTITY_URL = `${BASE_URL}/userinfo`
+
+// CopyField renders a labelled, copyable value for the MCP setup instructions.
+const CopyField: Component<{ label: string; value: string; hint?: string }> = (
+  props
+) => {
+  const [copied, setCopied] = createSignal(false)
+  const copy = async () => {
+    if (await copyTextToClipboard(props.value)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }
+  }
+  return (
+    <div class="space-y-1">
+      <div class="text-[11px] font-medium text-foreground">{props.label}</div>
+      <div class="flex items-center gap-2">
+        <code
+          class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground"
+          title={props.value}
+        >
+          {props.value}
+        </code>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 flex-shrink-0 px-2"
+          onClick={copy}
+          aria-label={`Copy ${props.label}`}
+        >
+          <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
+            <Check class="h-3.5 w-3.5 text-green-500" />
+          </Show>
+        </Button>
+      </div>
+      <Show when={props.hint}>
+        <div class="text-[10px] leading-relaxed text-muted-foreground">
+          {props.hint}
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+// SlackMCPGuide walks the user through connecting Ditto's MCP server to Slack AI
+// (Slack's native "Add MCP Server" connector) so Slack's assistant can search and
+// save Ditto memories directly — separate from, and complementary to, the Ditto
+// bot above.
+const SlackMCPGuide: Component = () => {
+  return (
+    <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
+      <div class="flex items-center gap-2">
+        <Server class="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+        <div class="text-sm font-medium">
+          Use Ditto memory in Slack AI (MCP)
+        </div>
+      </div>
+      <p class="text-xs text-muted-foreground">
+        You can also plug Ditto's memory into{" "}
+        <span class="font-medium">Slack AI</span> as an MCP server, so Slack's
+        own assistant can search and save your Ditto memories. In Slack, go to{" "}
+        <span class="font-medium">
+          Settings &amp; administration → Workspace/Org settings → Slack AI →
+          MCP servers
+        </span>{" "}
+        and click <span class="font-medium">Add MCP Server</span>, then enter:
+      </p>
+      <div class="space-y-2.5">
+        <CopyField label="Name" value="Ditto" />
+        <CopyField label="URL" value={MCP_SERVER_URL} />
+        <div class="space-y-1">
+          <div class="text-[11px] font-medium text-foreground">Auth type</div>
+          <code class={SLACK_CODE_CLASS}>Dynamic Client Registration</code>
+        </div>
+        <CopyField label="Identity URL (optional)" value={MCP_IDENTITY_URL} />
+        <CopyField
+          label="Account Identifier (optional)"
+          value="$.sub"
+          hint="Keys each Slack user to their own Ditto account."
+        />
+      </div>
+      <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        On save, Slack sends each user through a one-time Ditto sign-in to
+        authorize access — everyone connects their own memory, and you can
+        revoke it anytime from your Ditto account settings.
+      </p>
+    </div>
   )
 }
 
@@ -1183,6 +1283,8 @@ const SlackSection: Component = () => {
               </div>
             </Show>
           </Show>
+
+          <SlackMCPGuide />
         </CardContent>
       </Card>
     </Show>
