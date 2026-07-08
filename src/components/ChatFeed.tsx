@@ -194,6 +194,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [switchingThread, setSwitchingThread] = createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
   let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
 
   onCleanup(() => {
     clearTimeout(switchTimer)
@@ -281,6 +284,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       (_key, prevKey) => {
         if (_key !== prevKey && prevKey !== undefined) {
+          if (isNewChatSurface()) {
+            clearTimeout(switchTimer)
+            setSwitchingThread(false)
+            return
+          }
           setSwitchingThread(true)
           // Safety timeout — clear after 2s even if query hangs
           clearTimeout(switchTimer)
@@ -387,14 +395,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
-  const isNewChatSurface = createMemo(
-    () => mainSurface() === "new-chat" && !activeThreadId()
-  )
   const isLoading = createMemo(
     () =>
-      switchingThread() ||
-      (conversationHistory.isLoading() && !isNewChatSurface()) ||
-      (isAuthLoading() && !isNewChatSurface())
+      !isNewChatSurface() &&
+      (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
   const hasContentRaw = createMemo(() => messages().length > 0)
 
@@ -416,8 +420,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const hasContent = () => feedReadyLatch() || hasContentRaw()
   const showLoadingSkeleton = createMemo(
     () =>
-      switchingThread() ||
-      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
+      !isNewChatSurface() &&
+      (switchingThread() ||
+        ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
 
   // Main surfaces are first-class views, not side effects of the chat feed.

@@ -90,7 +90,7 @@ export function useOpenRouterModels() {
 
   return {
     get data() {
-      if (query.isLoading || query.isPending) return undefined
+      if (query.isPending) return undefined
       const firstPage = query.data?.pages[0]
       if (!firstPage) return undefined
       return {
@@ -99,7 +99,7 @@ export function useOpenRouterModels() {
       }
     },
     get isLoading() {
-      return query.isLoading
+      return query.isPending
     },
     get isError() {
       return query.isError

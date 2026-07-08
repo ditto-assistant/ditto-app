@@ -216,12 +216,12 @@ export default function PersonalitySidebarContent() {
   const hasEnoughMessages = createMemo(() => memoryCount.count >= 30)
   const isLoading = createMemo(
     () =>
-      personalityQuery.loading || memoryCount.loading || lastSyncQuery.isLoading
+      personalityQuery.loading || memoryCount.loading || lastSyncQuery.isPending
   )
 
   // Handle sync completion
   createEffect(() => {
-    if (jobStatusQuery.isLoading) return
+    if (jobStatusQuery.isPending) return
     const jobData = jobStatusQuery.data?.status
     if (!jobData) return
 

@@ -157,8 +157,8 @@ export function useCreateDedicatedGraph() {
 // Graphs the company owns or has been shared (member-scoped).
 export function useCompanyGraphs(companyId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: ["companyGraphs", companyId()],
-    url: `/api/v5/companies/${encodeURIComponent(companyId())}/graphs`,
+    queryKey: () => ["companyGraphs", companyId()],
+    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/graphs`,
     schema: CompanyGraphsListSchema,
     enabled: () => companyId().length > 0,
     fallback: { graphs: [] as CompanyGraph[] },

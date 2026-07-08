@@ -31,7 +31,7 @@ export function useEnterKeyBehavior() {
     createSignal<EnterKeyBehavior>(readStoredEnterKeyBehavior())
 
   createEffect(() => {
-    if (user.isLoading) return
+    if (user.isPending) return
     const serverPreference = user.data?.preferences?.enterKeyBehavior
     if (!serverPreference) return
 

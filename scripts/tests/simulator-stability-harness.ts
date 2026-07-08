@@ -46,6 +46,27 @@ declare global {
 const { version: APP_VERSION } = await import("../../package.json")
 
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
+  knowledgeGraphs: [
+    {
+      alias: "main",
+      kgID: "user_memories_simulator",
+      isMain: true,
+      appID: "",
+      canRead: true,
+      canWrite: true,
+    },
+    {
+      alias: "omniaura",
+      kgID: "app_omniaura_simulator",
+      isMain: false,
+      appID: "omniaura",
+      name: "Omni Aura graph",
+      canRead: true,
+      canWrite: true,
+    },
+  ],
+}
 const SCENARIO_FILTER = new Set(
   (process.env.STABILITY_HARNESS_SCENARIOS ?? "")
     .split(",")
@@ -56,6 +77,14 @@ const SCENARIO_FILTER = new Set(
 const selected = (id: string) =>
   SCENARIO_FILTER.size === 0 || SCENARIO_FILTER.has(id)
 
+const simulatorUrlWithSearch = (search: Record<string, string>) => {
+  const url = new URL(SIMULATOR_URL)
+  for (const [key, value] of Object.entries(search)) {
+    url.searchParams.set(key, value)
+  }
+  return url.toString()
+}
+
 async function prepareSimulatorContext(page: Page) {
   await page.addInitScript((dismissedVersion: string) => {
     localStorage.setItem("ditto-simulator-email", "stability@omniaura.ai")
@@ -63,6 +92,7 @@ async function prepareSimulatorContext(page: Page) {
       "whats-new-dismissed-versions",
       JSON.stringify([dismissedVersion])
     )
+    localStorage.removeItem("ditto-simulator-endpoint-overrides")
     localStorage.removeItem("show-whats-new-version")
   }, APP_VERSION)
 }
@@ -82,6 +112,40 @@ async function dismissBlockingOverlays(page: Page) {
     }
     await page.waitForTimeout(250)
   }
+}
+
+async function clearPersistedQueryCache(page: Page) {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        if (!window.indexedDB) {
+          resolve()
+          return
+        }
+
+        const openRequest = window.indexedDB.open("ditto-query-cache", 1)
+        openRequest.onerror = () => resolve()
+        openRequest.onsuccess = () => {
+          const db = openRequest.result
+          if (!db.objectStoreNames.contains("query-cache")) {
+            db.close()
+            resolve()
+            return
+          }
+
+          const tx = db.transaction("query-cache", "readwrite")
+          tx.objectStore("query-cache").clear()
+          tx.oncomplete = () => {
+            db.close()
+            resolve()
+          }
+          tx.onerror = () => {
+            db.close()
+            resolve()
+          }
+        }
+      })
+  )
 }
 
 async function waitForSimulator(page: Page) {
@@ -438,6 +502,125 @@ async function runNewChatSettingsReturnFocusStability(page: Page) {
   }
 }
 
+async function newChatLayoutSnapshot(page: Page, label: string) {
+  return page.evaluate((snapshotLabel) => {
+    const shell = document.querySelector(
+      ".home-compose-shell, .chat-compose-boundary"
+    ) as HTMLElement | null
+    const textarea = document.querySelector(
+      "textarea[placeholder='Message Ditto'], textarea[aria-label='Message Ditto']"
+    ) as HTMLElement | null
+    const messagesList = document.querySelector(
+      ".messages-list"
+    ) as HTMLElement | null
+    const textareaRect = textarea?.getBoundingClientRect()
+
+    return {
+      label: snapshotLabel,
+      href: location.href,
+      hasNewChatSurface: !!document.querySelector(".new-chat-surface"),
+      hasHomeComposer: !!document.querySelector(".home-compose-shell"),
+      hasStickyChatComposer: !!document.querySelector(".chat-compose-boundary"),
+      hasConversationSkeleton: !!messagesList,
+      composerShellClass: shell?.className ?? null,
+      textareaTop: textareaRect?.top ?? null,
+      viewportHeight: window.innerHeight,
+      pendingQueries:
+        window.__dittoSimulator
+          ?.queryStates?.()
+          .filter(
+            (query) =>
+              query.status === "pending" &&
+              !query.hasData &&
+              query.observerCount > 0
+          )
+          .map((query) => query.queryKey) ?? [],
+    }
+  }, label)
+}
+
+async function runNewChatCompanyGraphRefreshLayoutStability(page: Page) {
+  await clearPersistedQueryCache(page)
+  await page.evaluate((body) => {
+    localStorage.setItem(
+      "ditto-simulator-endpoint-overrides",
+      JSON.stringify([
+        {
+          matcher: "/api/v5/knowledge-graphs",
+          override: {
+            status: 200,
+            method: "GET",
+            body,
+            delayMs: 1_200,
+            times: 1,
+          },
+        },
+        {
+          matcher: "/conversations?",
+          override: {
+            status: 200,
+            method: "GET",
+            body: {
+              items: [],
+              nextCursor: "",
+            },
+            delayMs: 1_500,
+            times: 1,
+          },
+        },
+      ])
+    )
+  }, COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE)
+
+  await page.goto(simulatorUrlWithSearch({ graph: "omniaura" }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+
+  const snapshots = [await newChatLayoutSnapshot(page, "after-main-content")]
+  await page.waitForTimeout(250)
+  snapshots.push(await newChatLayoutSnapshot(page, "after-250ms"))
+  await page.waitForTimeout(1_000)
+  snapshots.push(await newChatLayoutSnapshot(page, "after-1250ms"))
+  await page.waitForTimeout(1_000)
+  snapshots.push(await newChatLayoutSnapshot(page, "after-2250ms"))
+
+  const badSnapshots = snapshots.filter(
+    (snapshot) =>
+      !snapshot.hasNewChatSurface ||
+      !snapshot.hasHomeComposer ||
+      snapshot.hasStickyChatComposer ||
+      snapshot.hasConversationSkeleton
+  )
+
+  if (badSnapshots.length > 0) {
+    throw new Error(
+      `New Chat company graph refresh entered chat-loading layout: ${JSON.stringify(badSnapshots)}`
+    )
+  }
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    layoutSnapshots: snapshots,
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -482,6 +665,10 @@ async function main() {
     {
       id: "new-chat-settings-return-keeps-composer-focus-stable",
       run: () => runNewChatSettingsReturnFocusStability(page),
+    },
+    {
+      id: "new-chat-company-graph-refresh-keeps-home-layout",
+      run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
     },
   ].filter((scenario) => selected(scenario.id))
 

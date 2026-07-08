@@ -32,7 +32,13 @@ const query = createQuery(() => ({
 }))
 
 // Properties accessed in reactive context = automatic updates
-return <div>{query.isLoading ? "Loading..." : query.data?.length}</div>
+return (
+  <Switch>
+    <Match when={query.isPending}>Loading...</Match>
+    <Match when={query.isError}>Error</Match>
+    <Match when={query.isSuccess}>{query.data.length}</Match>
+  </Switch>
+)
 ```
 
 Reference: [TanStack Solid Query](https://tanstack.com/query/latest/docs/solid/overview)

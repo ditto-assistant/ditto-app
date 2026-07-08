@@ -300,7 +300,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   // Always render the switcher (even when the user only has their Main graph) so
   // the Graphs concept is discoverable and a new graph is creatable. We wait for
   // the accessible list to load so the trigger shows the real active graph.
-  const showSwitcher = createMemo(() => !accessible.isLoading)
+  const showSwitcher = createMemo(() => !accessible.isPending)
 
   return (
     <Show when={showSwitcher()}>

@@ -85,14 +85,14 @@ export function usePromptStorage(): PromptStorageData {
 
   return {
     get promptData() {
-      // Return undefined while loading (don't coerce to null) — ComposeContext
+      // Return undefined until data is ready (don't coerce to null) — ComposeContext
       // checks `data !== undefined` to know when this agent's query has loaded.
-      if (query.isLoading || query.isPending) return undefined
+      if (query.isPending) return undefined
       return query.data
     },
     agentId,
     get isLoading() {
-      return query.isLoading
+      return query.isPending
     },
     get error() {
       return query.error as Error | null

@@ -13,6 +13,12 @@ interface MemoryCountData {
   refetch: () => void
 }
 
+export const memoryCountBaseQueryKey = (kgID: string) =>
+  ["memory-count", kgID] as const
+
+export const memoryCountQueryKey = (kgID: string, userId: string) =>
+  [...memoryCountBaseQueryKey(kgID), userId] as const
+
 /**
  * Hook to fetch and track memory count with real-time updates.
  * Call directly in components that display memory count.
@@ -29,7 +35,7 @@ export function useMemoryCount(): MemoryCountData {
 
   const query = useDittoQuery({
     // Function-form key so a graph switch re-keys (and refetches) the count.
-    queryKey: () => ["memory-count", activeKgID()],
+    queryKey: () => memoryCountBaseQueryKey(activeKgID()),
     url: (userId) => {
       const kg = activeKgID()
       const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
@@ -58,11 +64,11 @@ export function useMemoryCount(): MemoryCountData {
   // Use getters to maintain SolidJS reactivity
   return {
     get count() {
-      if (query.isLoading || query.isPending) return 0
+      if (query.isPending) return 0
       return query.data?.count ?? 0
     },
     get loading() {
-      return query.isLoading
+      return query.isPending
     },
     get error() {
       return query.error?.message ?? null
