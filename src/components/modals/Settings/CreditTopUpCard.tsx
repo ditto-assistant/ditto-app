@@ -192,7 +192,10 @@ export const NativeCreditTopUpSection: Component<{
         refresh.alreadyProcessed ? "Credits already added" : "Credits added"
       )
     } catch (error) {
-      if (isRevenueCatPurchaseCancelled(error)) return
+      if (isRevenueCatPurchaseCancelled(error)) {
+        toast.info("Purchase was not completed.")
+        return
+      }
       toast.error(
         purchaseCompleted
           ? "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."

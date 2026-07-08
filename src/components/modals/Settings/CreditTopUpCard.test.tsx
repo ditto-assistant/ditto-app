@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => ({
     isLoading: false,
     isPending: false,
   },
+  isRevenueCatPurchaseCancelled: vi.fn(() => false),
   purchaseRevenueCatCreditProduct: vi.fn(),
   refreshRevenueCatCreditPurchase: vi.fn(),
   startTokenCheckout: vi.fn(),
@@ -115,7 +116,7 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
-  isRevenueCatPurchaseCancelled: () => false,
+  isRevenueCatPurchaseCancelled: mocks.isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts: vi.fn(),
   purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
 }))
@@ -153,6 +154,7 @@ describe("CreditTopUpCard", () => {
     mocks.productsQuery.isError = false
     mocks.productsQuery.isLoading = false
     mocks.productsQuery.isPending = false
+    mocks.isRevenueCatPurchaseCancelled.mockReturnValue(false)
     mocks.userQuery.data = { balance: 0 }
   })
 
@@ -309,6 +311,29 @@ describe("CreditTopUpCard", () => {
       "Purchase received. Confirming credits."
     )
     expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
+  })
+
+  it("shows a cancellation message when native credit purchase is not completed", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.isRevenueCatPurchaseCancelled.mockReturnValue(true)
+    mocks.purchaseRevenueCatCreditProduct.mockRejectedValue({
+      code: "1",
+      userCancelled: true,
+    })
+
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+
+    await waitFor(() => {
+      expect(mocks.toast.info).toHaveBeenCalledWith(
+        "Purchase was not completed."
+      )
+    })
+    expect(mocks.refreshRevenueCatCreditPurchase).not.toHaveBeenCalled()
+    expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
+    expect(mocks.toast.error).not.toHaveBeenCalled()
   })
 
   it("does not leave native iOS stuck on skeleton when no credit packs are configured", () => {

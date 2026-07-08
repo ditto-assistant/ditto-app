@@ -3,6 +3,7 @@ import type {
   MakePurchaseResult,
   PurchasesPackage,
   PurchasesStoreProduct,
+  PurchasesStoreTransaction,
 } from "@revenuecat/purchases-capacitor"
 import { isNativeIOSPlatform } from "@/lib/platform"
 
@@ -57,6 +58,7 @@ type RevenueCatPurchases = Awaited<
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
 const REVENUECAT_PRODUCTS_TIMEOUT_MS = 15_000
+const CREDIT_PURCHASE_RECOVERY_GRACE_MS = 60_000
 const ENABLE_REVENUECAT_DEBUG =
   import.meta.env.VITE_REVENUECAT_DEBUG === "true" || import.meta.env.DEV
 
@@ -133,6 +135,7 @@ function logCustomerInfo(label: string, customerInfo: CustomerInfo) {
     activeEntitlements: activeEntitlementIDs(customerInfo),
     activeSubscriptions: customerInfo.activeSubscriptions,
     allPurchasedProductIdentifiers: customerInfo.allPurchasedProductIdentifiers,
+    nonSubscriptionTransactions: customerInfo.nonSubscriptionTransactions,
   })
 }
 
@@ -186,6 +189,51 @@ async function syncAndReloadCustomerInfo(
     logRevenueCatDebug("customer info reload failed", error)
     return null
   }
+}
+
+function purchaseDateMs(transaction: PurchasesStoreTransaction): number {
+  const timestamp = Date.parse(transaction.purchaseDate)
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+
+function latestCreditTransaction(
+  customerInfo: CustomerInfo,
+  productIdentifier: string,
+  startedAtMs: number
+): PurchasesStoreTransaction | null {
+  const minPurchaseDateMs = startedAtMs - CREDIT_PURCHASE_RECOVERY_GRACE_MS
+  const transactions = (customerInfo.nonSubscriptionTransactions ?? [])
+    .filter(
+      (transaction) =>
+        transaction.productIdentifier === productIdentifier &&
+        transaction.transactionIdentifier &&
+        purchaseDateMs(transaction) >= minPurchaseDateMs
+    )
+    .sort((left, right) => purchaseDateMs(right) - purchaseDateMs(left))
+
+  return transactions[0] ?? null
+}
+
+async function recoverRevenueCatCreditPurchase(
+  Purchases: RevenueCatPurchases,
+  productIdentifier: string,
+  startedAtMs: number,
+  reason: string
+): Promise<{
+  customerInfo: CustomerInfo
+  transaction: PurchasesStoreTransaction
+} | null> {
+  const customerInfo = await syncAndReloadCustomerInfo(Purchases, reason)
+  if (!customerInfo) return null
+
+  const transaction = latestCreditTransaction(
+    customerInfo,
+    productIdentifier,
+    startedAtMs
+  )
+  if (!transaction) return null
+
+  return { customerInfo, transaction }
 }
 
 async function configureRevenueCatForUser(
@@ -676,16 +724,53 @@ export async function purchaseRevenueCatCreditProduct(
   await initRevenueCatPurchases(appUserID)
   const product = await getCreditProduct(appUserID, productIdentifier)
   const { Purchases } = await getRevenueCatModule()
-  const result: MakePurchaseResult = await Purchases.purchaseStoreProduct({
-    product,
-  })
-  const transaction = result.transaction
+  const purchaseStartedAtMs = Date.now()
+  let result: MakePurchaseResult
+  try {
+    result = await Purchases.purchaseStoreProduct({
+      product,
+    })
+  } catch (error) {
+    logRevenueCatDebug("credit purchase rejected", error)
+    const recovered = await recoverRevenueCatCreditPurchase(
+      Purchases,
+      product.identifier,
+      purchaseStartedAtMs,
+      "credit purchase rejection"
+    )
+    if (!recovered) throw error
+
+    return {
+      customerInfo: recovered.customerInfo,
+      productIdentifier:
+        recovered.transaction.productIdentifier || product.identifier,
+      transactionIdentifier: recovered.transaction.transactionIdentifier,
+      purchaseDate: recovered.transaction.purchaseDate,
+      purchaseToken: recovered.transaction.purchaseToken,
+    }
+  }
+
+  let transaction = result.transaction
+  let customerInfo = result.customerInfo
   const purchasedProductIdentifier =
     result.productIdentifier ||
     transaction.productIdentifier ||
     product.identifier
 
-  logCustomerInfo("customer info after credit purchase", result.customerInfo)
+  logCustomerInfo("customer info after credit purchase", customerInfo)
+
+  if (!transaction.transactionIdentifier) {
+    const recovered = await recoverRevenueCatCreditPurchase(
+      Purchases,
+      purchasedProductIdentifier,
+      purchaseStartedAtMs,
+      "credit purchase without transaction identifier"
+    )
+    if (recovered) {
+      customerInfo = recovered.customerInfo
+      transaction = recovered.transaction
+    }
+  }
 
   if (!transaction.transactionIdentifier) {
     throw new Error(
@@ -694,7 +779,7 @@ export async function purchaseRevenueCatCreditProduct(
   }
 
   return {
-    customerInfo: result.customerInfo,
+    customerInfo,
     productIdentifier: purchasedProductIdentifier,
     transactionIdentifier: transaction.transactionIdentifier,
     purchaseDate: transaction.purchaseDate,

@@ -400,6 +400,49 @@ describe("revenueCatPurchases", () => {
     )
   })
 
+  it("recovers a recorded credit transaction when RevenueCat rejects after purchase", async () => {
+    const product = makeStoreProduct()
+    const recoveredCustomerInfo = makeCustomerInfo(
+      {},
+      {
+        nonSubscriptionTransactions: [
+          {
+            productIdentifier: "ditto_credits_10",
+            purchaseDate: new Date().toISOString(),
+            purchaseToken: null,
+            transactionIdentifier: "txn_recovered",
+          },
+        ],
+      }
+    )
+    mocks.purchases.getProducts.mockResolvedValue({
+      products: [product],
+    })
+    mocks.purchases.purchaseStoreProduct.mockRejectedValue({
+      code: "1",
+      userCancelled: true,
+    })
+    mocks.purchases.getCustomerInfo
+      .mockResolvedValueOnce({ customerInfo: makeCustomerInfo() })
+      .mockResolvedValueOnce({ customerInfo: recoveredCustomerInfo })
+
+    const result = await purchaseRevenueCatCreditProduct(
+      "user-1",
+      "ditto_credits_10"
+    )
+
+    expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
+    expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
+    expect(result).toEqual(
+      expect.objectContaining({
+        customerInfo: recoveredCustomerInfo,
+        productIdentifier: "ditto_credits_10",
+        purchaseToken: null,
+        transactionIdentifier: "txn_recovered",
+      })
+    )
+  })
+
   it("times out when StoreKit never returns credit products", async () => {
     vi.useFakeTimers()
     mocks.purchases.getProducts.mockReturnValue(new Promise(() => {}))
