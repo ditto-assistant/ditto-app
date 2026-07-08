@@ -5,6 +5,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   Match,
   Show,
   Switch,
@@ -98,24 +99,21 @@ function sortCreditPacks(a: CreditPack, b: CreditPack) {
   return a.tokens - b.tokens
 }
 
-const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
+export const NativeCreditTopUpSection: Component<{
+  footer?: JSX.Element
+  showWebPurchaseLink?: boolean
+}> = (props) => {
   const { user: authUser } = useAuth()
   const userQuery = useUser()
-  const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
-    String(DEFAULT_TOKEN_TOPUP_USD)
-  )
-  const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
   const [purchasingProductId, setPurchasingProductId] = createSignal<
     string | null
   >(null)
-  const isNativeIOS = isNativeIOSPlatform()
-  const isOtherNative = isNativePlatform() && !isNativeIOS
 
   const packsQuery = useQuery(() => ({
     queryKey: ["creditPacks"],
     queryFn: getCreditPacks,
     staleTime: CREDIT_PACK_STALE_TIME_MS,
-    enabled: isNativeIOS,
+    enabled: true,
   }))
 
   const creditPacks = createMemo(() => {
@@ -135,7 +133,6 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
       queryFn: () => loadRevenueCatCreditProducts(appUserID, ids),
       staleTime: CREDIT_PACK_STALE_TIME_MS,
       enabled:
-        isNativeIOS &&
         !!appUserID &&
         !packsQuery.isLoading &&
         !packsQuery.isPending &&
@@ -156,33 +153,6 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   const visiblePacks = createMemo(() =>
     creditPacks().filter((pack) => productsById().has(pack.revenueCatProductId))
   )
-  const balance = createMemo(() =>
-    userQuery.isLoading || userQuery.isPending
-      ? undefined
-      : userQuery.data?.balance
-  )
-  const webTopUpUsd = createMemo(() => {
-    const value = webTopUpUsdInput().trim()
-    if (!/^\d+$/.test(value)) return null
-    const amount = Number(value)
-    return Number.isSafeInteger(amount) ? amount : null
-  })
-  const webTopUpError = createMemo(() => {
-    const amount = webTopUpUsd()
-    if (amount === null || amount < MIN_TOKEN_TOPUP_USD) {
-      return `Enter a whole-dollar amount of at least $${MIN_TOKEN_TOPUP_USD}.`
-    }
-    return null
-  })
-  const estimatedWebTopUpTokens = createMemo(() => {
-    const amount = webTopUpUsd()
-    if (amount === null || amount < MIN_TOKEN_TOPUP_USD) return null
-    return estimateTokenTopUpTokens(amount)
-  })
-  const estimatedWebTopUpLabel = createMemo(() => {
-    const tokens = estimatedWebTopUpTokens()
-    return tokens === null ? "Select amount" : formatTokenBalance(tokens)
-  })
   const isNativeCreditPackLoading = createMemo(
     () =>
       packsQuery.isLoading ||
@@ -192,28 +162,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
   const isNativeCreditPackError = createMemo(
     () => packsQuery.isError || (hasProductIds() && productsQuery.isError)
   )
-  const isBusy = () => isStartingWebCheckout() || purchasingProductId() !== null
-
-  const handleWebCheckout = async () => {
-    const amount = webTopUpUsd()
-    const error = webTopUpError()
-    if (amount === null || error) {
-      toast.error(error ?? "Enter a valid credit top-up amount")
-      return
-    }
-
-    setIsStartingWebCheckout(true)
-    try {
-      await startTokenCheckout(amount)
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to start credit checkout"
-      )
-      setIsStartingWebCheckout(false)
-    }
-  }
+  const isBusy = () => purchasingProductId() !== null
 
   const handleNativePurchase = async (pack: CreditPack) => {
     const appUserID = authUser()?.uid
@@ -246,6 +195,172 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
       )
     } finally {
       setPurchasingProductId(null)
+    }
+  }
+
+  return (
+    <div class="space-y-3">
+      <Show
+        when={!isNativeCreditPackLoading()}
+        fallback={
+          <div class="-mx-4 flex gap-3 overflow-hidden px-4 pb-1">
+            <Skeleton class="h-44 w-[min(76vw,18rem)] shrink-0 rounded-lg sm:w-72" />
+            <Skeleton class="h-44 w-[min(76vw,18rem)] shrink-0 rounded-lg sm:w-72" />
+            <Skeleton class="h-44 w-[min(76vw,18rem)] shrink-0 rounded-lg sm:w-72" />
+          </div>
+        }
+      >
+        <Show
+          when={!isNativeCreditPackError()}
+          fallback={
+            <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
+              Credit packs are not available right now.
+            </div>
+          }
+        >
+          <Show
+            when={visiblePacks().length > 0}
+            fallback={
+              <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
+                Credit packs are not available right now.
+              </div>
+            }
+          >
+            <div class="-mx-4 overflow-x-auto px-4 pb-2">
+              <div class="flex gap-3">
+                <For each={visiblePacks()}>
+                  {(pack) => {
+                    const product = () =>
+                      productsById().get(pack.revenueCatProductId)
+                    const isPurchasing = () =>
+                      purchasingProductId() === pack.revenueCatProductId
+                    return (
+                      <button
+                        type="button"
+                        class={cn(
+                          "flex min-h-44 w-[min(78vw,18rem)] shrink-0 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-72",
+                          isPurchasing()
+                            ? "border-primary bg-primary/10"
+                            : "hover:bg-muted/45",
+                          isBusy() && !isPurchasing()
+                            ? "cursor-not-allowed opacity-60"
+                            : ""
+                        )}
+                        disabled={isBusy()}
+                        onClick={() => void handleNativePurchase(pack)}
+                      >
+                        <div class="flex items-start justify-between gap-3">
+                          <div>
+                            <div class="text-xs font-medium uppercase text-muted-foreground">
+                              Credit pack
+                            </div>
+                            <div class="mt-2 text-2xl font-semibold tracking-tight">
+                              {product()?.priceText ?? ""}
+                            </div>
+                          </div>
+                          <Show when={isPurchasing()}>
+                            <Loader2 class="h-4 w-4 animate-spin text-primary" />
+                          </Show>
+                        </div>
+                        <div class="mt-3">
+                          <div class="text-xs font-medium uppercase text-muted-foreground">
+                            Tokens
+                          </div>
+                          <div class="mt-0.5 text-sm font-semibold text-foreground">
+                            {formatTokenBalance(pack.tokens)}
+                          </div>
+                        </div>
+                        <Show when={isPurchasing()}>
+                          <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
+                            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                            Purchasing
+                          </span>
+                        </Show>
+                      </button>
+                    )
+                  }}
+                </For>
+              </div>
+            </div>
+          </Show>
+        </Show>
+      </Show>
+
+      <Show when={props.showWebPurchaseLink}>
+        <Button
+          as="a"
+          href={DITTO_WEB_USAGE_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="w-full"
+          variant="outline"
+        >
+          <ExternalLink class="h-4 w-4" />
+          Buy credits on web
+        </Button>
+      </Show>
+
+      {props.footer}
+    </div>
+  )
+}
+
+const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
+  const userQuery = useUser()
+  const [webTopUpUsdInput, setWebTopUpUsdInput] = createSignal(
+    String(DEFAULT_TOKEN_TOPUP_USD)
+  )
+  const [isStartingWebCheckout, setIsStartingWebCheckout] = createSignal(false)
+  const isNativeIOS = isNativeIOSPlatform()
+  const isOtherNative = isNativePlatform() && !isNativeIOS
+
+  const balance = createMemo(() =>
+    userQuery.isLoading || userQuery.isPending
+      ? undefined
+      : userQuery.data?.balance
+  )
+  const webTopUpUsd = createMemo(() => {
+    const value = webTopUpUsdInput().trim()
+    if (!/^\d+$/.test(value)) return null
+    const amount = Number(value)
+    return Number.isSafeInteger(amount) ? amount : null
+  })
+  const webTopUpError = createMemo(() => {
+    const amount = webTopUpUsd()
+    if (amount === null || amount < MIN_TOKEN_TOPUP_USD) {
+      return `Enter a whole-dollar amount of at least $${MIN_TOKEN_TOPUP_USD}.`
+    }
+    return null
+  })
+  const estimatedWebTopUpTokens = createMemo(() => {
+    const amount = webTopUpUsd()
+    if (amount === null || amount < MIN_TOKEN_TOPUP_USD) return null
+    return estimateTokenTopUpTokens(amount)
+  })
+  const estimatedWebTopUpLabel = createMemo(() => {
+    const tokens = estimatedWebTopUpTokens()
+    return tokens === null ? "Select amount" : formatTokenBalance(tokens)
+  })
+  const isBusy = () => isStartingWebCheckout()
+
+  const handleWebCheckout = async () => {
+    const amount = webTopUpUsd()
+    const error = webTopUpError()
+    if (amount === null || error) {
+      toast.error(error ?? "Enter a valid credit top-up amount")
+      return
+    }
+
+    setIsStartingWebCheckout(true)
+    try {
+      await startTokenCheckout(amount)
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to start credit checkout"
+      )
+      setIsStartingWebCheckout(false)
     }
   }
 
@@ -372,85 +487,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
           </Match>
 
           <Match when={isNativeIOS}>
-            <Show
-              when={!isNativeCreditPackLoading()}
-              fallback={
-                <div class="grid gap-3 md:grid-cols-3">
-                  <Skeleton class="h-32 rounded-lg" />
-                  <Skeleton class="h-32 rounded-lg" />
-                  <Skeleton class="h-32 rounded-lg" />
-                </div>
-              }
-            >
-              <Show
-                when={!isNativeCreditPackError()}
-                fallback={
-                  <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                    Credit packs are not available right now.
-                  </div>
-                }
-              >
-                <Show
-                  when={visiblePacks().length > 0}
-                  fallback={
-                    <div class="rounded-md border bg-background/60 p-4 text-sm text-muted-foreground">
-                      Credit packs are not available right now.
-                    </div>
-                  }
-                >
-                  <div class="grid gap-3 md:grid-cols-3">
-                    <For each={visiblePacks()}>
-                      {(pack) => {
-                        const product = () =>
-                          productsById().get(pack.revenueCatProductId)
-                        const isPurchasing = () =>
-                          purchasingProductId() === pack.revenueCatProductId
-                        return (
-                          <button
-                            type="button"
-                            class={cn(
-                              "flex min-h-32 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              isPurchasing()
-                                ? "border-primary bg-primary/10"
-                                : "hover:bg-muted/45",
-                              isBusy() && !isPurchasing()
-                                ? "cursor-not-allowed opacity-60"
-                                : ""
-                            )}
-                            disabled={isBusy()}
-                            onClick={() => void handleNativePurchase(pack)}
-                          >
-                            <div class="flex items-start justify-between gap-3">
-                              <div>
-                                <div class="text-sm font-semibold">
-                                  {pack.label}
-                                </div>
-                                <div class="mt-2 text-2xl font-semibold tracking-tight">
-                                  {product()?.priceText ?? ""}
-                                </div>
-                              </div>
-                              <Show when={isPurchasing()}>
-                                <Loader2 class="h-4 w-4 animate-spin text-primary" />
-                              </Show>
-                            </div>
-                            <div class="mt-3 text-sm text-muted-foreground">
-                              {formatTokenBalance(pack.tokens)}
-                            </div>
-                            <Show when={pack.description}>
-                              {(description) => (
-                                <div class="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                                  {description()}
-                                </div>
-                              )}
-                            </Show>
-                          </button>
-                        )
-                      }}
-                    </For>
-                  </div>
-                </Show>
-              </Show>
-            </Show>
+            <NativeCreditTopUpSection />
           </Match>
         </Switch>
       </CardContent>

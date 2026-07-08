@@ -399,12 +399,17 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
 
 const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   const content = (
-    <>
-      <CreditTopUpCard embedded />
-      <Show when={isNativeIOSPlatform()} fallback={<NativeBillingLink />}>
-        <NativeRevenueCatBillingCard embedded />
-      </Show>
-    </>
+    <Show
+      when={isNativeIOSPlatform()}
+      fallback={
+        <>
+          <CreditTopUpCard embedded />
+          <NativeBillingLink />
+        </>
+      }
+    >
+      <NativeRevenueCatBillingCard embedded />
+    </Show>
   )
 
   if (props.embedded) return content

@@ -115,7 +115,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
-    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
+    expect(screen.queryByText("Credit top-up")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
   })
 
