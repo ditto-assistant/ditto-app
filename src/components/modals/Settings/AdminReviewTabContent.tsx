@@ -172,7 +172,7 @@ export default function AdminReviewTabContent() {
   })
   const apps = useAppReview()
   const sorted = createMemo<AppReviewItem[]>(() => {
-    if (apps.isLoading) return []
+    if (apps.isLoading || apps.isPending) return []
     const list: AppReviewItem[] = apps.data?.apps ?? []
     // Pending review first, then everything else (newest order from the API).
     return [...list].sort((a, b) => {
