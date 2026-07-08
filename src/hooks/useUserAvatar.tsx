@@ -128,7 +128,7 @@ export function useUserAvatar(
 
   // Always return a valid avatar URL - access query properties directly for reactivity
   return createMemo(() =>
-    query.isLoading || query.isError
+    query.isLoading || query.isPending || query.isError
       ? fallbackAvatar
       : (query.data ?? fallbackAvatar)
   )

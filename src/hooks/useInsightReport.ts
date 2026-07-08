@@ -171,16 +171,15 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     }
   }
 
-  // Guard .data behind an isLoading check so reading `report()` inside a
-  // Suspense boundary can't suspend the surrounding tree while the fetch is in
-  // flight.
+  // Guard .data behind pending checks so reading `report()` inside a Suspense
+  // boundary can't suspend the surrounding tree while the fetch is unresolved.
   const report = createMemo(() =>
-    query.isLoading ? null : (query.data ?? null)
+    query.isLoading || query.isPending ? null : (query.data ?? null)
   )
 
   return {
     report,
-    isLoading: () => query.isLoading,
+    isLoading: () => query.isLoading || query.isPending,
     isFetching: () => query.isFetching,
     error: () => query.error,
     generating,
