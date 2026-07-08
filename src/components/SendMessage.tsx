@@ -691,7 +691,40 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+
+  const scheduleMentionTextareaFocus = (
+    options: { force?: boolean; caretPosition?: number } = {}
+  ) => {
+    const shouldRestoreFocus =
+      options.force || document.activeElement === textAreaRef
+    if (!shouldRestoreFocus || document.visibilityState === "hidden") return
+
+    if (pendingMentionFocusFrame !== null) {
+      cancelAnimationFrame(pendingMentionFocusFrame)
+    }
+
+    pendingMentionFocusFrame = requestAnimationFrame(() => {
+      pendingMentionFocusFrame = null
+      if (!textAreaRef || textAreaRef.disabled) return
+      if (document.visibilityState === "hidden") return
+
+      if (document.activeElement !== textAreaRef) {
+        textAreaRef.focus({ preventScroll: true })
+      }
+
+      if (
+        typeof options.caretPosition === "number" &&
+        document.activeElement === textAreaRef
+      ) {
+        textAreaRef.setSelectionRange(
+          options.caretPosition,
+          options.caretPosition
+        )
+      }
+    })
+  }
 
   // @ repo mention popover state
   const [mentionActive, setMentionActive] = createSignal(false)
@@ -729,9 +762,12 @@ export default function SendMessage(props: SendMessageProps) {
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    setMessage(before + "@" + repo.fullName + after) // Remove the extra " "
+    const nextMessage = before + "@" + repo.fullName + after
+    const caretPosition = before.length + repo.fullName.length + 1
+    setMessage(nextMessage) // Remove the extra " "
     setMentionActive(false)
     setMentionQuery("")
+    scheduleMentionTextareaFocus({ force: true, caretPosition })
   }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -2020,6 +2056,7 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
+          scheduleMentionTextareaFocus()
           return
         }
       }
@@ -2492,6 +2529,9 @@ export default function SendMessage(props: SendMessageProps) {
 
   onCleanup(() => {
     clearPendingFocusTimeouts()
+    if (pendingMentionFocusFrame !== null) {
+      cancelAnimationFrame(pendingMentionFocusFrame)
+    }
   })
 
   onMount(() => {
