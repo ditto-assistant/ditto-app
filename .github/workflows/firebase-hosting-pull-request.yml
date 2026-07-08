@@ -144,6 +144,11 @@ jobs:
       # scripts/dittobox/bluegreen.sh). Only staging aliases; prod is untouched.
       - name: Point staging backend at this preview (APP_BASE_URL)
         if: ${{ steps.backend_alias.outputs.backend_alias != 'prod' && steps.backend_alias.outputs.backend_alias != 'production' }}
+        # Best-effort: pointing the backend is an enhancement to the preview, not a
+        # gate on it. A dittobox hiccup (or secrets not yet provisioned) must never
+        # fail the preview deploy — it only means account-linking won't round-trip
+        # for this run.
+        continue-on-error: true
         env:
           BACKEND_ALIAS: ${{ steps.backend_alias.outputs.backend_alias }}
           PREVIEW_URL: ${{ steps.firebase_deploy.outputs.details_url }}
