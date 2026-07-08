@@ -13,7 +13,19 @@ import { createEffect, createSignal, type JSX } from "solid-js"
 // therefore cannot call useSearchParams; they still need to read the active graph
 // reactively. The projection is one-directional (URL -> signal); writes go through
 // setActiveGraphAlias -> setSearchParams, and the effect then updates the signal.
-const [aliasSignal, setAliasSignal] = createSignal<string>("main")
+function currentLocationGraphAlias(): string {
+  if (typeof window === "undefined") return "main"
+  try {
+    const alias = new URLSearchParams(window.location.search).get("graph")
+    return alias ? String(alias) : "main"
+  } catch {
+    return "main"
+  }
+}
+
+const [aliasSignal, setAliasSignal] = createSignal<string>(
+  currentLocationGraphAlias()
+)
 let writeParam: (alias: string) => void = () => {}
 
 export function GraphParamProvider(props: {
