@@ -43,7 +43,7 @@ import {
   publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
@@ -52,7 +52,7 @@ import {
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import {
-  activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
@@ -89,7 +89,8 @@ interface ChatSocketProviderProps {
 export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const auth = useAuth()
   const queryClient = useQueryClient()
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
   const { activeThreadId } = useThreads()
   const conversation = useConversationHistory()
 
@@ -289,7 +290,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const activeClient = client()
     const uid = auth.user()?.uid ?? ""
     if (!activeClient || !uid) return
-    const topic = activeThreadChatTopic(activeKgID(), uid, activeThreadId())
+    const topic = activeThreadChatTopicForGraph(
+      activeGraph(),
+      uid,
+      activeThreadId()
+    )
+    if (!topic) return
     if (topic === currentThreadTopic) return
     if (currentThreadTopic) activeClient.unsubscribe(currentThreadTopic)
     currentThreadTopic = topic

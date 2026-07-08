@@ -103,7 +103,7 @@ import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
-  activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
@@ -600,6 +600,7 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const { gate, isSimulator } = useSimulatorGate()
@@ -869,7 +870,9 @@ export default function SendMessage(props: SendMessageProps) {
   // echoes a prompt.status frame); isThreadWaiting covers cross-device/background
   // streams for this agent. Either one means the active agent is streaming.
   const isActiveAgentStreaming = createMemo(
-    () => isWaitingForResponse() || isThreadWaiting(activeAgentId())
+    () =>
+      canUseThreadQueue() &&
+      (isWaitingForResponse() || isThreadWaiting(activeAgentId()))
   )
   const composerHasText = () => message().trim().length > 0
 
@@ -894,6 +897,7 @@ export default function SendMessage(props: SendMessageProps) {
       ),
     enabled:
       !!authUser()?.uid &&
+      activeGraph().ready &&
       chatSocketRoutesAvailable() &&
       (socketHealthy() || isActiveAgentStreaming() || hasKnownQueue()),
     refetchOnWindowFocus: false,
@@ -916,7 +920,11 @@ export default function SendMessage(props: SendMessageProps) {
   const queueRowID = (row: ChatSocketEvent) =>
     row.id || row.messageID || row.clientMessageID
   const activeThreadTopic = () =>
-    activeThreadChatTopic(activeKgID(), authUser()?.uid ?? "", activeThreadId())
+    activeThreadChatTopicForGraph(
+      activeGraph(),
+      authUser()?.uid ?? "",
+      activeThreadId()
+    )
 
   // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
   // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
@@ -1280,7 +1288,12 @@ export default function SendMessage(props: SendMessageProps) {
       // Register the ack listener BEFORE sending so a fast echo isn't missed.
       const clientMessageID = newClientMessageID()
       const ackPromise = waitForEnqueueAck(client, clientMessageID)
-      const enqueued = client.enqueue(activeThreadTopic(), {
+      const topic = activeThreadTopic()
+      if (!topic) {
+        toast.info("Loading your graph — try again in a moment.")
+        return
+      }
+      const enqueued = client.enqueue(topic, {
         clientMessageID,
         content,
         metadata: { input },
@@ -1372,7 +1385,9 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Reconnecting to chat — try again in a moment.")
       return
     }
-    client.update(activeThreadTopic(), queueRowID(row), {
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client.update(topic, queueRowID(row), {
       content,
       metadata: queueEditMetadata(row, content),
     })
@@ -1386,7 +1401,9 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Reconnecting to chat — try again in a moment.")
       return
     }
-    client.sendStatus(activeThreadTopic(), queueRowID(row), "canceled")
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client.sendStatus(topic, queueRowID(row), "canceled")
     if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
     void chatQueueQuery.refetch?.()
   }
@@ -1400,7 +1417,9 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
-    client.steer(activeThreadTopic(), queueRowID(row))
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client.steer(topic, queueRowID(row))
     void chatQueueQuery.refetch?.()
   }
 
@@ -1408,7 +1427,9 @@ export default function SendMessage(props: SendMessageProps) {
     const client = chatSocket.client()
     // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
     // refetch pulls the authoritative REST state in parallel.
-    client?.subscribe(activeThreadTopic())
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client?.subscribe(topic)
     void chatQueueQuery.refetch?.()
   }
 
