@@ -7,7 +7,7 @@ import type { Accessor } from "solid-js"
 import type { OpenRouterModelQueryFilters } from "./useOpenRouterModels"
 
 export function useProviderModelsInfinite(
-  provider: "openai" | "anthropic" | "chutes",
+  provider: "openai" | "anthropic" | "chutes" | "google-ai",
   pageSize = 50,
   includeLegacy: Accessor<boolean> = () => false,
   filters: Accessor<OpenRouterModelQueryFilters> = () => ({}),

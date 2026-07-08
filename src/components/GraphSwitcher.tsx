@@ -76,9 +76,13 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   // "list" = browse/switch; "new-graph" = inline name entry for a new graph.
   const [mode, setMode] = createSignal<"list" | "new-graph">("list")
   const [newName, setNewName] = createSignal("")
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let inputRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let nameRef: HTMLInputElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let panelRef: HTMLDivElement | undefined
   // The element focused before the palette opened, so we can restore focus on
   // close (a11y requirement for modal dialogs).
@@ -282,7 +286,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
         e.key.toLowerCase() === "k"
       ) {
         e.preventDefault()
-        open() ? close() : openPalette()
+        if (open()) {
+          close()
+        } else {
+          openPalette()
+        }
       }
     }
     window.addEventListener("keydown", onKey)

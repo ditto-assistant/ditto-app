@@ -29,6 +29,7 @@ import {
   useUpsertUserKeys,
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
+import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 
@@ -151,6 +152,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     upsertMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending
+  const keyDraftValidationError = createMemo(() => {
+    const provider = selectedProvider()
+    if (!provider || !keyDraft().trim()) return null
+    return validateProviderAPIKeyDraft(provider.id, keyDraft())
+  })
 
   createEffect(() => {
     const first = visibleProviders()[0]
@@ -187,6 +193,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     const key = keyDraft().trim()
     try {
       if (key) {
+        const validationError = validateProviderAPIKeyDraft(provider.id, key)
+        if (validationError) {
+          toast.error(validationError)
+          return
+        }
         await upsertMutation.mutateAsync([
           {
             provider: provider.id,
@@ -384,7 +395,18 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                         spellcheck={false}
                         data-1p-ignore="true"
                         data-lpignore="true"
-                        class={keyDraft() ? "[-webkit-text-security:disc]" : ""}
+                        aria-invalid={!!keyDraftValidationError()}
+                        aria-describedby={
+                          keyDraftValidationError()
+                            ? "api-key-validation-error"
+                            : undefined
+                        }
+                        class={cn(
+                          keyDraft() ? "[-webkit-text-security:disc]" : "",
+                          keyDraftValidationError()
+                            ? "border-destructive focus-visible:ring-destructive/30"
+                            : ""
+                        )}
                         value={keyDraft()}
                         placeholder={
                           selectedStatus()?.configured
@@ -395,6 +417,16 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           setKeyDraft(event.currentTarget.value)
                         }
                       />
+                      <Show when={keyDraftValidationError()}>
+                        {(errorMessage) => (
+                          <p
+                            id="api-key-validation-error"
+                            class="mt-2 text-xs text-destructive"
+                          >
+                            {errorMessage()}
+                          </p>
+                        )}
+                      </Show>
                     </div>
 
                     <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -427,7 +459,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           type="button"
                           size="sm"
                           onClick={saveSelectedProvider}
-                          disabled={isBusy()}
+                          disabled={isBusy() || !!keyDraftValidationError()}
                         >
                           <Show
                             when={!isBusy()}

@@ -25,6 +25,7 @@ import { Vendor } from "@/types/llm"
 
 export const VENDOR_COLORS: Record<string, string> = {
   google: "#4285F4",
+  "google-ai": "#4285F4",
   openai: "#00A67E",
   anthropic: "#5436DA",
   mistral: "#7A88FF",
@@ -55,6 +56,7 @@ const MODEL_ICONS: Record<string, (props: { class?: string }) => JSXElement> = {
 const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
   {
     google: (p) => <SiGoogle {...p} />,
+    "google-ai": (p) => <SiGoogle {...p} />,
     openai: (p) => <SiOpenai {...p} />,
     anthropic: (p) => <SiAnthropic {...p} />,
     xai: (p) => <SiX {...p} />,
@@ -83,6 +85,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["chatgpt", "openai"],
   ["claude", "anthropic"],
   ["gemini", "google"],
+  ["google-ai/", "google-ai"],
   ["grok", "xai"],
   ["kimi", "moonshotai"],
   ["magistral", "mistral"],

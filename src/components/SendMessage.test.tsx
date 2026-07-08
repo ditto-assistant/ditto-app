@@ -102,7 +102,13 @@ let mockModelDetailsData:
       displayName: string
       name?: string
       provider?: string
-      catalogProvider?: "openrouter" | "gm" | "openai" | "anthropic" | "chutes"
+      catalogProvider?:
+        | "openrouter"
+        | "gm"
+        | "openai"
+        | "anthropic"
+        | "chutes"
+        | "google-ai"
       modelFamilyDisplayName?: string
       modelFlavor?: string
       attachableImageCount?: number
@@ -905,6 +911,7 @@ beforeEach(() => {
     openAIKey: undefined,
     claudeKey: undefined,
     chutesKey: undefined,
+    googleAIKey: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -3307,6 +3314,27 @@ describe("SendMessage", () => {
           configured: true,
           enabled: true,
           keyHint: "gm_l...1f8e",
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+    })
+
+    it("does not block composer when Google AI Studio BYOK is enabled", () => {
+      mockModelDetailsData = {
+        displayName: "Gemini 2.5 Flash",
+        provider: "google-ai",
+        catalogProvider: "google-ai",
+      }
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        googleAIKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "AIza...abcd",
         },
       })
       renderSendMessage()

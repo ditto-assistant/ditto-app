@@ -157,6 +157,7 @@ export const UserSchema = z.object({
   openAIKey: BYOKKeyStatusSchema.optional(),
   claudeKey: BYOKKeyStatusSchema.optional(),
   chutesKey: BYOKKeyStatusSchema.optional(),
+  googleAIKey: BYOKKeyStatusSchema.optional(),
   braveSearchKey: BYOKKeyStatusSchema.optional(),
   desearchKey: BYOKKeyStatusSchema.optional(),
   googleSearchKey: BYOKKeyStatusSchema.optional(),
