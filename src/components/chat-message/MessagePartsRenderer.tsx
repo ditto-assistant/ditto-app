@@ -12,6 +12,7 @@ import {
   Hash,
   Image as ImageIcon,
   Link,
+  Megaphone,
   Palette,
   Pause,
   Play,
@@ -78,6 +79,10 @@ import {
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
 import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
+import {
+  FeedbackApprovalCard,
+  parseFeedbackApprovalProposal,
+} from "./FeedbackApprovalCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -145,6 +150,11 @@ const TOOL_META: Record<
     icon: Wrench,
     activeLabel: "Finding tools...",
     doneLabel: "Found tools",
+  },
+  file_feedback_for_team: {
+    icon: Megaphone,
+    activeLabel: "Drafting team feedback...",
+    doneLabel: "Feedback draft ready",
   },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
@@ -1011,6 +1021,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (!isStringFallback && parsedOutput?.kind === "feedback_proposal") {
+          const proposal = parseFeedbackApprovalProposal(parsedOutput)
+          if (proposal) {
+            return (
+              <FeedbackApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+
         if (!isStringFallback && parsedOutput?.kind === "recipe_run_proposal") {
           const proposal = parseRecipeRunProposal(parsedOutput)
           if (proposal) {
@@ -1788,6 +1810,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           kind === "job_approval_proposal" ||
           kind === "workflow_approval_proposal" ||
           kind === "settings_proposal" ||
+          kind === "feedback_proposal" ||
           kind === "capability_walkthrough"
         )
       })
