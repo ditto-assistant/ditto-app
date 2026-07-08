@@ -86,6 +86,38 @@ describe("apiBase", () => {
     )
   })
 
+  // Cross-repo contract with the backend chat-platform account-link flow
+  // (backend pkg/services/chatplatform/identity.go): the bot DMs an unlinked
+  // user a URL of the form
+  //   <app>/connect/slack-link?token=<hex>&apiBase=<url-encoded backend origin>
+  // and appends `apiBase` as the FULL backend origin (envs.APIBaseURL()), so the
+  // opened web app — which otherwise defaults to a different staging backend —
+  // consumes the token against the SAME backend that issued it. If this stops
+  // resolving, staging account-linking silently breaks. Keep in sync with that
+  // backend URL builder.
+  it("pins the backend from a chat-platform account-link URL (full-origin apiBase)", () => {
+    // Exactly what the backend emits for staging-6: apiBase is the full origin,
+    // URL-encoded, alongside the opaque token.
+    const search =
+      "?token=deadbeefcafe&apiBase=" +
+      encodeURIComponent("https://staging-api-6.heyditto.ai")
+    expect(readDevAPIBaseURLFromSearch(search)).toBe(
+      "https://staging-api-6.heyditto.ai"
+    )
+    // A full-origin value with a trailing path/segment still normalizes.
+    expect(
+      readDevAPIBaseURLFromSearch(
+        "?apiBase=" + encodeURIComponent("https://staging-api-2.heyditto.ai/")
+      )
+    ).toBe("https://staging-api-2.heyditto.ai")
+    // Production backend origin normalizes to the canonical prod URL.
+    expect(
+      readDevAPIBaseURLFromSearch(
+        "?apiBase=" + encodeURIComponent("https://api.heyditto.ai")
+      )
+    ).toBe("https://api.heyditto.ai")
+  })
+
   it("uses production as the built frontend default but preserves local vite dev server default", () => {
     expect(getDefaultAPIBaseURL("development", false)).toBe(
       "https://api.heyditto.ai"
