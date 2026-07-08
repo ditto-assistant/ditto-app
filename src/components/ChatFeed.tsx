@@ -55,6 +55,7 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -1137,6 +1138,7 @@ const ThreadEmptyState: Component = () => {
   const compose = useComposeContext()
   const { activeThreadId, sessions } = useThreads()
   const { user } = useAuth()
+  const isGraphWritable = useSelectedKgWritable()
 
   const activeSession = createMemo(() => {
     const threadId = activeThreadId()
@@ -1150,9 +1152,9 @@ const ThreadEmptyState: Component = () => {
   const [dynamicPrompts] = createResource(
     () => {
       const uid = user()?.uid
-      const sessionId = activeThreadId()
-      if (!uid || !sessionId) return null
-      return { uid, sessionId }
+      const session = activeSession()
+      if (!uid || !session?.id || !isGraphWritable()) return null
+      return { uid, sessionId: session.id }
     },
     async (params) => {
       if (!params) return null
