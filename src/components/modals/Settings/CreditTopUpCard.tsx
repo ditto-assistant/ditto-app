@@ -173,11 +173,14 @@ export const NativeCreditTopUpSection: Component<{
 
     const productId = pack.revenueCatProductId
     setPurchasingProductId(productId)
+    let purchaseCompleted = false
     try {
       const purchase = await purchaseRevenueCatCreditProduct(
         appUserID,
         productId
       )
+      purchaseCompleted = true
+      toast.info("Purchase received. Confirming credits.")
       const refresh = await refreshRevenueCatCreditPurchaseWithRetry({
         productIdentifier: purchase.productIdentifier,
         transactionIdentifier: purchase.transactionIdentifier,
@@ -191,7 +194,11 @@ export const NativeCreditTopUpSection: Component<{
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) return
       toast.error(
-        error instanceof Error ? error.message : "Unable to buy credits"
+        purchaseCompleted
+          ? "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+          : error instanceof Error
+            ? error.message
+            : "Unable to buy credits"
       )
     } finally {
       setPurchasingProductId(null)

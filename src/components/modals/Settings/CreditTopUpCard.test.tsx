@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   startTokenCheckout: vi.fn(),
   toast: {
     error: vi.fn(),
+    info: vi.fn(),
     success: vi.fn(),
   },
   userQuery: {
@@ -235,6 +236,9 @@ describe("CreditTopUpCard", () => {
     await waitFor(() => {
       expect(mocks.userQuery.refetch).toHaveBeenCalledOnce()
     })
+    expect(mocks.toast.info).toHaveBeenCalledWith(
+      "Purchase received. Confirming credits."
+    )
     expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
   })
 
@@ -272,8 +276,39 @@ describe("CreditTopUpCard", () => {
 
     expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledTimes(2)
     expect(mocks.userQuery.refetch).toHaveBeenCalledOnce()
+    expect(mocks.toast.info).toHaveBeenCalledWith(
+      "Purchase received. Confirming credits."
+    )
     expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
     expect(mocks.toast.error).not.toHaveBeenCalled()
+  })
+
+  it("shows a completed-purchase error when native credit confirmation fails", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.purchaseRevenueCatCreditProduct.mockResolvedValue({
+      productIdentifier: "ditto_credits_10",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+      transactionIdentifier: "txn_1",
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockRejectedValue(
+      new Error("HTTP 400: unable to confirm")
+    )
+
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+
+    await waitFor(() => {
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+      )
+    })
+    expect(mocks.toast.info).toHaveBeenCalledWith(
+      "Purchase received. Confirming credits."
+    )
+    expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
   })
 
   it("does not leave native iOS stuck on skeleton when no credit packs are configured", () => {
