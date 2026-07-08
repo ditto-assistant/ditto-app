@@ -71,6 +71,21 @@ export function activeThreadChatTopic(
   )
 }
 
+export interface ActiveThreadTopicGraph {
+  kgID: string
+  ready: boolean
+}
+
+/** Null while a non-main graph alias is still resolving. */
+export function activeThreadChatTopicForGraph(
+  graph: ActiveThreadTopicGraph,
+  selfUid: string,
+  activeThreadId: string | null
+): string | null {
+  if (!graph.ready) return null
+  return activeThreadChatTopic(graph.kgID, selfUid, activeThreadId)
+}
+
 // ---------------------------------------------------------------------------
 // Event → invalidation intents
 // ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import {
 } from "@/api/chatSocket"
 import {
   activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
   applyQueueMessageEvent,
   applyQueueMessages,
   applyQueueSummary,
@@ -91,6 +92,36 @@ describe("activeThreadChatTopic", () => {
   it("namespaces the topic by the kg owner, not the viewer", () => {
     expect(activeThreadChatTopic(`user_memories_${OWNER}`, SELF, "t-1")).toBe(
       threadTopic(OWNER, "t-1")
+    )
+  })
+})
+
+describe("activeThreadChatTopicForGraph", () => {
+  it("does not derive a topic while a non-main graph alias is unresolved", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        { kgID: "", ready: false },
+        SELF,
+        "external:minos-public-knowledge-graph-1-0-0-791e2647"
+      )
+    ).toBeNull()
+  })
+
+  it("uses self for a ready main graph", () => {
+    expect(
+      activeThreadChatTopicForGraph({ kgID: "", ready: true }, SELF, null)
+    ).toBe(mainThreadTopic)
+  })
+
+  it("uses the graph owner for a ready shared graph", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        { kgID: `user_memories_${OWNER}`, ready: true },
+        SELF,
+        "external:minos-public-knowledge-graph-1-0-0-791e2647"
+      )
+    ).toBe(
+      threadTopic(OWNER, "external:minos-public-knowledge-graph-1-0-0-791e2647")
     )
   })
 })
