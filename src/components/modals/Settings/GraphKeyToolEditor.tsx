@@ -18,7 +18,7 @@ const GraphKeyToolEditor: Component<{
   const updateTools = useUpdateGraphKeyTools()
 
   const allTools = createMemo<MCPTool[]>(() =>
-    mcpTools.isLoading ? [] : (mcpTools.data?.tools ?? [])
+    mcpTools.isPending ? [] : (mcpTools.data?.tools ?? [])
   )
   const allNames = createMemo(() => allTools().map((t) => t.name))
   const [sel, setSel] = createSignal<string[]>(

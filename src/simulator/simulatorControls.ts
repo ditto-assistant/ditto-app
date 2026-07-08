@@ -8,6 +8,9 @@ import {
   requestFiles,
   requestMainAgent,
   requestNewChat,
+  requestSettings,
+  setSettingsSurfaceTab,
+  type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -33,9 +36,14 @@ declare global {
       openFilesSurface: () => void
       openFilesSurfacePreservingThread: () => void
       openFilesPreview: () => void
+      openSettingsTab: (tab: SettingsSurfaceTab) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
+      refetchAdminFeatureFlags: () => Promise<void>
+      resetAdminFeatureFlags: () => Promise<void>
+      refetchAppReview: () => Promise<void>
+      refetchFeatures: () => Promise<void>
       /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
@@ -116,6 +124,11 @@ export function installSimulatorControls(
       requestArtifactWorkspaceMode("artifacts")
       withScrollPreservationSync(() => setRightSidebarOpen(true))
     },
+    openSettingsTab: (tab) => {
+      setRightSidebarOpen(false)
+      setSettingsSurfaceTab(tab)
+      requestSettings()
+    },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),
@@ -130,6 +143,18 @@ export function installSimulatorControls(
       await queryClient.refetchQueries({
         queryKey: conversationsQueryKey(),
       })
+    },
+    refetchAdminFeatureFlags: async () => {
+      await queryClient.refetchQueries({ queryKey: ["adminFeatureFlags"] })
+    },
+    resetAdminFeatureFlags: async () => {
+      await queryClient.resetQueries({ queryKey: ["adminFeatureFlags"] })
+    },
+    refetchAppReview: async () => {
+      await queryClient.refetchQueries({ queryKey: ["appReview"] })
+    },
+    refetchFeatures: async () => {
+      await queryClient.refetchQueries({ queryKey: ["features"] })
     },
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)

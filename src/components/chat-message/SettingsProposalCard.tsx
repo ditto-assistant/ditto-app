@@ -129,7 +129,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
   const [errorMsg, setErrorMsg] = createSignal("")
 
   const liveSatisfied = createMemo(() => {
-    if (userQuery.isLoading) return false
+    if (userQuery.isPending) return false
     return patchSatisfiedBy(patch(), userQuery.data?.preferences)
   })
 

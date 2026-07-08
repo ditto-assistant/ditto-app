@@ -46,7 +46,8 @@ export const FolderMergeSuggestionsBanner: Component = () => {
     retry: 1,
   }))
 
-  const suggestions = () => suggestionsQuery.data ?? []
+  const suggestions = () =>
+    suggestionsQuery.isPending ? [] : (suggestionsQuery.data ?? [])
 
   // Let the card's exit transition play before the refetch removes it.
   const settle = async (id: string) => {

@@ -13,10 +13,17 @@ import {
   SIMULATOR_USER_ID,
 } from "./simulatorConfig"
 
+const simulatorEmail = () => {
+  if (typeof window === "undefined") return SIMULATOR_EMAIL
+  return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
+}
+
 // Minimal fake user object matching Firebase User interface
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
-  email: SIMULATOR_EMAIL,
+  get email() {
+    return simulatorEmail()
+  },
   emailVerified: true,
   displayName: SIMULATOR_DISPLAY_NAME,
   photoURL: null,
@@ -37,7 +44,7 @@ const fakeUser = {
     signInSecondFactor: null,
   }),
   reload: async () => {},
-  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
+  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: simulatorEmail() }),
 } as any
 
 type AuthContextType = {
@@ -73,7 +80,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
     {
       id: "default",
       uid: SIMULATOR_USER_ID,
-      email: SIMULATOR_EMAIL,
+      email: simulatorEmail(),
       displayName: SIMULATOR_DISPLAY_NAME,
       photoURL: null,
       lastActiveAt: 0,

@@ -95,7 +95,7 @@ const ReadableThreadsPicker: Component<{
   const [filter, setFilter] = createSignal("")
 
   const selectedIds = createMemo<string[]>(() => {
-    if (threadsQuery.isLoading) return []
+    if (threadsQuery.isPending) return []
     return threadsQuery.data?.threadIds ?? []
   })
 
@@ -369,7 +369,7 @@ const AgentAccountsManager: Component = () => {
   const sessionsQuery = useSessionOptions()
 
   const agents = createMemo<AgentAccount[]>(() => {
-    if (agentsQuery.isLoading) return []
+    if (agentsQuery.isPending) return []
     return agentsQuery.data?.agents ?? []
   })
 

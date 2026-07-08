@@ -526,15 +526,19 @@ export const AutomationForm: Component<{
   }
   // One shared fetch of the user's full tool catalog for both ToolMultiSelects.
   const toolsQuery = useAutomationTools()
-  const toolCatalog = createMemo<AutomationTool[]>(
-    () => toolsQuery.data?.tools ?? []
+  const toolCatalog = createMemo<AutomationTool[]>(() =>
+    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
   )
   // The exact model an agentic run uses when none is pinned — surfaced (with its
   // price) so the cost is transparent instead of hidden behind "fast model".
-  const defaultModelId = createMemo(() => toolsQuery.data?.defaultModel ?? "")
+  const defaultModelId = createMemo(() =>
+    toolsQuery.isPending ? "" : (toolsQuery.data?.defaultModel ?? "")
+  )
   // System guardrails from the backend (min cron interval, per-user cap, per-run
   // ceilings) so the form can show the constraints before a 400.
-  const limits = createMemo(() => toolsQuery.data?.limits)
+  const limits = createMemo(() =>
+    toolsQuery.isPending ? undefined : toolsQuery.data?.limits
+  )
   const minIntervalText = createMemo(() => {
     const secs = limits()?.minCronIntervalSeconds ?? 60
     const mins = Math.max(1, Math.round(secs / 60))

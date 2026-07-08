@@ -258,6 +258,74 @@ let simulatorBookmarks = [
   },
 ]
 
+type SimulatorFeatureFlag = {
+  key: string
+  description: string
+  enabled: boolean
+  rolloutPct: number
+  minPlanTier: number
+  overrides: Array<{
+    subjectType: string
+    subjectId: string
+    state: boolean
+    email?: string
+    username?: string
+    slug?: string
+    name?: string
+  }>
+}
+
+const simulatorFeatureFlagSeedKeys = [
+  "apps",
+  "companies",
+  "dedicated_graphs",
+  "graph_sharing",
+  "company_group_chat",
+  "automation_recipes",
+  "code_mode",
+  "native_billing",
+  "mcp_tool_scopes",
+  "agent_read_scopes",
+  "artifact_merge_suggestions",
+  "folder_graph_search",
+  "voice_input",
+  "model_fusion",
+  "public_app_store",
+  "company_graph_transfers",
+  "ditto_code",
+  "memory_insights",
+]
+
+let simulatorFeatureFlags: SimulatorFeatureFlag[] =
+  simulatorFeatureFlagSeedKeys.map((key, index) => ({
+    key,
+    description: `Simulator rollout flag ${index + 1}`,
+    enabled: true,
+    rolloutPct: index % 3 === 0 ? 100 : 75,
+    minPlanTier: -1,
+    overrides:
+      index % 4 === 0
+        ? [
+            {
+              subjectType: "user",
+              subjectId: SIMULATOR_USER_ID,
+              state: true,
+              email: SIMULATOR_EMAIL,
+              username: "maya",
+            },
+          ]
+        : [],
+  }))
+
+const resolvedSimulatorFeatures = () =>
+  Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
+
+const cloneSimulatorFeatureFlags = () =>
+  simulatorFeatureFlags.map((flag) => ({
+    ...flag,
+    overrides: flag.overrides.map((override) => ({ ...override })),
+  }))
+
 const simulatorCollections = [
   {
     id: "sim-collection-1",
@@ -1851,6 +1919,13 @@ const handleSimulatorRequest = (
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
   }
+  if (method === "GET" && path === "/api/v5/features") {
+    return {
+      handled: true,
+      status: 200,
+      body: { features: resolvedSimulatorFeatures() },
+    }
+  }
 
   // Ditto Admin (developer) surfaces. The simulator account is enabled with no
   // apps, so the Admin tab renders its "Create your first app" empty state.
@@ -1863,6 +1938,83 @@ const handleSimulatorRequest = (
   }
   if (method === "GET" && path === "/api/v5/admin/scopes") {
     return { handled: true, status: 200, body: { scopes: [], all: "*" } }
+  }
+  if (method === "GET" && path === "/api/v5/admin/app-review/apps") {
+    return { handled: true, status: 200, body: { apps: [] } }
+  }
+  if (
+    method === "POST" &&
+    /^\/api\/v5\/admin\/app-review\/requests\/[^/]+\/(?:approve|reject)$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "GET" && path === "/api/v5/admin/feature-flags") {
+    return {
+      handled: true,
+      status: 200,
+      body: { flags: cloneSimulatorFeatureFlags() },
+    }
+  }
+  const featureFlagMatch = path.match(
+    /^\/api\/v5\/admin\/feature-flags\/([^/?]+)(?:\/overrides)?(?:\?|$)/
+  )
+  if (featureFlagMatch) {
+    const key = decodeURIComponent(featureFlagMatch[1])
+    const flag = simulatorFeatureFlags.find((item) => item.key === key)
+    if (!flag) {
+      return { handled: true, status: 404, body: { error: "not found" } }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as Partial<SimulatorFeatureFlag>
+      flag.enabled =
+        typeof body.enabled === "boolean" ? body.enabled : flag.enabled
+      flag.rolloutPct =
+        typeof body.rolloutPct === "number" ? body.rolloutPct : flag.rolloutPct
+      flag.minPlanTier =
+        typeof body.minPlanTier === "number"
+          ? body.minPlanTier
+          : flag.minPlanTier
+      return { handled: true, status: 200, body: { ...flag } }
+    }
+
+    if (path.includes("/overrides")) {
+      if (method === "PUT") {
+        const body = (options.body ?? {}) as {
+          subjectType?: string
+          subject?: string
+          subjectId?: string
+          state?: boolean
+        }
+        const subjectId = body.subjectId || body.subject || SIMULATOR_USER_ID
+        flag.overrides = [
+          ...flag.overrides.filter(
+            (override) =>
+              override.subjectType !== (body.subjectType ?? "user") ||
+              override.subjectId !== subjectId
+          ),
+          {
+            subjectType: body.subjectType ?? "user",
+            subjectId,
+            state: body.state ?? true,
+          },
+        ]
+        return { handled: true, status: 200, body: { ok: true } }
+      }
+      if (method === "DELETE") {
+        const params = new URLSearchParams(path.split("?")[1] ?? "")
+        const subjectType = params.get("subjectType")
+        const subjectId = params.get("subjectId")
+        flag.overrides = flag.overrides.filter(
+          (override) =>
+            override.subjectType !== subjectType ||
+            override.subjectId !== subjectId
+        )
+        return { handled: true, status: 200, body: { ok: true } }
+      }
+    }
   }
   // Per-app dev routes. MOST-SPECIFIC FIRST: the nested keys / publish-request /
   // invites / icon patterns must match before the bare apps list/create below,

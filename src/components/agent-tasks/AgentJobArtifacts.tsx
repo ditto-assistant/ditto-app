@@ -356,7 +356,9 @@ function CappedList<T>(props: {
  */
 export function AgentJobArtifacts(props: AgentJobArtifactsProps) {
   const query = useAgentJobArtifactsInfinite(() => props.jobId, props.enabled)
-  const pages = createMemo(() => query.data?.pages ?? [])
+  const pages = createMemo(() =>
+    query.isPending ? [] : (query.data?.pages ?? [])
+  )
   const { viewArtifact } = useArtifactViewer()
 
   // This panel lives in the agent-tasks pane, so requesting the artifact isn't

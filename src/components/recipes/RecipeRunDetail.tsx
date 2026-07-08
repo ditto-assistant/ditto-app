@@ -24,9 +24,9 @@ export const RecipeRunDetail: Component<{
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
-  const run = () => detail.data
-  const steps = () => detail.data?.stepRuns ?? []
-  const actions = () => detail.data?.actions ?? []
+  const run = () => (detail.isPending ? undefined : detail.data)
+  const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
+  const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
   )
