@@ -892,6 +892,8 @@ beforeEach(() => {
   })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockRegisterSubmitCallback.mockImplementation(() => vi.fn())
+  mockRegisterReturnFocusCallback.mockImplementation(() => vi.fn())
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
@@ -1153,6 +1155,55 @@ describe("SendMessage", () => {
       })
 
       focusSpy.mockRestore()
+    })
+
+    it("does not run stale return-focus callbacks against a detached textarea", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        const { unmount } = renderSendMessage()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        focusSpy.mockClear()
+        unmount()
+        callback?.()
+        vi.advanceTimersByTime(1000)
+
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not autofocus the composer while a modal root is active", () => {
+      vi.useFakeTimers()
+      const modalRoot = document.createElement("div")
+      modalRoot.setAttribute("data-modal-root", "true")
+      document.body.appendChild(modalRoot)
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        renderSendMessage()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        focusSpy.mockClear()
+        callback?.()
+        vi.advanceTimersByTime(1000)
+
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        modalRoot.remove()
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
     })
 
     it("does not steal focus from another editable element during delayed autofocus", () => {
@@ -1514,6 +1565,19 @@ describe("SendMessage", () => {
       expect(mockRegisterSubmitCallback).toHaveBeenCalledWith(
         expect.any(Function)
       )
+    })
+
+    it("unregisters compose callbacks on unmount", () => {
+      const unregisterSubmit = vi.fn()
+      const unregisterReturnFocus = vi.fn()
+      mockRegisterSubmitCallback.mockReturnValueOnce(unregisterSubmit)
+      mockRegisterReturnFocusCallback.mockReturnValueOnce(unregisterReturnFocus)
+
+      const { unmount } = renderSendMessage()
+      unmount()
+
+      expect(unregisterSubmit).toHaveBeenCalledTimes(1)
+      expect(unregisterReturnFocus).toHaveBeenCalledTimes(1)
     })
   })
 
