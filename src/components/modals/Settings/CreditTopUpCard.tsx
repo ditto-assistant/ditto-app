@@ -44,9 +44,52 @@ import {
 } from "@/lib/revenueCatPurchases"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
+import { getErrorStatus } from "@/types/errors"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
+const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
+const CREDIT_PURCHASE_REFRESH_DELAY_MS = 1250
 const WEB_TOP_UP_AMOUNTS_USD = [5, 10, 25, 50, 100] as const
+
+function wait(ms: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+function shouldRetryCreditPurchaseRefresh(error: unknown) {
+  const status = getErrorStatus(error)
+  return (
+    status === undefined || status === 409 || status === 429 || status >= 500
+  )
+}
+
+async function refreshRevenueCatCreditPurchaseWithRetry(
+  params: Parameters<typeof refreshRevenueCatCreditPurchase>[0]
+) {
+  let lastError: unknown
+
+  for (
+    let attempt = 0;
+    attempt < CREDIT_PURCHASE_REFRESH_ATTEMPTS;
+    attempt += 1
+  ) {
+    try {
+      return await refreshRevenueCatCreditPurchase(params)
+    } catch (error) {
+      lastError = error
+      if (
+        attempt === CREDIT_PURCHASE_REFRESH_ATTEMPTS - 1 ||
+        !shouldRetryCreditPurchaseRefresh(error)
+      ) {
+        throw error
+      }
+      await wait(CREDIT_PURCHASE_REFRESH_DELAY_MS)
+    }
+  }
+
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Unable to confirm credit purchase")
+}
 
 function sortCreditPacks(a: CreditPack, b: CreditPack) {
   const sortDelta = (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
@@ -186,7 +229,7 @@ const CreditTopUpCard: Component<{ embedded?: boolean }> = () => {
         appUserID,
         productId
       )
-      const refresh = await refreshRevenueCatCreditPurchase({
+      const refresh = await refreshRevenueCatCreditPurchaseWithRetry({
         productIdentifier: purchase.productIdentifier,
         transactionIdentifier: purchase.transactionIdentifier,
         purchaseDate: purchase.purchaseDate,

@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import CreditTopUpCard from "./CreditTopUpCard"
 
 const mocks = vi.hoisted(() => ({
@@ -52,6 +52,11 @@ const mocks = vi.hoisted(() => ({
     refetch: vi.fn(),
   },
 }))
+
+async function flushPromises() {
+  await Promise.resolve()
+  await Promise.resolve()
+}
 
 vi.mock("@tanstack/solid-query", () => ({
   useQuery: (factory: () => { queryKey: unknown[] }) => {
@@ -150,6 +155,10 @@ describe("CreditTopUpCard", () => {
     mocks.userQuery.data = { balance: 0 }
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it("uses Stripe token checkout on web", async () => {
     mocks.userQuery.data = { balance: 2_500_000_000 }
     mocks.startTokenCheckout.mockResolvedValue(undefined)
@@ -226,6 +235,44 @@ describe("CreditTopUpCard", () => {
       expect(mocks.userQuery.refetch).toHaveBeenCalledOnce()
     })
     expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
+  })
+
+  it("retries native iOS credit refresh while RevenueCat catches up", async () => {
+    vi.useFakeTimers()
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.purchaseRevenueCatCreditProduct.mockResolvedValue({
+      productIdentifier: "ditto_credits_10",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+      transactionIdentifier: "txn_1",
+    })
+    mocks.refreshRevenueCatCreditPurchase
+      .mockRejectedValueOnce(
+        new Error("HTTP 409: RevenueCat transaction was not found")
+      )
+      .mockResolvedValueOnce({
+        alreadyProcessed: false,
+        balance: 10_000_000_000,
+      })
+    mocks.userQuery.refetch.mockResolvedValue({ data: { balance: 10 } })
+
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.click(screen.getByRole("button", { name: /\$10 credit pack/i }))
+
+    await flushPromises()
+
+    expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledTimes(1)
+    expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(1250)
+    await flushPromises()
+
+    expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledTimes(2)
+    expect(mocks.userQuery.refetch).toHaveBeenCalledOnce()
+    expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
+    expect(mocks.toast.error).not.toHaveBeenCalled()
   })
 
   it("does not leave native iOS stuck on skeleton when no credit packs are configured", () => {
