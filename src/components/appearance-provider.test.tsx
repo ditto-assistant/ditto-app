@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     | {
         readonly data: User | undefined
         readonly isLoading: boolean
+        readonly isPending: boolean
+        readonly status: "success"
       }
     | undefined,
   updateUserPreferences: vi.fn(),
@@ -100,6 +102,12 @@ function renderAppearanceProvider(initialUser: User) {
     },
     get isLoading() {
       return false
+    },
+    get isPending() {
+      return false
+    },
+    get status() {
+      return "success" as const
     },
   }
 

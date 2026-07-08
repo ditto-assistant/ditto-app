@@ -18,7 +18,8 @@ export function usePlanTierName(planTier: number) {
     staleTime: 60 * 60 * 1000,
   }))
   return () => {
-    if (tiers.isLoading || tiers.isPending) return "Hero"
+    if (tiers.isLoading || tiers.isPending || tiers.status !== "success")
+      return "Hero"
     return (
       tiers.data?.tiers.find((t) => t.planTier === planTier)?.name ?? "Hero"
     )

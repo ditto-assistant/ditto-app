@@ -256,12 +256,14 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
             )}
             aria-label="Ditto navigation"
           >
-            <MenuPanelContent
-              onClose={() => undefined}
-              persistent
-              compact={leftSidebarCompact()}
-              onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
-            />
+            <Suspense fallback={<LeftSidebarFallback />}>
+              <MenuPanelContent
+                onClose={() => undefined}
+                persistent
+                compact={leftSidebarCompact()}
+                onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
+              />
+            </Suspense>
           </aside>
 
           <div
@@ -464,6 +466,28 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
               </div>
             </aside>
           </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function LeftSidebarFallback() {
+  return (
+    <div
+      class="widescreen-left-sidebar-content p-3"
+      aria-label="Loading navigation"
+    >
+      <div class="flex h-full flex-col gap-3">
+        <div class="h-8 w-8 rounded-md bg-muted/70" />
+        <div class="space-y-2">
+          <div class="h-9 rounded-md bg-muted/60" />
+          <div class="h-9 rounded-md bg-muted/45" />
+          <div class="h-9 rounded-md bg-muted/45" />
+        </div>
+        <div class="mt-auto space-y-2">
+          <div class="h-8 rounded-md bg-muted/35" />
+          <div class="h-8 rounded-md bg-muted/35" />
         </div>
       </div>
     </div>

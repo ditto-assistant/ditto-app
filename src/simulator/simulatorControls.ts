@@ -27,6 +27,14 @@ import {
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
+type SimulatorQueryState = {
+  queryKey: readonly unknown[]
+  status: string
+  fetchStatus: string
+  hasData: boolean
+  observerCount: number
+}
+
 declare global {
   interface Window {
     __dittoSimulator?: {
@@ -83,6 +91,8 @@ declare global {
        * the last data and models a background-poll failure).
        */
       resetAgentTasks: () => Promise<void>
+      /** Snapshot query cache state for simulator stability diagnostics. */
+      queryStates: () => SimulatorQueryState[]
     }
   }
 }
@@ -204,5 +214,16 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
+    queryStates: () =>
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => ({
+          queryKey: query.queryKey,
+          status: query.state.status,
+          fetchStatus: query.state.fetchStatus,
+          hasData: query.state.data !== undefined,
+          observerCount: query.getObserversCount(),
+        })),
   }
 }

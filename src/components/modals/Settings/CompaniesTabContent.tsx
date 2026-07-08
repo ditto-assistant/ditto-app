@@ -212,7 +212,7 @@ function CompanyPanel(props: { company: Company }) {
   // which otherwise show up as confusing duplicates). Pending invites render in
   // their own section below.
   const memberList = (): CompanyMember[] =>
-    members.isLoading || members.isPending
+    members.isLoading || members.isPending || members.status !== "success"
       ? []
       : (members.data?.members ?? []).filter((m) => m.status !== "removed")
   const domainList = (): CompanyDomain[] =>
