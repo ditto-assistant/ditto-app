@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
   },
   isRevenueCatPurchaseCancelled: vi.fn(() => false),
   purchaseRevenueCatCreditProduct: vi.fn(),
+  revenueCatPurchaseErrorSummary: vi.fn(() => null as string | null),
   refreshRevenueCatCreditPurchase: vi.fn(),
   startTokenCheckout: vi.fn(),
   toast: {
@@ -119,6 +120,7 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
   isRevenueCatPurchaseCancelled: mocks.isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts: vi.fn(),
   purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
+  revenueCatPurchaseErrorSummary: mocks.revenueCatPurchaseErrorSummary,
 }))
 
 describe("CreditTopUpCard", () => {
@@ -155,6 +157,7 @@ describe("CreditTopUpCard", () => {
     mocks.productsQuery.isLoading = false
     mocks.productsQuery.isPending = false
     mocks.isRevenueCatPurchaseCancelled.mockReturnValue(false)
+    mocks.revenueCatPurchaseErrorSummary.mockReturnValue(null)
     mocks.userQuery.data = { balance: 0 }
   })
 
@@ -317,6 +320,9 @@ describe("CreditTopUpCard", () => {
     mocks.isNative = true
     mocks.isNativeIOS = true
     mocks.isRevenueCatPurchaseCancelled.mockReturnValue(true)
+    mocks.revenueCatPurchaseErrorSummary.mockReturnValue(
+      "Store reported purchase cancelled (code 1)."
+    )
     mocks.purchaseRevenueCatCreditProduct.mockRejectedValue({
       code: "1",
       userCancelled: true,
@@ -328,7 +334,7 @@ describe("CreditTopUpCard", () => {
 
     await waitFor(() => {
       expect(mocks.toast.info).toHaveBeenCalledWith(
-        "Purchase was not completed."
+        "Purchase was not completed. Store reported purchase cancelled (code 1)."
       )
     })
     expect(mocks.refreshRevenueCatCreditPurchase).not.toHaveBeenCalled()

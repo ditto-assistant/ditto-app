@@ -10,6 +10,7 @@ import {
   purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
+  revenueCatPurchaseErrorSummary,
   syncRevenueCatCustomerInfo,
 } from "./revenueCatPurchases"
 
@@ -638,5 +639,22 @@ describe("revenueCatPurchases", () => {
     expect(isRevenueCatPurchaseCancelled({ code: "1" })).toBe(true)
     expect(isRevenueCatPurchaseCancelled({ userCancelled: true })).toBe(true)
     expect(isRevenueCatPurchaseCancelled(new Error("Store failed"))).toBe(false)
+  })
+
+  it("summarizes RevenueCat purchase errors for native diagnostics", () => {
+    expect(
+      revenueCatPurchaseErrorSummary({
+        code: "5",
+        message: "The product is not available in the current storefront.",
+      })
+    ).toBe(
+      "Store reported product not available for purchase (code 5): The product is not available in the current storefront."
+    )
+    expect(
+      revenueCatPurchaseErrorSummary({
+        code: "1",
+        userCancelled: true,
+      })
+    ).toBe("Store reported purchase cancelled (code 1).")
   })
 })

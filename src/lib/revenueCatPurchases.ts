@@ -57,6 +57,20 @@ type RevenueCatPurchases = Awaited<
 
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
+const REVENUECAT_PURCHASE_ERROR_LABELS: Record<string, string> = {
+  "0": "unknown purchase error",
+  "1": "purchase cancelled",
+  "2": "store problem",
+  "3": "purchase not allowed",
+  "4": "invalid purchase",
+  "5": "product not available for purchase",
+  "6": "product already purchased",
+  "7": "receipt already in use",
+  "8": "invalid receipt",
+  "9": "missing receipt file",
+  "10": "network error",
+  "11": "invalid credentials",
+}
 const REVENUECAT_PRODUCTS_TIMEOUT_MS = 15_000
 const CREDIT_PURCHASE_RECOVERY_GRACE_MS = 60_000
 const ENABLE_REVENUECAT_DEBUG =
@@ -147,6 +161,75 @@ function logRevenueCatDebug(label: string, value?: unknown) {
     return
   }
   console.info(`[RevenueCat] ${label}`, value)
+}
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function stringValue(value: unknown): string {
+  if (typeof value === "string") return value.trim()
+  if (typeof value === "number") return String(value)
+  return ""
+}
+
+function revenueCatErrorMessage(error: unknown): string {
+  const candidate = objectRecord(error)
+  if (!candidate) return error instanceof Error ? error.message : ""
+
+  const directMessage = stringValue(candidate.message)
+  if (directMessage) return directMessage
+
+  for (const nestedKey of ["data", "userInfo"]) {
+    const nested = objectRecord(candidate[nestedKey])
+    if (!nested) continue
+    for (const messageKey of [
+      "message",
+      "errorMessage",
+      "localizedDescription",
+      "underlyingErrorMessage",
+    ]) {
+      const message = stringValue(nested[messageKey])
+      if (message) return message
+    }
+  }
+
+  return ""
+}
+
+export function revenueCatPurchaseErrorSummary(error: unknown): string | null {
+  const candidate = objectRecord(error)
+  const code = candidate ? stringValue(candidate.code) : ""
+  const label = code ? REVENUECAT_PURCHASE_ERROR_LABELS[code] : undefined
+  const message = revenueCatErrorMessage(error)
+  const messageLower = message.toLowerCase()
+  const details: string[] = []
+
+  if (label) {
+    details.push(`${label} (code ${code})`)
+  } else if (code) {
+    details.push(`code ${code}`)
+  }
+
+  if (
+    candidate?.userCancelled === true &&
+    code !== PURCHASE_CANCELLED_ERROR_CODE
+  ) {
+    details.push("user cancelled")
+  }
+
+  if (message && (!label || !messageLower.includes(label))) {
+    details.push(message)
+  }
+
+  if (details.length === 0) return null
+
+  const summary = details.join(": ")
+  return /[.!?]$/.test(summary)
+    ? `Store reported ${summary}`
+    : `Store reported ${summary}.`
 }
 
 async function setRevenueCatEmail(
@@ -816,9 +899,9 @@ export async function restoreRevenueCatPurchases(
 }
 
 export function isRevenueCatPurchaseCancelled(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false
+  const candidate = objectRecord(error)
+  if (!candidate) return false
 
-  const candidate = error as { code?: unknown; userCancelled?: unknown }
   return (
     candidate.userCancelled === true ||
     candidate.code === PURCHASE_CANCELLED_ERROR_CODE

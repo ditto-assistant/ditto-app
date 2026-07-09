@@ -42,6 +42,7 @@ import {
   loadRevenueCatCreditProducts,
   type NativeCreditProduct,
   purchaseRevenueCatCreditProduct,
+  revenueCatPurchaseErrorSummary,
 } from "@/lib/revenueCatPurchases"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
@@ -193,15 +194,23 @@ export const NativeCreditTopUpSection: Component<{
       )
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) {
-        toast.info("Purchase was not completed.")
+        const summary = revenueCatPurchaseErrorSummary(error)
+        toast.info(
+          summary
+            ? `Purchase was not completed. ${summary}`
+            : "Purchase was not completed."
+        )
         return
       }
+      const purchaseErrorSummary = revenueCatPurchaseErrorSummary(error)
       toast.error(
         purchaseCompleted
           ? "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
-          : error instanceof Error
-            ? error.message
-            : "Unable to buy credits"
+          : purchaseErrorSummary
+            ? `Unable to buy credits. ${purchaseErrorSummary}`
+            : error instanceof Error
+              ? error.message
+              : "Unable to buy credits"
       )
     } finally {
       setPurchasingProductId(null)
