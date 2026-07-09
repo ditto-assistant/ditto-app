@@ -16,6 +16,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useChatGPTSession } from "@/hooks/useChatGPT"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
 import {
   PROVIDER_CATALOG_ORDER,
@@ -193,6 +194,7 @@ const DittoCodeTabContent: Component = () => {
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
   const keyStorageQuery = useUserKeyStorage()
+  const chatGPTSessionQuery = useChatGPTSession()
   const [search, setSearch] = createSignal("")
 
   createEffect(() => {
@@ -213,7 +215,10 @@ const DittoCodeTabContent: Component = () => {
       counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
     }
     const enabled = new Set(
-      userEnabledProviderCatalogs(keyStorageQuery.data?.keys)
+      userEnabledProviderCatalogs(
+        keyStorageQuery.data?.keys,
+        chatGPTSessionQuery.data?.status === "authenticated"
+      )
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )

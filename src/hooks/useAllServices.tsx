@@ -9,6 +9,7 @@ import {
   ProviderCatalogID,
 } from "@/lib/provider-catalogs"
 import { providerModelToLLMModel } from "@/lib/provider-models"
+import { useChatGPTSession } from "./useChatGPT"
 import { useGMModelsInfinite } from "./useGMModels"
 import { useUserKeyStorage } from "./useKeyStorage"
 import { useOpenRouterModelsInfinite } from "./useOpenRouterModels"
@@ -124,10 +125,14 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   const onlyOpenRouter = opts?.openRouterOnly === true
   const useFallbackPromptCatalog = opts?.fallbackPromptCatalog === true
   const keyStorageQuery = useUserKeyStorage()
+  const chatGPTSessionQuery = useChatGPTSession()
   const keys = () =>
     keyStorageQuery.isPending ? undefined : keyStorageQuery.data?.keys
+  const chatGPTAuthenticated = () =>
+    !chatGPTSessionQuery.isPending &&
+    chatGPTSessionQuery.data?.status === "authenticated"
   const isCatalogEnabled = (id: ProviderCatalogID) =>
-    providerCatalogEnabled(keys(), id)
+    providerCatalogEnabled(keys(), id, chatGPTAuthenticated())
   const activeCatalog = () => promptFilters().catalogProvider || "openrouter"
   const shouldLoadCatalog = (id: ProviderCatalogID) =>
     isCatalogEnabled(id) && (!onlyOpenRouter || activeCatalog() === id)
@@ -170,6 +175,13 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     promptFilters,
     () => shouldLoadCatalog("openai")
   )
+  const chatGPTModelsQuery = useProviderModelsInfinite(
+    "chatgpt",
+    50,
+    INCLUDE_LEGACY,
+    promptFilters,
+    () => shouldLoadCatalog("chatgpt")
+  )
   const anthropicModelsQuery = useProviderModelsInfinite(
     "anthropic",
     50,
@@ -186,6 +198,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
   )
   const activeCatalogQuery = () => {
     switch (activeCatalog()) {
+      case "chatgpt":
+        return chatGPTModelsQuery
       case "gm":
         return gmModelsQuery
       case "openai":
@@ -213,6 +227,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         (page) => (page.models ?? []).length > 0
       ) ||
       (gmModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      ) ||
+      (chatGPTModelsQuery.data?.pages ?? []).some(
         (page) => (page.models ?? []).length > 0
       ) ||
       (openAIModelsQuery.data?.pages ?? []).some(
@@ -268,6 +285,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     modelsQuery.refetch()
     openRouterModelsQuery.refetch()
     if (isCatalogEnabled("gm")) gmModelsQuery.refetch()
+    if (isCatalogEnabled("chatgpt")) chatGPTModelsQuery.refetch()
     if (isCatalogEnabled("openai")) openAIModelsQuery.refetch()
     if (isCatalogEnabled("anthropic")) anthropicModelsQuery.refetch()
     if (isCatalogEnabled("chutes")) chutesModelsQuery.refetch()
@@ -279,6 +297,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       !!modelsQuery.hasNextPage ||
       !!openRouterModelsQuery.hasNextPage ||
       (isCatalogEnabled("gm") && !!gmModelsQuery.hasNextPage) ||
+      (isCatalogEnabled("chatgpt") && !!chatGPTModelsQuery.hasNextPage) ||
       (isCatalogEnabled("openai") && !!openAIModelsQuery.hasNextPage) ||
       (isCatalogEnabled("anthropic") && !!anthropicModelsQuery.hasNextPage) ||
       (isCatalogEnabled("chutes") && !!chutesModelsQuery.hasNextPage)
@@ -291,6 +310,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       modelsQuery.isFetchingNextPage ||
       openRouterModelsQuery.isFetchingNextPage ||
       (isCatalogEnabled("gm") && gmModelsQuery.isFetchingNextPage) ||
+      (isCatalogEnabled("chatgpt") && chatGPTModelsQuery.isFetchingNextPage) ||
       (isCatalogEnabled("openai") && openAIModelsQuery.isFetchingNextPage) ||
       (isCatalogEnabled("anthropic") &&
         anthropicModelsQuery.isFetchingNextPage) ||
@@ -310,6 +330,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       tasks.push(openRouterModelsQuery.fetchNextPage())
     if (isCatalogEnabled("gm") && gmModelsQuery.hasNextPage) {
       tasks.push(gmModelsQuery.fetchNextPage())
+    }
+    if (isCatalogEnabled("chatgpt") && chatGPTModelsQuery.hasNextPage) {
+      tasks.push(chatGPTModelsQuery.fetchNextPage())
     }
     if (isCatalogEnabled("openai") && openAIModelsQuery.hasNextPage) {
       tasks.push(openAIModelsQuery.fetchNextPage())
@@ -353,6 +376,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
             .flatMap((page) => page.models)
             .map(gmModelToLLMModel)
     const directProviderModels = [
+      ...(isCatalogEnabled("chatgpt")
+        ? providerQueryModels(chatGPTModelsQuery.data, "chatgpt")
+        : []),
       ...(isCatalogEnabled("openai")
         ? providerQueryModels(openAIModelsQuery.data, "openai")
         : []),
@@ -418,6 +444,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
           gmModelsQuery.data.pages.map((page) => page.filterOptions)
         )
     const providerOptions = [
+      isCatalogEnabled("chatgpt") ? chatGPTModelsQuery.data : undefined,
       isCatalogEnabled("openai") ? openAIModelsQuery.data : undefined,
       isCatalogEnabled("anthropic") ? anthropicModelsQuery.data : undefined,
       isCatalogEnabled("chutes") ? chutesModelsQuery.data : undefined,
@@ -558,7 +585,7 @@ function providerQueryModels(
         }[]
       }
     | undefined,
-  provider: "openai" | "anthropic" | "chutes"
+  provider: "openai" | "anthropic" | "chutes" | "chatgpt"
 ) {
   if (!data) return []
   return data.pages
@@ -734,6 +761,8 @@ function providerLabel(provider: string) {
       return "GM"
     case "chutes":
       return "Chutes"
+    case "chatgpt":
+      return "ChatGPT"
     case "meta":
       return "Meta"
     default:

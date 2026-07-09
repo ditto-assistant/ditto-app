@@ -871,7 +871,9 @@ function pricePerMillionLabel(value: number) {
 
 function modelBadges(model: LLMModel) {
   const badges = [sourceLabelForModel(model)]
-  if (model.catalogProvider && model.catalogProvider !== "openrouter") {
+  if (model.catalogProvider === "chatgpt") {
+    badges.push("Subscription")
+  } else if (model.catalogProvider && model.catalogProvider !== "openrouter") {
     badges.push("BYOK")
   }
   if (model.catalogProvider === "chutes") {

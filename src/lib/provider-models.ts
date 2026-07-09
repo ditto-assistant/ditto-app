@@ -4,7 +4,7 @@ import { stripProviderNamePrefix } from "@/lib/model-display-names"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
-  provider: "openai" | "anthropic" | "chutes"
+  provider: "openai" | "anthropic" | "chutes" | "chatgpt"
 ): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(`${provider}/`, "")
   const displayName = stripProviderNamePrefix(model.name || nativeId)
@@ -26,9 +26,18 @@ export function providerModelToLLMModel(
     staminaLevel: 3,
     characterClass: provider,
     personality: "Direct",
-    specialAbility: `Routes directly through ${label} BYOK`,
-    strengths: `Uses your ${label} provider account`,
-    weaknesses: `Availability and limits depend on your ${label} account`,
+    specialAbility:
+      provider === "chatgpt"
+        ? "Uses your connected ChatGPT subscription"
+        : `Routes directly through ${label} BYOK`,
+    strengths:
+      provider === "chatgpt"
+        ? "Runs through the same Codex-backed ChatGPT account models available to your subscription"
+        : `Uses your ${label} provider account`,
+    weaknesses:
+      provider === "chatgpt"
+        ? "Availability and limits depend on your ChatGPT plan"
+        : `Availability and limits depend on your ${label} account`,
     avatarStyle: "default",
     minimumTier: 0,
     catalogProvider: provider,
@@ -55,8 +64,12 @@ export function providerModelToLLMModel(
   }
 }
 
-function providerLabel(provider: "openai" | "anthropic" | "chutes") {
+function providerLabel(
+  provider: "openai" | "anthropic" | "chutes" | "chatgpt"
+) {
   switch (provider) {
+    case "chatgpt":
+      return "ChatGPT"
     case "openai":
       return "OpenAI"
     case "anthropic":

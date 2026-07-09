@@ -21,6 +21,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useChatGPTSession } from "@/hooks/useChatGPT"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
 import { useRegionStatus } from "@/hooks/useRegionStatus"
@@ -58,6 +59,7 @@ export const ModelPreferencesModal: Component = () => {
     fallbackPromptCatalog: true,
   })
   const keyStorageQuery = useUserKeyStorage()
+  const chatGPTSessionQuery = useChatGPTSession()
 
   const allModels = promptModels
   const filteredModels = filteredPromptModels
@@ -89,7 +91,10 @@ export const ModelPreferencesModal: Component = () => {
       counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
     }
     const enabled = new Set(
-      userEnabledProviderCatalogs(keyStorageQuery.data?.keys)
+      userEnabledProviderCatalogs(
+        keyStorageQuery.data?.keys,
+        chatGPTSessionQuery.data?.status === "authenticated"
+      )
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )

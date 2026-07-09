@@ -18,6 +18,7 @@ describe("provider catalog visibility", () => {
   })
 
   it("hides direct provider catalogs until their key is configured and enabled", () => {
+    expect(providerCatalogEnabled(undefined, "chatgpt")).toBe(false)
     expect(providerCatalogEnabled(undefined, "gm")).toBe(false)
     expect(
       providerCatalogEnabled(
@@ -38,6 +39,11 @@ describe("provider catalog visibility", () => {
     expect(providerCatalogEnabled(baseKeys, "anthropic")).toBe(true)
   })
 
+  it("shows ChatGPT only when the OAuth session is authenticated", () => {
+    expect(providerCatalogEnabled(baseKeys, "chatgpt", false)).toBe(false)
+    expect(providerCatalogEnabled(baseKeys, "chatgpt", true)).toBe(true)
+  })
+
   it("maps enabled keys to provider catalogs in OpenRouter-first order", () => {
     const catalogs = userEnabledProviderCatalogs(
       baseKeys.map((key) =>
@@ -47,6 +53,7 @@ describe("provider catalog visibility", () => {
 
     expect(catalogs).toEqual([
       { id: "openrouter", label: "OpenRouter", enabled: true },
+      { id: "chatgpt", label: "ChatGPT", enabled: false },
       { id: "gm", label: "GM", enabled: true },
       { id: "openai", label: "OpenAI", enabled: true },
       { id: "anthropic", label: "Anthropic", enabled: false },

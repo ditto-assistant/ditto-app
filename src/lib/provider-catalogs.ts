@@ -2,6 +2,7 @@ import type { KeyStorageStatus } from "@/api/keyStorage"
 
 export const PROVIDER_CATALOG_ORDER = [
   "openrouter",
+  "chatgpt",
   "gm",
   "openai",
   "anthropic",
@@ -20,6 +21,8 @@ export function providerCatalogLabel(id: ProviderCatalogID) {
   switch (id) {
     case "openrouter":
       return "OpenRouter"
+    case "chatgpt":
+      return "ChatGPT"
     case "gm":
       return "GM"
     case "openai":
@@ -32,20 +35,23 @@ export function providerCatalogLabel(id: ProviderCatalogID) {
 }
 
 export function userEnabledProviderCatalogs(
-  keys: KeyStorageStatus[] | undefined
+  keys: KeyStorageStatus[] | undefined,
+  chatGPTAuthenticated = false
 ): ProviderCatalogStatus[] {
   return PROVIDER_CATALOG_ORDER.map((id) => ({
     id,
     label: providerCatalogLabel(id),
-    enabled: providerCatalogEnabled(keys, id),
+    enabled: providerCatalogEnabled(keys, id, chatGPTAuthenticated),
   }))
 }
 
 export function providerCatalogEnabled(
   keys: KeyStorageStatus[] | undefined,
-  id: ProviderCatalogID
+  id: ProviderCatalogID,
+  chatGPTAuthenticated = false
 ) {
   if (id === "openrouter") return true
+  if (id === "chatgpt") return chatGPTAuthenticated
   return (
     keys?.some(
       (key) =>
