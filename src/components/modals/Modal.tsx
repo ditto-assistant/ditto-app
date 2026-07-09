@@ -405,7 +405,7 @@ export default function Modal({
 
   const isTabLocked = (minimumTier?: number) => {
     if (!minimumTier) return false
-    const userTier = userQuery.isLoading ? 0 : userQuery.data?.planTier || 0
+    const userTier = userQuery.isPending ? 0 : userQuery.data?.planTier || 0
     return userTier < minimumTier
   }
 

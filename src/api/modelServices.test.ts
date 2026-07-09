@@ -211,6 +211,35 @@ describe("getLLMModel", () => {
     )
   })
 
+  it("falls back to the Google AI Studio catalog when the detail endpoint misses", async () => {
+    mockFetchDittoAPIOrThrow
+      .mockRejectedValueOnce(new Error("Not found"))
+      .mockResolvedValueOnce({
+        models: [
+          {
+            id: "google-ai/gemini-2.5-flash",
+            name: "Gemini 2.5 Flash",
+            pricing: {},
+            free: false,
+            recommended: false,
+            supportedParameters: ["tools", "reasoning_effort"],
+            inputModalities: ["text", "image", "file"],
+          },
+        ],
+        recommendedModelIds: [],
+      })
+    mockFetchDittoAPI.mockResolvedValueOnce({ ok: { models: [] } })
+
+    const result = await getLLMModel("google-ai/gemini-2.5-flash" as Model)
+
+    expect(result.name).toBe("google-ai/gemini-2.5-flash")
+    expect(result.catalogProvider).toBe("google-ai")
+    expect(mockFetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/models/google-ai?q=google-ai%2Fgemini-2.5-flash&pageSize=20&includeLegacy=true",
+      expect.anything()
+    )
+  })
+
   it("throws when fetchDittoAPIOrThrow throws", async () => {
     mockFetchDittoAPIOrThrow.mockRejectedValue(new Error("Network error"))
 

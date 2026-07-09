@@ -76,7 +76,7 @@ export function useRegionStatus() {
   // render and wraps the whole app, so an isLoading-only guard let that read
   // suspend the app-wide <Suspense fallback={AppSkeleton}>, remounting the entire
   // shell on the home transition (#1845).
-  const settled = () => !query.isLoading && !query.isPending
+  const settled = () => !query.isPending
   return {
     /** True if user is in a Tier 1 blocked region */
     get isBlocked() {
@@ -90,9 +90,9 @@ export function useRegionStatus() {
     get regionNotice() {
       return settled() ? (query.data?.regionNotice ?? null) : null
     },
-    /** True while the region check is in progress */
+    /** True until region status data is available to read */
     get isLoading() {
-      return query.isLoading
+      return query.isPending
     },
   }
 }

@@ -116,6 +116,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
@@ -140,6 +141,12 @@ import {
   isPaymentRequiredError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
+
+declare global {
+  interface Window {
+    __dittoDesktopInitialComposerAutofocusDone?: boolean
+  }
+}
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -377,6 +384,14 @@ export default function SendMessage(props: SendMessageProps) {
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const closeModelSwitch = () => {
+    setIsModelSwitchOpen(false)
+    const target = modelSwitchReturnFocusTo()
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus({ preventScroll: true })
+      setModelSwitchReturnFocusTo(null)
+    })
+  }
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
@@ -397,11 +412,10 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const isCurrentModelLoading = createMemo(
-    () => currentModelQuery.isLoading || currentModelQuery.isPending
-  )
+  const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
   const currentModelDetails = createMemo(() => {
-    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    if (currentModelQuery.isPending || currentModelQuery.isError)
+      return undefined
     return currentModelQuery.data
   })
   let lastMissingModelFallback = ""
@@ -626,7 +640,7 @@ export default function SendMessage(props: SendMessageProps) {
     ).toLowerCase()
   )
   const selectedModelBYOKEnabled = createMemo(() => {
-    if (user.isLoading || user.isPending) return false
+    if (user.isPending) return false
     switch (currentModelProvider()) {
       case "openrouter":
         return !!user.data?.openRouterKey?.enabled
@@ -638,6 +652,8 @@ export default function SendMessage(props: SendMessageProps) {
         return !!user.data?.claudeKey?.enabled
       case "chutes":
         return !!user.data?.chutesKey?.enabled
+      case "google-ai":
+        return !!user.data?.googleAIKey?.enabled
       default:
         return false
     }
@@ -646,9 +662,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (selectedModelBYOKEnabled()) return false
     return (
       paymentError() ||
-      (user.isLoading || user.isPending
-        ? false
-        : (user.data?.balance ?? 1_000_000_000) <= 0)
+      (user.isPending ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
     )
   })
 
@@ -671,14 +685,14 @@ export default function SendMessage(props: SendMessageProps) {
     // composer's setup on every New Chat mount; an isLoading-only guard let the
     // idle-pending `.data` read suspend the app-root <Suspense> and remount the
     // whole shell (incl. the composer/textarea). Guard with isPending. (#1845)
-    if (tiersQuery.isLoading || tiersQuery.isPending)
+    if (tiersQuery.isPending || tiersQuery.status !== "success")
       return Number.POSITIVE_INFINITY
     const tiers = tiersQuery.data?.tiers ?? []
     if (tiers.length === 0) return Number.POSITIVE_INFINITY
     return Math.max(...tiers.map((tier) => tier.planTier))
   })
   const currentPlanTier = createMemo(() =>
-    user.isLoading || user.isPending ? 0 : effectivePlanTier(user.data)
+    user.isPending ? 0 : effectivePlanTier(user.data)
   )
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
@@ -708,21 +722,18 @@ export default function SendMessage(props: SendMessageProps) {
 
     pendingMentionFocusFrame = requestAnimationFrame(() => {
       pendingMentionFocusFrame = null
-      if (!textAreaRef || textAreaRef.disabled) return
-      if (document.visibilityState === "hidden") return
+      const textarea = textAreaRef
+      if (!canFocusTextareaNode(textarea)) return
 
-      if (document.activeElement !== textAreaRef) {
-        textAreaRef.focus({ preventScroll: true })
+      if (document.activeElement !== textarea) {
+        textarea.focus({ preventScroll: true })
       }
 
       if (
         typeof options.caretPosition === "number" &&
-        document.activeElement === textAreaRef
+        document.activeElement === textarea
       ) {
-        textAreaRef.setSelectionRange(
-          options.caretPosition,
-          options.caretPosition
-        )
+        textarea.setSelectionRange(options.caretPosition, options.caretPosition)
       }
     })
   }
@@ -740,7 +751,7 @@ export default function SendMessage(props: SendMessageProps) {
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
   const mentionRepos = createMemo(() =>
-    githubRepos.isLoading || githubRepos.isPending
+    githubRepos.isPending || githubRepos.status !== "success"
       ? []
       : (githubRepos.data ?? [])
   )
@@ -904,7 +915,11 @@ export default function SendMessage(props: SendMessageProps) {
     retry: false,
   }))
   const activeQueueState = createMemo<ChatQueueState | undefined>(() =>
-    chatQueueQuery.isPending ? undefined : chatQueueQuery.data
+    chatQueueQuery.isLoading ||
+    chatQueueQuery.isPending ||
+    chatQueueQuery.status !== "success"
+      ? undefined
+      : chatQueueQuery.data
   )
   const activeQueuedMessages = createMemo(() =>
     (activeQueueState()?.items ?? []).filter(
@@ -988,7 +1003,7 @@ export default function SendMessage(props: SendMessageProps) {
   // - Handles completion for streams detected via polling
   createEffect(
     on(
-      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
+      () => !streamStatusQuery.isPending && streamStatusQuery.data,
       (status) => {
         if (!status) return
         // Skip placeholder data - only react to real backend responses
@@ -1495,10 +1510,10 @@ export default function SendMessage(props: SendMessageProps) {
       // backstop, which left a whole-stream window with no focus if anything
       // transiently blurred). Mobile is deliberately excluded — it was just
       // blurred above so the soft keyboard drops while the response streams.
-      // scheduleTextareaFocus() is desktop-safe (no keyboard flap) and won't
+      // scheduleTextareaFocusBurst() is desktop-safe (no keyboard flap) and won't
       // steal focus from another element the user intentionally clicked.
       if (!isMobile) {
-        scheduleTextareaFocus()
+        scheduleTextareaFocusBurst()
       }
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
@@ -1709,7 +1724,7 @@ export default function SendMessage(props: SendMessageProps) {
         // keyboard back up over the freshly streamed response, which is
         // jarring while the user is still reading it — so skip it there.
         if (!isMobile) {
-          scheduleTextareaFocus()
+          scheduleTextareaFocusBurst()
         }
         setRollbackData(null)
 
@@ -1911,8 +1926,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   })
 
-  createEffect(() => {
-    registerSubmitCallback(() => handleSubmit())
+  onMount(() => {
+    const unregisterSubmitCallback = registerSubmitCallback(() =>
+      handleSubmit()
+    )
+    onCleanup(unregisterSubmitCallback)
   })
 
   const handleImageUpload = (
@@ -2347,6 +2365,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (!textAreaRef.isConnected) return
     if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     textAreaRef.scrollIntoView({
@@ -2400,15 +2419,19 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const canFocusTextareaNode = (
+    textarea: HTMLTextAreaElement | undefined
+  ): textarea is HTMLTextAreaElement => {
+    if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (document.visibilityState === "hidden") return false
+    if (hasActiveModalRoot()) return false
+    return true
+  }
+
   const focusTextarea = () => {
-    if (
-      !shouldAutoFocusTextarea() ||
-      !textAreaRef ||
-      isUploading() ||
-      showSalesPitch()
-    )
-      return
-    if (document.visibilityState === "hidden") return
+    if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
+    const textarea = textAreaRef
+    if (!canFocusTextareaNode(textarea)) return
     const activeElement = document.activeElement
     // Already focused — skip re-calling focus(). It's a harmless no-op on desktop,
     // but on mobile re-focusing an already-focused textarea re-summons the soft
@@ -2417,14 +2440,14 @@ export default function SendMessage(props: SendMessageProps) {
     // keyboard. We DON'T cancel the pending burst here — if a genuine blur occurs
     // (e.g. a transient remount during a surface transition) a later attempt must
     // still restore focus.
-    if (activeElement === textAreaRef) return
-    if (activeElement && activeElement !== textAreaRef) {
+    if (activeElement === textarea) return
+    if (activeElement && activeElement !== textarea) {
       if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
     }
-    textAreaRef.focus({ preventScroll: true })
+    textarea.focus({ preventScroll: true })
     if (!isIOS) {
       requestAnimationFrame(scrollTextareaIntoView)
     }
@@ -2437,7 +2460,7 @@ export default function SendMessage(props: SendMessageProps) {
     pendingFocusTimeouts.clear()
   }
 
-  const scheduleTextareaFocus = () => {
+  const scheduleTextareaFocusBurst = () => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
@@ -2450,11 +2473,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const scheduleTextareaFocusForMobileKeyboard = () => {
-    if (!shouldAutoFocusTextarea()) return
+  const scheduleMobileTextareaFocusAfterSurfaceReturn = () => {
+    if (!shouldAutoFocusTextarea() || !shouldUseMobileAutofocus()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
 
-    scheduleTextareaFocus()
-
+    scheduleTextareaFocusBurst()
     for (const delay of [650, 1000]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
@@ -2462,6 +2485,26 @@ export default function SendMessage(props: SendMessageProps) {
       }, delay)
       pendingFocusTimeouts.add(timeoutId)
     }
+  }
+
+  const scheduleTextareaFocusForExplicitRequest = () => {
+    if (!shouldAutoFocusTextarea()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
+
+    if (shouldUseMobileAutofocus()) {
+      scheduleMobileTextareaFocusAfterSurfaceReturn()
+      return
+    }
+
+    scheduleTextareaFocusBurst()
+  }
+
+  const scheduleInitialDesktopTextareaFocus = () => {
+    if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
+    if (window.__dittoDesktopInitialComposerAutofocusDone) return
+
+    window.__dittoDesktopInitialComposerAutofocusDone = true
+    scheduleTextareaFocusBurst()
   }
 
   // On mobile, dismiss the soft keyboard so the streaming response has room
@@ -2484,36 +2527,47 @@ export default function SendMessage(props: SendMessageProps) {
     notifyMobileKeyboardDismissed()
   }
 
-  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
-  // reload, BFCache restore, and tab/app foregrounding.
+  // Desktop gets one page-load autofocus so a fresh New Chat is ready for
+  // typing, but not recurring lifecycle refocus. Settings -> New Chat can
+  // remount the composer after the first stable-looking frame, so repeated
+  // desktop return focus produces a visible focus -> blur flicker.
+  // Installed mobile PWAs still use return focus to restore the soft keyboard.
   onMount(() => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleTextareaFocusForMobileKeyboard()
+        scheduleMobileTextareaFocusAfterSurfaceReturn()
       }
     }
 
-    registerReturnFocusCallback(() => {
-      scheduleTextareaFocusForMobileKeyboard()
+    const unregisterReturnFocusCallback = registerReturnFocusCallback(() => {
+      scheduleTextareaFocusForExplicitRequest()
     })
 
-    scheduleTextareaFocusForMobileKeyboard()
+    scheduleInitialDesktopTextareaFocus()
+    scheduleMobileTextareaFocusAfterSurfaceReturn()
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", scheduleTextareaFocusForMobileKeyboard)
-    window.addEventListener("pageshow", scheduleTextareaFocusForMobileKeyboard)
+    window.addEventListener(
+      "focus",
+      scheduleMobileTextareaFocusAfterSurfaceReturn
+    )
+    window.addEventListener(
+      "pageshow",
+      scheduleMobileTextareaFocusAfterSurfaceReturn
+    )
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener(
         "focus",
-        scheduleTextareaFocusForMobileKeyboard
+        scheduleMobileTextareaFocusAfterSurfaceReturn
       )
       window.removeEventListener(
         "pageshow",
-        scheduleTextareaFocusForMobileKeyboard
+        scheduleMobileTextareaFocusAfterSurfaceReturn
       )
+      unregisterReturnFocusCallback()
       clearPendingFocusTimeouts()
     })
   })
@@ -2523,7 +2577,7 @@ export default function SendMessage(props: SendMessageProps) {
       () => activeThreadId(),
       (_id, prevId) => {
         if (prevId === undefined || _id === prevId) return
-        scheduleTextareaFocusForMobileKeyboard()
+        scheduleMobileTextareaFocusAfterSurfaceReturn()
       },
       { defer: true }
     )
@@ -3382,12 +3436,18 @@ export default function SendMessage(props: SendMessageProps) {
         </div>
       </div>
 
-      {/* Model switch modal */}
-      <ModelSwitchModal
-        isOpen={isModelSwitchOpen()}
-        onClose={() => setIsModelSwitchOpen(false)}
-        returnFocusTo={modelSwitchReturnFocusTo()}
-      />
+      {/* Lazily mount the model catalog modal only while open. When mounted
+          while closed, its catalog queries can suspend during New Chat surface
+          restoration and tear down the app-wide shell. */}
+      <Show when={isModelSwitchOpen()}>
+        <Suspense fallback={null}>
+          <ModelSwitchModal
+            isOpen
+            onClose={closeModelSwitch}
+            returnFocusTo={modelSwitchReturnFocusTo()}
+          />
+        </Suspense>
+      </Show>
     </div>
   )
 }

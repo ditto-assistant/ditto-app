@@ -171,7 +171,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("all")
 
-  const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const userProfile = () => (userQuery.isPending ? undefined : userQuery.data)
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const pickerModels = createMemo(() => {
@@ -259,13 +259,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   })
 
   const starredModelIds = createMemo(() =>
-    modelCuration.isLoading ? [] : (modelCuration.data?.starredModelIds ?? [])
+    modelCuration.isPending ? [] : (modelCuration.data?.starredModelIds ?? [])
   )
 
   const starredModelIdSet = createMemo(() => new Set(starredModelIds()))
 
   const dittoPickModelIds = createMemo(() => {
-    const picks = modelCuration.isLoading
+    const picks = modelCuration.isPending
       ? []
       : (modelCuration.data?.dittoPicks ?? [])
     if (picks.length === 0) return DEFAULT_DITTO_PICK_IDS

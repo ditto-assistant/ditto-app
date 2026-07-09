@@ -444,10 +444,10 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     staleTime: FIVE_MINUTES_MS,
   }))
 
-  // Guard .data access with .isLoading to prevent Suspense from
+  // Guard .data access with isPending to prevent Suspense from
   // blocking the entire layout (data-guard-suspense)
   const memories = createMemo((): SubjectMemoryItem[] => {
-    if (memoriesQuery.isLoading || memoriesQuery.isPending) return []
+    if (memoriesQuery.isPending) return []
     return memoriesQuery.data ?? []
   })
 

@@ -6,6 +6,7 @@ export const PROVIDER_CATALOG_ORDER = [
   "openai",
   "anthropic",
   "chutes",
+  "google-ai",
 ] as const
 
 export type ProviderCatalogID = (typeof PROVIDER_CATALOG_ORDER)[number]
@@ -28,6 +29,8 @@ export function providerCatalogLabel(id: ProviderCatalogID) {
       return "Anthropic"
     case "chutes":
       return "Chutes"
+    case "google-ai":
+      return "Google AI Studio"
   }
 }
 

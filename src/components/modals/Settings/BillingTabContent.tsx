@@ -90,14 +90,22 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     getInitialBillingStoreEnvironment()
   )
 
-  const user = () => (userQuery.isPending ? undefined : userQuery.data)
+  const user = () =>
+    userQuery.isLoading || userQuery.isPending || userQuery.status !== "success"
+      ? undefined
+      : userQuery.data
 
   onMount(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
   })
 
   const paidTiers = createMemo(() => {
-    if (tiersQuery.isPending) return []
+    if (
+      tiersQuery.isLoading ||
+      tiersQuery.isPending ||
+      tiersQuery.status !== "success"
+    )
+      return []
     return (tiersQuery.data?.tiers ?? []).filter((tier) =>
       monthlyPriceForTier(tier)
     )
@@ -136,9 +144,12 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     hasActiveTestFlightSubscription(user(), billingEnvironment())
   const testFlightTierNumber = () => testFlightPlanTierNumber(user())
   const testFlightTier = () =>
-    (tiersQuery.isPending ? [] : (tiersQuery.data?.tiers ?? [])).find(
-      (tier) => tier.planTier === (testFlightTierNumber() ?? 0)
-    )
+    (tiersQuery.isLoading ||
+    tiersQuery.isPending ||
+    tiersQuery.status !== "success"
+      ? []
+      : (tiersQuery.data?.tiers ?? [])
+    ).find((tier) => tier.planTier === (testFlightTierNumber() ?? 0))
   const testFlightStatusLabel = () =>
     formatTestFlightSubscriptionStatus(
       testFlightTier()?.name,

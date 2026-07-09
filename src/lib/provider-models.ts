@@ -4,7 +4,7 @@ import { stripProviderNamePrefix } from "@/lib/model-display-names"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
-  provider: "openai" | "anthropic" | "chutes"
+  provider: "openai" | "anthropic" | "chutes" | "google-ai"
 ): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(`${provider}/`, "")
   const displayName = stripProviderNamePrefix(model.name || nativeId)
@@ -55,7 +55,9 @@ export function providerModelToLLMModel(
   }
 }
 
-function providerLabel(provider: "openai" | "anthropic" | "chutes") {
+function providerLabel(
+  provider: "openai" | "anthropic" | "chutes" | "google-ai"
+) {
   switch (provider) {
     case "openai":
       return "OpenAI"
@@ -63,6 +65,8 @@ function providerLabel(provider: "openai" | "anthropic" | "chutes") {
       return "Anthropic"
     case "chutes":
       return "Chutes"
+    case "google-ai":
+      return "Google AI Studio"
   }
 }
 

@@ -40,7 +40,12 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
   const activeEntry = createMemo<AccessibleKnowledgeGraph | null>(() => {
     const alias = activeGraphAlias()
     if (!alias || alias === "main") return null
-    if (accessible.isLoading || accessible.isPending) return null
+    if (
+      accessible.isLoading ||
+      accessible.isPending ||
+      accessible.status !== "success"
+    )
+      return null
     const list = accessible.data?.knowledgeGraphs ?? []
     const entry = list.find((g) => g.alias === alias) ?? null
     return entry && !entry.isMain ? entry : null
@@ -49,7 +54,12 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
   const owningCompanyId = createMemo(() => {
     const entry = activeEntry()
     if (!entry) return ""
-    if (companies.isLoading || companies.isPending) return ""
+    if (
+      companies.isLoading ||
+      companies.isPending ||
+      companies.status !== "success"
+    )
+      return ""
     return findOwningCompanyId(entry, companies.data?.companies ?? [])
   })
 
@@ -65,7 +75,11 @@ export function useSenderTagResolver(): Accessor<SenderResolver> {
   // the hook has fallback: [] and its key/url follow companyId reactively).
   const members = useCompanyMembers(owningCompanyId)
   const membersByUid = createMemo<ReadonlyMap<string, CompanyMember>>(() => {
-    if (members.isLoading || members.isPending) {
+    if (
+      members.isLoading ||
+      members.isPending ||
+      members.status !== "success"
+    ) {
       return new Map<string, CompanyMember>()
     }
     const map = new Map<string, CompanyMember>()

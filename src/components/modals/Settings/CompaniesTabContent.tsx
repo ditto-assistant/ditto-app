@@ -212,7 +212,7 @@ function CompanyPanel(props: { company: Company }) {
   // which otherwise show up as confusing duplicates). Pending invites render in
   // their own section below.
   const memberList = (): CompanyMember[] =>
-    members.isLoading || members.isPending
+    members.isLoading || members.isPending || members.status !== "success"
       ? []
       : (members.data?.members ?? []).filter((m) => m.status !== "removed")
   const domainList = (): CompanyDomain[] =>
@@ -1040,7 +1040,7 @@ export default function CompaniesTabContent() {
   createEffect(() => {
     const target = searchParams.company ? String(searchParams.company) : ""
     if (!target || target === appliedCompanyParam) return
-    if (companies.isLoading) return
+    if (companies.isPending) return
     if (!companyList().some((c) => c.id === target)) return
     appliedCompanyParam = target
     setExpandedId(target)
@@ -1361,7 +1361,7 @@ export default function CompaniesTabContent() {
       </Show>
 
       <Show
-        when={!companies.isLoading}
+        when={!companies.isPending}
         fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
       >
         <Show

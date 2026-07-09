@@ -1,5 +1,5 @@
 import { PlaneTakeoff, X } from "lucide-solid"
-import { createEffect, Show } from "solid-js"
+import { createEffect, onCleanup, Show } from "solid-js"
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { Button } from "@/components/ui/button"
 import {
@@ -30,6 +30,43 @@ export default function ComposeModal() {
   const { isMobile, isMac } = getPlatformInfo()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef: HTMLTextAreaElement | undefined
+  let modalFocusTimer: number | undefined
+  let returnFocusFrame: number | undefined
+  let wasOpen = false
+
+  const clearModalFocusTimer = () => {
+    if (modalFocusTimer === undefined) return
+
+    window.clearTimeout(modalFocusTimer)
+    modalFocusTimer = undefined
+  }
+
+  const cancelReturnFocusFrame = () => {
+    if (returnFocusFrame === undefined) return
+
+    window.cancelAnimationFrame(returnFocusFrame)
+    returnFocusFrame = undefined
+  }
+
+  const scheduleModalFocus = () => {
+    clearModalFocusTimer()
+    modalFocusTimer = window.setTimeout(() => {
+      modalFocusTimer = undefined
+      if (!isOpen() || !textAreaRef?.isConnected) return
+
+      textAreaRef.focus()
+    }, 50)
+  }
+
+  const scheduleMainInputFocus = () => {
+    cancelReturnFocusFrame()
+    returnFocusFrame = window.requestAnimationFrame(() => {
+      returnFocusFrame = undefined
+      if (isOpen()) return
+
+      focusMainInput()
+    })
+  }
 
   const handleChange = (e: Event & { currentTarget: HTMLTextAreaElement }) => {
     setMessage(e.currentTarget.value)
@@ -58,21 +95,32 @@ export default function ComposeModal() {
     () => ({ enabled: isOpen() && !isMobile, ignoreInputs: false })
   )
 
-  // Focus the textarea when the modal opens
+  // Focus the textarea when the modal opens and return focus after any close path.
   createEffect(() => {
-    if (isOpen() && textAreaRef) {
-      // Small delay to ensure modal is fully rendered
-      setTimeout(() => {
-        textAreaRef?.focus()
-      }, 50)
+    const open = isOpen()
+
+    if (open) {
+      wasOpen = true
+      cancelReturnFocusFrame()
+      scheduleModalFocus()
+      onCleanup(clearModalFocusTimer)
+      return
     }
+
+    clearModalFocusTimer()
+    if (wasOpen) {
+      wasOpen = false
+      scheduleMainInputFocus()
+    }
+  })
+
+  onCleanup(() => {
+    clearModalFocusTimer()
+    cancelReturnFocusFrame()
   })
 
   const handleOpenChange = (open: boolean) => {
     setIsOpen(open)
-    if (!open) {
-      requestAnimationFrame(() => focusMainInput())
-    }
   }
 
   return (
@@ -80,6 +128,12 @@ export default function ComposeModal() {
       <Dialog open={isOpen()} onOpenChange={handleOpenChange}>
         <DialogContent
           hideCloseButton
+          onOpenAutoFocus={(event) => {
+            event.preventDefault()
+          }}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault()
+          }}
           class={cn(
             "bg-background flex flex-col overflow-hidden gap-0",
             isMobile
@@ -133,7 +187,6 @@ export default function ComposeModal() {
             >
               <Textarea
                 ref={textAreaRef}
-                autofocus
                 value={message()}
                 onInput={handleChange}
                 placeholder="Message Ditto"

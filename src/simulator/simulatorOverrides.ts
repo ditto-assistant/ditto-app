@@ -31,6 +31,11 @@ export interface SimulatorOverride {
    * exercising transient-failure / retry paths. Omit for a sticky override.
    */
   times?: number
+  /**
+   * Hold the simulated response pending before resolving it. Useful for making
+   * Solid Query pending/layout states deterministic in stability tests.
+   */
+  delayMs?: number
 }
 
 /** A path matcher: a substring (matched with `path.includes`) or a `RegExp`. */
@@ -43,9 +48,12 @@ interface OverrideEntry {
   remaining: number
 }
 
+const PERSISTED_OVERRIDES_KEY = "ditto-simulator-endpoint-overrides"
+
 // Most-recently-set entries are unshifted to the front, so a later override
 // wins over an earlier overlapping one.
 const overrides: OverrideEntry[] = []
+let hydratedPersistedOverrides = false
 
 const matcherKey = (matcher: SimulatorOverrideMatcher): string =>
   matcher instanceof RegExp
@@ -110,6 +118,34 @@ export function listSimulatorOverrides(): Array<{
   }))
 }
 
+function hydratePersistedOverrides(): void {
+  if (hydratedPersistedOverrides) return
+  hydratedPersistedOverrides = true
+
+  if (typeof window === "undefined") return
+
+  try {
+    const raw = window.localStorage.getItem(PERSISTED_OVERRIDES_KEY)
+    if (!raw) return
+
+    const persisted = JSON.parse(raw) as Array<{
+      matcher?: string
+      override?: SimulatorOverride
+    }>
+    if (!Array.isArray(persisted)) return
+
+    for (const entry of persisted.reverse()) {
+      if (!entry?.matcher || !entry.override) continue
+      setSimulatorOverride(entry.matcher, entry.override)
+    }
+  } catch (error) {
+    console.warn(
+      "[simulator] Ignoring invalid persisted endpoint overrides",
+      error
+    )
+  }
+}
+
 /**
  * Returns the override that should handle this request, or `null` if none
  * matches. Decrements and expires `times`-limited overrides as a side effect,
@@ -119,6 +155,8 @@ export function matchSimulatorOverride(
   path: string,
   method: string
 ): SimulatorOverride | null {
+  hydratePersistedOverrides()
+
   for (let i = 0; i < overrides.length; i++) {
     const entry = overrides[i]
     if (!entryMatches(entry, path, method)) continue

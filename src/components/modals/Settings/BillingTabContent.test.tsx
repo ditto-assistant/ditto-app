@@ -55,6 +55,7 @@ vi.mock("@/hooks/useUser", () => ({
     data: mocks.userData,
     isLoading: false,
     isPending: false,
+    status: "success",
   }),
 }))
 
@@ -80,6 +81,7 @@ vi.mock("@tanstack/solid-query", () => ({
     },
     isLoading: false,
     isPending: false,
+    status: "success",
   }),
 }))
 

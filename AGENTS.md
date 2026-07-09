@@ -165,15 +165,15 @@ enabled: !!authUser()?.uid && !isLocalStreamActive()
   // ❌ Reads query.data while pending → suspends → whole app shows AppSkeleton
   const value = createMemo(() => query.data?.property ?? fallback)
 
-  // ✅ Guard with isLoading/isPending before touching .data
+  // ✅ Guard with success/pending state before touching .data
   const value = createMemo(() =>
-    query.isLoading ? fallback : (query.data?.property ?? fallback)
+    query.isSuccess ? (query.data?.property ?? fallback) : fallback
   )
   ```
 
-- **`fallback` does NOT prevent suspense.** `useDittoQuery`'s `fallback` only substitutes on fetch/validation error or HTTP 204 — during the initial pending state `.data` is still `undefined` and the read still suspends. Optional chaining (`data?.x`) does not help either; the suspense fires on the `.data` read itself. The only things that prevent suspension are: an `isLoading`/`isPending` guard, an enclosing `<Show when={!q.isLoading && q.data}>`, `placeholderData`/`initialData` (data is defined from first render), or an intentional inner `<Suspense>` that isolates the region.
+- **`fallback` does NOT prevent suspense.** `useDittoQuery`'s `fallback` only substitutes on fetch/validation error or HTTP 204 — during the initial pending state `.data` is still `undefined` and the read still suspends. Optional chaining (`data?.x`) does not help either; the suspense fires on the `.data` read itself. The only things that prevent suspension are: an `isPending` guard that returns before `.data`, an `isSuccess` / `status === "success"` branch, `placeholderData`/`initialData` (data is defined from first render), or an intentional inner `<Suspense>` that isolates the region.
 - **`fallback` also masks errors.** Because `fallback` makes the query resolve _successfully_ with the fallback value on error, `query.isError` never fires — a failed fetch is indistinguishable from an empty result. Keep `fallback` for trivial/scalar surfaces where empty-on-error is acceptable (badge counts, avatars). **Omit it on content surfaces that should show an error state**, then render an explicit `<Switch>` (`error → loading → empty → content`) or an inner `<Suspense>` + `<ErrorBoundary>`. Gate the error branch on "nothing to show" (`isError && empty`) so a failed _background_ poll doesn't blow away an already-rendered list. Example: `src/components/agent-tasks/AgentJobsList.tsx` (`CombinedListView`).
-- **`isLoading` alone is NOT a sufficient guard — use `isPending`.** We use `PersistQueryClientProvider`, so a query rehydrated from the persist cache (or one just after a re-key) is `status:"pending"` with `fetchStatus:"idle"`: `isLoading` is **false** (it means pending _and_ fetching) but `.data` is still `undefined`, so reading it **still suspends**. A guard like `query.isLoading ? fallback : query.data` therefore leaks the idle-pending case straight to the nearest boundary. Always guard with `isPending` (or `isLoading || isPending`). This was the root cause of the #1845 app-wide remount cascade: many always-mounted shell readers (RegionGate via `useRegionStatus`, `useActiveGraphKgID`, `useWhatsNew`, the avatar/greeting/staff/Hero memos) guarded only on `isLoading`, so on a fresh surface transition their idle-pending reads each suspended the app-root `AppSkeleton` and remounted the whole shell.
+- **`isLoading` alone is NOT a data-availability guard — use `isPending` or `isSuccess`.** We use `PersistQueryClientProvider`, so a query rehydrated from the persist cache (or one just after a re-key) is `status:"pending"` with `fetchStatus:"idle"`: `isLoading` is **false** because TanStack defines it as `isFetching && isPending`, but `.data` is still `undefined`, so reading it **still suspends**. A guard like `query.isLoading ? fallback : query.data` therefore leaks the idle-pending case straight to the nearest boundary. Guard no-data reads with `isPending`, or read `.data` only inside `isSuccess` / `status === "success"`. `isLoading || isPending` is safe but redundant; do not use it as the documented pattern. This was the root cause of the #1845 app-wide remount cascade: many always-mounted shell readers (RegionGate via `useRegionStatus`, `useActiveGraphKgID`, `useWhatsNew`, the avatar/greeting/staff/Hero memos) guarded only on `isLoading`, so on a fresh surface transition their idle-pending reads each suspended the app-root `AppSkeleton` and remounted the whole shell.
 - **Reads in event handlers / `createEffect` / `onMount` never suspend** — suspense only triggers during render tracking. Don't add guards there.
 - **No destructuring**: Query results are proxies. Access properties directly on the query object (`query.data`, not `const { data } = query`).
 - See `.claude/skills/solidjs-patterns/solid-query.md` for full patterns.
@@ -188,12 +188,10 @@ const status = () => statusQuery.data ?? EMPTY
 
 // ✅ Guard inside the hook; consumers stay simple and safe
 const status = () =>
-  statusQuery.isLoading || statusQuery.isPending
-    ? EMPTY
-    : (statusQuery.data ?? EMPTY)
+  statusQuery.isPending ? EMPTY : (statusQuery.data ?? EMPTY)
 ```
 
-Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isLoading`/`isPending`. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
+Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property over `.data` must guard internally with `isPending` or read only in an `isSuccess` branch. Hooks already hardened this way (use as reference): `useAIDataConsent`, `useUserAvatar`, `useModelsSync`, `useTermsOfService`, `useRunningJobCount` (in `useAgentJobs`), plus `useSubjectGraph`, `useTopSubjects`, `useMemorySearch`. When you guard a derived accessor, return the **same** value the accessor already yields for the empty case (`[]`, `0`, `""`, `null`, `EMPTY_*`) — that keeps behavior identical, swapping only "suspend" for "show the empty state briefly."
 
 ### Every top-level surface MUST own its `<Suspense>` boundary (defense-in-depth)
 

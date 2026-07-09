@@ -10,6 +10,7 @@ const baseKeys: KeyStorageStatus[] = [
   { provider: "openai", configured: true, enabled: true },
   { provider: "claude", configured: true, enabled: true },
   { provider: "chutes", configured: true, enabled: true },
+  { provider: "google-ai", configured: true, enabled: true },
 ]
 
 describe("provider catalog visibility", () => {
@@ -51,6 +52,7 @@ describe("provider catalog visibility", () => {
       { id: "openai", label: "OpenAI", enabled: true },
       { id: "anthropic", label: "Anthropic", enabled: false },
       { id: "chutes", label: "Chutes", enabled: true },
+      { id: "google-ai", label: "Google AI Studio", enabled: true },
     ])
   })
 })

@@ -3,7 +3,8 @@ import {
   createQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import { createSignal, For, Show } from "solid-js"
+import { createEffect, createSignal, For, Show } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -49,11 +50,16 @@ export default function FeatureFlagsAdminSection() {
   }))
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: ["adminFeatureFlags"] })
+  const [stableFlags, setStableFlags] = createStore<AdminFeatureFlag[]>([])
 
-  const flags = () =>
-    flagsQuery.isLoading || flagsQuery.isPending
-      ? []
-      : (flagsQuery.data?.flags ?? [])
+  createEffect(() => {
+    if (flagsQuery.isLoading || flagsQuery.isPending) return
+    setStableFlags(
+      reconcile(flagsQuery.data?.flags ?? [], { key: "key", merge: true })
+    )
+  })
+
+  const flags = () => stableFlags
 
   return (
     <div class="space-y-3">
@@ -87,6 +93,30 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
   const [enabled, setEnabled] = createSignal(props.flag.enabled)
   const [rollout, setRollout] = createSignal(props.flag.rolloutPct)
   const [minTier, setMinTier] = createSignal(props.flag.minPlanTier)
+  let lastSynced = {
+    enabled: props.flag.enabled,
+    rolloutPct: props.flag.rolloutPct,
+    minPlanTier: props.flag.minPlanTier,
+  }
+
+  createEffect(() => {
+    const next = {
+      enabled: props.flag.enabled,
+      rolloutPct: props.flag.rolloutPct,
+      minPlanTier: props.flag.minPlanTier,
+    }
+    const dirty =
+      enabled() !== lastSynced.enabled ||
+      rollout() !== lastSynced.rolloutPct ||
+      minTier() !== lastSynced.minPlanTier
+
+    if (dirty) return
+
+    lastSynced = next
+    setEnabled(next.enabled)
+    setRollout(next.rolloutPct)
+    setMinTier(next.minPlanTier)
+  })
   // Override editor. subjectInput holds whatever the admin typed/picked — a
   // @handle, email, uid, or company slug/uuid — sent as the `subject` field
   // for the backend to resolve.
@@ -106,7 +136,10 @@ function FlagRow(props: { flag: AdminFeatureFlag; onChange: () => void }) {
       if (r.err) throw r.err
       return r.ok
     },
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      setEnabled(updated.enabled)
+      setRollout(updated.rolloutPct)
+      setMinTier(updated.minPlanTier)
       toast.success(`Saved ${props.flag.key}`)
       props.onChange()
     },

@@ -55,6 +55,7 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -193,6 +194,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [switchingThread, setSwitchingThread] = createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
   let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
 
   onCleanup(() => {
     clearTimeout(switchTimer)
@@ -280,6 +284,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       (_key, prevKey) => {
         if (_key !== prevKey && prevKey !== undefined) {
+          if (isNewChatSurface()) {
+            clearTimeout(switchTimer)
+            setSwitchingThread(false)
+            return
+          }
           setSwitchingThread(true)
           // Safety timeout — clear after 2s even if query hangs
           clearTimeout(switchTimer)
@@ -386,14 +395,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
-  const isNewChatSurface = createMemo(
-    () => mainSurface() === "new-chat" && !activeThreadId()
-  )
   const isLoading = createMemo(
     () =>
-      switchingThread() ||
-      (conversationHistory.isLoading() && !isNewChatSurface()) ||
-      (isAuthLoading() && !isNewChatSurface())
+      !isNewChatSurface() &&
+      (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
   const hasContentRaw = createMemo(() => messages().length > 0)
 
@@ -415,8 +420,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const hasContent = () => feedReadyLatch() || hasContentRaw()
   const showLoadingSkeleton = createMemo(
     () =>
-      switchingThread() ||
-      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
+      !isNewChatSurface() &&
+      (switchingThread() ||
+        ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
@@ -626,13 +632,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               </Switch>
             </Suspense>
             {/* 4. SendMessage - keep one stable DOM subtree across home -> feed.
-                Wrapped in its OWN <Suspense> so that any cold/pending query read
-                in the composer subtree suspends HERE — contained — instead of
-                bubbling to the app-wide <Suspense fallback={AppSkeleton}> in
-                FullApp, which tears down and remounts the entire shell (and the
-                composer with it) on every cold-query resolution during a fresh
-                home/new-chat mount. That app-wide remount cascade is what makes
-                the mobile keyboard flap on Files -> New Chat (see #1845). */}
+                This boundary is only a containment backstop: SendMessage's own
+                query/lazy readers must be guarded so the fallback never appears
+                during normal navigation. The stability harness asserts both the
+                app shell and the composer textarea stay mounted on Settings
+                return, so an activated fallback fails the regression test. */}
             <div
               class={
                 showHome()
@@ -1137,6 +1141,7 @@ const ThreadEmptyState: Component = () => {
   const compose = useComposeContext()
   const { activeThreadId, sessions } = useThreads()
   const { user } = useAuth()
+  const isGraphWritable = useSelectedKgWritable()
 
   const activeSession = createMemo(() => {
     const threadId = activeThreadId()
@@ -1150,9 +1155,9 @@ const ThreadEmptyState: Component = () => {
   const [dynamicPrompts] = createResource(
     () => {
       const uid = user()?.uid
-      const sessionId = activeThreadId()
-      if (!uid || !sessionId) return null
-      return { uid, sessionId }
+      const session = activeSession()
+      if (!uid || !session?.id || !isGraphWritable()) return null
+      return { uid, sessionId: session.id }
     },
     async (params) => {
       if (!params) return null
