@@ -42,6 +42,7 @@ export const VENDOR_COLORS: Record<string, string> = {
   gm: "#0F8A7A",
   chutes: "#63D297",
   openrouter: "#7C6F64",
+  chatgpt: "#10A37F",
 }
 
 // Icons for specific model families (checked before vendor fallback)
@@ -72,6 +73,7 @@ const VENDOR_ICONS: Record<string, (props: { class?: string }) => JSXElement> =
     gm: (p) => <SiGM {...p} />,
     chutes: (p) => <SiChutes {...p} />,
     openrouter: (p) => <SiOpenrouter {...p} />,
+    chatgpt: (p) => <SiOpenai {...p} />,
   }
 
 // Infer vendor from model name when vendor is not provided
@@ -104,6 +106,7 @@ const MODEL_NAME_TO_VENDOR: [string, Vendor][] = [
   ["gm/", "gm"],
   ["chutes/", "chutes"],
   ["openrouter/", "openrouter"],
+  ["chatgpt/", "chatgpt"],
 ]
 
 /**

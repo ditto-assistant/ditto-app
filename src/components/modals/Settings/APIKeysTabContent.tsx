@@ -1,7 +1,9 @@
 import {
+  Copy,
   ExternalLink,
   KeyRound,
   Loader2,
+  LogIn,
   ShieldCheck,
   Trash2,
 } from "lucide-solid"
@@ -13,15 +15,23 @@ import {
   For,
   Match,
   on,
+  onCleanup,
   Show,
   Switch,
 } from "solid-js"
+import type { ChatGPTDeviceLogin, ChatGPTSession } from "@/api/chatgpt"
 import { toast } from "sonner-solid"
 import type { KeyStorageProvider, KeyStorageStatus } from "@/api/keyStorage"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import {
+  useChatGPTSession,
+  useLogoutChatGPT,
+  usePollChatGPTStatus,
+  useStartChatGPTLogin,
+} from "@/hooks/useChatGPT"
 import {
   useDeleteUserKeys,
   useKeyStorageProviders,
@@ -44,6 +54,15 @@ type APIKeyCategory = Exclude<KeyStorageProvider["category"], "storage">
 const CATEGORY_ORDER: APIKeyCategory[] = ["llm", "search", "link-reader"]
 
 function keyStatusLabel(status?: KeyStorageStatus) {
+  if (status?.provider === "chatgpt" && status.configured) {
+    return "Connected"
+  }
+  if (status?.provider === "chatgpt" && status.keyType === "pending") {
+    return "Pending"
+  }
+  if (status?.provider === "chatgpt" && status.keyType === "expired") {
+    return "Expired"
+  }
   if (!status?.configured) return "Not connected"
   return status.enabled ? "Enabled" : "Disabled"
 }
@@ -110,9 +129,176 @@ const ProviderMark: Component<{ providerID: string }> = (props) => (
   </span>
 )
 
+const CHATGPT_PROVIDER: KeyStorageProvider = {
+  id: "chatgpt",
+  displayName: "ChatGPT",
+  category: "llm",
+  keyType: "oauth",
+  docsUrl: "https://chatgpt.com/",
+}
+
+function chatGPTKeyStatus(
+  session: ChatGPTSession | undefined,
+  pendingLogin: ChatGPTDeviceLogin | null
+): KeyStorageStatus {
+  const status =
+    session?.status ?? (pendingLogin ? "pending" : "unauthenticated")
+  return {
+    provider: "chatgpt",
+    configured: status === "authenticated",
+    enabled: status === "authenticated",
+    keyHint:
+      session?.user?.email ||
+      session?.user?.plan ||
+      (status === "pending" ? "Waiting for approval" : "ChatGPT subscription"),
+    keyType: status,
+  }
+}
+
+const ChatGPTConnectionPanel: Component<{
+  session?: ChatGPTSession
+  pendingLogin: ChatGPTDeviceLogin | null
+  busy: boolean
+  onStart: () => void
+  onLogout: () => void
+  onCheck: () => void
+  onCopy: () => void
+}> = (props) => {
+  const login = () => props.pendingLogin ?? props.session?.device ?? null
+  const verificationURL = () =>
+    login()?.verificationUriComplete || login()?.verificationUrl || ""
+  const isAuthenticated = () => props.session?.status === "authenticated"
+
+  return (
+    <div class="space-y-4">
+      <Show
+        when={isAuthenticated()}
+        fallback={
+          <div class="space-y-4">
+            <div class="rounded-md border bg-background/60 p-3">
+              <p class="text-sm text-muted-foreground">
+                Connect your own ChatGPT account with OpenAI's device login.
+                Ditto stores the resulting tokens server-side and can send
+                prompts to models available on your ChatGPT plan.
+              </p>
+            </div>
+            <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <div class="text-sm font-medium">ChatGPT subscription</div>
+                <div class="mt-0.5 text-xs text-muted-foreground">
+                  Requires OpenAI consent in a new browser tab.
+                </div>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                onClick={props.onStart}
+                disabled={props.busy}
+              >
+                <Show
+                  when={!props.busy}
+                  fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                >
+                  <LogIn class="h-4 w-4" />
+                </Show>
+                Connect
+              </Button>
+            </div>
+            <Show when={login()}>
+              {(device) => (
+                <div class="rounded-md border bg-background/60 p-3">
+                  <div class="mb-2 flex items-center justify-between gap-3">
+                    <div>
+                      <div class="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                        Device code
+                      </div>
+                      <div class="mt-1 font-mono text-lg font-semibold tracking-wide">
+                        {device().userCode}
+                      </div>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={props.onCopy}
+                    >
+                      <Copy class="h-4 w-4" />
+                      Copy
+                    </Button>
+                  </div>
+                  <div class="flex flex-wrap gap-2">
+                    <a
+                      href={verificationURL()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="inline-flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium hover:bg-muted"
+                    >
+                      <ExternalLink class="h-4 w-4" />
+                      Open OpenAI
+                    </a>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={props.onCheck}
+                      disabled={props.busy}
+                    >
+                      <Show
+                        when={!props.busy}
+                        fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                      >
+                        <ShieldCheck class="h-4 w-4" />
+                      </Show>
+                      Check
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </Show>
+          </div>
+        }
+      >
+        <div class="space-y-4">
+          <div class="rounded-md border bg-background/60 p-3">
+            <div class="flex items-center gap-2 text-sm font-medium text-[var(--status-positive)]">
+              <ShieldCheck class="h-4 w-4" />
+              Connected
+            </div>
+            <div class="mt-2 text-sm text-muted-foreground">
+              {props.session?.user?.email ||
+                props.session?.user?.name ||
+                "ChatGPT account connected"}
+              <Show when={props.session?.user?.plan}>
+                {(plan) => <span> · {plan()}</span>}
+              </Show>
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              class="text-destructive hover:text-destructive"
+              onClick={props.onLogout}
+              disabled={props.busy}
+            >
+              <Trash2 class="h-4 w-4" />
+              Disconnect
+            </Button>
+          </div>
+        </div>
+      </Show>
+    </div>
+  )
+}
+
 const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const providersQuery = useKeyStorageProviders()
   const keysQuery = useUserKeyStorage()
+  const chatGPTSessionQuery = useChatGPTSession()
+  const startChatGPTLoginMutation = useStartChatGPTLogin()
+  const pollChatGPTStatusMutation = usePollChatGPTStatus()
+  const logoutChatGPTMutation = useLogoutChatGPT()
   const upsertMutation = useUpsertUserKeys()
   const updateMutation = useUpdateUserKeys()
   const deleteMutation = useDeleteUserKeys()
@@ -122,6 +308,8 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const [selectedProviderID, setSelectedProviderID] = createSignal("")
   const [keyDraft, setKeyDraft] = createSignal("")
   const [enabledDraft, setEnabledDraft] = createSignal(true)
+  const [pendingChatGPTLogin, setPendingChatGPTLogin] =
+    createSignal<ChatGPTDeviceLogin | null>(null)
 
   const providers = () =>
     providersQuery.isLoading || providersQuery.isPending
@@ -136,13 +324,20 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     for (const status of keys) {
       statuses.set(status.provider, status)
     }
+    statuses.set(
+      "chatgpt",
+      chatGPTKeyStatus(chatGPTSessionQuery.data, pendingChatGPTLogin())
+    )
     return statuses
   })
-  const visibleProviders = createMemo(() =>
-    providers().filter((provider) => provider.category === activeCategory())
-  )
+  const visibleProviders = createMemo(() => {
+    const visible = providers().filter(
+      (provider) => provider.category === activeCategory()
+    )
+    return activeCategory() === "llm" ? [CHATGPT_PROVIDER, ...visible] : visible
+  })
   const selectedProvider = createMemo(() =>
-    providers().find((provider) => provider.id === selectedProviderID())
+    visibleProviders().find((provider) => provider.id === selectedProviderID())
   )
   const selectedStatus = createMemo(() =>
     statusesByProvider().get(selectedProviderID())
@@ -150,7 +345,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
   const isBusy = () =>
     upsertMutation.isPending ||
     updateMutation.isPending ||
-    deleteMutation.isPending
+    deleteMutation.isPending ||
+    startChatGPTLoginMutation.isPending ||
+    pollChatGPTStatusMutation.isPending ||
+    logoutChatGPTMutation.isPending
 
   createEffect(() => {
     const first = visibleProviders()[0]
@@ -177,8 +375,105 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
 
   const selectCategory = (category: APIKeyCategory) => {
     setActiveCategory(category)
-    const first = providers().find((provider) => provider.category === category)
+    const first = visibleProviders()[0]
     if (first) setSelectedProviderID(first.id)
+  }
+
+  createEffect(() => {
+    const login = pendingChatGPTLogin()
+    if (!login) return
+    const interval = window.setInterval(
+      async () => {
+        if (pollChatGPTStatusMutation.isPending) return
+        try {
+          const session = await pollChatGPTStatusMutation.mutateAsync()
+          if (session.status === "authenticated") {
+            setPendingChatGPTLogin(null)
+            toast.success("ChatGPT connected")
+          } else if (session.status === "expired") {
+            setPendingChatGPTLogin(null)
+            toast.error("ChatGPT device code expired")
+          }
+        } catch (error) {
+          toast.error(
+            error instanceof Error ? error.message : "Failed to check ChatGPT"
+          )
+        }
+      },
+      Math.max(login.interval, 2) * 1000
+    )
+    onCleanup(() => window.clearInterval(interval))
+  })
+
+  const startChatGPTLogin = async () => {
+    try {
+      const login = await startChatGPTLoginMutation.mutateAsync()
+      setPendingChatGPTLogin(login)
+      window.open(
+        login.verificationUriComplete || login.verificationUrl,
+        "_blank",
+        "noopener,noreferrer"
+      )
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to start ChatGPT login"
+      )
+    }
+  }
+
+  const pollChatGPTStatus = async () => {
+    try {
+      const session = await pollChatGPTStatusMutation.mutateAsync()
+      if (session.status === "authenticated") {
+        setPendingChatGPTLogin(null)
+        toast.success("ChatGPT connected")
+      } else if (session.status === "expired") {
+        setPendingChatGPTLogin(null)
+        toast.error("ChatGPT device code expired")
+      } else {
+        toast.info("Still waiting for OpenAI approval")
+      }
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Failed to check ChatGPT"
+      )
+    }
+  }
+
+  const logoutChatGPT = () => {
+    showConfirmationDialog({
+      title: "Disconnect ChatGPT?",
+      content: "This removes the stored ChatGPT session from your account.",
+      confirmLabel: "Disconnect",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm: async () => {
+        try {
+          await logoutChatGPTMutation.mutateAsync()
+          setPendingChatGPTLogin(null)
+          toast.success("ChatGPT disconnected")
+        } catch (error) {
+          toast.error(
+            error instanceof Error
+              ? error.message
+              : "Failed to disconnect ChatGPT"
+          )
+        }
+      },
+    })
+  }
+
+  const copyChatGPTCode = async () => {
+    const code =
+      pendingChatGPTLogin()?.userCode ||
+      chatGPTSessionQuery.data?.device?.userCode
+    if (!code) return
+    try {
+      await navigator.clipboard.writeText(code)
+      toast.success("Code copied")
+    } catch {
+      toast.error("Couldn't copy code")
+    }
   }
 
   const saveSelectedProvider = async () => {
@@ -342,7 +637,14 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       <div class="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                         <span>{CATEGORY_LABELS[provider().category]}</span>
                         <Show when={selectedStatus()?.keyHint}>
-                          {(hint) => <span>Stored: {hint()}</span>}
+                          {(hint) => (
+                            <span>
+                              {provider().id === "chatgpt"
+                                ? "Account"
+                                : "Stored"}
+                              : {hint()}
+                            </span>
+                          )}
                         </Show>
                       </div>
                       <Show when={providerHelpText(provider())}>
@@ -352,11 +654,22 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           </p>
                         )}
                       </Show>
-                      <Show when={provider().category === "llm"}>
+                      <Show
+                        when={
+                          provider().category === "llm" &&
+                          provider().id !== "chatgpt"
+                        }
+                      >
                         <p class="mt-2 max-w-xl text-sm text-muted-foreground">
                           Enabled keys make this provider's native model list
                           visible in Settings → Models. OpenRouter is always
                           shown first.
+                        </p>
+                      </Show>
+                      <Show when={provider().id === "chatgpt"}>
+                        <p class="mt-2 max-w-xl text-sm text-muted-foreground">
+                          Connected ChatGPT accounts add subscription models to
+                          Settings → Models.
                         </p>
                       </Show>
                     </div>
@@ -372,73 +685,94 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                   </div>
 
                   <div class="space-y-4 p-4">
-                    <div class="rounded-md border bg-background/60 p-3">
-                      <label class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                        API Key
-                      </label>
-                      <Input
-                        type="text"
-                        autocomplete="off"
-                        autocapitalize="off"
-                        autocorrect="off"
-                        spellcheck={false}
-                        data-1p-ignore="true"
-                        data-lpignore="true"
-                        class={keyDraft() ? "[-webkit-text-security:disc]" : ""}
-                        value={keyDraft()}
-                        placeholder={
-                          selectedStatus()?.configured
-                            ? "Paste a replacement key"
-                            : "Paste API key"
-                        }
-                        onInput={(event) =>
-                          setKeyDraft(event.currentTarget.value)
-                        }
-                      />
-                    </div>
+                    <Show
+                      when={provider().id === "chatgpt"}
+                      fallback={
+                        <>
+                          <div class="rounded-md border bg-background/60 p-3">
+                            <label class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                              API Key
+                            </label>
+                            <Input
+                              type="text"
+                              autocomplete="off"
+                              autocapitalize="off"
+                              autocorrect="off"
+                              spellcheck={false}
+                              data-1p-ignore="true"
+                              data-lpignore="true"
+                              class={
+                                keyDraft() ? "[-webkit-text-security:disc]" : ""
+                              }
+                              value={keyDraft()}
+                              placeholder={
+                                selectedStatus()?.configured
+                                  ? "Paste a replacement key"
+                                  : "Paste API key"
+                              }
+                              onInput={(event) =>
+                                setKeyDraft(event.currentTarget.value)
+                              }
+                            />
+                          </div>
 
-                    <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
-                      <label class="flex items-center gap-3 text-sm font-medium">
-                        <input
-                          type="checkbox"
-                          checked={enabledDraft()}
-                          onChange={(event) =>
-                            setEnabledDraft(event.currentTarget.checked)
-                          }
-                          class="h-4 w-4 rounded border-border accent-primary"
-                        />
-                        Enabled
-                      </label>
-                      <div class="flex gap-2">
-                        <Show when={selectedStatus()?.configured}>
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            class="text-destructive hover:text-destructive"
-                            onClick={removeSelectedProvider}
-                            disabled={isBusy()}
-                          >
-                            <Trash2 class="h-4 w-4" />
-                            Remove
-                          </Button>
-                        </Show>
-                        <Button
-                          type="button"
-                          size="sm"
-                          onClick={saveSelectedProvider}
-                          disabled={isBusy()}
-                        >
-                          <Show
-                            when={!isBusy()}
-                            fallback={<Loader2 class="h-4 w-4 animate-spin" />}
-                          >
-                            <ShieldCheck class="h-4 w-4" />
-                          </Show>
-                          Save
-                        </Button>
-                      </div>
-                    </div>
+                          <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
+                            <label class="flex items-center gap-3 text-sm font-medium">
+                              <input
+                                type="checkbox"
+                                checked={enabledDraft()}
+                                onChange={(event) =>
+                                  setEnabledDraft(event.currentTarget.checked)
+                                }
+                                class="h-4 w-4 rounded border-border accent-primary"
+                              />
+                              Enabled
+                            </label>
+                            <div class="flex gap-2">
+                              <Show when={selectedStatus()?.configured}>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  class="text-destructive hover:text-destructive"
+                                  onClick={removeSelectedProvider}
+                                  disabled={isBusy()}
+                                >
+                                  <Trash2 class="h-4 w-4" />
+                                  Remove
+                                </Button>
+                              </Show>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={saveSelectedProvider}
+                                disabled={isBusy()}
+                              >
+                                <Show
+                                  when={!isBusy()}
+                                  fallback={
+                                    <Loader2 class="h-4 w-4 animate-spin" />
+                                  }
+                                >
+                                  <ShieldCheck class="h-4 w-4" />
+                                </Show>
+                                Save
+                              </Button>
+                            </div>
+                          </div>
+                        </>
+                      }
+                    >
+                      <ChatGPTConnectionPanel
+                        session={chatGPTSessionQuery.data}
+                        pendingLogin={pendingChatGPTLogin()}
+                        busy={isBusy()}
+                        onStart={startChatGPTLogin}
+                        onLogout={logoutChatGPT}
+                        onCheck={pollChatGPTStatus}
+                        onCopy={copyChatGPTCode}
+                      />
+                    </Show>
                   </div>
                 </div>
               )}

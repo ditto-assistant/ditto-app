@@ -32,6 +32,7 @@ export type Vendor =
   | "gm"
   | "chutes"
   | "openrouter"
+  | "chatgpt"
 
 export type MemoryPreferences = {
   shortTermMemoryCount: number

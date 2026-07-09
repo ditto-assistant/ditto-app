@@ -102,7 +102,13 @@ let mockModelDetailsData:
       displayName: string
       name?: string
       provider?: string
-      catalogProvider?: "openrouter" | "gm" | "openai" | "anthropic" | "chutes"
+      catalogProvider?:
+        | "openrouter"
+        | "chatgpt"
+        | "gm"
+        | "openai"
+        | "anthropic"
+        | "chutes"
       modelFamilyDisplayName?: string
       modelFlavor?: string
       attachableImageCount?: number
