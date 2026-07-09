@@ -229,16 +229,25 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         return
       }
       if (streamPlan.kind === "stream") {
-        // Live token rendering for a queued turn on the active thread: `start`
-        // opens the slot (and pulls the durable user row into the feed);
-        // `content` appends each DELTA token to that slot's output.
+        // Live token rendering for a queued turn on the active thread. The WS
+        // stream mirrors the SSE surface, including visible reasoning deltas.
         if (streamPlan.phase === "start") {
-          conversation.startRemoteStream(streamPlan.sessionId)
-        } else {
+          conversation.startRemoteStream(
+            streamPlan.sessionId,
+            streamPlan.content
+          )
+        } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(
             streamPlan.sessionId,
             streamPlan.content
           )
+        } else if (streamPlan.phase === "reasoning-content") {
+          conversation.appendRemoteReasoning(
+            streamPlan.sessionId,
+            streamPlan.content
+          )
+        } else {
+          conversation.completeRemoteReasoning(streamPlan.sessionId)
         }
         return
       }
