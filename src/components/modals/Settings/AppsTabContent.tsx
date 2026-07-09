@@ -72,8 +72,10 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
+import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
+import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GoogleAccount } from "@/api/apps"
-import type { SlackInstall } from "@/api/slack"
+import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 
 const AppCard: Component<{
   app: AppInfo
@@ -908,18 +910,37 @@ const SlackInstallRow: Component<{
 }> = (props) => {
   const updateInstall = useUpdateSlackInstall()
   const graphs = useAccessibleKnowledgeGraphs()
-  const memorySavesEnabled = createMemo(
-    () => props.install.settings?.memorySavesEnabled ?? false
+  const toolCatalog = useAutomationTools()
+
+  // Local optimistic mirror of the JSONB settings. Several quick toggles in the
+  // tool matrix each send the full settings blob; spreading the (still-stale)
+  // server copy would clobber the previous toggle before its refetch lands, so we
+  // accumulate into a draft and resync from server truth when the persisted
+  // settings change (each mutation refetch reflects our just-saved value).
+  const [draft, setDraft] = createSignal<SlackInstallSettings>(
+    props.install.settings ?? {}
   )
-  const autoApproveWrites = createMemo(
-    () => props.install.settings?.autoApproveWrites ?? false
+  createEffect(() => setDraft(props.install.settings ?? {}))
+
+  const commitSettings = (patch: Partial<SlackInstallSettings>) => {
+    const next = { ...draft(), ...patch }
+    setDraft(next)
+    updateInstall.mutate({
+      installId: props.install.id,
+      patch: { settings: next },
+    })
+  }
+
+  const memorySavesEnabled = createMemo(
+    () => draft().memorySavesEnabled ?? false
   )
   const defaultKgId = createMemo(() => props.install.defaultKgId ?? "")
-  const responseMode = createMemo(
-    () => props.install.settings?.responseMode ?? "mention"
-  )
+  const responseMode = createMemo(() => draft().responseMode ?? "mention")
+  const allowedTools = createMemo(() => draft().allowedTools ?? [])
+  const autoApproveTools = createMemo(() => draft().autoApproveTools ?? [])
+  const readGraphIds = createMemo(() => draft().readGraphIds ?? [])
 
-  // Graphs the user may write channel memories into: their writable, non-main
+  // Graphs the user may WRITE channel memories into: their writable, non-main
   // graphs (the backend rejects the main KG as a shared channel target).
   const writableGraphs = createMemo(() =>
     (graphs.data?.knowledgeGraphs ?? []).filter((g) => g.canWrite && !g.isMain)
@@ -933,20 +954,25 @@ const SlackInstallRow: Component<{
   // implies memories are being saved when they aren't.
   const savingLive = createMemo(() => memorySavesEnabled() && !!defaultKgId())
 
-  const patchSettings = (patch: Partial<SlackInstall["settings"]>) =>
-    updateInstall.mutate({
-      installId: props.install.id,
-      patch: { settings: { ...props.install.settings, ...patch } },
-    })
+  // Graphs Ditto can READ from: the sender's readable, non-main shared/subscribed
+  // graphs (main is always available in DMs / never read in channels, so listing
+  // it here would be meaningless). Empty selection = read from all of them.
+  const readableGraphs = createMemo(() =>
+    (graphs.data?.knowledgeGraphs ?? []).filter(
+      (g) => g.canRead !== false && !g.isMain
+    )
+  )
+
+  const csv = (a: string[]) => a.join(",")
+  const fromCsv = (v: string) =>
+    v
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
 
   const handleMemorySavesToggle = (enabled: boolean) => {
     track("apps", { action: "slack_memory_saves", enabled })
-    patchSettings({ memorySavesEnabled: enabled })
-  }
-
-  const handleAutoApproveToggle = (enabled: boolean) => {
-    track("apps", { action: "slack_auto_approve", enabled })
-    patchSettings({ autoApproveWrites: enabled })
+    commitSettings({ memorySavesEnabled: enabled })
   }
 
   const handleGraphChange = (kgID: string) => {
@@ -955,6 +981,13 @@ const SlackInstallRow: Component<{
       installId: props.install.id,
       patch: { defaultKgId: kgID },
     })
+  }
+
+  const toggleReadGraph = (kgID: string, checked: boolean) => {
+    const next = new Set(readGraphIds())
+    if (checked) next.add(kgID)
+    else next.delete(kgID)
+    commitSettings({ readGraphIds: [...next] })
   }
 
   return (
@@ -1067,23 +1100,72 @@ const SlackInstallRow: Component<{
           </div>
         </Show>
 
-        {/* Auto-approve actions */}
-        <div class="flex items-center justify-between gap-3 border-t pt-3">
+        {/* Tools Ditto can use + per-tool auto-run */}
+        <div class="space-y-2 border-t pt-3">
           <div class="space-y-0.5">
-            <div class="text-sm font-medium">Auto-approve actions</div>
+            <div class="text-sm font-medium">Tools Ditto can use</div>
             <p class="text-xs text-muted-foreground">
-              Let Ditto run actions that change things — sending, deleting,
-              settings, running code, connected-app writes — without asking
-              first. Off means it stops and tells you the action needs approval.
+              By default Ditto can use every tool you've connected. Uncheck{" "}
+              <span class="font-medium">Allow</span> to restrict what it can do
+              in this workspace. <span class="font-medium">Auto-run</span> lets
+              an action that changes things (send, delete, settings, run code,
+              connected-app writes) execute without asking first — otherwise
+              Ditto stops and says it needs approval.
             </p>
           </div>
-          <Switch
-            checked={autoApproveWrites()}
-            onChange={handleAutoApproveToggle}
-            disabled={updateInstall.isPending}
-            aria-label="Auto-approve actions"
+          <ToolAccessMatrix
+            catalog={toolCatalog.data?.tools ?? []}
+            loading={toolCatalog.isLoading}
+            error={toolCatalog.isError}
+            allowed={csv(allowedTools())}
+            autoApprove={csv(autoApproveTools())}
+            onAllowedChange={(v) =>
+              commitSettings({ allowedTools: fromCsv(v) })
+            }
+            onAutoApproveChange={(v) =>
+              commitSettings({ autoApproveTools: fromCsv(v) })
+            }
           />
         </div>
+
+        {/* Memory Ditto can read from */}
+        <Show when={readableGraphs().length > 0}>
+          <div class="space-y-2 border-t pt-3">
+            <div class="space-y-0.5">
+              <div class="text-sm font-medium">Memory Ditto can read</div>
+              <p class="text-xs text-muted-foreground">
+                By default Ditto reads from every shared graph you can access.
+                Check specific graphs to limit reads to just those. Your
+                personal DM memory is always available regardless.
+              </p>
+            </div>
+            <div class="space-y-1">
+              <For each={readableGraphs()}>
+                {(g) => (
+                  <label class="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={readGraphIds().includes(g.kgID)}
+                      onChange={(e) =>
+                        toggleReadGraph(g.kgID, e.currentTarget.checked)
+                      }
+                      disabled={updateInstall.isPending}
+                      class="h-3.5 w-3.5"
+                    />
+                    <span class="truncate">{knowledgeGraphLabel(g)}</span>
+                  </label>
+                )}
+              </For>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              {readGraphIds().length === 0
+                ? "Reading from all accessible graphs."
+                : `Reading from ${readGraphIds().length} selected graph${
+                    readGraphIds().length === 1 ? "" : "s"
+                  } only.`}
+            </p>
+          </div>
+        </Show>
 
         <p class="text-xs text-muted-foreground border-t pt-3">
           Ditto responds{" "}

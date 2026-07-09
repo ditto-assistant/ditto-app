@@ -6,7 +6,14 @@ export const SlackInstallSettingsSchema = z.object({
   responseMode: z.enum(["mention", "all"]).optional(),
   allowedChannels: z.array(z.string()).optional(),
   memorySavesEnabled: z.boolean().optional(),
+  // Legacy blanket auto-approve; superseded by autoApproveTools (per-tool).
   autoApproveWrites: z.boolean().optional(),
+  // Tool names the bot may use (empty/absent = all). Mirrors automations.
+  allowedTools: z.array(z.string()).optional(),
+  // Gated tool names allowed to run without approval (subset of allowedTools).
+  autoApproveTools: z.array(z.string()).optional(),
+  // kg_ids the bot may read from (empty/absent = every graph the sender can read).
+  readGraphIds: z.array(z.string()).optional(),
 })
 
 export type SlackInstallSettings = z.infer<typeof SlackInstallSettingsSchema>
