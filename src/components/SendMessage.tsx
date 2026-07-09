@@ -117,6 +117,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
@@ -722,21 +723,18 @@ export default function SendMessage(props: SendMessageProps) {
 
     pendingMentionFocusFrame = requestAnimationFrame(() => {
       pendingMentionFocusFrame = null
-      if (!textAreaRef || textAreaRef.disabled) return
-      if (document.visibilityState === "hidden") return
+      const textarea = textAreaRef
+      if (!canFocusTextareaNode(textarea)) return
 
-      if (document.activeElement !== textAreaRef) {
-        textAreaRef.focus({ preventScroll: true })
+      if (document.activeElement !== textarea) {
+        textarea.focus({ preventScroll: true })
       }
 
       if (
         typeof options.caretPosition === "number" &&
-        document.activeElement === textAreaRef
+        document.activeElement === textarea
       ) {
-        textAreaRef.setSelectionRange(
-          options.caretPosition,
-          options.caretPosition
-        )
+        textarea.setSelectionRange(options.caretPosition, options.caretPosition)
       }
     })
   }
@@ -1925,8 +1923,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   })
 
-  createEffect(() => {
-    registerSubmitCallback(() => handleSubmit())
+  onMount(() => {
+    const unregisterSubmitCallback = registerSubmitCallback(() =>
+      handleSubmit()
+    )
+    onCleanup(unregisterSubmitCallback)
   })
 
   const handleImageUpload = (
@@ -2361,6 +2362,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (!textAreaRef.isConnected) return
     if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     textAreaRef.scrollIntoView({
@@ -2414,15 +2416,19 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const canFocusTextareaNode = (
+    textarea: HTMLTextAreaElement | undefined
+  ): textarea is HTMLTextAreaElement => {
+    if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (document.visibilityState === "hidden") return false
+    if (hasActiveModalRoot()) return false
+    return true
+  }
+
   const focusTextarea = () => {
-    if (
-      !shouldAutoFocusTextarea() ||
-      !textAreaRef ||
-      isUploading() ||
-      showSalesPitch()
-    )
-      return
-    if (document.visibilityState === "hidden") return
+    if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
+    const textarea = textAreaRef
+    if (!canFocusTextareaNode(textarea)) return
     const activeElement = document.activeElement
     // Already focused — skip re-calling focus(). It's a harmless no-op on desktop,
     // but on mobile re-focusing an already-focused textarea re-summons the soft
@@ -2431,14 +2437,14 @@ export default function SendMessage(props: SendMessageProps) {
     // keyboard. We DON'T cancel the pending burst here — if a genuine blur occurs
     // (e.g. a transient remount during a surface transition) a later attempt must
     // still restore focus.
-    if (activeElement === textAreaRef) return
-    if (activeElement && activeElement !== textAreaRef) {
+    if (activeElement === textarea) return
+    if (activeElement && activeElement !== textarea) {
       if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
     }
-    textAreaRef.focus({ preventScroll: true })
+    textarea.focus({ preventScroll: true })
     if (!isIOS) {
       requestAnimationFrame(scrollTextareaIntoView)
     }
@@ -2509,7 +2515,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
-    registerReturnFocusCallback(() => {
+    const unregisterReturnFocusCallback = registerReturnFocusCallback(() => {
       scheduleTextareaFocusForMobileKeyboard()
     })
 
@@ -2528,6 +2534,7 @@ export default function SendMessage(props: SendMessageProps) {
         "pageshow",
         scheduleTextareaFocusForMobileKeyboard
       )
+      unregisterReturnFocusCallback()
       clearPendingFocusTimeouts()
     })
   })

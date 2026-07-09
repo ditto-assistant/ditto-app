@@ -10,6 +10,8 @@ import {
 import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
+type CallbackDisposer = () => void
+
 interface ComposeContextType {
   message: Accessor<string>
   setMessage: (message: string) => void
@@ -41,16 +43,16 @@ interface ComposeContextType {
    */
   setThreadWaiting: (id: string, waiting: boolean) => void
   isThreadWaiting: (id: string) => boolean
-  registerSubmitCallback: (callback: () => void) => void
+  registerSubmitCallback: (callback: () => void) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
-  ) => void
+  ) => CallbackDisposer
   beforeSubmit: () => string | null | undefined
   isOpen: Accessor<boolean>
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
   closeComposeModal: () => void
-  registerReturnFocusCallback: (callback: () => void) => void
+  registerReturnFocusCallback: (callback: () => void) => CallbackDisposer
   focusMainInput: () => void
 }
 
@@ -138,21 +140,48 @@ export function ComposeProvider(props: { children: JSX.Element }) {
 
   // Store submit callback
   let submitCallback: (() => void) | null = null
+  let submitCallbackToken = 0
   let beforeSubmitCallback: (() => string | null | undefined) | null = null
+  let beforeSubmitCallbackToken = 0
   let returnFocusCallback: (() => void) | null = null
+  let returnFocusCallbackToken = 0
 
   const registerSubmitCallback = (callback: () => void) => {
+    const token = ++submitCallbackToken
     submitCallback = callback
+    return () => {
+      if (submitCallbackToken !== token) return
+      submitCallback = null
+      submitCallbackToken += 1
+    }
   }
 
   const registerBeforeSubmitCallback = (
     callback: (() => string | null | undefined) | null
   ) => {
+    if (callback === null) {
+      beforeSubmitCallback = null
+      beforeSubmitCallbackToken += 1
+      return () => {}
+    }
+
+    const token = ++beforeSubmitCallbackToken
     beforeSubmitCallback = callback
+    return () => {
+      if (beforeSubmitCallbackToken !== token) return
+      beforeSubmitCallback = null
+      beforeSubmitCallbackToken += 1
+    }
   }
 
   const registerReturnFocusCallback = (callback: () => void) => {
+    const token = ++returnFocusCallbackToken
     returnFocusCallback = callback
+    return () => {
+      if (returnFocusCallbackToken !== token) return
+      returnFocusCallback = null
+      returnFocusCallbackToken += 1
+    }
   }
 
   const handleSubmit = () => {
