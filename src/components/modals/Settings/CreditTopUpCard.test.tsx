@@ -223,8 +223,16 @@ describe("CreditTopUpCard", () => {
     expect(screen.getByText("Credit pack")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
     expect(screen.getAllByText("10.000B tokens")).toHaveLength(1)
+    expect(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+    expect(mocks.purchaseRevenueCatCreditProduct).not.toHaveBeenCalled()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
 
     await waitFor(() => {
       expect(mocks.purchaseRevenueCatCreditProduct).toHaveBeenCalledWith(
@@ -269,7 +277,9 @@ describe("CreditTopUpCard", () => {
 
     render(() => <CreditTopUpCard />)
 
-    fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
 
     await flushPromises()
 
@@ -303,7 +313,9 @@ describe("CreditTopUpCard", () => {
 
     render(() => <CreditTopUpCard />)
 
-    fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
 
     await waitFor(() => {
       expect(mocks.toast.error).toHaveBeenCalledWith(
@@ -330,7 +342,9 @@ describe("CreditTopUpCard", () => {
 
     render(() => <CreditTopUpCard />)
 
-    fireEvent.click(screen.getByRole("button", { name: /10\.000B tokens/i }))
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
 
     await waitFor(() => {
       expect(mocks.toast.info).toHaveBeenCalledWith(

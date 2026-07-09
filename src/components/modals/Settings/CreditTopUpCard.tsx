@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
-import { Coins, CreditCard, ExternalLink, Loader2 } from "lucide-solid"
+import { Check, Coins, CreditCard, ExternalLink, Loader2 } from "lucide-solid"
 import {
   Component,
   createMemo,
@@ -109,6 +109,9 @@ export const NativeCreditTopUpSection: Component<{
   const [purchasingProductId, setPurchasingProductId] = createSignal<
     string | null
   >(null)
+  const [selectedProductId, setSelectedProductId] = createSignal<string | null>(
+    null
+  )
 
   const packsQuery = useQuery(() => ({
     queryKey: ["creditPacks"],
@@ -153,6 +156,14 @@ export const NativeCreditTopUpSection: Component<{
   })
   const visiblePacks = createMemo(() =>
     creditPacks().filter((pack) => productsById().has(pack.revenueCatProductId))
+  )
+  const selectedPack = createMemo(
+    () =>
+      visiblePacks().find(
+        (pack) => pack.revenueCatProductId === selectedProductId()
+      ) ??
+      visiblePacks()[0] ??
+      null
   )
   const isNativeCreditPackLoading = createMemo(
     () =>
@@ -251,6 +262,9 @@ export const NativeCreditTopUpSection: Component<{
                   {(pack) => {
                     const product = () =>
                       productsById().get(pack.revenueCatProductId)
+                    const isSelected = () =>
+                      selectedPack()?.revenueCatProductId ===
+                      pack.revenueCatProductId
                     const isPurchasing = () =>
                       purchasingProductId() === pack.revenueCatProductId
                     return (
@@ -258,15 +272,18 @@ export const NativeCreditTopUpSection: Component<{
                         type="button"
                         class={cn(
                           "flex min-h-44 w-[min(78vw,18rem)] shrink-0 flex-col rounded-lg border bg-background/60 p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-72",
-                          isPurchasing()
-                            ? "border-primary bg-primary/10"
+                          isSelected()
+                            ? "border-primary bg-primary/10 text-foreground"
                             : "hover:bg-muted/45",
                           isBusy() && !isPurchasing()
                             ? "cursor-not-allowed opacity-60"
                             : ""
                         )}
                         disabled={isBusy()}
-                        onClick={() => void handleNativePurchase(pack)}
+                        aria-pressed={isSelected()}
+                        onClick={() =>
+                          setSelectedProductId(pack.revenueCatProductId)
+                        }
                       >
                         <div class="flex items-start justify-between gap-3">
                           <div>
@@ -289,10 +306,15 @@ export const NativeCreditTopUpSection: Component<{
                             {formatTokenBalance(pack.tokens)}
                           </div>
                         </div>
-                        <Show when={isPurchasing()}>
+                        <Show when={isSelected() || isPurchasing()}>
                           <span class="mt-auto flex items-center gap-1 pt-4 text-xs font-medium text-primary">
-                            <Loader2 class="h-3.5 w-3.5 animate-spin" />
-                            Purchasing
+                            <Show
+                              when={isPurchasing()}
+                              fallback={<Check class="h-3.5 w-3.5" />}
+                            >
+                              <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                            </Show>
+                            {isPurchasing() ? "Purchasing" : "Selected"}
                           </span>
                         </Show>
                       </button>
@@ -301,6 +323,27 @@ export const NativeCreditTopUpSection: Component<{
                 </For>
               </div>
             </div>
+            <Button
+              class="w-full"
+              disabled={isBusy() || !selectedPack()}
+              onClick={() => {
+                const pack = selectedPack()
+                if (pack) void handleNativePurchase(pack)
+              }}
+            >
+              <Show
+                when={isBusy()}
+                fallback={
+                  <>
+                    <CreditCard class="h-4 w-4" />
+                    Purchase with Apple
+                  </>
+                }
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Purchasing
+              </Show>
+            </Button>
           </Show>
         </Show>
       </Show>
