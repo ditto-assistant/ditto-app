@@ -39,6 +39,7 @@ export type LiveClientMessage =
   | { type: "image"; data: string; mimeType: string }
   | { type: "activity_start" }
   | { type: "activity_end" }
+  | { type: "user_approval_response"; id: string; approved: boolean }
 
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
@@ -84,11 +85,25 @@ interface ToolCallInfo {
   args: Record<string, unknown>
 }
 
+/**
+ * A tool call the backend parked pending the user's explicit approval
+ * (user_approval_request websocket message). The user must tap Approve or
+ * Decline; the backend resolves the parked call from the response (or times
+ * it out as a denial). See backend pkg/api/v2/realtime_user_approval.go.
+ */
+export interface PendingApproval {
+  id: string
+  name: string
+  args: Record<string, unknown>
+}
+
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
+  pendingApproval: Accessor<PendingApproval | null>
+  respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
   isSummarizing: Accessor<boolean>
@@ -146,6 +161,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
+  const [pendingApproval, setPendingApproval] =
+    createSignal<PendingApproval | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
 
   let ws: WebSocket | null = null
@@ -377,8 +394,24 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
         break
 
+      case "user_approval_request":
+        // The backend parked a tool call pending explicit user approval —
+        // show the Approve/Decline card. The call stays parked server-side
+        // until the user responds or it times out as a denial.
+        setPendingApproval({
+          id: (data.id as string) ?? "",
+          name: (data.name as string) ?? "tool",
+          args: (data.args as Record<string, unknown>) ?? {},
+        })
+        break
+
       case "tool_result":
         setActiveToolCall(null)
+        // A tool_result for the parked call means it was resolved elsewhere
+        // (timeout, or approval already handled) — close the card.
+        if (pendingApproval()?.id === data.id) {
+          setPendingApproval(null)
+        }
         // Don't set "listening" yet — Gemini may still produce audio after the
         // tool response. Stay in "tool_calling" briefly; the next audio or
         // transcript message will transition the state.
@@ -626,6 +659,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setState("idle")
     setIsActive(false)
     setActiveToolCall(null)
+    setPendingApproval(null)
     sessionStartedAt = 0
     currentWsUrl = ""
     reconnectAttempts = 0
@@ -679,11 +713,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     clearSummarizing()
   })
 
+  // Sends the user's tap on the approval card back to the backend, which
+  // resolves the parked tool call. Clears the card immediately; the follow-up
+  // tool_result message confirms the outcome.
+  function respondToApproval(approved: boolean) {
+    const approval = pendingApproval()
+    if (!approval) return
+    sendLiveMessage({
+      type: "user_approval_response",
+      id: approval.id,
+      approved,
+    })
+    setPendingApproval(null)
+    track("Live Mode User Approval", {
+      action: approved ? "approve" : "decline",
+      tool: approval.name,
+    })
+  }
+
   const value: LiveModeContextValue = {
     isActive,
     state,
     transcripts,
     activeToolCall,
+    pendingApproval,
+    respondToApproval,
     amplitude: audio.amplitude,
     isSummarizing,
     clearSummarizing,

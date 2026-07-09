@@ -1,11 +1,43 @@
-import { Camera, CameraOff, Mic, MicOff, Phone } from "lucide-solid"
+import {
+  Camera,
+  CameraOff,
+  Check,
+  Megaphone,
+  Mic,
+  MicOff,
+  Phone,
+  X,
+} from "lucide-solid"
 import { createEffect, createMemo, For, Show } from "solid-js"
 import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { useLiveMode } from "@/contexts/LiveModeContext"
+import { type PendingApproval, useLiveMode } from "@/contexts/LiveModeContext"
 import { cn } from "@/lib/utils"
+
+function approvalHeading(approval: PendingApproval): string {
+  if (approval.name === "file_feedback_for_team") {
+    return "Send feedback to the Ditto team?"
+  }
+  return `Allow ${approval.name}?`
+}
+
+function approvalArgString(
+  approval: PendingApproval,
+  key: string
+): string | null {
+  const value = approval.args[key]
+  return typeof value === "string" && value.trim() !== "" ? value : null
+}
+
+function approvalTitle(approval: PendingApproval): string | null {
+  return approvalArgString(approval, "title")
+}
+
+function approvalSummary(approval: PendingApproval): string | null {
+  return approvalArgString(approval, "summary")
+}
 
 export default function LiveMode() {
   const liveMode = useLiveMode()
@@ -95,13 +127,64 @@ export default function LiveMode() {
           </For>
         </div>
 
-        {/* Tool call badge */}
-        <Show when={liveMode.activeToolCall()}>
-          {(tc) => (
+        {/* User approval card: a tool call is parked server-side until the
+          user taps Approve/Decline (or it times out as a denial). */}
+        <Show when={liveMode.pendingApproval()}>
+          {(approval) => (
             <div class="flex justify-center px-4 pb-2">
-              <Badge variant="secondary">Using {tc().name}...</Badge>
+              <div
+                role="alertdialog"
+                aria-label={approvalHeading(approval())}
+                class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
+              >
+                <div class="flex items-start gap-3">
+                  <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-medium">{approvalHeading(approval())}</h3>
+                    <Show when={approvalTitle(approval())}>
+                      <p class="mt-1 text-sm font-medium">
+                        {approvalTitle(approval())}
+                      </p>
+                    </Show>
+                    <Show when={approvalSummary(approval())}>
+                      <p class="mt-0.5 text-sm text-muted-foreground">
+                        {approvalSummary(approval())}
+                      </p>
+                    </Show>
+                    <p class="mt-2 text-xs text-muted-foreground">
+                      Nothing is sent unless you approve.
+                    </p>
+                    <div class="mt-3 flex gap-2">
+                      <Button
+                        size="sm"
+                        class="min-h-11 flex-1"
+                        onClick={() => liveMode.respondToApproval(true)}
+                      >
+                        <Check size={16} /> Approve
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="min-h-11 flex-1"
+                        onClick={() => liveMode.respondToApproval(false)}
+                      >
+                        <X size={16} /> Decline
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
+        </Show>
+
+        {/* Tool call badge (hidden while the approval card is up) */}
+        <Show when={liveMode.activeToolCall() && !liveMode.pendingApproval()}>
+          <div class="flex justify-center px-4 pb-2">
+            <Badge variant="secondary">
+              Using {liveMode.activeToolCall()?.name}...
+            </Badge>
+          </div>
         </Show>
 
         {/* Video preview */}
