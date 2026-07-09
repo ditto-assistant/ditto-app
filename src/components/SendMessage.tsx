@@ -52,7 +52,7 @@ import {
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
-import { uploadFile, uploadImage } from "@/api/userContent"
+import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -178,6 +178,15 @@ type UploadProgressState = {
 type UploadFailure = {
   label: string
   message: string
+}
+
+class MessageEditDeletionError extends Error {
+  constructor(
+    message = "Couldn't update that message. The original is unchanged."
+  ) {
+    super(message)
+    this.name = "MessageEditDeletionError"
+  }
 }
 
 type ModelButtonState = "loading" | "error" | "ready"
@@ -606,6 +615,9 @@ export default function SendMessage(props: SendMessageProps) {
     setDocuments,
     audios,
     setAudios,
+    editingMessage,
+    cancelMessageEdit,
+    finishMessageEdit,
     setThreadWaiting,
     isThreadWaiting,
   } = useComposeContext()
@@ -1469,13 +1481,33 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
+    const messageEdit = editingMessage()
+    let messageEditDeleted = false
     // While the active agent is streaming, Send becomes Queue: enqueue the
     // follow-up instead of starting a new /prompt turn.
     if (isActiveAgentStreaming()) {
+      if (messageEdit) {
+        toast.info(
+          "Wait for the current response to finish before saving the edit."
+        )
+        return
+      }
       await queueFollowupMessage()
       return
     }
     if (isWaitingForResponse() || submitInFlight) return
+    if (
+      messageEdit &&
+      message().trim() === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    ) {
+      toast.error(
+        "Edited message cannot be empty. Enter text or cancel the edit."
+      )
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -1490,6 +1522,12 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (!preferences.preferences) {
       toast.error("Please set your model preferences")
+      return
+    }
+    if (messageEdit && messageEdit.agentID !== activeAgentId()) {
+      toast.error(
+        "This edit belongs to another thread. Reopen it and try again."
+      )
       return
     }
     // Active-graph readiness guard: never send while a non-main graph alias is
@@ -1579,6 +1617,32 @@ export default function SendMessage(props: SendMessageProps) {
           setIsLocalStreamActive(false)
           setIsWaitingForResponse(false)
           return
+        }
+
+        if (messageEdit) {
+          let result
+          try {
+            result = await deleteConversation(messageEdit.pairID)
+          } catch {
+            throw new MessageEditDeletionError()
+          }
+          if (result instanceof Error || !result.success) {
+            throw new MessageEditDeletionError(
+              result instanceof Error && result.message
+                ? `Couldn't update that message: ${result.message}. The original is unchanged.`
+                : undefined
+            )
+          }
+
+          // The destructive half happens only after consent and uploads have
+          // succeeded. Finish the edit before clearing the composer so the
+          // normal draft is cleared exactly like an ordinary successful send.
+          finishMessageEdit()
+          dispatchMemoryUpdated({
+            memoryId: messageEdit.pairID,
+            action: "deleted",
+          })
+          messageEditDeleted = true
         }
 
         // Clear local message state (backend will clear draft automatically after prompt send)
@@ -1760,7 +1824,12 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
-        if (isModerationBlockedError(error)) {
+        if (error instanceof MessageEditDeletionError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (isModerationBlockedError(error)) {
           const moderationPayload =
             error instanceof Error && "payload" in error
               ? (error as { payload?: unknown }).payload
@@ -1827,7 +1896,10 @@ export default function SendMessage(props: SendMessageProps) {
           // Provide a more specific error message to the user
           let errorMessage = "An error occurred while sending your message."
 
-          if (error instanceof Error) {
+          if (messageEditDeleted) {
+            errorMessage =
+              "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+          } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
             // Check if it's a file upload error (thrown from uploadFiles)
@@ -2048,6 +2120,13 @@ export default function SendMessage(props: SendMessageProps) {
         setMentionActive(false)
         return
       }
+    }
+
+    if (e.key === "Escape" && editingMessage()) {
+      e.preventDefault()
+      cancelMessageEdit()
+      scheduleTextareaFocusBurst()
+      return
     }
 
     if (isMobile && !isTablet) {
@@ -2912,6 +2991,32 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </Suspense>
 
+              <Show when={editingMessage()}>
+                <div
+                  id="message-edit-status"
+                  role="status"
+                  class="mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                >
+                  <div class="flex min-w-0 items-center gap-2 text-sm">
+                    <Pencil class="h-4 w-4 shrink-0 text-primary" />
+                    <span class="truncate">Editing your latest message</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-9 shrink-0 px-3"
+                    onClick={() => {
+                      cancelMessageEdit()
+                      scheduleTextareaFocusBurst()
+                    }}
+                    aria-label="Cancel message edit"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </Show>
+
               {/* The raw textarea row lives OUTSIDE every composer-chrome
                   <Suspense> boundary. It reads only non-suspendable signals
                   (message text, upload/streaming flags), so it stays mounted —
@@ -2932,6 +3037,9 @@ export default function SendMessage(props: SendMessageProps) {
                   autofocus={shouldUseMobileAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
+                  aria-describedby={
+                    editingMessage() ? "message-edit-status" : undefined
+                  }
                   onInput={handleTextareaChange}
                   onFocus={() => {
                     setIsTextareaFocused(true)
@@ -3285,7 +3393,9 @@ export default function SendMessage(props: SendMessageProps) {
                                       ? "Uploading files..."
                                       : isActiveAgentStreaming()
                                         ? "Queue message"
-                                        : "Send message"
+                                        : editingMessage()
+                                          ? "Save message edit"
+                                          : "Send message"
                                 }
                                 class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 onPointerDown={handleSendPointerDown}
@@ -3324,6 +3434,9 @@ export default function SendMessage(props: SendMessageProps) {
                             </Match>
                             <Match when={isActiveAgentStreaming()}>
                               Queue message
+                            </Match>
+                            <Match when={editingMessage()}>
+                              Save message edit
                             </Match>
                           </Switch>
                         </TooltipContent>

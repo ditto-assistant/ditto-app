@@ -22,6 +22,7 @@ import {
 } from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
+  deleteSimulatorConversation,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
@@ -2720,6 +2721,32 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: listSimulatorConversations(sessionId, params),
+    }
+  }
+
+  const deleteConversationMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+  )
+  if (method === "DELETE" && deleteConversationMatch) {
+    const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
+    const deleted = deleteSimulatorConversation(pairID)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        success: deleted,
+        message: deleted
+          ? "Conversation deleted successfully"
+          : "Conversation not found",
+        cleanupStats: {
+          firestoreDeleted: deleted,
+          kgPairDeleted: deleted,
+          subjectsOrphaned: 0,
+          attachmentsClean: true,
+          orphanPairsCleaned: 0,
+          orphanSubjectsCleaned: 0,
+        },
+      },
     }
   }
 
