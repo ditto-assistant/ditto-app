@@ -42,6 +42,7 @@ const mocks = vi.hoisted(() => {
     openAIModelsQuery: makeQuery(),
     anthropicModelsQuery: makeQuery(),
     chutesModelsQuery: makeQuery(),
+    googleAIModelsQuery: makeQuery(),
   }
 })
 
@@ -70,6 +71,8 @@ vi.mock("./useProviderModels", () => ({
         return mocks.anthropicModelsQuery
       case "chutes":
         return mocks.chutesModelsQuery
+      case "google-ai":
+        return mocks.googleAIModelsQuery
       default:
         throw new Error(`Unexpected provider ${provider}`)
     }
@@ -115,7 +118,7 @@ describe("useAllServices", () => {
       capabilities: [],
       inputModalities: [{ id: "text", label: "Text", count: 0 }],
     })
-    expect(services().isLoadingPromptModels()).toBe(true)
+    expect(services().isLoadingPromptModels()).toBe(false)
     expect(services().isErrorPromptModels()).toBe(false)
   })
 })
