@@ -13,9 +13,16 @@ import {
 // Type-only re-export for User (used by fetch.ts, useAuth.tsx)
 export type User = any
 
+const simulatorEmail = () => {
+  if (typeof window === "undefined") return SIMULATOR_EMAIL
+  return localStorage.getItem("ditto-simulator-email") || SIMULATOR_EMAIL
+}
+
 const fakeUser = {
   uid: SIMULATOR_USER_ID,
-  email: SIMULATOR_EMAIL,
+  get email() {
+    return simulatorEmail()
+  },
   emailVerified: true,
   displayName: SIMULATOR_DISPLAY_NAME,
   photoURL: null,
@@ -36,7 +43,7 @@ const fakeUser = {
     signInSecondFactor: null,
   }),
   reload: async () => {},
-  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: SIMULATOR_EMAIL }),
+  toJSON: () => ({ uid: SIMULATOR_USER_ID, email: simulatorEmail() }),
 }
 
 const notifyAuthState = (cb: (user: any) => void) => {

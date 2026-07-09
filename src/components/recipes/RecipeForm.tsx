@@ -406,12 +406,14 @@ export const RecipeForm: Component<{
   }
 
   const toolsQuery = useRecipeTools()
-  const toolCatalog = createMemo<AutomationTool[]>(
-    () => toolsQuery.data?.tools ?? []
+  const toolCatalog = createMemo<AutomationTool[]>(() =>
+    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
   )
   // The exact model an agentic step uses when it pins none — surfaced so per-step
   // cost is projected against the real model, not a vague "fast model".
-  const defaultModelId = createMemo(() => toolsQuery.data?.defaultModel ?? "")
+  const defaultModelId = createMemo(() =>
+    toolsQuery.isPending ? "" : (toolsQuery.data?.defaultModel ?? "")
+  )
   const models = useModelsSync()
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true while the model catalog is still loading so we can hedge the label.

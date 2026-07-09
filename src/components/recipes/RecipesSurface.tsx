@@ -42,8 +42,11 @@ const RecipesSurface: Component = () => {
   const form = useDraftFormRoute<Recipe>({
     paramKey: "redit",
     clearParams: ["r", "run"],
-    find: (id) => query.data?.recipes.find((x) => x.id === id),
-    listReady: () => !query.isLoading,
+    find: (id) =>
+      query.isPending
+        ? undefined
+        : query.data?.recipes.find((x) => x.id === id),
+    listReady: () => !query.isPending,
   })
   const openNew = () => form.openNew()
   const closeForm = () => form.close()
@@ -56,7 +59,7 @@ const RecipesSurface: Component = () => {
   // header "New" is redundant there — hide it while the list is empty.
   const isEmpty = () =>
     !query.isError &&
-    !query.isLoading &&
+    !query.isPending &&
     (query.data?.recipes ?? []).length === 0
 
   // Hold the last known selection across refetch blips so the open detail never
@@ -68,7 +71,9 @@ const RecipesSurface: Component = () => {
       lastSelected = null
       return null
     }
-    const found = query.data?.recipes.find((x) => x.id === id)
+    const found = query.isPending
+      ? undefined
+      : query.data?.recipes.find((x) => x.id === id)
     if (found) lastSelected = found
     return lastSelected
   })

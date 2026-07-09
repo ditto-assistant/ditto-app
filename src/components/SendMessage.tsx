@@ -399,11 +399,10 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const isCurrentModelLoading = createMemo(
-    () => currentModelQuery.isLoading || currentModelQuery.isPending
-  )
+  const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
   const currentModelDetails = createMemo(() => {
-    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    if (currentModelQuery.isPending || currentModelQuery.isError)
+      return undefined
     return currentModelQuery.data
   })
   let lastMissingModelFallback = ""
@@ -628,7 +627,7 @@ export default function SendMessage(props: SendMessageProps) {
     ).toLowerCase()
   )
   const selectedModelBYOKEnabled = createMemo(() => {
-    if (user.isLoading || user.isPending) return false
+    if (user.isPending) return false
     switch (currentModelProvider()) {
       case "openrouter":
         return !!user.data?.openRouterKey?.enabled
@@ -650,9 +649,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (selectedModelBYOKEnabled()) return false
     return (
       paymentError() ||
-      (user.isLoading || user.isPending
-        ? false
-        : (user.data?.balance ?? 1_000_000_000) <= 0)
+      (user.isPending ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
     )
   })
 
@@ -674,14 +671,13 @@ export default function SendMessage(props: SendMessageProps) {
     // composer's setup on every New Chat mount; an isLoading-only guard let the
     // idle-pending `.data` read suspend the app-root <Suspense> and remount the
     // whole shell (incl. the composer/textarea). Guard with isPending. (#1845)
-    if (tiersQuery.isLoading || tiersQuery.isPending)
-      return Number.POSITIVE_INFINITY
+    if (tiersQuery.isPending) return Number.POSITIVE_INFINITY
     const tiers = tiersQuery.data?.tiers ?? []
     if (tiers.length === 0) return Number.POSITIVE_INFINITY
     return Math.max(...tiers.map((tier) => tier.planTier))
   })
   const currentPlanTier = createMemo(() =>
-    user.isLoading || user.isPending ? 0 : effectivePlanTier(user.data)
+    user.isPending ? 0 : effectivePlanTier(user.data)
   )
   // Hide "Upgrade subscription" once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
@@ -752,9 +748,7 @@ export default function SendMessage(props: SendMessageProps) {
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
   const mentionRepos = createMemo(() =>
-    githubRepos.isLoading || githubRepos.isPending
-      ? []
-      : (githubRepos.data ?? [])
+    githubRepos.isPending ? [] : (githubRepos.data ?? [])
   )
 
   const mentionFiltered = createMemo(() => {
@@ -1000,7 +994,7 @@ export default function SendMessage(props: SendMessageProps) {
   // - Handles completion for streams detected via polling
   createEffect(
     on(
-      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
+      () => !streamStatusQuery.isPending && streamStatusQuery.data,
       (status) => {
         if (!status) return
         // Skip placeholder data - only react to real backend responses
@@ -2472,6 +2466,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scheduleTextareaFocusForMobileKeyboard = () => {
     if (!shouldAutoFocusTextarea()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
 
     scheduleTextareaFocus()
 

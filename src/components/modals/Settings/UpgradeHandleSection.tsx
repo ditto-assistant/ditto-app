@@ -22,14 +22,14 @@ export default function UpgradeHandleSection() {
   const tierName = useCompanyTierName()
 
   const oldHandle = createMemo(() => {
-    if (user.isLoading || user.isPending) return ""
+    if (user.isPending) return ""
     const u = user.data
     return (u?.handle?.trim() || u?.username?.trim() || "").replace(/^@/, "")
   })
   // Don't pitch "turn @x into a company" when @x is ALREADY a company you own
   // (e.g. a backfilled dev org whose slug equals your handle) — that's redundant.
   const handleAlreadyCompany = createMemo(() => {
-    if (companies.isLoading || companies.isPending) return false
+    if (companies.isPending) return false
     const h = oldHandle().toLowerCase()
     return (companies.data?.companies ?? []).some(
       (c) => c.slug.toLowerCase() === h
@@ -37,30 +37,24 @@ export default function UpgradeHandleSection() {
   })
   // Only wait-then-decide once company data has resolved (avoids a flash of the
   // pitch before we know whether the user already owns a company).
-  const companiesReady = createMemo(
-    () => !companies.isLoading && !companies.isPending
-  )
+  const companiesReady = createMemo(() => !companies.isPending)
   // The pitch is only for users who DON'T already manage a company. Once you own
   // or admin one — including the auto 'personal' dev-org shell (e.g. @omniaura) —
   // the in-place "Upgrade to invite teammates" path on that company's panel is the
   // canonical way to a team, so this standalone "turn @x into a company" CTA is
   // redundant noise. (A backfilled personal company whose slug ≠ your handle would
   // otherwise slip past the old kind==='company'-only check.)
-  const hasCompany = createMemo(() =>
-    companiesReady()
-      ? (companies.data?.companies ?? []).some(
-          (c) => c.role === "owner" || c.role === "admin"
-        )
-      : false
-  )
+  const hasCompany = createMemo(() => {
+    if (companies.isPending) return false
+    return (companies.data?.companies ?? []).some(
+      (c) => c.role === "owner" || c.role === "admin"
+    )
+  })
   const isHero = createMemo(
-    () =>
-      !user.isLoading &&
-      !user.isPending &&
-      effectivePlanTier(user.data) >= COMPANY_TIER
+    () => !user.isPending && effectivePlanTier(user.data) >= COMPANY_TIER
   )
   const suggestedHandle = createMemo(() => {
-    if (user.isLoading || user.isPending) return ""
+    if (user.isPending) return ""
     const first = (user.data?.firstName || "")
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, "")

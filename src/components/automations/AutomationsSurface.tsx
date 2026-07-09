@@ -41,12 +41,15 @@ const AutomationsSurface: Component = () => {
 
   // Per-user cap from the backend, shown so the limit is visible before create
   // starts failing. 0 until the tools/limits fetch resolves.
-  const cap = createMemo(() => tools.data?.limits?.maxAutomationsPerUser ?? 0)
+  const cap = createMemo(() =>
+    tools.isPending ? 0 : (tools.data?.limits?.maxAutomationsPerUser ?? 0)
+  )
   // The cap counts live automations only — drafts don't consume a slot.
-  const count = createMemo(
-    () =>
-      (query.data?.automations ?? []).filter((a) => a.status === "active")
-        .length
+  const count = createMemo(() =>
+    query.isPending
+      ? 0
+      : (query.data?.automations ?? []).filter((a) => a.status === "active")
+          .length
   )
 
   // Selection lives in the URL (?a=<automationId>&run=<runId>) so a refresh or a
@@ -66,8 +69,11 @@ const AutomationsSurface: Component = () => {
   const form = useDraftFormRoute<Automation>({
     paramKey: "aedit",
     clearParams: ["a", "run"],
-    find: (id) => query.data?.automations.find((x) => x.id === id),
-    listReady: () => !query.isLoading,
+    find: (id) =>
+      query.isPending
+        ? undefined
+        : query.data?.automations.find((x) => x.id === id),
+    listReady: () => !query.isPending,
   })
   const openNew = () => form.openNew()
   const closeForm = () => form.close()
@@ -80,7 +86,7 @@ const AutomationsSurface: Component = () => {
   // header "New" is redundant there — hide it while the list is empty.
   const isEmpty = () =>
     !query.isError &&
-    !query.isLoading &&
+    !query.isPending &&
     (query.data?.automations ?? []).length === 0
 
   // Resolve the selected automation from the live list, but hold the last known
@@ -94,7 +100,9 @@ const AutomationsSurface: Component = () => {
       lastSelected = null
       return null
     }
-    const found = query.data?.automations.find((x) => x.id === id)
+    const found = query.isPending
+      ? undefined
+      : query.data?.automations.find((x) => x.id === id)
     if (found) lastSelected = found
     return lastSelected
   })
