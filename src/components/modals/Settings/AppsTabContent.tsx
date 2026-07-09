@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   AtSign,
   Check,
   Copy,
@@ -69,6 +70,8 @@ import {
 } from "@/hooks/useAppStore"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
 import type { GoogleAccount } from "@/api/apps"
 import type { SlackInstall } from "@/api/slack"
 
@@ -904,23 +907,53 @@ const SlackInstallRow: Component<{
   onDisconnect: () => void
 }> = (props) => {
   const updateInstall = useUpdateSlackInstall()
+  const graphs = useAccessibleKnowledgeGraphs()
   const memorySavesEnabled = createMemo(
     () => props.install.settings?.memorySavesEnabled ?? false
   )
+  const autoApproveWrites = createMemo(
+    () => props.install.settings?.autoApproveWrites ?? false
+  )
+  const defaultKgId = createMemo(() => props.install.defaultKgId ?? "")
   const responseMode = createMemo(
     () => props.install.settings?.responseMode ?? "mention"
   )
 
-  const handleMemorySavesToggle = (enabled: boolean) => {
-    track("apps", { action: "slack_memory_saves", enabled })
+  // Graphs the user may write channel memories into: their writable, non-main
+  // graphs (the backend rejects the main KG as a shared channel target).
+  const writableGraphs = createMemo(() =>
+    (graphs.data?.knowledgeGraphs ?? []).filter((g) => g.canWrite && !g.isMain)
+  )
+  const selectedGraphLabel = createMemo(() => {
+    const g = writableGraphs().find((k) => k.kgID === defaultKgId())
+    return g ? knowledgeGraphLabel(g) : ""
+  })
+  // Saving is only actually live when BOTH the toggle is on AND a graph is
+  // chosen — mirror the backend gate (resolveChannelWriteGraph) so the UI never
+  // implies memories are being saved when they aren't.
+  const savingLive = createMemo(() => memorySavesEnabled() && !!defaultKgId())
+
+  const patchSettings = (patch: Partial<SlackInstall["settings"]>) =>
     updateInstall.mutate({
       installId: props.install.id,
-      patch: {
-        settings: {
-          ...props.install.settings,
-          memorySavesEnabled: enabled,
-        },
-      },
+      patch: { settings: { ...props.install.settings, ...patch } },
+    })
+
+  const handleMemorySavesToggle = (enabled: boolean) => {
+    track("apps", { action: "slack_memory_saves", enabled })
+    patchSettings({ memorySavesEnabled: enabled })
+  }
+
+  const handleAutoApproveToggle = (enabled: boolean) => {
+    track("apps", { action: "slack_auto_approve", enabled })
+    patchSettings({ autoApproveWrites: enabled })
+  }
+
+  const handleGraphChange = (kgID: string) => {
+    track("apps", { action: "slack_default_graph", set: !!kgID })
+    updateInstall.mutate({
+      installId: props.install.id,
+      patch: { defaultKgId: kgID },
     })
   }
 
@@ -963,13 +996,15 @@ const SlackInstallRow: Component<{
 
       {/* Per-install config */}
       <div class="rounded-lg border p-3 space-y-3">
+        {/* Channel memory saving */}
         <div class="flex items-center justify-between gap-3">
           <div class="space-y-0.5">
             <div class="text-sm font-medium">Save channel memories</div>
             <p class="text-xs text-muted-foreground">
-              When shared channel memory is available, let Ditto remember
-              channel conversations in this workspace. Off by default. Your DMs
-              always save to your personal memory, regardless of this setting.
+              Let Ditto remember channel conversations in this workspace, saved
+              to one shared graph the whole team can search. Off by default.
+              Your DMs always save to your personal memory, regardless of this
+              setting.
             </p>
           </div>
           <Switch
@@ -979,6 +1014,77 @@ const SlackInstallRow: Component<{
             aria-label="Save channel memories"
           />
         </div>
+
+        {/* Shared graph picker — required for channel saving to take effect */}
+        <Show when={memorySavesEnabled()}>
+          <div class="space-y-1.5 border-t pt-3">
+            <label
+              for={`slack-graph-${props.install.id}`}
+              class="text-xs font-medium"
+            >
+              Shared memory graph
+            </label>
+            <select
+              id={`slack-graph-${props.install.id}`}
+              value={defaultKgId()}
+              onChange={(e) => handleGraphChange(e.currentTarget.value)}
+              disabled={updateInstall.isPending}
+              class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
+            >
+              <option value="">Select a graph…</option>
+              {/* Keep the current value visible even if it isn't in the writable
+                  list (e.g. a company graph not returned here) so opening
+                  settings never silently drops the target. */}
+              <Show when={defaultKgId() && !selectedGraphLabel()}>
+                <option value={defaultKgId()}>{defaultKgId()}</option>
+              </Show>
+              <For each={writableGraphs()}>
+                {(g) => (
+                  <option value={g.kgID}>{knowledgeGraphLabel(g)}</option>
+                )}
+              </For>
+            </select>
+            <Show
+              when={defaultKgId()}
+              fallback={
+                <div class="flex items-start gap-1.5 text-xs text-amber-500">
+                  <AlertTriangle class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                  <span>
+                    Pick a shared graph so channel memories have a home — until
+                    then nothing is saved from channels.
+                  </span>
+                </div>
+              }
+            >
+              <p class="text-xs text-muted-foreground">
+                Channel memories save to{" "}
+                <span class="font-medium">
+                  {selectedGraphLabel() || "the selected graph"}
+                </span>
+                , visible to anyone with access to it.
+              </p>
+            </Show>
+          </div>
+        </Show>
+
+        {/* Auto-approve actions */}
+        <div class="flex items-center justify-between gap-3 border-t pt-3">
+          <div class="space-y-0.5">
+            <div class="text-sm font-medium">Auto-approve actions</div>
+            <p class="text-xs text-muted-foreground">
+              Let Ditto run actions that change things — sending, deleting,
+              settings, running code, connected-app writes — without asking
+              first. Off means it stops and tells you the action needs approval.
+            </p>
+          </div>
+          <Switch
+            checked={autoApproveWrites()}
+            onChange={handleAutoApproveToggle}
+            disabled={updateInstall.isPending}
+            aria-label="Auto-approve actions"
+          />
+        </div>
+
         <p class="text-xs text-muted-foreground border-t pt-3">
           Ditto responds{" "}
           <span class="font-medium">
@@ -987,6 +1093,7 @@ const SlackInstallRow: Component<{
               : "only when mentioned"}
           </span>{" "}
           in this workspace.
+          <Show when={savingLive()}> Channel memories are being saved.</Show>
         </p>
       </div>
     </div>
@@ -1000,9 +1107,9 @@ const SLACK_STEP_BADGE_CLASS =
 
 // SlackSetupGuide explains how to actually use the bot once a workspace is
 // connected. Pre-connect it shows a short capability list; connected it shows
-// step-by-step instructions. Copy is deliberately DM-centric: DMs are the
-// fully memory-backed path today, while channel replies are general answers
-// (shared team memory for channels is not wired yet).
+// step-by-step instructions. DMs are the fully personal memory-backed path;
+// channels read the shared/company knowledge the sender can access and — when
+// "Save channel memories" is enabled with a shared graph — can save into it too.
 const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
   return (
     <Show
@@ -1082,7 +1189,8 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
         <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
           <span class="font-medium">DMs</span> use and save your personal
           memory. In channels, Ditto draws on the shared and company knowledge
-          you're authorized to read — never anyone's private notes.
+          you're authorized to read — never anyone's private notes — and can
+          save channel memories to a shared team graph once you enable it below.
         </p>
       </div>
     </Show>
