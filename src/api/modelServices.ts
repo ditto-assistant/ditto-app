@@ -54,7 +54,12 @@ async function findDirectProviderModel(modelId: Model) {
     return model ? gmModelToLLMModel(model) : null
   }
 
-  for (const provider of ["openai", "anthropic", "chutes"] as const) {
+  for (const provider of [
+    "openai",
+    "anthropic",
+    "chutes",
+    "google-ai",
+  ] as const) {
     if (!modelId.startsWith(`${provider}/`)) continue
     const model = await findModelInProviderCatalog(modelId, provider)
     return model ? providerModelToLLMModel(model, provider) : null
@@ -65,7 +70,7 @@ async function findDirectProviderModel(modelId: Model) {
 
 async function findModelInProviderCatalog(
   modelId: Model,
-  provider: "gm" | "openai" | "anthropic" | "chutes"
+  provider: "gm" | "openai" | "anthropic" | "chutes" | "google-ai"
 ) {
   const query = new URLSearchParams({
     q: modelId,

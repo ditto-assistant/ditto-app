@@ -18,6 +18,7 @@ export type Vendor =
   | "openai"
   | "anthropic"
   | "google"
+  | "google-ai"
   | "mistral"
   | "meta"
   | "cerebras"

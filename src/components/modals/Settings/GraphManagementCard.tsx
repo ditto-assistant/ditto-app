@@ -9,7 +9,7 @@ import {
   Trash2,
   Wrench,
 } from "lucide-solid"
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import { type Component, createMemo, createSignal, Show } from "solid-js"
 import type { GraphKeyResponse } from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"

@@ -184,6 +184,13 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     promptFilters,
     () => shouldLoadCatalog("chutes")
   )
+  const googleAIModelsQuery = useProviderModelsInfinite(
+    "google-ai",
+    50,
+    INCLUDE_LEGACY,
+    promptFilters,
+    () => shouldLoadCatalog("google-ai")
+  )
   const activeCatalogQuery = () => {
     switch (activeCatalog()) {
       case "gm":
@@ -194,6 +201,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         return anthropicModelsQuery
       case "chutes":
         return chutesModelsQuery
+      case "google-ai":
+        return googleAIModelsQuery
       case "openrouter":
       default:
         return openRouterModelsQuery
@@ -222,6 +231,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         (page) => (page.models ?? []).length > 0
       ) ||
       (chutesModelsQuery.data?.pages ?? []).some(
+        (page) => (page.models ?? []).length > 0
+      ) ||
+      (googleAIModelsQuery.data?.pages ?? []).some(
         (page) => (page.models ?? []).length > 0
       )
     )
@@ -271,6 +283,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     if (isCatalogEnabled("openai")) openAIModelsQuery.refetch()
     if (isCatalogEnabled("anthropic")) anthropicModelsQuery.refetch()
     if (isCatalogEnabled("chutes")) chutesModelsQuery.refetch()
+    if (isCatalogEnabled("google-ai")) googleAIModelsQuery.refetch()
   }
 
   const hasNextPromptModels = createMemo(() => {
@@ -281,7 +294,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       (isCatalogEnabled("gm") && !!gmModelsQuery.hasNextPage) ||
       (isCatalogEnabled("openai") && !!openAIModelsQuery.hasNextPage) ||
       (isCatalogEnabled("anthropic") && !!anthropicModelsQuery.hasNextPage) ||
-      (isCatalogEnabled("chutes") && !!chutesModelsQuery.hasNextPage)
+      (isCatalogEnabled("chutes") && !!chutesModelsQuery.hasNextPage) ||
+      (isCatalogEnabled("google-ai") && !!googleAIModelsQuery.hasNextPage)
     )
   })
 
@@ -294,7 +308,8 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       (isCatalogEnabled("openai") && openAIModelsQuery.isFetchingNextPage) ||
       (isCatalogEnabled("anthropic") &&
         anthropicModelsQuery.isFetchingNextPage) ||
-      (isCatalogEnabled("chutes") && chutesModelsQuery.isFetchingNextPage)
+      (isCatalogEnabled("chutes") && chutesModelsQuery.isFetchingNextPage) ||
+      (isCatalogEnabled("google-ai") && googleAIModelsQuery.isFetchingNextPage)
     )
   })
 
@@ -319,6 +334,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     }
     if (isCatalogEnabled("chutes") && chutesModelsQuery.hasNextPage) {
       tasks.push(chutesModelsQuery.fetchNextPage())
+    }
+    if (isCatalogEnabled("google-ai") && googleAIModelsQuery.hasNextPage) {
+      tasks.push(googleAIModelsQuery.fetchNextPage())
     }
     await Promise.allSettled(tasks)
   }
@@ -361,6 +379,9 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
         : []),
       ...(isCatalogEnabled("chutes")
         ? providerQueryModels(chutesModelsQuery.data, "chutes")
+        : []),
+      ...(isCatalogEnabled("google-ai")
+        ? providerQueryModels(googleAIModelsQuery.data, "google-ai")
         : []),
     ]
     const providerCatalogModels = [
@@ -421,6 +442,7 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       isCatalogEnabled("openai") ? openAIModelsQuery.data : undefined,
       isCatalogEnabled("anthropic") ? anthropicModelsQuery.data : undefined,
       isCatalogEnabled("chutes") ? chutesModelsQuery.data : undefined,
+      isCatalogEnabled("google-ai") ? googleAIModelsQuery.data : undefined,
     ].flatMap(
       (data) =>
         data?.pages.map((page) => page.filterOptions).filter(Boolean) ?? []
@@ -558,7 +580,7 @@ function providerQueryModels(
         }[]
       }
     | undefined,
-  provider: "openai" | "anthropic" | "chutes"
+  provider: "openai" | "anthropic" | "chutes" | "google-ai"
 ) {
   if (!data) return []
   return data.pages
@@ -734,6 +756,8 @@ function providerLabel(provider: string) {
       return "GM"
     case "chutes":
       return "Chutes"
+    case "google-ai":
+      return "Google AI Studio"
     case "meta":
       return "Meta"
     default:

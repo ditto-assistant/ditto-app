@@ -3,6 +3,7 @@
 # Claude-specific directions
 
 ## Delegating to Codex (gpt-5.5)
+
 - If computer use is helpful for completing or verifying work, shell out to gpt-5.5 with Codex.
 - Delegate token-hungry, well-defined, engineering-heavy tasks to Codex via `codex exec` (Bash tool): bulk/mechanical work like clear-spec implementation, data analysis, migrations, whole-codebase sweeps.
 - Keep taste-heavy work (UI/UX, copy, API design) and anything needing conversation context with Claude.

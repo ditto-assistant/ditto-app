@@ -639,6 +639,8 @@ export default function SendMessage(props: SendMessageProps) {
         return !!user.data?.claudeKey?.enabled
       case "chutes":
         return !!user.data?.chutesKey?.enabled
+      case "google-ai":
+        return !!user.data?.googleAIKey?.enabled
       default:
         return false
     }

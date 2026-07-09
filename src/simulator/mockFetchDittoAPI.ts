@@ -751,6 +751,24 @@ const simulatorNativeProviderModels = {
       zeroDataRetentionSupported: false,
     },
   ],
+  "google-ai": [
+    {
+      id: "google-ai/gemini-2.5-flash",
+      canonicalSlug: "gemini-2.5-flash",
+      name: "Gemini 2.5 Flash",
+      created: 1800000000,
+      description: "Google AI Studio simulator model available through BYOK.",
+      contextLength: 1048576,
+      maxCompletionTokens: 65536,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning_effort"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
 }
 
 const simulatorMainModel = {
@@ -1615,10 +1633,14 @@ const handleSimulatorRequest = (
   }
 
   const nativeProviderMatch = path.match(
-    /^\/api\/v5\/models\/(openai|anthropic|chutes)(?:\?|$)/
+    /^\/api\/v5\/models\/(openai|anthropic|chutes|google-ai)(?:\?|$)/
   )
   if (method === "GET" && nativeProviderMatch) {
-    const provider = nativeProviderMatch[1] as "openai" | "anthropic" | "chutes"
+    const provider = nativeProviderMatch[1] as
+      | "openai"
+      | "anthropic"
+      | "chutes"
+      | "google-ai"
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const query = params.get("q")?.toLowerCase() ?? ""
     const page = Number(params.get("page") || "1")
@@ -1649,7 +1671,9 @@ const handleSimulatorRequest = (
         ? "OpenAI"
         : provider === "anthropic"
           ? "Anthropic"
-          : "Chutes"
+          : provider === "google-ai"
+            ? "Google AI Studio"
+            : "Chutes"
     return {
       handled: true,
       status: 200,
