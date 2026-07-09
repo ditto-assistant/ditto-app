@@ -93,6 +93,39 @@ async function refreshRevenueCatCreditPurchaseWithRetry(
     : new Error("Unable to confirm credit purchase")
 }
 
+type CreditBalanceSnapshot = {
+  balance?: number | null
+  testBalance?: number | null
+}
+
+function finiteBalance(value: number | null | undefined) {
+  return typeof value === "number" && Number.isFinite(value) ? value : 0
+}
+
+function balanceMeetsTarget(value: number | null | undefined, target: number) {
+  return typeof value === "number" && Number.isFinite(value) && value >= target
+}
+
+function creditPurchaseConfirmed(
+  refresh: Awaited<ReturnType<typeof refreshRevenueCatCreditPurchase>>,
+  refetchedUser: CreditBalanceSnapshot | null | undefined,
+  startingBalance: number,
+  startingTestBalance: number
+) {
+  const creditedTokens = refresh.creditedTokens ?? 0
+  if (creditedTokens <= 0) return false
+
+  const productionTarget = startingBalance + creditedTokens
+  const testTarget = startingTestBalance + creditedTokens
+
+  return (
+    balanceMeetsTarget(refresh.balance, productionTarget) ||
+    balanceMeetsTarget(refresh.testBalance, testTarget) ||
+    balanceMeetsTarget(refetchedUser?.balance, productionTarget) ||
+    balanceMeetsTarget(refetchedUser?.testBalance, testTarget)
+  )
+}
+
 function sortCreditPacks(a: CreditPack, b: CreditPack) {
   const sortDelta = (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
   if (sortDelta !== 0) return sortDelta
@@ -186,6 +219,8 @@ export const NativeCreditTopUpSection: Component<{
     const productId = pack.revenueCatProductId
     setPurchasingProductId(productId)
     let purchaseCompleted = false
+    const startingBalance = finiteBalance(userQuery.data?.balance)
+    const startingTestBalance = finiteBalance(userQuery.data?.testBalance)
     try {
       const purchase = await purchaseRevenueCatCreditProduct(
         appUserID,
@@ -199,7 +234,17 @@ export const NativeCreditTopUpSection: Component<{
         purchaseDate: purchase.purchaseDate,
         purchaseToken: purchase.purchaseToken,
       })
-      await userQuery.refetch()
+      const refetchedUser = await userQuery.refetch()
+      if (
+        !creditPurchaseConfirmed(
+          refresh,
+          refetchedUser.data,
+          startingBalance,
+          startingTestBalance
+        )
+      ) {
+        throw new Error("Ditto did not return an increased credit balance")
+      }
       toast.success(
         refresh.alreadyProcessed ? "Credits already added" : "Credits added"
       )

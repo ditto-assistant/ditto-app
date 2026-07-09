@@ -314,6 +314,7 @@ describe("NativeRevenueCatBillingCard", () => {
     mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
       alreadyProcessed: false,
       balance: 10_000_000_000,
+      creditedTokens: 10_000_000_000,
     })
     mocks.purchaseRevenueCatPlan.mockResolvedValue({
       customerInfo: {},

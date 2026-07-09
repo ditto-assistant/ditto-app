@@ -17,6 +17,7 @@ export const CreditPacksResponseSchema = z.object({
 export const RevenueCatCreditPurchaseRefreshResponseSchema = z
   .object({
     balance: z.number().optional(),
+    testBalance: z.number().optional(),
     creditedTokens: z.number().optional(),
     transactionIdentifier: z.string().optional(),
     alreadyProcessed: z.boolean().optional().default(false),

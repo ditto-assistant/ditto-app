@@ -159,6 +159,9 @@ describe("CreditTopUpCard", () => {
     mocks.isRevenueCatPurchaseCancelled.mockReturnValue(false)
     mocks.revenueCatPurchaseErrorSummary.mockReturnValue(null)
     mocks.userQuery.data = { balance: 0 }
+    mocks.userQuery.refetch.mockImplementation(() =>
+      Promise.resolve({ data: mocks.userQuery.data })
+    )
   })
 
   afterEach(() => {
@@ -213,9 +216,13 @@ describe("CreditTopUpCard", () => {
     })
     mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
       alreadyProcessed: false,
-      balance: 10_000_000_000,
+      balance: 0,
+      creditedTokens: 10_000_000_000,
+      testBalance: 10_000_000_000,
     })
-    mocks.userQuery.refetch.mockResolvedValue({ data: { balance: 10 } })
+    mocks.userQuery.refetch.mockResolvedValue({
+      data: { balance: 0, testBalance: 10_000_000_000 },
+    })
 
     render(() => <CreditTopUpCard />)
 
@@ -272,8 +279,11 @@ describe("CreditTopUpCard", () => {
       .mockResolvedValueOnce({
         alreadyProcessed: false,
         balance: 10_000_000_000,
+        creditedTokens: 10_000_000_000,
       })
-    mocks.userQuery.refetch.mockResolvedValue({ data: { balance: 10 } })
+    mocks.userQuery.refetch.mockResolvedValue({
+      data: { balance: 10_000_000_000 },
+    })
 
     render(() => <CreditTopUpCard />)
 
@@ -326,6 +336,39 @@ describe("CreditTopUpCard", () => {
       "Purchase received. Confirming credits."
     )
     expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
+  })
+
+  it("shows a completed-purchase error when native credit balance does not increase", async () => {
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.purchaseRevenueCatCreditProduct.mockResolvedValue({
+      productIdentifier: "ditto_credits_10",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+      transactionIdentifier: "txn_1",
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
+      alreadyProcessed: false,
+      balance: 0,
+      creditedTokens: 10_000_000_000,
+      testBalance: 0,
+    })
+    mocks.userQuery.refetch.mockResolvedValue({
+      data: { balance: 0, testBalance: 0 },
+    })
+
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
+
+    await waitFor(() => {
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+      )
+    })
+    expect(mocks.toast.success).not.toHaveBeenCalled()
   })
 
   it("shows a cancellation message when native credit purchase is not completed", async () => {

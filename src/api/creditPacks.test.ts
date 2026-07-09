@@ -49,12 +49,14 @@ describe("RevenueCatCreditPurchaseRefreshResponseSchema", () => {
     const result = RevenueCatCreditPurchaseRefreshResponseSchema.parse({
       alreadyProcessed: true,
       balance: 10_000_000_000,
+      testBalance: 5_000_000_000,
       creditedTokens: 10_000_000_000,
       transactionIdentifier: "txn_1",
     })
 
     expect(result.alreadyProcessed).toBe(true)
     expect(result.balance).toBe(10_000_000_000)
+    expect(result.testBalance).toBe(5_000_000_000)
   })
 })
 
