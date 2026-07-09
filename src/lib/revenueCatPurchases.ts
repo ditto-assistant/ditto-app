@@ -732,6 +732,8 @@ export async function purchaseRevenueCatCreditProduct(
     })
   } catch (error) {
     logRevenueCatDebug("credit purchase rejected", error)
+    if (isRevenueCatPurchaseCancelled(error)) throw error
+
     const recovered = await recoverRevenueCatCreditPurchase(
       Purchases,
       product.identifier,

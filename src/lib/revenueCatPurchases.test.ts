@@ -419,8 +419,8 @@ describe("revenueCatPurchases", () => {
       products: [product],
     })
     mocks.purchases.purchaseStoreProduct.mockRejectedValue({
-      code: "1",
-      userCancelled: true,
+      code: "2",
+      message: "Store failed after recording transaction",
     })
     mocks.purchases.getCustomerInfo
       .mockResolvedValueOnce({ customerInfo: makeCustomerInfo() })
@@ -441,6 +441,25 @@ describe("revenueCatPurchases", () => {
         transactionIdentifier: "txn_recovered",
       })
     )
+  })
+
+  it("does not sync or recover credit purchases when RevenueCat reports cancellation", async () => {
+    const product = makeStoreProduct()
+    const cancellation = {
+      code: "1",
+      userCancelled: true,
+    }
+    mocks.purchases.getProducts.mockResolvedValue({
+      products: [product],
+    })
+    mocks.purchases.purchaseStoreProduct.mockRejectedValue(cancellation)
+
+    await expect(
+      purchaseRevenueCatCreditProduct("user-1", "ditto_credits_10")
+    ).rejects.toBe(cancellation)
+
+    expect(mocks.purchases.syncPurchases).not.toHaveBeenCalled()
+    expect(mocks.purchases.invalidateCustomerInfoCache).not.toHaveBeenCalled()
   })
 
   it("times out when StoreKit never returns credit products", async () => {
