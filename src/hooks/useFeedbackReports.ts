@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/solid-query"
+import { useMutation, useQuery, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   createFeedbackReport,
@@ -22,10 +22,18 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  */
 export function useCreateFeedbackReport() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   return useMutation<FeedbackReport, Error, FeedbackReportSpec>(() => ({
     mutationFn: async (spec) =>
       unwrap(await createFeedbackReport(user()!.uid, spec)),
-    onSuccess: (report) => {
+    onSuccess: (report, spec) => {
+      const uid = user()?.uid
+      if (uid && spec.sourceToolCallId) {
+        queryClient.setQueryData(
+          ["feedback-report-by-tool-call", spec.sourceToolCallId, uid],
+          report
+        )
+      }
       track("feedback_report", { action: "send", context: report.id })
       toast.success("Feedback sent to the Ditto team")
     },
@@ -52,7 +60,9 @@ export function useFeedbackReportByToolCall(
       queryKey: ["feedback-report-by-tool-call", k ?? "", uid],
       queryFn: () => getFeedbackReportByToolCall(uid as string, k as string),
       enabled: !!uid && !!k && (enabled ? enabled() : true),
-      staleTime: 5 * 60_000,
+      // A pre-approval lookup legitimately caches null. Keep it stale so a
+      // remounted/reloaded card rechecks the server after the user sends it.
+      staleTime: 0,
       refetchOnWindowFocus: false,
       retry: false,
     }

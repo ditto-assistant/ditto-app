@@ -166,7 +166,7 @@ export const FeedbackApprovalCard: Component<{
           </Show>
 
           <p class="mt-2 text-xs text-muted-foreground">
-            Nothing is sent until you approve.
+            Only tapping Approve sends this.
           </p>
 
           <Show when={state() === "error"}>

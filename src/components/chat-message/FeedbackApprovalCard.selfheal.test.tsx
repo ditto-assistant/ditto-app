@@ -63,7 +63,7 @@ describe("FeedbackApprovalCard self-heal", () => {
   it("renders the Send button when the report has not been filed yet", () => {
     render(withQuery(() => <FeedbackApprovalCard proposal={proposal} />))
     expect(screen.getByRole("button", { name: /send to team/i })).toBeTruthy()
-    expect(screen.getByText(/nothing is sent until you approve/i)).toBeTruthy()
+    expect(screen.getByText(/only tapping approve sends this/i)).toBeTruthy()
   })
 
   it("self-heals to the terminal state when the by-tool-call lookup finds the report", () => {

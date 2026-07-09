@@ -67,8 +67,11 @@ export async function getFeedbackReportByToolCall(
   userId: string,
   toolCallId: string
 ): Promise<FeedbackReport | null> {
+  // Sibling path (not nested under /feedback-reports/) — the nested form
+  // conflicts with the {report_id}/messages route in Go's ServeMux. Mirrors
+  // /automation-by-key/{key}.
   const res = await fetchDittoAPI(
-    `${base(userId)}/by-tool-call/${encodeURIComponent(toolCallId)}`,
+    `/api/v4/users/${userId}/feedback-report-by-tool-call/${encodeURIComponent(toolCallId)}`,
     FeedbackReportSchema
   )
   if (res.err) {
