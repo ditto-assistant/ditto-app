@@ -18,6 +18,7 @@ import {
   getSlackAuthURL,
   getSlackStatus,
   type SlackInstallPatch,
+  type SlackStatus,
   updateSlackInstall,
 } from "@/api/slack"
 import { useAuth } from "@/hooks/useAuth"
@@ -43,11 +44,24 @@ export function useUpdateSlackInstall() {
   return createMutation(() => ({
     mutationFn: (vars: { installId: string; patch: SlackInstallPatch }) =>
       updateSlackInstall(user()!.uid, vars.installId, vars.patch),
-    onSuccess: () => {
+    // Patch the cached install in place from the server's response instead of
+    // invalidating. invalidate would refetch and hand <For> brand-new install
+    // objects, remounting the row mid-edit — a visible "reload" that resets the
+    // tool matrix and looked like the checkbox bouncing back. Replacing only the
+    // edited install keeps every other row (and the query network) untouched.
+    onSuccess: (updated) => {
       const uid = user()?.uid
-      if (uid) {
-        queryClient.invalidateQueries({ queryKey: ["slack-status", uid] })
-      }
+      if (!uid) return
+      queryClient.setQueryData<SlackStatus>(["slack-status", uid], (old) =>
+        old
+          ? {
+              ...old,
+              installs: old.installs.map((i) =>
+                i.id === updated.id ? updated : i
+              ),
+            }
+          : old
+      )
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to update Slack settings")

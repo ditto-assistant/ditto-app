@@ -1117,6 +1117,7 @@ const SlackInstallRow: Component<{
             catalog={toolCatalog.data?.tools ?? []}
             loading={toolCatalog.isLoading}
             error={toolCatalog.isError}
+            allByDefault
             allowed={csv(allowedTools())}
             autoApprove={csv(autoApproveTools())}
             onAllowedChange={(v) =>
