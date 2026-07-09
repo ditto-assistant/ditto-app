@@ -33,6 +33,12 @@ interface QueryOptionsPassthrough<TData> {
   >["refetchInterval"]
   retry?: boolean | number
   retryDelay?: number | ((attemptIndex: number) => number)
+  throwOnError?: QueryOptions<
+    TData,
+    Error,
+    TData,
+    readonly unknown[]
+  >["throwOnError"]
 }
 
 /**
@@ -213,6 +219,7 @@ export function useDittoQuery<
       refetchInterval: options.refetchInterval,
       retry: options.retry,
       retryDelay: options.retryDelay,
+      throwOnError: options.throwOnError,
     }
   })
 }

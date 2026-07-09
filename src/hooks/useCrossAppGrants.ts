@@ -9,14 +9,19 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
+type BoundaryQueryOptions = {
+  throwOnError?: boolean
+}
+
 // The user's issued cross-app interop grants (newest first). See doc §2.6 —
 // "Apps that can read your other apps' graphs."
-export function useCrossAppGrants() {
+export function useCrossAppGrants(options: BoundaryQueryOptions = {}) {
   return useDittoQuery({
     queryKey: ["crossAppGrants"],
     url: "/api/v5/cross-app-grants",
     schema: CrossAppGrantsResponseSchema,
     staleTime: 30 * 1000,
+    throwOnError: options.throwOnError,
   })
 }
 

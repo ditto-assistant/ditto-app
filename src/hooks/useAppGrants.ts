@@ -138,7 +138,11 @@ export function isMainScope(scope: string): boolean {
   return scope.endsWith(":main")
 }
 
-export function useAppGrants() {
+type BoundaryQueryOptions = {
+  throwOnError?: boolean
+}
+
+export function useAppGrants(options: BoundaryQueryOptions = {}) {
   return useDittoQuery({
     // Array form to match the mutations' invalidateQueries(["appGrants"]). It is
     // functionally identical (useDittoQuery wraps a string key and appends userId
@@ -147,6 +151,7 @@ export function useAppGrants() {
     url: "/api/v5/app-grants",
     schema: AppGrantsResponseSchema,
     staleTime: 30 * 1000,
+    throwOnError: options.throwOnError,
   })
 }
 

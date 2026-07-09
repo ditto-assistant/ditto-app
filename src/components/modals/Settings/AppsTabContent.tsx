@@ -16,15 +16,20 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  ErrorBoundary,
   For,
+  type JSX,
   Show,
+  Suspense,
 } from "solid-js"
+import { createStore, reconcile } from "solid-js/store"
 import {
   type AppInfo,
   GOOGLE_APP_ICONS,
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import { QueryBoundaryGate } from "@/components/QueryBoundaryGate"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -56,6 +61,62 @@ import {
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import type { GoogleAccount } from "@/api/apps"
+
+type GoogleStatus = NonNullable<ReturnType<typeof useGoogleStatus>["data"]>
+
+const getErrorMessage = (error: unknown): string =>
+  error instanceof Error ? error.message : "Something went wrong."
+
+const AppsSectionSkeleton: Component<{ rows?: number }> = (props) => (
+  <div class="space-y-3">
+    <div class="space-y-2">
+      <Skeleton class="h-4 w-36" />
+      <Skeleton class="h-3 w-full max-w-md" />
+    </div>
+    <div class="space-y-2">
+      <For each={Array.from({ length: props.rows ?? 2 })}>
+        {() => <Skeleton class="h-14 w-full rounded-lg" />}
+      </For>
+    </div>
+  </div>
+)
+
+const AppsSectionError: Component<{
+  error: unknown
+  reset: () => void
+}> = (props) => (
+  <div
+    role="alert"
+    class="space-y-3 rounded-lg border border-destructive/30 bg-destructive/5 p-4"
+  >
+    <div class="space-y-1">
+      <h3 class="text-sm font-medium text-destructive">
+        Couldn't load this section
+      </h3>
+      <p class="text-xs text-muted-foreground">
+        {getErrorMessage(props.error)}
+      </p>
+    </div>
+    <Button variant="outline" size="sm" onClick={props.reset}>
+      Try again
+    </Button>
+  </div>
+)
+
+const AppsQueryBoundary: Component<{
+  children: JSX.Element
+  fallback?: JSX.Element
+}> = (props) => (
+  <ErrorBoundary
+    fallback={(error, reset) => (
+      <AppsSectionError error={error} reset={reset} />
+    )}
+  >
+    <Suspense fallback={props.fallback ?? <AppsSectionSkeleton />}>
+      {props.children}
+    </Suspense>
+  </ErrorBoundary>
+)
 
 const AppCard: Component<{
   app: AppInfo
@@ -196,88 +257,98 @@ const ConnectedAccountRow: Component<{
 
 // ===== invitee section: tryout invites addressed to me =====
 const MyInvites: Component = () => {
-  const invites = useMyAppInvites()
+  const invites = useMyAppInvites({ throwOnError: true })
   const accept = useAcceptAppInvite()
-  const list = createMemo(() =>
-    invites.isPending ? [] : (invites.data?.invites ?? [])
-  )
   return (
-    <Show when={list().length > 0}>
-      <section class="space-y-3">
-        <div>
-          <h3 class="text-sm font-semibold">App invitations</h3>
-          <p class="text-xs text-muted-foreground">
-            Apps that invited you to try them. Accepting gives the app its own
-            isolated memory for you — it must ask separately before touching
-            your main memory.
-          </p>
-        </div>
-        <For each={list()}>
-          {(inv) => (
-            <div class="flex items-center gap-3 rounded-lg border border-border p-3">
-              <AppIcon url={inv.iconUrl} alt={inv.appName} />
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-medium">
-                  {inv.appName || inv.appId}
-                </div>
-                <Show when={inv.adminEmail}>
-                  <div class="truncate text-xs text-muted-foreground">
-                    Invited by {inv.adminEmail}
+    <QueryBoundaryGate
+      error={invites.error}
+      isError={invites.isError}
+      isPending={invites.isPending}
+      pendingFallback={<AppsSectionSkeleton rows={1} />}
+    >
+      <Show when={invites.data!.invites.length > 0}>
+        <section class="space-y-3">
+          <div>
+            <h3 class="text-sm font-semibold">App invitations</h3>
+            <p class="text-xs text-muted-foreground">
+              Apps that invited you to try them. Accepting gives the app its own
+              isolated memory for you — it must ask separately before touching
+              your main memory.
+            </p>
+          </div>
+          <For each={invites.data!.invites}>
+            {(inv) => (
+              <div class="flex items-center gap-3 rounded-lg border border-border p-3">
+                <AppIcon url={inv.iconUrl} alt={inv.appName} />
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-sm font-medium">
+                    {inv.appName || inv.appId}
                   </div>
-                </Show>
+                  <Show when={inv.adminEmail}>
+                    <div class="truncate text-xs text-muted-foreground">
+                      Invited by {inv.adminEmail}
+                    </div>
+                  </Show>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={accept.isPending}
+                  onClick={() => accept.mutate(inv.token)}
+                >
+                  Accept
+                </Button>
               </div>
-              <Button
-                size="sm"
-                disabled={accept.isPending}
-                onClick={() => accept.mutate(inv.token)}
-              >
-                Accept
-              </Button>
-            </div>
-          )}
-        </For>
-      </section>
-    </Show>
+            )}
+          </For>
+        </section>
+      </Show>
+    </QueryBoundaryGate>
   )
 }
 
 // ===== discover: public store catalog =====
 const DiscoverApps: Component = () => {
-  const apps = useStoreApps()
-  const list = createMemo(() => (apps.isPending ? [] : (apps.data?.apps ?? [])))
+  const apps = useStoreApps({ throwOnError: true })
   return (
-    <section class="space-y-3">
-      <div>
-        <h3 class="text-sm font-semibold">Discover apps</h3>
-        <p class="text-xs text-muted-foreground">
-          Approved apps anyone can connect.
-        </p>
-      </div>
-      <Show
-        when={list().length > 0}
-        fallback={
-          <p class="text-sm text-muted-foreground">No apps published yet.</p>
-        }
-      >
-        <div class="grid gap-2 sm:grid-cols-2">
-          <For each={list()}>
-            {(app) => (
-              <div class="flex items-start gap-3 rounded-lg border border-border p-3">
-                <AppIcon url={app.iconUrl} alt={app.name} />
-                <div class="min-w-0">
-                  <div class="truncate text-sm font-medium">{app.name}</div>
-                  <Show when={app.tagline}>
-                    <div class="truncate text-xs text-muted-foreground">
-                      {app.tagline}
-                    </div>
-                  </Show>
-                </div>
-              </div>
-            )}
-          </For>
+    <QueryBoundaryGate
+      error={apps.error}
+      isError={apps.isError}
+      isPending={apps.isPending}
+      pendingFallback={<AppsSectionSkeleton rows={2} />}
+    >
+      <section class="space-y-3">
+        <div>
+          <h3 class="text-sm font-semibold">Discover apps</h3>
+          <p class="text-xs text-muted-foreground">
+            Approved apps anyone can connect.
+          </p>
         </div>
-      </Show>
-    </section>
+        <Show
+          when={apps.data!.apps.length > 0}
+          fallback={
+            <p class="text-sm text-muted-foreground">No apps published yet.</p>
+          }
+        >
+          <div class="grid gap-2 sm:grid-cols-2">
+            <For each={apps.data!.apps}>
+              {(app) => (
+                <div class="flex items-start gap-3 rounded-lg border border-border p-3">
+                  <AppIcon url={app.iconUrl} alt={app.name} />
+                  <div class="min-w-0">
+                    <div class="truncate text-sm font-medium">{app.name}</div>
+                    <Show when={app.tagline}>
+                      <div class="truncate text-xs text-muted-foreground">
+                        {app.tagline}
+                      </div>
+                    </Show>
+                  </div>
+                </div>
+              )}
+            </For>
+          </div>
+        </Show>
+      </section>
+    </QueryBoundaryGate>
   )
 }
 
@@ -288,10 +359,16 @@ const AppsTabContent: Component = () => {
   const disconnectAccount = useDisconnectGoogleAccount()
   const { connect, isConnecting } = useGoogleOAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
+  const [status, setStatus] = createSignal<GoogleStatus | null>(null)
+  const [accounts, setAccounts] = createStore<GoogleAccount[]>([])
 
-  const status = createMemo(() => {
-    if (googleStatus.isPending) return null
-    return googleStatus.data
+  createEffect(() => {
+    if (googleStatus.isPending) return
+    const nextStatus = googleStatus.data ?? null
+    setStatus(nextStatus)
+    setAccounts(
+      reconcile(nextStatus?.accounts ?? [], { key: "id", merge: true })
+    )
   })
 
   const activeCount = createMemo(() => {
@@ -348,28 +425,36 @@ const AppsTabContent: Component = () => {
       {/* App data sharing (Ditto memory access requests + grants) */}
       <Card>
         <CardContent class="pt-6">
-          <AppDataSharing />
+          <AppsQueryBoundary fallback={<AppsSectionSkeleton rows={3} />}>
+            <AppDataSharing />
+          </AppsQueryBoundary>
         </CardContent>
       </Card>
 
       {/* Cross-app interop: let one app read another app's graph */}
       <Card>
         <CardContent class="pt-6">
-          <CrossAppInterop />
+          <AppsQueryBoundary fallback={<AppsSectionSkeleton rows={3} />}>
+            <CrossAppInterop />
+          </AppsQueryBoundary>
         </CardContent>
       </Card>
 
       {/* Tryout invites addressed to me */}
       <Card>
         <CardContent class="pt-6">
-          <MyInvites />
+          <AppsQueryBoundary fallback={<AppsSectionSkeleton rows={1} />}>
+            <MyInvites />
+          </AppsQueryBoundary>
         </CardContent>
       </Card>
 
       {/* Discover public apps */}
       <Card>
         <CardContent class="pt-6">
-          <DiscoverApps />
+          <AppsQueryBoundary fallback={<AppsSectionSkeleton rows={2} />}>
+            <DiscoverApps />
+          </AppsQueryBoundary>
         </CardContent>
       </Card>
 
@@ -400,7 +485,7 @@ const AppsTabContent: Component = () => {
             like Work or Personal to make account selection clearer.
           </p>
           <Show
-            when={!googleStatus.isPending}
+            when={status() !== null}
             fallback={
               <div class="space-y-2">
                 <Skeleton class="h-8 w-full" />
@@ -409,7 +494,7 @@ const AppsTabContent: Component = () => {
             }
           >
             <Show
-              when={status()?.accounts && status()!.accounts.length > 0}
+              when={accounts.length > 0}
               fallback={
                 <div class="text-center py-6">
                   <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
@@ -423,7 +508,7 @@ const AppsTabContent: Component = () => {
               }
             >
               <div class="divide-y divide-border">
-                <For each={status()!.accounts}>
+                <For each={accounts}>
                   {(account) => (
                     <ConnectedAccountRow
                       account={account}
@@ -458,7 +543,7 @@ const AppsTabContent: Component = () => {
         </CardHeader>
         <CardContent>
           <Show
-            when={!googleStatus.isPending}
+            when={status() !== null}
             fallback={
               <div class="space-y-3">
                 <For each={[1, 2, 3, 4]}>
@@ -538,7 +623,23 @@ const CodeModeSection: Component = () => {
 
 const GitHubSection: Component = () => {
   const status = useGitHubStatus()
-  const repos = useGitHubRepos()
+  const [githubStatusLoaded, setGitHubStatusLoaded] = createSignal(false)
+  const [connection, setConnection] = createSignal<NonNullable<
+    NonNullable<ReturnType<typeof useGitHubStatus>["data"]>["connection"]
+  > | null>(null)
+  createEffect(() => {
+    if (status.isPending) return
+    const hadLoaded = githubStatusLoaded()
+    setGitHubStatusLoaded(true)
+    if (status.status === "success") {
+      setConnection(
+        status.data?.connected ? (status.data.connection ?? null) : null
+      )
+    } else if (!hadLoaded) {
+      setConnection(null)
+    }
+  })
+  const repos = useGitHubRepos({ enabled: () => !!connection() })
   const { connect, disconnect, isConnecting } = useGitHubOAuth()
   const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -618,7 +719,7 @@ const GitHubSection: Component = () => {
         </p>
 
         <Show
-          when={!status.isPending}
+          when={githubStatusLoaded()}
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -627,7 +728,7 @@ const GitHubSection: Component = () => {
           }
         >
           <Show
-            when={status.data?.connected && status.data?.connection}
+            when={connection()}
             fallback={
               <Button
                 onClick={connect}
@@ -645,233 +746,223 @@ const GitHubSection: Component = () => {
               </Button>
             }
           >
-            {(_) => {
-              const conn = () =>
-                status.isPending ? undefined : status.data?.connection
-              return (
-                <div class="space-y-4">
-                  <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
-                    <div class="flex items-center gap-3">
-                      <Show
-                        when={conn()?.avatarUrl}
-                        fallback={
-                          <Github class="h-8 w-8 text-muted-foreground" />
-                        }
+            <div class="space-y-4">
+              <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                <div class="flex items-center gap-3">
+                  <Show
+                    when={connection()?.avatarUrl}
+                    fallback={<Github class="h-8 w-8 text-muted-foreground" />}
+                  >
+                    <img
+                      src={connection()?.avatarUrl}
+                      alt={connection()?.githubLogin}
+                      class="h-8 w-8 rounded-full"
+                    />
+                  </Show>
+                  <div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-sm font-medium">
+                        {connection()!.githubLogin}
+                      </span>
+                      <Badge
+                        variant="default"
+                        class="text-[10px] px-1.5 py-0 gap-1"
                       >
-                        <img
-                          src={conn()?.avatarUrl}
-                          alt={conn()?.githubLogin}
-                          class="h-8 w-8 rounded-full"
-                        />
-                      </Show>
-                      <div>
-                        <div class="flex items-center gap-2">
-                          <span class="text-sm font-medium">
-                            {conn()!.githubLogin}
-                          </span>
-                          <Badge
-                            variant="default"
-                            class="text-[10px] px-1.5 py-0 gap-1"
-                          >
-                            <Check class="h-3 w-3" />
-                            Connected
-                          </Badge>
-                        </div>
-                        <p class="text-xs text-muted-foreground">
-                          Connected{" "}
-                          {new Date(conn()!.createdAt).toLocaleDateString()}
-                        </p>
-                      </div>
+                        <Check class="h-3 w-3" />
+                        Connected
+                      </Badge>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={handleDisconnect}
-                      class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
-                      aria-label="Disconnect GitHub"
-                    >
-                      <Unlink class="h-4 w-4" />
-                    </Button>
+                    <p class="text-xs text-muted-foreground">
+                      Connected{" "}
+                      {new Date(connection()!.createdAt).toLocaleDateString()}
+                    </p>
                   </div>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleDisconnect}
+                  class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+                  aria-label="Disconnect GitHub"
+                >
+                  <Unlink class="h-4 w-4" />
+                </Button>
+              </div>
 
-                  {/* Main-agent GitHub tools (official GitHub MCP server) */}
-                  <div class="rounded-lg border p-3 space-y-3">
-                    <div class="flex items-center justify-between gap-3">
-                      <div class="space-y-0.5">
-                        <div class="text-sm font-medium">
-                          Use GitHub tools in chat
-                        </div>
-                        <p class="text-xs text-muted-foreground">
-                          Let the main Ditto agent read code and file or update
-                          issues and pull requests directly via GitHub's
-                          official tools — no Ditto Code run required.
-                        </p>
-                      </div>
-                      <Switch
-                        checked={ghTools.githubTools()}
-                        onChange={(v) => ghTools.setGitHubTools(v)}
-                        disabled={ghTools.isPending()}
-                        aria-label="Use GitHub tools in chat"
+              {/* Main-agent GitHub tools (official GitHub MCP server) */}
+              <div class="rounded-lg border p-3 space-y-3">
+                <div class="flex items-center justify-between gap-3">
+                  <div class="space-y-0.5">
+                    <div class="text-sm font-medium">
+                      Use GitHub tools in chat
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      Let the main Ditto agent read code and file or update
+                      issues and pull requests directly via GitHub's official
+                      tools — no Ditto Code run required.
+                    </p>
+                  </div>
+                  <Switch
+                    checked={ghTools.githubTools()}
+                    onChange={(v) => ghTools.setGitHubTools(v)}
+                    disabled={ghTools.isPending()}
+                    aria-label="Use GitHub tools in chat"
+                  />
+                </div>
+                <Show when={ghTools.githubTools()}>
+                  <div class="flex items-center justify-between gap-3 border-t pt-3">
+                    <div class="space-y-0.5">
+                      <div class="text-sm font-medium">Read-only mode</div>
+                      <p class="text-xs text-muted-foreground">
+                        Restrict to reading code and issues. Prevents creating
+                        or editing issues and pull requests.
+                      </p>
+                    </div>
+                    <Switch
+                      checked={ghTools.githubReadOnly()}
+                      onChange={(v) => ghTools.setGitHubReadOnly(v)}
+                      disabled={ghTools.isPending()}
+                      aria-label="GitHub read-only mode"
+                    />
+                  </div>
+                </Show>
+              </div>
+
+              {/* Install prompt — shown when connected but app not installed */}
+              <Show when={!connection()!.installationId}>
+                <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
+                  <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
+                    <Download class="h-4 w-4" />
+                    Install Ditto Code on GitHub
+                  </div>
+                  <p class="text-xs text-muted-foreground">
+                    Install the app on your GitHub account to grant access to
+                    your private repositories and organizations.
+                  </p>
+                  <a
+                    href="https://github.com/apps/ditto-code/installations/new"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    <Button variant="outline" size="sm" class="gap-2 mt-1">
+                      <Github class="h-3.5 w-3.5" />
+                      Install on GitHub
+                    </Button>
+                  </a>
+                </div>
+              </Show>
+
+              {/* Repos */}
+              <Show
+                when={!repos.isPending}
+                fallback={
+                  <div class="space-y-2">
+                    <For each={[1, 2, 3]}>
+                      {() => <Skeleton class="h-10 w-full rounded-lg" />}
+                    </For>
+                  </div>
+                }
+              >
+                <Show
+                  when={allRepos().length > 0}
+                  fallback={
+                    <p class="text-xs text-muted-foreground/70 py-2">
+                      No repositories found.
+                    </p>
+                  }
+                >
+                  {/* Search + filters */}
+                  <div class="space-y-2">
+                    <div class="relative">
+                      <Search class="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+                      <Input
+                        value={search()}
+                        onInput={(e) => setSearch(e.currentTarget.value)}
+                        placeholder="Search repos..."
+                        class="h-8 pl-8 text-xs"
                       />
                     </div>
-                    <Show when={ghTools.githubTools()}>
-                      <div class="flex items-center justify-between gap-3 border-t pt-3">
-                        <div class="space-y-0.5">
-                          <div class="text-sm font-medium">Read-only mode</div>
-                          <p class="text-xs text-muted-foreground">
-                            Restrict to reading code and issues. Prevents
-                            creating or editing issues and pull requests.
-                          </p>
-                        </div>
-                        <Switch
-                          checked={ghTools.githubReadOnly()}
-                          onChange={(v) => ghTools.setGitHubReadOnly(v)}
-                          disabled={ghTools.isPending()}
-                          aria-label="GitHub read-only mode"
-                        />
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <div class="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setSortBy((s) =>
+                              s === "updated" ? "name" : "updated"
+                            )
+                          }
+                          class="rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted"
+                        >
+                          Sort:{" "}
+                          {sortBy() === "updated" ? "Recently updated" : "Name"}
+                        </button>
                       </div>
-                    </Show>
+                      <Show when={languages().length > 1}>
+                        <select
+                          value={langFilter() ?? ""}
+                          onChange={(e) =>
+                            setLangFilter(e.currentTarget.value || null)
+                          }
+                          class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
+                        >
+                          <option value="">All languages</option>
+                          <For each={languages()}>
+                            {(lang) => <option value={lang}>{lang}</option>}
+                          </For>
+                        </select>
+                      </Show>
+                      <span class="text-[10px] text-muted-foreground ml-auto">
+                        {totalFiltered()} / {allRepos().length} repos
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Install prompt — shown when connected but app not installed */}
-                  <Show when={!conn()!.installationId}>
-                    <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
-                      <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
-                        <Download class="h-4 w-4" />
-                        Install Ditto Code on GitHub
-                      </div>
-                      <p class="text-xs text-muted-foreground">
-                        Install the app on your GitHub account to grant access
-                        to your private repositories and organizations.
-                      </p>
-                      <a
-                        href="https://github.com/apps/ditto-code/installations/new"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      >
-                        <Button variant="outline" size="sm" class="gap-2 mt-1">
-                          <Github class="h-3.5 w-3.5" />
-                          Install on GitHub
-                        </Button>
-                      </a>
-                    </div>
-                  </Show>
-
-                  {/* Repos */}
-                  <Show
-                    when={!repos.isPending}
-                    fallback={
-                      <div class="space-y-2">
-                        <For each={[1, 2, 3]}>
-                          {() => <Skeleton class="h-10 w-full rounded-lg" />}
-                        </For>
-                      </div>
-                    }
+                  {/* Grouped by owner */}
+                  <div
+                    class="max-h-[400px] space-y-3 overflow-y-auto"
+                    data-scroll-reset-guard
                   >
-                    <Show
-                      when={allRepos().length > 0}
-                      fallback={
-                        <p class="text-xs text-muted-foreground/70 py-2">
-                          No repositories found.
-                        </p>
-                      }
-                    >
-                      {/* Search + filters */}
-                      <div class="space-y-2">
-                        <div class="relative">
-                          <Search class="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-                          <Input
-                            value={search()}
-                            onInput={(e) => setSearch(e.currentTarget.value)}
-                            placeholder="Search repos..."
-                            class="h-8 pl-8 text-xs"
-                          />
-                        </div>
-                        <div class="flex items-center gap-2 flex-wrap">
-                          <div class="flex items-center gap-1">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setSortBy((s) =>
-                                  s === "updated" ? "name" : "updated"
-                                )
-                              }
-                              class="rounded-md border border-border px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-muted"
-                            >
-                              Sort:{" "}
-                              {sortBy() === "updated"
-                                ? "Recently updated"
-                                : "Name"}
-                            </button>
+                    <For each={[...groupedRepos().entries()]}>
+                      {([owner, ownerRepos]) => (
+                        <div class="space-y-1">
+                          <div class="flex items-center gap-1.5 px-1 pt-1">
+                            <FolderGit2 class="h-3 w-3 text-muted-foreground" />
+                            <span class="text-[11px] font-medium text-muted-foreground">
+                              {owner}
+                            </span>
+                            <span class="text-[10px] text-muted-foreground/60">
+                              ({ownerRepos.length})
+                            </span>
                           </div>
-                          <Show when={languages().length > 1}>
-                            <select
-                              value={langFilter() ?? ""}
-                              onChange={(e) =>
-                                setLangFilter(e.currentTarget.value || null)
-                              }
-                              class="rounded-md border border-border bg-transparent px-2 py-0.5 text-[10px] text-muted-foreground"
-                            >
-                              <option value="">All languages</option>
-                              <For each={languages()}>
-                                {(lang) => <option value={lang}>{lang}</option>}
-                              </For>
-                            </select>
-                          </Show>
-                          <span class="text-[10px] text-muted-foreground ml-auto">
-                            {totalFiltered()} / {allRepos().length} repos
-                          </span>
+                          <For each={ownerRepos}>
+                            {(repo) => (
+                              <a
+                                href={repo.htmlUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
+                              >
+                                <span class="truncate font-medium flex-1 min-w-0">
+                                  {repo.name}
+                                </span>
+                                <Show when={repo.private}>
+                                  <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
+                                </Show>
+                                <Show when={repo.language}>
+                                  <span class="rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground flex-shrink-0">
+                                    {repo.language}
+                                  </span>
+                                </Show>
+                              </a>
+                            )}
+                          </For>
                         </div>
-                      </div>
-
-                      {/* Grouped by owner */}
-                      <div
-                        class="max-h-[400px] space-y-3 overflow-y-auto"
-                        data-scroll-reset-guard
-                      >
-                        <For each={[...groupedRepos().entries()]}>
-                          {([owner, ownerRepos]) => (
-                            <div class="space-y-1">
-                              <div class="flex items-center gap-1.5 px-1 pt-1">
-                                <FolderGit2 class="h-3 w-3 text-muted-foreground" />
-                                <span class="text-[11px] font-medium text-muted-foreground">
-                                  {owner}
-                                </span>
-                                <span class="text-[10px] text-muted-foreground/60">
-                                  ({ownerRepos.length})
-                                </span>
-                              </div>
-                              <For each={ownerRepos}>
-                                {(repo) => (
-                                  <a
-                                    href={repo.htmlUrl}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    class="flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm transition-colors hover:bg-muted/50"
-                                  >
-                                    <span class="truncate font-medium flex-1 min-w-0">
-                                      {repo.name}
-                                    </span>
-                                    <Show when={repo.private}>
-                                      <Lock class="h-3 w-3 text-amber-400/70 flex-shrink-0" />
-                                    </Show>
-                                    <Show when={repo.language}>
-                                      <span class="rounded bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground flex-shrink-0">
-                                        {repo.language}
-                                      </span>
-                                    </Show>
-                                  </a>
-                                )}
-                              </For>
-                            </div>
-                          )}
-                        </For>
-                      </div>
-                    </Show>
-                  </Show>
-                </div>
-              )
-            }}
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </Show>
+            </div>
           </Show>
         </Show>
       </CardContent>

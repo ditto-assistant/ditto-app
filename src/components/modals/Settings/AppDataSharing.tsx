@@ -7,7 +7,8 @@ import {
   X,
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import type { AppGrant } from "@/api/appGrants"
+import type { AppGrant, AppGrantsResponse } from "@/api/appGrants"
+import { QueryBoundaryGate } from "@/components/QueryBoundaryGate"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -258,29 +259,36 @@ const ConnectedAppCard: Component<{
 }
 
 const AppDataSharing: Component = () => {
-  const grantsQuery = useAppGrants()
+  const grantsQuery = useAppGrants({ throwOnError: true })
 
+  return (
+    <QueryBoundaryGate
+      error={grantsQuery.error}
+      isError={grantsQuery.isError}
+      isPending={grantsQuery.isPending}
+      pendingFallback={<p class="text-sm text-muted-foreground">Loading…</p>}
+    >
+      <AppDataSharingLoaded data={grantsQuery.data!} />
+    </QueryBoundaryGate>
+  )
+}
+
+const AppDataSharingLoaded: Component<{ data: AppGrantsResponse }> = (
+  props
+) => {
   const pendingByApp = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : Array.from(groupByApp(grantsQuery.data?.pending ?? []).entries())
+    Array.from(groupByApp(props.data.pending).entries())
   )
   const activeByApp = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : Array.from(
-          groupByApp(
-            (grantsQuery.data?.grants ?? []).filter(
-              (g) => g.status === "active"
-            )
-          ).entries()
-        )
+    Array.from(
+      groupByApp(
+        props.data.grants.filter((g) => g.status === "active")
+      ).entries()
+    )
   )
   // app_id -> { name, launchURL } for labeling + the "Open" affordance.
   const appMeta = (appID: string) =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? undefined
-      : grantsQuery.data?.apps.find((a) => a.appID === appID)
+    props.data.apps.find((a) => a.appID === appID)
 
   return (
     <div class="space-y-4">
@@ -292,50 +300,45 @@ const AppDataSharing: Component = () => {
         </p>
       </div>
 
-      <Show
-        when={!grantsQuery.isLoading && !grantsQuery.isPending}
-        fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
-      >
-        {/* Pending requests */}
-        <Show when={pendingByApp().length > 0}>
-          <div class="space-y-3">
-            <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Requests
-            </h4>
-            <For each={pendingByApp()}>
-              {([appID, scopes]) => (
-                <PendingRequestCard appID={appID} scopes={scopes} />
-              )}
-            </For>
-          </div>
-        </Show>
-
-        {/* Connected apps */}
+      {/* Pending requests */}
+      <Show when={pendingByApp().length > 0}>
         <div class="space-y-3">
           <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Connected apps
+            Requests
           </h4>
-          <Show
-            when={activeByApp().length > 0}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                No apps have access to your memories.
-              </p>
-            }
-          >
-            <For each={activeByApp()}>
-              {([appID, scopes]) => (
-                <ConnectedAppCard
-                  appID={appID}
-                  scopes={scopes}
-                  name={appMeta(appID)?.name}
-                  launchURL={appMeta(appID)?.launchURL}
-                />
-              )}
-            </For>
-          </Show>
+          <For each={pendingByApp()}>
+            {([appID, scopes]) => (
+              <PendingRequestCard appID={appID} scopes={scopes} />
+            )}
+          </For>
         </div>
       </Show>
+
+      {/* Connected apps */}
+      <div class="space-y-3">
+        <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Connected apps
+        </h4>
+        <Show
+          when={activeByApp().length > 0}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              No apps have access to your memories.
+            </p>
+          }
+        >
+          <For each={activeByApp()}>
+            {([appID, scopes]) => (
+              <ConnectedAppCard
+                appID={appID}
+                scopes={scopes}
+                name={appMeta(appID)?.name}
+                launchURL={appMeta(appID)?.launchURL}
+              />
+            )}
+          </For>
+        </Show>
+      </div>
     </div>
   )
 }
