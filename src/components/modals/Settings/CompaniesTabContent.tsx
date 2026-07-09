@@ -1040,7 +1040,7 @@ export default function CompaniesTabContent() {
   createEffect(() => {
     const target = searchParams.company ? String(searchParams.company) : ""
     if (!target || target === appliedCompanyParam) return
-    if (companies.isLoading) return
+    if (companies.isPending) return
     if (!companyList().some((c) => c.id === target)) return
     appliedCompanyParam = target
     setExpandedId(target)
@@ -1361,7 +1361,7 @@ export default function CompaniesTabContent() {
       </Show>
 
       <Show
-        when={!companies.isLoading}
+        when={!companies.isPending}
         fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
       >
         <Show

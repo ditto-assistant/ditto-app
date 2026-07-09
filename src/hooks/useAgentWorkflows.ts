@@ -18,6 +18,7 @@ const RUNNING_STATUSES: AgentWorkflowStatus[] = [
   "running",
   "synthesizing",
 ]
+const WORKFLOW_LIST_STALE_TIME_MS = 10_000
 
 /** List agent workflows for the authenticated user, with optional status filter. */
 export function useAgentWorkflowsList(
@@ -39,7 +40,9 @@ export function useAgentWorkflowsList(
     },
     schema: AgentWorkflowListResponseSchema,
     refetchInterval: 15_000,
-    staleTime: 0,
+    // Match agent jobs: avoid remount/refetch bursts while the poll keeps the
+    // surface fresh enough for active workflow badges.
+    staleTime: WORKFLOW_LIST_STALE_TIME_MS,
   })
 }
 

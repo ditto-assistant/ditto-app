@@ -28,6 +28,8 @@ Use this workflow for product-visible instability in the Ditto app frontend: cha
 4. Search for Solid Query `.data` reads in render-tracked scopes and hidden derived accessors in hooks. An accessor that returns `query.data ?? EMPTY` can suspend wherever the consumer calls it.
 5. Search for focus side effects that are not token-guarded or cleaned up: `setTimeout`, `requestAnimationFrame`, modal open/close autofocus handlers, window focus handlers, and callback registries.
 6. Search for list or form state that replaces arrays from refetches while a user may be editing. Prefer `createStore` plus `reconcile({ key, merge: true })` when row identity must survive background updates.
+7. Search for Solid Query request waterfalls. Inspect cold direct loads and surface transitions (`/chat/:id`, `/settings/:tab`, `/memories/:tab`, `?graph=`) in the Network tab and classify whether data waits on code, parent data, child mount, graph resolution, or an `enabled` dependency chain.
+8. Compare prefetch query keys to the live hook keys. Strategic prefetch that hand-builds a stale key warms dead cache entries and does not prevent cold-load layout churn.
 
 ### 3. Fan Out Auditors
 
@@ -48,11 +50,19 @@ Use this workflow for product-visible instability in the Ditto app frontend: cha
    - One branch for compose modal focus handoff.
    - One branch for shared hook accessor hardening.
 2. Keep product fixes below prevention/tooling branches so reviewers can land urgent behavior fixes before broader guardrails if needed.
-3. Guard Solid Query reads with `isPending` or `isLoading || isPending` before touching `.data` during render tracking. `isLoading` alone is not enough with persisted query caches.
+3. Guard Solid Query reads with `isSuccess` or `status === "success"` before touching `.data` during render tracking, unless the subtree intentionally owns a local `<Suspense>` boundary. Use `isPending` for the "no successful data is available yet" branch. `isLoading` alone is not a data-availability guard; it only means the first fetch is both pending and actively fetching.
 4. Keep query result properties on the query object. Do not destructure query results.
-5. Token-guard callback registration and make unregister functions idempotent.
-6. Cancel timers and animation frames on cleanup. Prevent detached, disabled, hidden, or modal-owned elements from stealing focus.
-7. Preserve user-edited row state across refetches. Update local state after successful saves so background data and local controls converge.
+5. Choose one of two first-class Solid Query UI patterns based on who owns the loading/error boundary:
+   - **Owned local boundary:** Prefer Solid-native `<ErrorBoundary>` + `<Suspense>` with `throwOnError: true` when a self-contained panel, lazy surface, or card may be replaced by a stable fallback skeleton. Place the boundary around only the region allowed to disappear. Inside that boundary, direct `query.data` reads are intentional.
+   - **Manual retained-data/control surface:** Use `<Switch>/<Match>` or `<Show>` branches when replacing the subtree would lose focus, scroll, selected rows, expanded sections, or unsaved edits. Branch on `query.isPending` for "no data yet", `query.isError` only when no retained data can be shown, and `query.isSuccess` or `query.status === "success"` before reading `.data`. Use `query.isLoading` only inside the pending branch when the UI needs to distinguish an active first fetch from disabled, paused, or idle-pending "not ready yet" states.
+   Keep `query.isFetching`/`query.isRefetching` as inline background refresh indicators; do not replace active controls or scroll containers during background refetch. Never let the app-wide boundary be the nearest boundary for editable controls, scroll containers, or the authenticated shell.
+6. Treat Solid Query results as stores/proxies. Shared hooks should not expose raw `.data` or loading getters that only return `query.isLoading`; expose pending-safe accessors (`items()`, `status()`, `count()`) and, when preserving a legacy `isLoading` / `loading` name, document whether it means first-fetch in flight (`query.isLoading`) or no data available yet (`query.isPending`). Prefer exposing a separate `isPending` or `hasData` contract instead of redefining loading.
+7. Use `placeholderData` for stable layout/control identity across query-key changes. Use `initialData` only when the data is complete and safe to persist into the cache; pair it with correct `staleTime` / `initialDataUpdatedAt` expectations.
+8. Keep global `refetchOnWindowFocus: false` unless a query has a local product reason to opt in. Opt-in queries must have pending-safe reads, stable retained data or an inner Suspense boundary, and must not refocus or replace active editing controls.
+9. Avoid avoidable waterfalls: hoist independent child queries, prefetch code/data in parallel for likely lazy surfaces, or reshape the API instead of adding serial `enabled` chains. If a lazy component intentionally owns a query, keep its Suspense boundary local and record the tradeoff.
+10. Token-guard callback registration and make unregister functions idempotent.
+11. Cancel timers and animation frames on cleanup. Prevent detached, disabled, hidden, or modal-owned elements from stealing focus.
+12. Preserve user-edited row state across refetches. Update local state after successful saves so background data and local controls converge.
 
 ### 5. Add Prevention At The Stack Tip
 
@@ -65,8 +75,11 @@ Use this workflow for product-visible instability in the Ditto app frontend: cha
 3. Extend simulator mocks when new harness paths touch API endpoints. Missing mocks make browser evidence unreliable.
 4. Add custom lint rules for bug classes that are statically detectable, especially:
    - Solid Query result destructuring.
-   - Unguarded `.data` reads in `createMemo`, derived accessors, and short render-derived functions.
+   - Unguarded `.data` reads in `createMemo`, derived accessors, and short render-derived functions. Accept `isPending` no-data branches, `isSuccess` / `status === "success"` data branches, and component JSX that owns a local `<Suspense>` + `<ErrorBoundary>` boundary. Reject `isLoading`-only guards. Treat `isLoading || isPending` as safe but redundant, not the documented pattern.
+   - Hook-returned loading accessors that expose `query.isLoading` while the same hook hides `.data` behind pending-safe getters without also exposing the pending/no-data contract.
+   - Strategic prefetch keys that duplicate live hook keys without a shared key factory.
 5. Keep lint rules conservative. Prefer blocking the repeated high-confidence pattern over banning every possible variant.
+6. Add or extend simulator checks when the fix touches loading, prefetch, or query-key behavior on shell surfaces. Capture pending queries, request ordering, `#main-content` removals, focus, and scroll offsets for the exact cold-load path.
 
 ### 6. Validate And Submit The Stack
 

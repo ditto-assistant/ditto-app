@@ -15,11 +15,12 @@ import {
   personalityKeys,
 } from "@/components/modals/PersonalityAssessments/hooks/usePersonalityAssessments"
 import { ConversationResponseSchema } from "@/hooks/useConversationHistory"
+import { memoryCountBaseQueryKey } from "@/hooks/useMemoryCount"
+import { USER_PROFILE_STALE_TIME_MS } from "@/hooks/useUser"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { queryClient } from "@/lib/queryClient"
 
 const FIVE_MINUTES_MS = 5 * 60 * 1000
-const TEN_MINUTES_MS = 1000 * 60 * 10
 const TWENTY_FOUR_HOURS_MS = 24 * 60 * 60 * 1000
 const MODELS_PAGE_SIZE = 50
 
@@ -39,12 +40,12 @@ export function prefetchQueries(uid: string) {
         if (result.err) throw result.err
         return result.ok
       },
-      staleTime: TEN_MINUTES_MS,
+      staleTime: USER_PROFILE_STALE_TIME_MS,
     })
 
     // useMemoryCount - PersonalityAssessment
     queryClient.prefetchQuery({
-      queryKey: ["memory-count", uid],
+      queryKey: memoryCountBaseQueryKey(""),
       queryFn: getConversationCount,
       staleTime: 5 * 1000,
     })

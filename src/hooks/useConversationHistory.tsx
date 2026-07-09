@@ -1558,7 +1558,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     messages,
     streamingAssistant,
     hasActivePendingMessage,
-    isLoading: () => query.isLoading && !hasActivePendingMessage(),
+    isLoading: () =>
+      (query.isLoading || query.isPending) && !hasActivePendingMessage(),
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server

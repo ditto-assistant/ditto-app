@@ -38,7 +38,7 @@ export function mergeUserProfileUpdate(
  *
  * This hook derives preferences from the user query using createMemo,
  * eliminating the query waterfall that existed when using a separate query
- * with `enabled: !!user() && !userQuery.isLoading`.
+ * with `enabled: !!user() && !userQuery.isLoading && !userQuery.isPending`.
  */
 export function useModelPreferences() {
   const { user } = useAuth()

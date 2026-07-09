@@ -64,7 +64,10 @@ export function useVoicePreference(): {
 
   createEffect(
     on(
-      () => userQuery.data?.preferences?.voice?.readAloudVoice,
+      () =>
+        userQuery.isPending
+          ? undefined
+          : userQuery.data?.preferences?.voice?.readAloudVoice,
       (serverVoice) => {
         if (!serverVoice || serverVoice === untrack(selectedVoice)) return
         persistSelectedVoice(serverVoice)

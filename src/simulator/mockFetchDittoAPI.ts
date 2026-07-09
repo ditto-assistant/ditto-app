@@ -85,8 +85,11 @@ type SimulatorArtifactShare = {
 }
 
 type SimulatorResponse =
-  | { handled: true; status: number; body?: unknown }
+  | { handled: true; status: number; body?: unknown; delayMs?: number }
   | { handled: false }
+
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 const simulatorArtifactContent = `# Google Drive Access Rollout Memo
 
@@ -1212,7 +1215,12 @@ const handleSimulatorRequest = (
   // over what any endpoint returns. See simulatorOverrides.ts.
   const override = matchSimulatorOverride(path, method)
   if (override) {
-    return { handled: true, status: override.status, body: override.body }
+    return {
+      handled: true,
+      status: override.status,
+      body: override.body,
+      delayMs: override.delayMs,
+    }
   }
 
   // --- Agent chat realtime (chatSocket.ts) ---
@@ -1879,7 +1887,8 @@ const handleSimulatorRequest = (
   }
 
   // Memories-tab KG selector data source. The simulator user has only their
-  // main KG, so the selector stays hidden and behavior is unchanged.
+  // main KG plus one company graph fixture so graph-alias refreshes can exercise
+  // the same active-graph pending -> resolved transition as production previews.
   if (method === "GET" && path === "/api/v5/knowledge-graphs") {
     return {
       handled: true,
@@ -1891,6 +1900,15 @@ const handleSimulatorRequest = (
             kgID: "user_memories_simulator",
             isMain: true,
             appID: "",
+            canRead: true,
+            canWrite: true,
+          },
+          {
+            alias: "omniaura",
+            kgID: "app_omniaura_simulator",
+            isMain: false,
+            appID: "omniaura",
+            name: "Omni Aura graph",
             canRead: true,
             canWrite: true,
           },
@@ -3152,6 +3170,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const simulatorResponse = handleSimulatorRequest(requestPath, options)
 
     if (simulatorResponse.handled) {
+      if (simulatorResponse.delayMs && simulatorResponse.delayMs > 0) {
+        await delay(simulatorResponse.delayMs)
+      }
+
       if (simulatorResponse.status >= 400) {
         return {
           err: new DittoHTTPError(

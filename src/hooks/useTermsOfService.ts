@@ -204,20 +204,16 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
   // case already yields. See #1845.
   return {
     get tos() {
-      return tosQuery.isLoading || tosQuery.isPending
-        ? null
-        : tosQuery.data || null
+      return tosQuery.isPending ? null : tosQuery.data || null
     },
     get status() {
-      return statusQuery.isLoading || statusQuery.isPending
-        ? null
-        : statusQuery.data || null
+      return statusQuery.isPending ? null : statusQuery.data || null
     },
     get tosLoading() {
-      return tosQuery.isLoading
+      return tosQuery.isPending
     },
     get statusLoading() {
-      return statusQuery.isLoading
+      return statusQuery.isPending
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null

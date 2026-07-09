@@ -60,7 +60,7 @@ Reference these guidelines when:
 
 - `data-no-destructure-query` - Never destructure Solid Query results
 - `data-parallel-queries` - Don't create query waterfalls
-- `data-guard-suspense` - Guard .data access to prevent unwanted Suspense
+- `data-guard-suspense` - Own local Suspense boundaries or guard query data reads
 - `data-include-all-query-keys` - Include all dependencies in query keys
 - `data-query-options-function` - Wrap query options in arrow function
 - `data-mutation-invalidation` - Invalidate queries after mutations

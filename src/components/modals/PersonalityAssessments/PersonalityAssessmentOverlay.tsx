@@ -131,11 +131,12 @@ export default function PersonalityAssessmentOverlay() {
     () =>
       personalityAssessments.loading ||
       memoryCountLoading ||
-      lastSyncQuery.isLoading
+      lastSyncQuery.isPending
   )
 
   // Handle sync completion
   createEffect(() => {
+    if (jobStatusQuery.isPending) return
     const jobData = jobStatusQuery.data?.status
     if (!jobData) return
 
