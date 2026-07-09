@@ -20,7 +20,14 @@ type ScenarioResult = {
 
 type StabilitySnapshot = {
   mainContentRemovals: number
+  mainContentRemovalPendingQueries: unknown[]
+  mainContentRemovalEvents: Array<Record<string, unknown>>
+  composerRemovals: number
+  composerRemovalEvents: Array<Record<string, unknown>>
+  composerAdditions: number
   composerFocusCalls: number
+  composerFocusEvents: number
+  composerBlurEvents: number
 }
 
 declare global {
@@ -28,6 +35,7 @@ declare global {
     __dittoStabilityProbe?: {
       observer: MutationObserver
       resetFocusCount: () => void
+      resetComposerMutationCount: () => void
       resetMainContentRemovalCount: () => void
       restoreFocus: () => void
       snapshot: () => StabilitySnapshot
@@ -95,18 +103,46 @@ async function installStabilityProbe(page: Page) {
     existing?.restoreFocus?.()
 
     let mainContentRemovals = 0
+    let mainContentRemovalPendingQueries: unknown[] = []
+    let mainContentRemovalEvents: Array<Record<string, unknown>> = []
+    let composerRemovals = 0
+    let composerRemovalEvents: Array<Record<string, unknown>> = []
+    let composerAdditions = 0
     let composerFocusCalls = 0
+    let composerFocusEvents = 0
+    let composerBlurEvents = 0
     const originalFocus = HTMLTextAreaElement.prototype.focus
 
+    const isComposerTextarea = (element: Element | null) =>
+      element instanceof HTMLTextAreaElement &&
+      (element.matches("textarea[placeholder='Message Ditto']") ||
+        element.getAttribute("aria-label") === "Message Ditto")
+    const containsComposerTextarea = (node: Node) =>
+      node.nodeType === Node.ELEMENT_NODE &&
+      (isComposerTextarea(node as Element) ||
+        !!(node as Element).querySelector?.(
+          "textarea[placeholder='Message Ditto'], textarea[aria-label='Message Ditto']"
+        ))
+
     HTMLTextAreaElement.prototype.focus = function focusWithProbe(...args) {
-      if (
-        this.matches("textarea[placeholder='Message Ditto']") ||
-        this.getAttribute("aria-label") === "Message Ditto"
-      ) {
+      if (isComposerTextarea(this)) {
         composerFocusCalls += 1
       }
       return originalFocus.apply(this, args as Parameters<typeof originalFocus>)
     }
+
+    const onFocusIn = (event: FocusEvent) => {
+      if (isComposerTextarea(event.target as Element | null)) {
+        composerFocusEvents += 1
+      }
+    }
+    const onFocusOut = (event: FocusEvent) => {
+      if (isComposerTextarea(event.target as Element | null)) {
+        composerBlurEvents += 1
+      }
+    }
+    document.addEventListener("focusin", onFocusIn, true)
+    document.addEventListener("focusout", onFocusOut, true)
 
     const observer = new MutationObserver((mutations) => {
       for (const mutation of mutations) {
@@ -117,6 +153,78 @@ async function installStabilityProbe(page: Page) {
               !!(node as Element).querySelector?.("#main-content"))
           ) {
             mainContentRemovals += 1
+            mainContentRemovalPendingQueries =
+              window.__dittoSimulator
+                ?.queryStates?.()
+                .filter(
+                  (query) =>
+                    query.status === "pending" &&
+                    !query.hasData &&
+                    query.observerCount > 0
+                )
+                .map((query) => query.queryKey) ?? []
+            mainContentRemovalEvents.push({
+              href: location.href,
+              removedNode:
+                node.nodeType === Node.ELEMENT_NODE
+                  ? {
+                      tag: (node as Element).tagName,
+                      id: (node as Element).id,
+                      className: (node as Element).className,
+                    }
+                  : null,
+              activeElement:
+                document.activeElement instanceof HTMLElement
+                  ? {
+                      tag: document.activeElement.tagName,
+                      id: document.activeElement.id,
+                      className: document.activeElement.className,
+                    }
+                  : null,
+              isWidescreen: matchMedia("(min-width: 1280px)").matches,
+              rootChildren: Array.from(
+                document.getElementById("root")?.children ?? []
+              ).map((child) => ({
+                tag: child.tagName,
+                id: child.id,
+                className: child.className,
+              })),
+            })
+          }
+          if (containsComposerTextarea(node)) {
+            composerRemovals += 1
+            composerRemovalEvents.push({
+              href: location.href,
+              removedNode:
+                node.nodeType === Node.ELEMENT_NODE
+                  ? {
+                      tag: (node as Element).tagName,
+                      id: (node as Element).id,
+                      className: (node as Element).className,
+                    }
+                  : null,
+              activeElement:
+                document.activeElement instanceof HTMLElement
+                  ? {
+                      tag: document.activeElement.tagName,
+                      id: document.activeElement.id,
+                      className: document.activeElement.className,
+                    }
+                  : null,
+              composerShellClass:
+                document.querySelector(".home-compose-shell")?.className ??
+                document.querySelector(".chat-compose-boundary")?.className ??
+                null,
+              composerShellHtml: (
+                document.querySelector(".home-compose-shell") ??
+                document.querySelector(".chat-compose-boundary")
+              )?.innerHTML.slice(0, 240),
+            })
+          }
+        }
+        for (const node of mutation.addedNodes) {
+          if (containsComposerTextarea(node)) {
+            composerAdditions += 1
           }
         }
       }
@@ -131,16 +239,34 @@ async function installStabilityProbe(page: Page) {
       observer,
       resetFocusCount: () => {
         composerFocusCalls = 0
+        composerFocusEvents = 0
+        composerBlurEvents = 0
+      },
+      resetComposerMutationCount: () => {
+        composerRemovals = 0
+        composerRemovalEvents = []
+        composerAdditions = 0
       },
       resetMainContentRemovalCount: () => {
         mainContentRemovals = 0
+        mainContentRemovalPendingQueries = []
+        mainContentRemovalEvents = []
       },
       restoreFocus: () => {
         HTMLTextAreaElement.prototype.focus = originalFocus
+        document.removeEventListener("focusin", onFocusIn, true)
+        document.removeEventListener("focusout", onFocusOut, true)
       },
       snapshot: () => ({
         mainContentRemovals,
+        mainContentRemovalPendingQueries,
+        mainContentRemovalEvents,
+        composerRemovals,
+        composerRemovalEvents,
+        composerAdditions,
         composerFocusCalls,
+        composerFocusEvents,
+        composerBlurEvents,
       }),
     }
   })
@@ -189,7 +315,7 @@ async function runSettingsAdminStability(page: Page) {
 
   if (snapshot.mainContentRemovals > 0) {
     throw new Error(
-      `#main-content was removed ${snapshot.mainContentRemovals} time(s)`
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
     )
   }
   if (delta > 120) {
@@ -223,6 +349,7 @@ async function runComposerRefocusStability(page: Page) {
   await textarea.focus()
   await page.evaluate(() => {
     window.__dittoStabilityProbe!.resetFocusCount()
+    window.__dittoStabilityProbe!.resetComposerMutationCount()
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
 
@@ -240,6 +367,75 @@ async function runComposerRefocusStability(page: Page) {
   }
 
   return { composerFocusCalls: snapshot.composerFocusCalls }
+}
+
+async function runNewChatSettingsReturnFocusStability(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  const textarea = page.getByPlaceholder("Message Ditto")
+  await textarea.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(1_100)
+  await textarea.focus()
+  await page.evaluate(() => {
+    window.__dittoStabilityProbe!.resetFocusCount()
+    window.__dittoStabilityProbe!.resetComposerMutationCount()
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  })
+
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
+  await page.getByRole("heading", { name: /Account|Settings/i }).waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.evaluate(() => {
+    window.__dittoStabilityProbe!.resetFocusCount()
+    window.__dittoStabilityProbe!.resetComposerMutationCount()
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  })
+  await page.keyboard.press("Escape")
+  await page.locator(".new-chat-surface").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(1_200)
+
+  const snapshot = await stabilitySnapshot(page)
+
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+  if (
+    snapshot.composerRemovals > 0 &&
+    snapshot.composerRemovalEvents.some(
+      (event) =>
+        (event.activeElement as { tag?: string } | null | undefined)?.tag ===
+        "TEXTAREA"
+    )
+  ) {
+    throw new Error(
+      `composer textarea was removed ${snapshot.composerRemovals} time(s) while returning from Settings; events=${JSON.stringify(snapshot.composerRemovalEvents)}`
+    )
+  }
+  if (snapshot.composerBlurEvents > 0) {
+    throw new Error(
+      `composer blurred ${snapshot.composerBlurEvents} time(s) while returning from Settings`
+    )
+  }
+  if (snapshot.composerFocusEvents > 1 || snapshot.composerFocusCalls > 1) {
+    throw new Error(
+      `composer focus changed after Settings return: focusEvents=${snapshot.composerFocusEvents}, focusCalls=${snapshot.composerFocusCalls}`
+    )
+  }
+
+  return {
+    composerFocusCalls: snapshot.composerFocusCalls,
+    composerFocusEvents: snapshot.composerFocusEvents,
+    composerBlurEvents: snapshot.composerBlurEvents,
+    composerRemovals: snapshot.composerRemovals,
+    composerAdditions: snapshot.composerAdditions,
+    mainContentRemovals: snapshot.mainContentRemovals,
+  }
 }
 
 async function runScenario(
@@ -282,6 +478,10 @@ async function main() {
     {
       id: "composer-window-focus-does-not-double-refocus",
       run: () => runComposerRefocusStability(page),
+    },
+    {
+      id: "new-chat-settings-return-keeps-composer-focus-stable",
+      run: () => runNewChatSettingsReturnFocusStability(page),
     },
   ].filter((scenario) => selected(scenario.id))
 

@@ -598,6 +598,7 @@ vi.mock("@tanstack/solid-query", () => ({
         data: mockChatQueueState,
         isLoading: false,
         isPending: false,
+        status: "success",
         refetch: mockChatQueueRefetch,
       }
     }
@@ -605,6 +606,7 @@ vi.mock("@tanstack/solid-query", () => ({
       data: { isStreaming: false },
       isLoading: false,
       isPending: false,
+      status: "success",
       isPlaceholderData: true,
       refetch: vi.fn(),
     }
@@ -840,6 +842,7 @@ function renderSendMessage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  delete window.__dittoDesktopInitialComposerAutofocusDone
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -1155,6 +1158,73 @@ describe("SendMessage", () => {
       })
 
       focusSpy.mockRestore()
+    })
+
+    it("autofocuses desktop once on initial page load only", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        renderSendMessage()
+        vi.advanceTimersByTime(320)
+        expect(focusSpy).toHaveBeenCalled()
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+
+        focusSpy.mockClear()
+        window.dispatchEvent(new Event("focus"))
+        window.dispatchEvent(new Event("pageshow"))
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not rerun desktop initial autofocus after a same-window remount", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        const firstRender = renderSendMessage()
+        vi.advanceTimersByTime(320)
+        expect(focusSpy).toHaveBeenCalled()
+
+        focusSpy.mockClear()
+        firstRender.unmount()
+        renderSendMessage()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps explicit desktop focus requests available", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        renderSendMessage()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        focusSpy.mockClear()
+        callback?.()
+        vi.advanceTimersByTime(320)
+        expect(focusSpy).toHaveBeenCalled()
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
     })
 
     it("does not run stale return-focus callbacks against a detached textarea", () => {

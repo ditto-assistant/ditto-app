@@ -50,15 +50,16 @@ export function findKnowledgeGraphByAlias(
 
 // Whether the currently-selected Memories KG is writable by the caller. A
 // subscribed graph (someone else's) is read-only, so write controls (generate
-// insight, edit/delete subject) hide. Guards .data with isLoading and defaults
-// to writable while loading / for an unknown alias — the backend is the real
-// enforcement, so this only drives UI affordances, never security. Match aliases
-// the same way the active-graph resolver does (`minos` == `@minos`) so a public
-// graph deep link cannot briefly mount writable controls.
+// insight, edit/delete subject) hide. Guards .data with query status and
+// defaults to writable while loading / for an unknown alias — the backend is the
+// real enforcement, so this only drives UI affordances, never security. Match
+// aliases the same way the active-graph resolver does (`minos` == `@minos`) so
+// a public graph deep link cannot briefly mount writable controls.
 export function useSelectedKgWritable() {
   const kgQuery = useAccessibleKnowledgeGraphs()
   return createMemo(() => {
-    if (kgQuery.isLoading || kgQuery.isPending) return true
+    if (kgQuery.isLoading || kgQuery.isPending || kgQuery.status !== "success")
+      return true
     const list = kgQuery.data?.knowledgeGraphs ?? []
     const g = findKnowledgeGraphByAlias(list, activeGraphAlias())
     return g ? g.canWrite : true

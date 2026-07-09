@@ -627,13 +627,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               </Switch>
             </Suspense>
             {/* 4. SendMessage - keep one stable DOM subtree across home -> feed.
-                Wrapped in its OWN <Suspense> so that any cold/pending query read
-                in the composer subtree suspends HERE — contained — instead of
-                bubbling to the app-wide <Suspense fallback={AppSkeleton}> in
-                FullApp, which tears down and remounts the entire shell (and the
-                composer with it) on every cold-query resolution during a fresh
-                home/new-chat mount. That app-wide remount cascade is what makes
-                the mobile keyboard flap on Files -> New Chat (see #1845). */}
+                This boundary is only a containment backstop: SendMessage's own
+                query/lazy readers must be guarded so the fallback never appears
+                during normal navigation. The stability harness asserts both the
+                app shell and the composer textarea stay mounted on Settings
+                return, so an activated fallback fails the regression test. */}
             <div
               class={
                 showHome()

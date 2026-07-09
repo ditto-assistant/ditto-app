@@ -86,7 +86,12 @@ export function AgentJobsList() {
   let lastAutoSelectedWorkflowId: string | undefined
   createEffect(
     on(
-      () => workflowsQuery.data?.workflows,
+      () =>
+        !workflowsQuery.isLoading &&
+        !workflowsQuery.isPending &&
+        workflowsQuery.status === "success"
+          ? workflowsQuery.data?.workflows
+          : undefined,
       (workflows) => {
         if (!workflows) return
         const running = workflows.find(
@@ -116,7 +121,17 @@ export function AgentJobsList() {
   let lastAutoSelectedId: string | undefined
   createEffect(
     on(
-      () => [query.data?.jobs, workflowsQuery.data?.workflows] as const,
+      () =>
+        [
+          !query.isLoading && !query.isPending && query.status === "success"
+            ? query.data?.jobs
+            : undefined,
+          !workflowsQuery.isLoading &&
+          !workflowsQuery.isPending &&
+          workflowsQuery.status === "success"
+            ? workflowsQuery.data?.workflows
+            : undefined,
+        ] as const,
       ([jobs]) => {
         if (!jobs) return
         // Re-runs when workflows change too, so a job newly absorbed into a
@@ -141,11 +156,15 @@ export function AgentJobsList() {
   )
 
   const selectedJob = (): AgentJob | undefined =>
-    detailQuery.isPending
+    detailQuery.isLoading ||
+    detailQuery.isPending ||
+    detailQuery.status !== "success"
       ? undefined
       : (detailQuery.data as AgentJob | undefined)
   const selectedWorkflow = (): AgentWorkflow | undefined =>
-    workflowDetailQuery.isPending
+    workflowDetailQuery.isLoading ||
+    workflowDetailQuery.isPending ||
+    workflowDetailQuery.status !== "success"
       ? undefined
       : (workflowDetailQuery.data as AgentWorkflow | undefined)
 
@@ -154,14 +173,20 @@ export function AgentJobsList() {
   // stays grouped by user-visible task (one workflow, not N child jobs).
   const workflowJobIds = () => {
     const ids = new Set<string>()
-    if (workflowsQuery.isPending) return ids
+    if (
+      workflowsQuery.isLoading ||
+      workflowsQuery.isPending ||
+      workflowsQuery.status !== "success"
+    )
+      return ids
     for (const wf of workflowsQuery.data?.workflows ?? []) {
       for (const id of wf.jobIds) ids.add(id)
     }
     return ids
   }
   const standaloneJobs = () => {
-    if (query.isPending) return []
+    if (query.isLoading || query.isPending || query.status !== "success")
+      return []
     const exclude = workflowJobIds()
     return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
@@ -175,9 +200,11 @@ export function AgentJobsList() {
   // happens inside onConfirm.
   const handleDelete = async (jobId: string): Promise<void> => {
     const prompt =
-      (query.isPending ? undefined : query.data?.jobs)?.find(
-        (j) => j.id === jobId
-      )?.prompt ?? (selectedJobId() === jobId ? selectedJob()?.prompt : "")
+      (!query.isLoading && !query.isPending && query.status === "success"
+        ? query.data?.jobs
+        : undefined
+      )?.find((j) => j.id === jobId)?.prompt ??
+      (selectedJobId() === jobId ? selectedJob()?.prompt : "")
     showConfirmationDialog({
       title: "Delete agent task?",
       content: (
@@ -290,7 +317,9 @@ function CombinedListView(props: {
   // (parity with the hidden memory-delete / artifact-publish controls).
   const isWritable = useSelectedKgWritable()
   const workflows = () =>
-    props.workflowsQuery.isPending
+    props.workflowsQuery.isLoading ||
+    props.workflowsQuery.isPending ||
+    props.workflowsQuery.status !== "success"
       ? []
       : (props.workflowsQuery.data?.workflows ?? [])
   // Key both <For> lists by stable id (not the workflow/job object), then read
