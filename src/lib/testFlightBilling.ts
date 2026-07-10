@@ -16,24 +16,14 @@ const DITTO_TIER_NAMES_BY_PLAN_TIER: Record<number, string> = {
   3: "Hero Ditto",
 }
 
-const DITTO_PLAN_TIER_BY_EXACT_TEST_BALANCE = new Map<number, number>([
-  [5_000_000_000, 1],
-  [10_000_000_000, 2],
-  [20_000_000_000, 3],
-  [50_000_000_000, 1],
-  [100_000_000_000, 2],
-  [200_000_000_000, 3],
-])
-
-function hasVisibleTestFlightState(
+function hasVisibleTestFlightSubscriptionState(
   account: TestFlightBillingAccount | null | undefined
 ) {
   const status = account?.testSubscriptionStatus ?? "none"
   return (
     status === "active" ||
     status === "trialing" ||
-    (account?.testPlanTier ?? 0) > 0 ||
-    (account?.testBalance ?? 0) > 0
+    (account?.testPlanTier ?? 0) > 0
   )
 }
 
@@ -42,7 +32,17 @@ export function canShowTestFlightBillingFields(
   environment: BillingStoreEnvironment | null | undefined
 ) {
   return (
-    isTestBillingEnvironment(environment) && hasVisibleTestFlightState(account)
+    isTestBillingEnvironment(environment) &&
+    hasVisibleTestFlightSubscriptionState(account)
+  )
+}
+
+export function hasVisibleTestFlightBalance(
+  account: TestFlightBillingAccount | null | undefined,
+  environment: BillingStoreEnvironment | null | undefined
+) {
+  return (
+    isTestBillingEnvironment(environment) && (account?.testBalance ?? 0) > 0
   )
 }
 
@@ -69,8 +69,6 @@ export function testFlightPlanTierNumber(
 
   const revenueCatTierNumber = fallbackTierNumber ?? 0
   if (revenueCatTierNumber > 0) return revenueCatTierNumber
-
-  return DITTO_PLAN_TIER_BY_EXACT_TEST_BALANCE.get(account?.testBalance ?? 0)
 }
 
 export function formatTestFlightSubscriptionStatus(

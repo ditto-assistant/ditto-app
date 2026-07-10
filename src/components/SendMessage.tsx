@@ -51,7 +51,6 @@ import {
   prompt,
   type PromptV2Content,
 } from "@/api/LLM"
-import { startTokenCheckout } from "@/api/buyTokens"
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
@@ -618,6 +617,8 @@ export default function SendMessage(props: SendMessageProps) {
   const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
+    createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
@@ -659,17 +660,33 @@ export default function SendMessage(props: SendMessageProps) {
         return false
     }
   })
-  const showSalesPitch = createMemo(() => {
-    if (selectedModelBYOKEnabled()) return false
-    return (
-      paymentError() ||
-      (user.isPending ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
-    )
+  const userBalance = createMemo(() =>
+    user.isPending ? undefined : user.data?.balance
+  )
+  createEffect(() => {
+    if (!paymentError()) return
+
+    const dataUpdatedAt = user.dataUpdatedAt ?? 0
+    const paymentErrorAt = paymentErrorDataUpdatedAt()
+    if (
+      paymentErrorAt !== null &&
+      dataUpdatedAt > paymentErrorAt &&
+      (userBalance() ?? 0) > 0
+    ) {
+      setPaymentError(false)
+      setPaymentErrorDataUpdatedAt(null)
+    }
   })
 
-  // Subscription tiers — only needed to know whether the user is already on the
-  // highest tier (so we can hide the "Upgrade subscription" CTA). Public
-  // endpoint; gate the fetch on the sales pitch actually being visible.
+  const showSalesPitch = createMemo(() => {
+    if (selectedModelBYOKEnabled()) return false
+    return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
+  })
+
+  // Subscription tiers — only needed to know whether plan management is useful.
+  // The depleted-balance recovery path should lead with credits, not a forced
+  // subscription upgrade. Public endpoint; gate the fetch on the sales pitch
+  // actually being visible.
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
@@ -694,27 +711,15 @@ export default function SendMessage(props: SendMessageProps) {
   const currentPlanTier = createMemo(() =>
     user.isPending ? 0 : effectivePlanTier(user.data)
   )
-  // Hide "Upgrade subscription" once the user is already on the highest tier.
+  // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
 
-  const handleUpgradeSubscription = () => openUsageTab()
+  const handleChangeSubscription = () => openUsageTab()
   const handleAddApiKey = () => openUsageTab()
-  const handleBuyTokens = async () => {
-    // Native builds must never surface in-app Stripe checkout; subscription
-    // upgrades route through the platform-specific Usage billing surface.
-    if (isNativeApp) {
-      openUsageTab()
-      return
-    }
-    try {
-      await startTokenCheckout()
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to start token checkout"
-      )
-    }
+  const handleBuyTokens = () => {
+    // Credit purchases route through Usage so web users can choose an amount and
+    // native builds can stay on the platform billing surface.
+    openUsageTab()
   }
 
   const pendingFocusTimeouts = new Set<number>()
@@ -1793,13 +1798,14 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error("Add an API key to continue", {
+          toast.error("Buy credits or add an API key to continue", {
             action: {
-              label: "API Keys",
+              label: "Usage",
               onClick: openUsageTab,
             },
             duration: 10_000,
           })
+          setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
           setIsLocalStreamActive(false)
@@ -1836,7 +1842,7 @@ export default function SendMessage(props: SendMessageProps) {
             ) {
               errorMessage = "Files are too large to upload."
             } else if (status === 402) {
-              errorMessage = "Add an API key to continue."
+              errorMessage = "Buy credits or add an API key to continue."
             } else if (status === 429) {
               errorMessage = "Too many requests. Please try again later."
             } else if (status === 208) {
@@ -2693,27 +2699,15 @@ export default function SendMessage(props: SendMessageProps) {
                   with one of the options below.
                 </CardContent>
                 <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
-                  <Show when={showUpgradeCta()}>
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      class="w-full justify-start"
-                      onClick={handleUpgradeSubscription}
-                    >
-                      <Sparkles class="mr-2 h-4 w-4" />
-                      Upgrade subscription
-                    </Button>
-                  </Show>
                   <Button
                     type="button"
-                    variant={showUpgradeCta() ? "outline" : "default"}
+                    variant="default"
                     size="sm"
                     class="w-full justify-start"
                     onClick={handleBuyTokens}
                   >
                     <Coins class="mr-2 h-4 w-4" />
-                    Buy tokens
+                    Buy credits
                   </Button>
                   <Button
                     type="button"
@@ -2725,6 +2719,18 @@ export default function SendMessage(props: SendMessageProps) {
                     <KeyRound class="mr-2 h-4 w-4" />
                     Add your own API key
                   </Button>
+                  <Show when={showUpgradeCta()}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleChangeSubscription}
+                    >
+                      <Sparkles class="mr-2 h-4 w-4" />
+                      Change subscription
+                    </Button>
+                  </Show>
                 </CardFooter>
               </Card>
             }
@@ -3297,7 +3303,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <TooltipContent>
                           <Switch fallback={<>Send message</>}>
                             <Match when={showSalesPitch()}>
-                              Add an API key to use this model
+                              Buy credits or add an API key
                             </Match>
                             <Match when={isAuthLoading()}>Signing in...</Match>
                             <Match when={isUploading()}>

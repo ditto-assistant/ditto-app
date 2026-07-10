@@ -12,7 +12,12 @@ vi.mock("@/firebaseConfig", () => ({
   },
 }))
 
-import { DEFAULT_TOKEN_TOPUP_USD, startTokenCheckout } from "./buyTokens"
+import {
+  DEFAULT_TOKEN_TOPUP_USD,
+  estimateTokenTopUpTokens,
+  MIN_TOKEN_TOPUP_USD,
+  startTokenCheckout,
+} from "./buyTokens"
 
 describe("startTokenCheckout", () => {
   let submitSpy: ReturnType<typeof vi.spyOn>
@@ -79,6 +84,32 @@ describe("startTokenCheckout", () => {
     expect(usd?.value).toBe("50")
     // No email field when the user has no email on record.
     expect(form.querySelector('input[name="email"]')).toBeNull()
+  })
+
+  it("rejects top-ups below the minimum before requesting auth", async () => {
+    await expect(startTokenCheckout(MIN_TOKEN_TOPUP_USD - 1)).rejects.toThrow(
+      "Enter a whole-dollar amount of at least $5."
+    )
+    expect(mockGetToken).not.toHaveBeenCalled()
+    expect(submitSpy).not.toHaveBeenCalled()
+  })
+
+  it("rejects fractional top-ups before requesting auth", async () => {
+    await expect(startTokenCheckout(10.5)).rejects.toThrow(
+      "Enter a whole-dollar amount of at least $5."
+    )
+    expect(mockGetToken).not.toHaveBeenCalled()
+    expect(submitSpy).not.toHaveBeenCalled()
+  })
+
+  it("estimates bonus credits for known Stripe top-up amounts", () => {
+    expect(estimateTokenTopUpTokens(5)).toBe(5_000_000_000)
+    expect(estimateTokenTopUpTokens(10)).toBe(11_000_000_000)
+    expect(estimateTokenTopUpTokens(25)).toBe(30_000_000_000)
+    expect(estimateTokenTopUpTokens(50)).toBe(65_000_000_000)
+    expect(estimateTokenTopUpTokens(75)).toBe(100_000_000_000)
+    expect(estimateTokenTopUpTokens(100)).toBe(150_000_000_000)
+    expect(estimateTokenTopUpTokens(17)).toBe(17_000_000_000)
   })
 
   it("throws and does not submit when the user is not signed in", async () => {

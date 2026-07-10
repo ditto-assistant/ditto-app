@@ -86,6 +86,8 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
 const mockIsAuthLoading = createSignal(false)
 
 const mockUserRefetch = vi.fn()
+const mockUserDataVersion = createSignal(0)
+const mockUserDataUpdatedAt = createSignal(1)
 const mockUserData = {
   balance: 1000,
   planTier: 1,
@@ -348,8 +350,15 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: mockUserData,
+    get data() {
+      mockUserDataVersion[0]()
+      return mockUserData
+    },
+    get dataUpdatedAt() {
+      return mockUserDataUpdatedAt[0]()
+    },
     isLoading: false,
+    isPending: false,
     refetch: mockUserRefetch,
   }),
 }))
@@ -853,6 +862,8 @@ beforeEach(() => {
   mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
+  mockUserDataVersion[1](0)
+  mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
@@ -917,6 +928,9 @@ beforeEach(() => {
     claudeKey: undefined,
     chutesKey: undefined,
     googleAIKey: undefined,
+    testBalance: undefined,
+    testPlanTier: undefined,
+    testSubscriptionStatus: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -2134,9 +2148,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an API key to continue",
+          "Buy credits or add an API key to continue",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "API Keys" }),
+            action: expect.objectContaining({ label: "Usage" }),
           })
         )
       })
@@ -2169,11 +2183,36 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an API key to continue",
+          "Buy credits or add an API key to continue",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "API Keys" }),
+            action: expect.objectContaining({ label: "Usage" }),
           })
         )
+      })
+    })
+
+    it("restores the composer after a payment error when refreshed balance is positive", async () => {
+      mockMessage[1]("hello")
+      mockPrompt.mockRejectedValue(new Error("HTTP 402"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+        expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      })
+
+      Object.assign(mockUserData, { balance: 5_000_000_000 })
+      mockUserDataUpdatedAt[1](2)
+      mockUserDataVersion[1]((version) => version + 1)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("You're out of tokens")
+        ).not.toBeInTheDocument()
+        expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
       })
     })
 
@@ -3421,13 +3460,14 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
-    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
+    it("offers buy credits, BYOK, and plan-management CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
-      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Buy credits")).toBeInTheDocument()
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
+      expect(screen.getByText("Change subscription")).toBeInTheDocument()
+      expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 
     it("does not block composer when selected model provider BYOK is enabled", () => {

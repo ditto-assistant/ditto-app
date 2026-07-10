@@ -1,13 +1,16 @@
 import type { CustomerInfo } from "@revenuecat/purchases-capacitor"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   hasRevenueCatCancelledRenewal,
   initRevenueCatPurchases,
   isRevenueCatPurchaseCancelled,
+  loadRevenueCatCreditProducts,
   loadRevenueCatPlans,
   logOutRevenueCatPurchases,
+  purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
+  revenueCatPurchaseErrorSummary,
   syncRevenueCatCustomerInfo,
 } from "./revenueCatPurchases"
 
@@ -21,12 +24,14 @@ const mocks = vi.hoisted(() => ({
       Promise.resolve({ customerInfo: makeCustomerInfo() })
     ),
     getOfferings: vi.fn(),
+    getProducts: vi.fn(),
     isConfigured: vi.fn(() => Promise.resolve({ isConfigured: false })),
     logIn: vi.fn(() =>
       Promise.resolve({ created: false, customerInfo: makeCustomerInfo() })
     ),
     logOut: vi.fn(() => Promise.resolve({ customerInfo: makeCustomerInfo() })),
     purchasePackage: vi.fn(),
+    purchaseStoreProduct: vi.fn(),
     invalidateCustomerInfoCache: vi.fn(() => Promise.resolve()),
     setEmail: vi.fn(() => Promise.resolve()),
     setLogHandler: vi.fn(() => Promise.resolve()),
@@ -53,6 +58,10 @@ vi.mock("@revenuecat/purchases-capacitor", () => ({
     LOG_OUT_ANONYMOUS_USER_ERROR: "22",
     PURCHASE_CANCELLED_ERROR: "1",
   },
+  PRODUCT_CATEGORY: {
+    NON_SUBSCRIPTION: "NON_SUBSCRIPTION",
+    SUBSCRIPTION: "SUBSCRIPTION",
+  },
   Purchases: mocks.purchases,
 }))
 
@@ -62,6 +71,12 @@ function makeCustomerInfo(
     activeSubscriptions: string[]
     allPurchasedProductIdentifiers: string[]
     managementURL: string | null
+    nonSubscriptionTransactions: Array<{
+      productIdentifier: string
+      purchaseDate: string
+      purchaseToken: string | null
+      transactionIdentifier: string
+    }>
     subscriptionsByProductIdentifier: Record<string, unknown>
   }> = {}
 ): CustomerInfo {
@@ -75,7 +90,7 @@ function makeCustomerInfo(
     firstSeen: "2026-06-18T12:00:00Z",
     latestExpirationDate: null,
     managementURL: overrides.managementURL ?? null,
-    nonSubscriptionTransactions: [],
+    nonSubscriptionTransactions: overrides.nonSubscriptionTransactions ?? [],
     originalAppUserId: "user-1",
     originalApplicationVersion: null,
     originalPurchaseDate: null,
@@ -83,6 +98,30 @@ function makeCustomerInfo(
     subscriptionsByProductIdentifier:
       overrides.subscriptionsByProductIdentifier ?? {},
   } as CustomerInfo
+}
+
+function makeStoreProduct(overrides: Record<string, unknown> = {}) {
+  return {
+    currencyCode: "USD",
+    description: "10B Ditto credits",
+    discounts: null,
+    identifier: "ditto_credits_10",
+    introPrice: null,
+    price: 9.99,
+    pricePerMonth: null,
+    pricePerMonthString: null,
+    pricePerWeek: null,
+    pricePerWeekString: null,
+    pricePerYear: null,
+    pricePerYearString: null,
+    priceString: "$9.99",
+    productCategory: "NON_SUBSCRIPTION",
+    productType: "CONSUMABLE",
+    subscriptionOptions: null,
+    subscriptionPeriod: null,
+    title: "Ditto Credits (Ditto)",
+    ...overrides,
+  }
 }
 
 function makePackage(overrides: Record<string, unknown> = {}) {
@@ -119,6 +158,10 @@ describe("revenueCatPurchases", () => {
     vi.stubEnv("VITE_REVENUECAT_ENTITLEMENT_PRO", "pro")
     vi.stubEnv("VITE_REVENUECAT_DEFAULT_OFFERING", "default")
     resetRevenueCatPurchasesForTests()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
   })
 
   it("does not configure RevenueCat outside native iOS", async () => {
@@ -320,6 +363,144 @@ describe("revenueCatPurchases", () => {
     expect(result.purchaseActive).toBe(true)
   })
 
+  it("loads and purchases non-subscription credit products", async () => {
+    const product = makeStoreProduct()
+    mocks.purchases.getProducts.mockResolvedValue({
+      products: [product],
+    })
+    mocks.purchases.purchaseStoreProduct.mockResolvedValue({
+      customerInfo: makeCustomerInfo(),
+      productIdentifier: "ditto_credits_10",
+      transaction: {
+        productIdentifier: "ditto_credits_10",
+        purchaseDate: "2026-07-06T12:00:00Z",
+        purchaseToken: null,
+        transactionIdentifier: "txn_1",
+      },
+    })
+
+    const result = await purchaseRevenueCatCreditProduct(
+      "user-1",
+      "ditto_credits_10"
+    )
+
+    expect(mocks.purchases.getProducts).toHaveBeenCalledWith({
+      productIdentifiers: ["ditto_credits_10"],
+      type: "NON_SUBSCRIPTION",
+    })
+    expect(mocks.purchases.purchaseStoreProduct).toHaveBeenCalledWith({
+      product,
+    })
+    expect(result).toEqual(
+      expect.objectContaining({
+        productIdentifier: "ditto_credits_10",
+        purchaseDate: "2026-07-06T12:00:00Z",
+        purchaseToken: null,
+        transactionIdentifier: "txn_1",
+      })
+    )
+  })
+
+  it("recovers a recorded credit transaction when RevenueCat rejects after purchase", async () => {
+    const product = makeStoreProduct()
+    const recoveredCustomerInfo = makeCustomerInfo(
+      {},
+      {
+        nonSubscriptionTransactions: [
+          {
+            productIdentifier: "ditto_credits_10",
+            purchaseDate: new Date().toISOString(),
+            purchaseToken: null,
+            transactionIdentifier: "txn_recovered",
+          },
+        ],
+      }
+    )
+    mocks.purchases.getProducts.mockResolvedValue({
+      products: [product],
+    })
+    mocks.purchases.purchaseStoreProduct.mockRejectedValue({
+      code: "2",
+      message: "Store failed after recording transaction",
+    })
+    mocks.purchases.getCustomerInfo
+      .mockResolvedValueOnce({ customerInfo: makeCustomerInfo() })
+      .mockResolvedValueOnce({ customerInfo: recoveredCustomerInfo })
+
+    const result = await purchaseRevenueCatCreditProduct(
+      "user-1",
+      "ditto_credits_10"
+    )
+
+    expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
+    expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
+    expect(result).toEqual(
+      expect.objectContaining({
+        customerInfo: recoveredCustomerInfo,
+        productIdentifier: "ditto_credits_10",
+        purchaseToken: null,
+        transactionIdentifier: "txn_recovered",
+      })
+    )
+  })
+
+  it("does not sync or recover credit purchases when RevenueCat reports cancellation", async () => {
+    const product = makeStoreProduct()
+    const cancellation = {
+      code: "1",
+      userCancelled: true,
+    }
+    mocks.purchases.getProducts.mockResolvedValue({
+      products: [product],
+    })
+    mocks.purchases.purchaseStoreProduct.mockRejectedValue(cancellation)
+
+    await expect(
+      purchaseRevenueCatCreditProduct("user-1", "ditto_credits_10")
+    ).rejects.toBe(cancellation)
+
+    expect(mocks.purchases.syncPurchases).not.toHaveBeenCalled()
+    expect(mocks.purchases.invalidateCustomerInfoCache).not.toHaveBeenCalled()
+  })
+
+  it("times out when StoreKit never returns credit products", async () => {
+    vi.useFakeTimers()
+    mocks.purchases.getProducts.mockReturnValue(new Promise(() => {}))
+
+    const products = loadRevenueCatCreditProducts("user-1", [
+      "ditto_credits_10",
+    ])
+    const error = products.catch((error: unknown) => error)
+
+    await vi.advanceTimersByTimeAsync(15_001)
+
+    await expect(error).resolves.toEqual(
+      expect.objectContaining({
+        message: "Timed out loading App Store credit products.",
+      })
+    )
+  })
+
+  it("rejects credit purchases without a transaction identifier", async () => {
+    mocks.purchases.getProducts.mockResolvedValue({
+      products: [makeStoreProduct()],
+    })
+    mocks.purchases.purchaseStoreProduct.mockResolvedValue({
+      customerInfo: makeCustomerInfo(),
+      productIdentifier: "ditto_credits_10",
+      transaction: {
+        productIdentifier: "ditto_credits_10",
+        purchaseDate: "2026-07-06T12:00:00Z",
+        purchaseToken: null,
+        transactionIdentifier: "",
+      },
+    })
+
+    await expect(
+      purchaseRevenueCatCreditProduct("user-1", "ditto_credits_10")
+    ).rejects.toThrow("transaction identifier")
+  })
+
   it("treats an active subscription SKU as an active purchase without an entitlement", async () => {
     const aPackage = makePackage()
     mocks.purchases.getOfferings.mockResolvedValue({
@@ -458,5 +639,22 @@ describe("revenueCatPurchases", () => {
     expect(isRevenueCatPurchaseCancelled({ code: "1" })).toBe(true)
     expect(isRevenueCatPurchaseCancelled({ userCancelled: true })).toBe(true)
     expect(isRevenueCatPurchaseCancelled(new Error("Store failed"))).toBe(false)
+  })
+
+  it("summarizes RevenueCat purchase errors for native diagnostics", () => {
+    expect(
+      revenueCatPurchaseErrorSummary({
+        code: "5",
+        message: "The product is not available in the current storefront.",
+      })
+    ).toBe(
+      "Store reported product not available for purchase (code 5): The product is not available in the current storefront."
+    )
+    expect(
+      revenueCatPurchaseErrorSummary({
+        code: "1",
+        userCancelled: true,
+      })
+    ).toBe("Store reported purchase cancelled (code 1).")
   })
 })

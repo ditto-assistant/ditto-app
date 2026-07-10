@@ -2,11 +2,41 @@ import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
 
 /**
- * Default one-time token (credit) top-up amount in USD. The Stripe Checkout
- * session enables adjustable quantity, so the user can still bump the amount up
- * on Stripe's page — this is just the starting point.
+ * Minimum one-time token (credit) top-up amount in whole USD.
  */
-export const DEFAULT_TOKEN_TOPUP_USD = 10
+export const MIN_TOKEN_TOPUP_USD = 5
+export const DEFAULT_TOKEN_TOPUP_USD = MIN_TOKEN_TOPUP_USD
+
+export function normalizeTokenTopUpUsd(usd: number): number {
+  if (!Number.isFinite(usd) || !Number.isInteger(usd)) {
+    throw new Error(
+      `Enter a whole-dollar amount of at least $${MIN_TOKEN_TOPUP_USD}.`
+    )
+  }
+  if (usd < MIN_TOKEN_TOPUP_USD) {
+    throw new Error(
+      `Enter a whole-dollar amount of at least $${MIN_TOKEN_TOPUP_USD}.`
+    )
+  }
+  return usd
+}
+
+export function estimateTokenTopUpTokens(usd: number): number {
+  switch (normalizeTokenTopUpUsd(usd)) {
+    case 10:
+      return 11_000_000_000
+    case 25:
+      return 30_000_000_000
+    case 50:
+      return 65_000_000_000
+    case 75:
+      return 100_000_000_000
+    case 100:
+      return 150_000_000_000
+    default:
+      return usd * 1_000_000_000
+  }
+}
 
 /**
  * Starts a Stripe Checkout session for a one-time token (credit) purchase.
@@ -22,6 +52,7 @@ export const DEFAULT_TOKEN_TOPUP_USD = 10
 export async function startTokenCheckout(
   usd: number = DEFAULT_TOKEN_TOPUP_USD
 ): Promise<void> {
+  const normalizedUsd = normalizeTokenTopUpUsd(usd)
   const result = await getToken()
   if (result.err || !result.ok) {
     throw result.err ?? new Error("You must be signed in to buy tokens")
@@ -33,7 +64,7 @@ export async function startTokenCheckout(
     authorization: `Bearer ${token}`,
     user_id: userID,
     product_type: "ditto_tokens",
-    usd: String(usd),
+    usd: String(normalizedUsd),
     success_url: `${baseURL}?tokenSuccess=true`,
     cancel_url: baseURL,
   }
