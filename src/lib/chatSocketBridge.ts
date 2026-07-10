@@ -360,14 +360,29 @@ export interface StreamPlanScope {
   activeSessionId: string
 }
 
+function sessionIDFromPayload(event: ChatSocketEvent): string {
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const value = (container as Record<string, unknown>).sessionID
+    if (typeof value === "string" && value) return value
+  }
+  return ""
+}
+
+function streamSessionIDForEvent(event: ChatSocketEvent): string {
+  const parsed = event.topic ? parseThreadTopic(event.topic) : null
+  if (parsed) return parsed.threadID || MAIN_SESSION_ID
+  return event.threadID || sessionIDFromPayload(event) || event.agentID || ""
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
 ): StreamEventPlan {
   if (!STREAM_EVENT_TYPES.has(event.type)) return { kind: "none" }
-  const parsed = event.topic ? parseThreadTopic(event.topic) : null
-  if (!parsed) return { kind: "none" }
-  const sessionId = parsed.threadID || MAIN_SESSION_ID
+  const sessionId = streamSessionIDForEvent(event)
+  if (!sessionId) return { kind: "none" }
   if (scope.isLocalEcho(sessionId, event.clientMessageID))
     return { kind: "suppress" }
   if (event.type === "stream.done" || event.type === "stream.error") {
@@ -473,6 +488,45 @@ function queueLifecycleStatus(event: ChatSocketEvent): string {
   return ""
 }
 
+function activeQueueLifecycleCandidates(
+  state: ChatQueueState | undefined,
+  status: string
+): ChatSocketEvent[] {
+  const activeRows = state?.items ?? []
+  if (status === "running" || TERMINAL_MESSAGE_STATUSES.has(status)) {
+    return activeRows.filter(
+      (row) => row.status === "queued" || row.status === "running"
+    )
+  }
+  return []
+}
+
+function queueEventForState(
+  state: ChatQueueState | undefined,
+  event: ChatSocketEvent,
+  status: string
+): ChatSocketEvent | null {
+  const queueEvent = status === event.status ? event : { ...event, status }
+  if (queueMessageIdentifiers(queueEvent).length > 0) return queueEvent
+
+  const candidates = activeQueueLifecycleCandidates(state, status)
+  if (candidates.length !== 1) return null
+
+  const row = candidates[0]
+  return {
+    ...queueEvent,
+    id: queueEvent.id || row.id,
+    messageID: queueEvent.messageID || row.messageID,
+    clientMessageID: queueEvent.clientMessageID || row.clientMessageID,
+    agentTitle: queueEvent.agentTitle || row.agentTitle,
+    role: queueEvent.role || row.role,
+    content: queueEvent.content || row.content,
+    metadata: queueEvent.metadata ?? row.metadata,
+    createdAt: queueEvent.createdAt || row.createdAt,
+    updatedAt: queueEvent.updatedAt || row.updatedAt,
+  }
+}
+
 /**
  * Dedupe a snapshot's message list by stable key, keeping each key's LAST
  * occurrence (a later status wins) at its FIRST-seen position (stable order).
@@ -566,7 +620,7 @@ function readSnapshotItems(data: unknown): unknown[] {
 
 function agentIDForEvent(event: ChatSocketEvent): string {
   if (event.agentID) return event.agentID
-  return (event.topic ? parseThreadTopic(event.topic)?.threadID : "") || ""
+  return streamSessionIDForEvent(event)
 }
 
 /**
@@ -659,14 +713,21 @@ export function planQueueMessage(
 ): QueueSnapshotPatch[] | null {
   const status = queueLifecycleStatus(event)
   if (!status) return null
-  if (queueMessageIdentifiers(event).length === 0) return null
+  if (event.type === "message" && queueMessageIdentifiers(event).length === 0) {
+    return null
+  }
   const agentID = agentIDForEvent(event)
   if (!agentID) return null
-  const queueEvent = status === event.status ? event : { ...event, status }
   return [
     {
       agentID,
-      apply: (state) => applyQueueMessageEvent(state, agentID, queueEvent),
+      apply: (state) => {
+        const queueEvent = queueEventForState(state, event, status)
+        if (!queueEvent) {
+          return state ?? applyQueueMessages(undefined, agentID, [])
+        }
+        return applyQueueMessageEvent(state, agentID, queueEvent)
+      },
     },
   ]
 }

@@ -583,6 +583,24 @@ describe("planStreamEvent", () => {
     ).toEqual({ kind: "none" })
   })
 
+  it("uses explicit threadID when stream frames arrive on the user topic", () => {
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.start",
+          topic: userTopic(SELF),
+          threadID: MAIN_SESSION_ID,
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "",
+    })
+  })
+
   it("suppresses a frame that IS this device's own local turn echo (dedupe)", () => {
     for (const type of [
       "stream.start",
@@ -1191,6 +1209,105 @@ describe("planQueueMessage", () => {
     expect(state.runningCount).toBe(0)
   })
 
+  it("marks the only active row running when stream.start omits row identifiers", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+        content: "queued prompt",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: threadTopic(SELF, "main"),
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].id).toBe("row-1")
+    expect(state.items[0].content).toBe("queued prompt")
+    expect(state.items[0].status).toBe("running")
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("removes the only active row when stream.done omits row identifiers", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.done",
+        topic: threadTopic(SELF, "main"),
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([])
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("does not guess which row changed when an id-less lifecycle frame is ambiguous", () => {
+    let initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", agentID: "main", id: "row-1", status: "queued" })
+    )
+    initial = applyQueueMessageEvent(
+      initial,
+      "main",
+      event({ type: "message", agentID: "main", id: "row-2", status: "queued" })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: threadTopic(SELF, "main"),
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items.map((row) => row.id)).toEqual(["row-1", "row-2"])
+    expect(state.queuedCount).toBe(2)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("falls back to event threadID for id-less stream lifecycle frames", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({ type: "message", agentID: "main", id: "row-1", status: "queued" })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: userTopic(SELF),
+        threadID: "main",
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(patches![0].agentID).toBe("main")
+    expect(state.items[0].status).toBe("running")
+  })
+
   it("ignores messages without a queue-lifecycle status", () => {
     expect(
       planQueueMessage(event({ type: "message", agentID: "main", id: "a" }))
@@ -1207,12 +1324,12 @@ describe("planQueueMessage", () => {
     ).toBeNull()
   })
 
-  it("ignores lifecycle frames without identifiers or no resolvable agent id", () => {
+  it("ignores message lifecycle frames without identifiers or no resolvable agent id", () => {
     expect(
       planQueueMessage(
         event({
-          type: "stream.done",
-          topic: threadTopic(SELF, "main"),
+          type: "message",
+          agentID: "main",
           status: "queued",
         })
       )

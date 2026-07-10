@@ -2943,7 +2943,7 @@ describe("SendMessage", () => {
       expect(mockSocketSendStatus).not.toHaveBeenCalled()
     })
 
-    it("runs a queued row via REST on native when the socket is open", async () => {
+    it("runs a queued row over the socket on native when the socket is open", async () => {
       mockIsNativePlatform = true
       mockSocketStatus[1]("open")
       mockChatQueueState = { items: [queueRow()] }
@@ -2952,9 +2952,9 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Run this message now"))
 
       await waitFor(() => {
-        expect(mockSteerChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
       })
-      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockSteerChatMessageREST).not.toHaveBeenCalled()
     })
 
     it("refreshes the native queue when the foreground app resumes", async () => {

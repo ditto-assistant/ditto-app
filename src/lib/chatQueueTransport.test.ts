@@ -157,6 +157,22 @@ describe("chatQueueTransport", () => {
     expect(enqueueChatMessageREST).not.toHaveBeenCalled()
   })
 
+  it("uses socket for native steer when the socket is open", async () => {
+    const client = makeClient("open")
+
+    const result = await steerChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      messageID: "row-1",
+      allowRestFallback: true,
+    })
+
+    expect(result.transport).toBe("socket")
+    expect(client.steer).toHaveBeenCalledWith("thread:u1\u0000main", "row-1")
+    expect(steerChatMessageREST).not.toHaveBeenCalled()
+  })
+
   it("uses REST fallbacks for queued row mutations when native socket is unavailable", async () => {
     const common = {
       client: null,

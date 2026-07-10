@@ -53,6 +53,18 @@ function shouldUseSocket(
   return !allowRestFallback
 }
 
+function shouldUseSocketForSteer(
+  client: ChatSocketClient | null,
+  allowRestFallback: boolean
+): client is ChatSocketClient {
+  if (!client) return false
+  if (!allowRestFallback) return true
+  // Native uses REST for queue mutations to avoid unreliable ack state, but the
+  // run-now verb already has fire-and-forget socket semantics and the REST
+  // endpoint can reject while the socket stream still starts.
+  return client.status() === "open"
+}
+
 function unavailableError() {
   return new Error("Reconnecting to chat — try again in a moment.")
 }
@@ -132,7 +144,7 @@ export async function steerChatQueueMessage({
   messageID,
   allowRestFallback,
 }: MessageIDChatQueueCommandOptions): Promise<ChatQueueCommandResult> {
-  if (shouldUseSocket(client, allowRestFallback)) {
+  if (shouldUseSocketForSteer(client, allowRestFallback)) {
     const sent = client.steer(topic, messageID)
     if (sent) return { event: null, transport: "socket" }
     if (!allowRestFallback) throw sendFailedError("run this queued message")
