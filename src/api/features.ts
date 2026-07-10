@@ -2,6 +2,7 @@ import { z } from "zod"
 
 // Feature-flag keys (mirror the backend feature_flags rows / featureflags consts).
 export const FLAG_COMPANIES = "companies"
+export const FLAG_COMPANY_CREATION_WHITELIST = "company_creation_whitelist"
 export const FLAG_DEDICATED_GRAPHS = "dedicated_graphs"
 export const FLAG_APPS = "apps"
 export const FLAG_GRAPH_SHARING = "graph_sharing"

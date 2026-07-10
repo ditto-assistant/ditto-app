@@ -28,7 +28,11 @@ import {
 } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_COMPANIES, FLAG_DEDICATED_GRAPHS } from "@/api/features"
+import {
+  FLAG_COMPANIES,
+  FLAG_COMPANY_CREATION_WHITELIST,
+  FLAG_DEDICATED_GRAPHS,
+} from "@/api/features"
 import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -68,6 +72,9 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   const user = useUser()
   const canSeeNewGraph = useFeature(FLAG_DEDICATED_GRAPHS)
   const canSeeNewCompany = useFeature(FLAG_COMPANIES)
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
   const createGraph = useCreateDedicatedGraph()
 
   const [open, setOpen] = createSignal(false)
@@ -94,8 +101,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
       : (accessible.data?.knowledgeGraphs ?? [])
   )
 
-  // Company create is Hero-gated + limited to one real company (mirrors the
-  // backend + Settings → Companies). Locked rows still show, but route to upgrade.
+  // Company create normally requires Hero, with an explicit per-user whitelist
+  // for temporary free access. It remains limited to one real company.
   const isHero = () =>
     !user.isLoading &&
     !user.isPending &&
@@ -104,7 +111,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     !companies.isLoading &&
     !companies.isPending &&
     (companies.data?.companies ?? []).some((c) => c.kind === "company")
-  const canCreateCompany = () => isHero() && !hasCompany()
+  const canCreateCompany = () =>
+    (isHero() || hasCompanyCreationWhitelist()) && !hasCompany()
 
   const matches = (g: AccessibleKnowledgeGraph) => {
     const q = query().trim().toLowerCase()
