@@ -190,13 +190,16 @@ interface ConversationContextType {
    */
   completeOptimisticMessageWithoutPair: (sessionId: string) => void
   /**
-   * Begin live rendering a REMOTE (socket-driven) stream on the given session:
-   * reset that session's streaming slot and refetch the feed once so the
-   * worker-persisted user row appears above the streaming assistant.
+   * Begin live rendering a REMOTE (socket-driven) stream on the given session.
+   * The stream.start content supplies the queued user bubble until finalization.
    */
-  startRemoteStream: (sessionId: string) => void
+  startRemoteStream: (sessionId: string, content: string) => void
   /** Append a streamed DELTA token to a session's remote streaming slot. */
   appendRemoteStream: (sessionId: string, delta: string) => void
+  /** Append a reasoning DELTA to a session's remote streaming slot. */
+  appendRemoteReasoning: (sessionId: string, delta: string) => void
+  /** Mark the current reasoning block complete for a remote stream. */
+  completeRemoteReasoning: (sessionId: string) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
   clearRemoteStream: (sessionId: string) => void
   /** Refetch a single conversation feed by resolved session id. */
@@ -266,6 +269,26 @@ const appendTextOutput = (output: ContentV2[], text: string) => {
   }
 
   output.push({ type: "text" as const, content: text })
+}
+
+const appendReasoningOutput = (output: ContentV2[], content: string) => {
+  if (!content) return
+  const last = output[output.length - 1]
+  if (last?.type === "reasoning") {
+    last.content += content
+    last.isStreaming = true
+    return
+  }
+  output.push({ type: "reasoning", content, isStreaming: true })
+}
+
+const completeReasoningOutput = (output: ContentV2[]) => {
+  for (let index = output.length - 1; index >= 0; index--) {
+    if (output[index]?.type === "reasoning") {
+      output[index]!.isStreaming = false
+      return
+    }
+  }
 }
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
@@ -1331,22 +1354,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     mutateActiveStream((state) => {
       if (!state.pendingMessageId) return
 
-      const output = state.output
-      const lastIndex = output.length - 1
-
-      if (lastIndex >= 0 && output[lastIndex]?.type === "reasoning") {
-        // Append to existing reasoning block
-        output[lastIndex].content += reasoningContent
-        output[lastIndex].isStreaming = true
-      } else {
-        // Create new reasoning block
-        const reasoningContentEntry: ContentV2 = {
-          type: "reasoning",
-          content: reasoningContent,
-          isStreaming: true,
-        }
-        output.push(reasoningContentEntry)
-      }
+      appendReasoningOutput(state.output, reasoningContent)
     })
   }
 
@@ -1354,15 +1362,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     mutateActiveStream((state) => {
       if (!state.pendingMessageId) return
 
-      const output = state.output
-
-      // Find the last reasoning block and mark it as complete
-      for (let i = output.length - 1; i >= 0; i--) {
-        if (output[i].type === "reasoning") {
-          output[i].isStreaming = false
-          break
-        }
-      }
+      completeReasoningOutput(state.output)
     })
   }
 
@@ -1505,14 +1505,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // this device, so its stream frames arrive over the chat socket. For the
   // thread the user is VIEWING we render those tokens live by driving that
   // session's slot directly (never the active-stream pointer, which is only for
-  // local SSE turns). The slot carries an EMPTY pendingInput: the user's message
-  // is the worker-persisted durable server row, pulled into the feed by a
-  // one-time refetch on start, and MessageRow renders the streaming assistant
-  // BENEATH it (a slot with empty input renders no user bubble → no duplicate).
+  // local SSE turns). The slot carries the prompt from stream.start. An
+  // unfinished queued turn is not present in the durable conversation feed yet,
+  // so the synthetic row owns both halves until terminal rehydration.
 
-  // Begin (or reset) a remote streaming slot for a session and pull the
-  // worker-saved user row into the feed so it shows ABOVE the streaming slot.
-  const startRemoteStream = (sessionId: string) => {
+  // Begin (or reset) a remote streaming slot for a session.
+  const startRemoteStream = (sessionId: string, content: string) => {
     const key = getConversationSessionId(sessionId)
     // Reset the shared tool-args signal so no stale local-turn args leak into
     // this slot's render (remote text streams carry no tool-call args).
@@ -1520,7 +1518,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     setStreamingStore("bySession", key, {
       pendingMessageId: `remote-${Date.now()}`,
       pendingSessionId: sessionId,
-      pendingInput: [],
+      pendingInput: content ? [{ type: "text", content }] : [],
       // Remote slots are never treated as a local echo (isLocalEcho excludes
       // `remote-*` slots), so this id is unused for suppression; kept for shape.
       clientMessageID: "",
@@ -1529,9 +1527,6 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       approvedModerationText: "",
       generatedImagePartial: undefined,
     })
-    // Refetch ONCE so the durable user row the worker persisted appears; the
-    // streaming assistant renders through the normal streamingAssistant() path.
-    invalidateConversation(key)
   }
 
   // Append a streamed DELTA token to a session's remote slot (mirrors
@@ -1541,6 +1536,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     mutateStream(sessionId, (state) => {
       if (!state.pendingMessageId) return
       appendTextOutput(state.output, delta)
+    })
+  }
+
+  const appendRemoteReasoning = (sessionId: string, delta: string) => {
+    if (!delta) return
+    mutateStream(sessionId, (state) => {
+      if (!state.pendingMessageId) return
+      appendReasoningOutput(state.output, delta)
+    })
+  }
+
+  const completeRemoteReasoning = (sessionId: string) => {
+    mutateStream(sessionId, (state) => {
+      if (!state.pendingMessageId) return
+      completeReasoningOutput(state.output)
     })
   }
 
@@ -1599,6 +1609,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     completeOptimisticMessageWithoutPair,
     startRemoteStream,
     appendRemoteStream,
+    appendRemoteReasoning,
+    completeRemoteReasoning,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,

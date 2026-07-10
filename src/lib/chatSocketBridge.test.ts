@@ -328,7 +328,7 @@ describe("isPairFinalizedEvent", () => {
       "keepalive",
       "subscribed",
       "stream.start",
-      "stream.content",
+      "chat.content",
       "queue.summary.snapshot",
       "queue.messages.snapshot",
       "error",
@@ -453,7 +453,7 @@ describe("chatEventInvalidations", () => {
   it("ignores non-finalizing events and foreign topics", () => {
     expect(
       chatEventInvalidations(
-        event({ type: "stream.content", topic: mainThreadTopic }),
+        event({ type: "chat.content", topic: mainThreadTopic }),
         scope()
       )
     ).toEqual([])
@@ -570,7 +570,7 @@ describe("planStreamEvent", () => {
   it("suppresses a frame that IS this device's own local turn echo (dedupe)", () => {
     for (const type of [
       "stream.start",
-      "stream.content",
+      "chat.content",
       "stream.done",
       "stream.error",
     ]) {
@@ -597,7 +597,7 @@ describe("planStreamEvent", () => {
     ).toEqual({ kind: "suppress" })
     expect(
       planStreamEvent(
-        mainStream("stream.content", {
+        mainStream("chat.content", {
           clientMessageID: "cmid-A",
           content: "a",
         }),
@@ -620,7 +620,7 @@ describe("planStreamEvent", () => {
     })
     expect(
       planStreamEvent(
-        mainStream("stream.content", {
+        mainStream("chat.content", {
           clientMessageID: "cmid-B",
           content: "tok",
         }),
@@ -644,7 +644,7 @@ describe("planStreamEvent", () => {
   it("passes the frame's clientMessageID through to isLocalEcho", () => {
     const seen: Array<[string, string]> = []
     planStreamEvent(
-      mainStream("stream.content", { clientMessageID: "cmid-Z", content: "x" }),
+      mainStream("chat.content", { clientMessageID: "cmid-Z", content: "x" }),
       {
         isLocalEcho: (sessionId, clientMessageID) => {
           seen.push([sessionId, clientMessageID])
@@ -689,7 +689,7 @@ describe("planStreamEvent", () => {
     })
     expect(
       planStreamEvent(
-        mainStream("stream.content", { content: "tok" }),
+        mainStream("chat.content", { content: "tok" }),
         viewingMain
       )
     ).toEqual({
@@ -700,9 +700,31 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("renders reasoning deltas for a remote active-thread stream", () => {
+    expect(
+      planStreamEvent(
+        mainStream("reasoning.content", { data: "thinking token" }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "reasoning-content",
+      content: "thinking token",
+    })
+    expect(
+      planStreamEvent(mainStream("reasoning.complete"), viewingMain)
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "reasoning-complete",
+      content: "",
+    })
+  })
+
   it("does NOT suppress content frames once a REMOTE slot exists (P1 self-suppression regression)", () => {
     // startRemoteStream sets a `remote-*` pendingMessageId; isLocalEcho excludes
-    // remote slots (returns false) so stream.content keeps flowing instead of
+    // remote slots (returns false) so chat.content keeps flowing instead of
     // being dropped.
     const remoteSlotActive = {
       isLocalEcho: () => false,
@@ -710,7 +732,7 @@ describe("planStreamEvent", () => {
     }
     expect(
       planStreamEvent(
-        mainStream("stream.content", { content: "tok2" }),
+        mainStream("chat.content", { content: "tok2" }),
         remoteSlotActive
       )
     ).toEqual({
@@ -725,7 +747,7 @@ describe("planStreamEvent", () => {
     expect(
       planStreamEvent(
         event({
-          type: "stream.content",
+          type: "chat.content",
           topic: threadTopic(OWNER, "t-7"),
           content: "hi",
         }),
@@ -743,7 +765,7 @@ describe("planStreamEvent", () => {
     expect(planStreamEvent(mainStream("stream.start"), idle)).toEqual({
       kind: "ignore",
     })
-    expect(planStreamEvent(mainStream("stream.content"), idle)).toEqual({
+    expect(planStreamEvent(mainStream("chat.content"), idle)).toEqual({
       kind: "ignore",
     })
   })
