@@ -4,8 +4,10 @@ import {
   createMCPServer,
   CreateMCPServerRequest,
   deleteMCPServer,
+  disconnectMCPServerOAuth,
   MCPServerListResponseSchema,
   MCPServerToolsResponseSchema,
+  startMCPServerOAuth,
   updateMCPServer,
   UpdateMCPServerRequest,
 } from "@/api/mcpServers"
@@ -82,6 +84,47 @@ export function useUpdateMCPServer() {
     },
     onError: (error: Error) => {
       toast.error(error.message || t(msg("Failed to update MCP server")))
+    },
+  }))
+}
+
+export function useStartMCPServerOAuth() {
+  const { user } = useAuth()
+
+  return useMutation(() => ({
+    mutationFn: async (id: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await startMCPServerOAuth(id)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to start OAuth flow")
+      }
+      return result.ok
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to start OAuth flow")
+    },
+  }))
+}
+
+export function useDisconnectMCPServerOAuth() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+
+  return useMutation(() => ({
+    mutationFn: async (id: string) => {
+      if (!user()?.uid) throw new Error("User not authenticated")
+      const result = await disconnectMCPServerOAuth(id)
+      if (result.err || !result.ok) {
+        throw result.err ?? new Error("Failed to disconnect OAuth")
+      }
+      return result.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcpServers"] })
+      toast.success("MCP server disconnected")
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Failed to disconnect OAuth")
     },
   }))
 }

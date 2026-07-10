@@ -6,10 +6,21 @@ import { Result } from "@/types/common"
 
 export const MCPServerTransportSchema = z.enum(["sse"])
 
+export const MCPServerAuthTypeSchema = z.enum(["headers", "oauth"])
+
 export const MCPServerConfigSchema = z.object({
   url: z.string().optional(),
   headers: z.record(z.string(), z.string()).optional(),
+  // "headers" (default) sends the static headers above; "oauth" runs the MCP
+  // OAuth authorization flow — the backend manages the tokens.
+  auth_type: MCPServerAuthTypeSchema.optional(),
 })
+
+export const MCPServerOAuthStatusSchema = z.enum([
+  "not_connected",
+  "connected",
+  "expired",
+])
 
 export const MCPServerSchema = z.object({
   id: z.string(),
@@ -23,6 +34,8 @@ export const MCPServerSchema = z.object({
   updated_at: z.coerce.date(),
   last_used_at: z.coerce.date().optional().nullable(),
   metadata: z.record(z.string(), z.any()).optional(),
+  // Present only for servers with config.auth_type === "oauth"
+  oauth_status: MCPServerOAuthStatusSchema.optional(),
 })
 
 export const MCPServerListResponseSchema = z.object({
@@ -56,9 +69,17 @@ export const UpdateMCPServerRequestSchema = z.object({
   metadata: z.record(z.string(), z.any()).optional(),
 })
 
+export const StartMCPServerOAuthResponseSchema = z.object({
+  authorization_url: z.string(),
+})
+
 // --- Types ---
 
 export type MCPServer = z.infer<typeof MCPServerSchema>
+export type MCPServerOAuthStatus = z.infer<typeof MCPServerOAuthStatusSchema>
+export type StartMCPServerOAuthResponse = z.infer<
+  typeof StartMCPServerOAuthResponseSchema
+>
 type MCPServerListResponse = z.infer<typeof MCPServerListResponseSchema>
 type MCPServerToolsResponse = z.infer<typeof MCPServerToolsResponseSchema>
 export type CreateMCPServerRequest = z.infer<
@@ -113,5 +134,25 @@ export function listMCPServerTools(
   return fetchDittoAPI(
     `/api/v2/mcp/servers/${id}/tools`,
     MCPServerToolsResponseSchema
+  )
+}
+
+export function startMCPServerOAuth(
+  id: string
+): Promise<Result<StartMCPServerOAuthResponse>> {
+  return fetchDittoAPI(
+    `/api/v2/mcp/servers/${id}/oauth/start`,
+    StartMCPServerOAuthResponseSchema,
+    { method: "POST" }
+  )
+}
+
+export function disconnectMCPServerOAuth(
+  id: string
+): Promise<Result<{ success: boolean; message: string }>> {
+  return fetchDittoAPI(
+    `/api/v2/mcp/servers/${id}/oauth`,
+    z.object({ success: z.boolean(), message: z.string() }),
+    { method: "DELETE" }
   )
 }
