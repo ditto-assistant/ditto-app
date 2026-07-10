@@ -617,6 +617,8 @@ export default function SendMessage(props: SendMessageProps) {
   const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
+    createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
@@ -658,12 +660,27 @@ export default function SendMessage(props: SendMessageProps) {
         return false
     }
   })
+  const userBalance = createMemo(() =>
+    user.isPending ? undefined : user.data?.balance
+  )
+  createEffect(() => {
+    if (!paymentError()) return
+
+    const dataUpdatedAt = user.dataUpdatedAt ?? 0
+    const paymentErrorAt = paymentErrorDataUpdatedAt()
+    if (
+      paymentErrorAt !== null &&
+      dataUpdatedAt > paymentErrorAt &&
+      (userBalance() ?? 0) > 0
+    ) {
+      setPaymentError(false)
+      setPaymentErrorDataUpdatedAt(null)
+    }
+  })
+
   const showSalesPitch = createMemo(() => {
     if (selectedModelBYOKEnabled()) return false
-    return (
-      paymentError() ||
-      (user.isPending ? false : (user.data?.balance ?? 1_000_000_000) <= 0)
-    )
+    return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
   })
 
   // Subscription tiers — only needed to know whether plan management is useful.
@@ -1788,6 +1805,7 @@ export default function SendMessage(props: SendMessageProps) {
             },
             duration: 10_000,
           })
+          setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
           setIsLocalStreamActive(false)
