@@ -301,6 +301,14 @@ interface CollapseGestureBufferOptions {
   instant?: boolean
   /** Reader position captured when the user intentionally moved during stream. */
   preserveSnapshot?: ChatScrollSnapshot | null
+  /**
+   * The reader manifested scroll intent at some point during the stream
+   * (issue #1709). When true, the end-of-stream collapse must NEVER snap the
+   * viewport to the bottom — even if geometry currently reads "near bottom"
+   * (e.g. an in-progress upward gesture still within the bottom tolerance).
+   * We collapse instantly and leave the reader exactly where they are.
+   */
+  userScrolled?: boolean
 }
 
 /**
@@ -321,9 +329,13 @@ export const collapseGestureBuffer = (
     explicitSnapshot ??
     (scrollContainer ? captureChatScrollState(scrollContainer) : null)
   const hasExplicitReaderSnapshot = shouldPreserveChatScroll(explicitSnapshot)
+  // Respect an in-progress upward gesture: if the reader took over scrolling at
+  // any point during the stream, never snap to bottom on collapse (#1709).
+  const readerMovedDuringStream = options.userScrolled === true
   const instant =
     options.instant === true ||
     hasExplicitReaderSnapshot ||
+    readerMovedDuringStream ||
     shouldPreserveChatScroll(snapshot)
 
   if (instant) {
@@ -338,7 +350,8 @@ export const collapseGestureBuffer = (
     if (
       snapshot?.wasAtBottom &&
       scrollContainer &&
-      !hasExplicitReaderSnapshot
+      !hasExplicitReaderSnapshot &&
+      !readerMovedDuringStream
     ) {
       collapseInstantly()
       scrollChatFeedToBottom(scrollContainer)

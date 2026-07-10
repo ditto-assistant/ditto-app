@@ -262,6 +262,46 @@ describe("chat-scroll", () => {
     cancelRaf.mockRestore()
   })
 
+  it("does not snap a near-bottom reader to the bottom when they scrolled during the stream (#1709)", () => {
+    const raf = vi
+      .spyOn(window, "requestAnimationFrame")
+      .mockImplementation((callback) => {
+        callback(0)
+        return 1
+      })
+    const cancelRaf = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation(() => {})
+
+    // scrollTop 1520 / maxScroll 1600 => distanceFromBottom 80 (< 150 tolerance),
+    // so geometry reads "at bottom" — but the reader began an upward gesture.
+    const state = {
+      scrollTop: 1520,
+      scrollHeight: 2200,
+      clientHeight: 600,
+    }
+    const container = createScrollContainer(state)
+    const list = document.createElement("div")
+    container.appendChild(list)
+
+    const setProperty = list.style.setProperty.bind(list.style)
+    vi.spyOn(list.style, "setProperty").mockImplementation((name, value) => {
+      setProperty(name, value)
+      if (name === "--gesture-buffer" && value === "0px") {
+        // simulate the browser clamping scrollTop when the buffer is removed
+        state.scrollTop = Math.min(state.scrollTop, 2200 - 600)
+      }
+    })
+
+    collapseGestureBuffer(list, { userScrolled: true })
+
+    // Must stay where the reader left it — NOT yanked to the true bottom (1600).
+    expect(state.scrollTop).toBe(1520)
+
+    raf.mockRestore()
+    cancelRaf.mockRestore()
+  })
+
   it("clears a stale stream snapshot when collapsing without a scroll container", () => {
     const staleSnapshot = {
       scrollTop: 0,

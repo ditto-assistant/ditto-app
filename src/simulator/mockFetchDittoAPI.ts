@@ -3097,6 +3097,17 @@ const handleSimulatorRequest = (
     return { handled: true, status: 405 }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { suggestions: [] },
+    }
+  }
+
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts\/[^?]+/.test(path)) {
     const artifactId = getArtifactIdFromPath(path)
     const artifact = simulatorArtifacts.find((item) => item.id === artifactId)
