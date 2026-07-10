@@ -198,6 +198,8 @@ interface ConversationContextType {
   appendRemoteStream: (sessionId: string, delta: string) => void
   /** Append a reasoning DELTA to a session's remote streaming slot. */
   appendRemoteReasoning: (sessionId: string, delta: string) => void
+  /** Add retrieved seed memories to a session's remote streaming slot. */
+  addRemoteSeedMemories: (sessionId: string, seedMemories: unknown) => void
   /** Mark the current reasoning block complete for a remote stream. */
   completeRemoteReasoning: (sessionId: string) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
@@ -289,6 +291,19 @@ const completeReasoningOutput = (output: ContentV2[]) => {
       return
     }
   }
+}
+
+const appendSeedMemoriesOutput = (
+  output: ContentV2[],
+  seedMemories: unknown
+) => {
+  if (!seedMemories || typeof seedMemories !== "object") return
+  const memories = (seedMemories as Record<string, unknown>).memories
+  if (!Array.isArray(memories) || memories.length === 0) return
+  output.unshift({
+    type: "seed_memories",
+    content: JSON.stringify(seedMemories),
+  })
 }
 
 const ConversationContext = createContext<ConversationContextType | null>(null)
@@ -1389,21 +1404,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       reranked?: boolean
     }
   }) => {
-    if (!seedMemories?.memories || seedMemories.memories.length === 0) return
-
     mutateActiveStream((state) => {
       if (!state.pendingMessageId) return
-
-      const output = state.output
-
-      // Create seed memories content part
-      const seedMemoriesContent: ContentV2 = {
-        type: "seed_memories",
-        content: JSON.stringify(seedMemories),
-      }
-
-      // Insert seed memories at the beginning of output (before reasoning/content)
-      output.unshift(seedMemoriesContent)
+      appendSeedMemoriesOutput(state.output, seedMemories)
     })
   }
 
@@ -1547,6 +1550,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  const addRemoteSeedMemories = (sessionId: string, seedMemories: unknown) => {
+    mutateStream(sessionId, (state) => {
+      if (!state.pendingMessageId) return
+      appendSeedMemoriesOutput(state.output, seedMemories)
+    })
+  }
+
   const completeRemoteReasoning = (sessionId: string) => {
     mutateStream(sessionId, (state) => {
       if (!state.pendingMessageId) return
@@ -1610,6 +1620,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     startRemoteStream,
     appendRemoteStream,
     appendRemoteReasoning,
+    addRemoteSeedMemories,
     completeRemoteReasoning,
     clearRemoteStream,
     invalidateConversation,
