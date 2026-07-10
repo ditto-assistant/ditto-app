@@ -105,6 +105,7 @@ import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
   activeThreadChatTopicForGraph,
+  applyQueueMessageEvent,
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
@@ -614,6 +615,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    isSessionStreaming,
     startRemoteStream,
     clearRemoteStream,
     refetch: refetchConversationHistory,
@@ -937,35 +939,37 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
+  // Visible-agent streaming drives the composer queue decision. Keep this
+  // scoped to the active agent: stale/background waiting flags must not turn an
+  // idle visible composer into Queue mode.
+  const isActiveAgentStreamingForQueueing = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isThreadWaiting(activeAgentId()) ||
+        (isLocalStreamActive() && localStreamAgentID() === activeAgentId()) ||
+        isSessionStreaming(activeAgentId()))
+  )
   // Visible-agent streaming drives only visible affordances: Stop, the typing
   // placeholder, and whether THIS visible queue may auto-run. A different agent
   // can be busy without making the current composer look like it is typing.
   const isVisibleAgentStreaming = createMemo(
     () =>
-      canUseThreadQueue() &&
-      (isThreadWaiting(activeAgentId()) ||
-        (isLocalStreamActive() && localStreamAgentID() === activeAgentId()) ||
-        (isWaitingForResponse() &&
-          !isAnyThreadWaiting() &&
-          localStreamAgentID() === null))
+      isActiveAgentStreamingForQueueing() ||
+      (isWaitingForResponse() &&
+        !isAnyThreadWaiting() &&
+        localStreamAgentID() === null)
   )
-  // Attributed queue routing is broader than visible UI state: while any known
-  // agent is responding, new visible-agent sends enqueue so a second /prompt
-  // doesn't jump in front of the active stream. This deliberately ignores the
-  // legacy global isWaitingForResponse() flag by itself: that flag can be left
-  // true by an unscoped poll/status path, and using it alone for routing makes
-  // every thread queue even when no known thread is streaming.
-  const isAttributedPromptBusyForQueueing = createMemo(() => {
+  // Queue routing must use concrete active-agent state only. The global
+  // isWaitingForResponse()/isAnyThreadWaiting() values are display/polling
+  // compatibility signals and can outlive the real stream, so they must not be
+  // sufficient to queue a new visible-agent message.
+  const isActivePromptBusyForQueueing = createMemo(() => {
     // Read the legacy flag only to invalidate this memo on global
     // busy-state transitions; the value itself is intentionally not a route
     // to Queue mode unless a concrete queued target exists below.
     isWaitingForResponse()
-    return (
-      canUseThreadQueue() &&
-      ((isLocalStreamActive() && localStreamAgentID() !== null) ||
-        isAnyThreadWaiting() ||
-        isThreadWaiting(activeAgentId()))
-    )
+    isAnyThreadWaiting()
+    return isActiveAgentStreamingForQueueing()
   })
   const composerHasText = () => message().trim().length > 0
 
@@ -993,9 +997,7 @@ export default function SendMessage(props: SendMessageProps) {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
-      (socketHealthy() ||
-        isAttributedPromptBusyForQueueing() ||
-        hasKnownQueue()),
+      (socketHealthy() || isActivePromptBusyForQueueing() || hasKnownQueue()),
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -1069,6 +1071,10 @@ export default function SendMessage(props: SendMessageProps) {
   const [locallyRunningQueueMessageRefs, setLocallyRunningQueueMessageRefs] =
     createSignal<QueueMessageRef[]>([])
   const [
+    locallyCompletedQueueMessageRefs,
+    setLocallyCompletedQueueMessageRefs,
+  ] = createSignal<QueueMessageRef[]>([])
+  const [
     autoRunAttemptedQueueMessageRefs,
     setAutoRunAttemptedQueueMessageRefs,
   ] = createSignal<QueueMessageRef[]>([])
@@ -1129,6 +1135,12 @@ export default function SendMessage(props: SendMessageProps) {
       queueRowIDs(row)
     )
   }
+  const markQueueRowLocallyCompleted = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    addQueueRefs(setLocallyCompletedQueueMessageRefs, agentID, queueRowIDs(row))
+  }
   const markQueueRowAutoRunAttempted = (
     row: ChatSocketEvent,
     agentID = queueRowAgentID(row)
@@ -1151,13 +1163,18 @@ export default function SendMessage(props: SendMessageProps) {
   const activeLocallyRunningQueueMessageIDs = createMemo(() =>
     queueRefIDsForAgent(locallyRunningQueueMessageRefs(), activeAgentId())
   )
+  const activeLocallyCompletedQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(locallyCompletedQueueMessageRefs(), activeAgentId())
+  )
   const activeQueuedMessages = createMemo(() => {
     const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
+    const locallyCompletedIDs = activeLocallyCompletedQueueMessageIDs()
     return (activeQueueState()?.items ?? [])
       .filter(
         (item) =>
           item.status === "queued" &&
-          !queueRowHasTrackedID(item, locallyRunningIDs)
+          !queueRowHasTrackedID(item, locallyRunningIDs) &&
+          !queueRowHasTrackedID(item, locallyCompletedIDs)
       )
       .slice()
       .sort(compareQueueRows)
@@ -1173,7 +1190,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const isPromptBusyForQueueing = createMemo(
     () =>
-      isAttributedPromptBusyForQueueing() ||
+      isActivePromptBusyForQueueing() ||
       (isWaitingForResponse() && hasQueuedSubmitTarget())
   )
   const shouldQueueSubmit = createMemo(
@@ -1192,7 +1209,11 @@ export default function SendMessage(props: SendMessageProps) {
       locallyRunningQueueMessageRefs(),
       stateAgentID
     )
-    if (!state || localIDs.length === 0) return
+    const completedIDs = queueRefIDsForAgent(
+      locallyCompletedQueueMessageRefs(),
+      stateAgentID
+    )
+    if (!state || (localIDs.length === 0 && completedIDs.length === 0)) return
     const existingIDs = new Set(state.items.flatMap(queueRowIDs))
     const removeIDs = localIDs.filter((id) => !existingIDs.has(id))
     if (removeIDs.length > 0) {
@@ -1200,6 +1221,14 @@ export default function SendMessage(props: SendMessageProps) {
         setLocallyRunningQueueMessageRefs,
         stateAgentID,
         removeIDs
+      )
+    }
+    const removeCompletedIDs = completedIDs.filter((id) => !existingIDs.has(id))
+    if (removeCompletedIDs.length > 0) {
+      removeQueueRefs(
+        setLocallyCompletedQueueMessageRefs,
+        stateAgentID,
+        removeCompletedIDs
       )
     }
   })
@@ -1229,6 +1258,13 @@ export default function SendMessage(props: SendMessageProps) {
         (old) => patch.apply(old)
       )
     }
+  }
+  const completeQueueRowLocally = (row: ChatSocketEvent, agentID: string) => {
+    unmarkQueueRowLocallyRunning(row, agentID)
+    markQueueRowLocallyCompleted(row, agentID)
+    queryClient.setQueryData<ChatQueueState>(chatQueueKey(agentID), (old) =>
+      applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
+    )
   }
 
   // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
@@ -1915,6 +1951,10 @@ export default function SendMessage(props: SendMessageProps) {
         },
       })
 
+      completeQueueRowLocally(claimedPromptRow, agentID)
+      if (claimedPromptRow !== row) {
+        completeQueueRowLocally(row, agentID)
+      }
       setRollbackData(null)
       dispatchMemoryUpdated({ action: "created" })
       if (!user.isLoading) {
