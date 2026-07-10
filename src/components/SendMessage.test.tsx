@@ -2984,6 +2984,50 @@ describe("SendMessage", () => {
       )
     })
 
+    it("returns to normal send when a local prompt completes after a latched thread waiting flag", async () => {
+      mockSocketStatus[1]("open")
+      const promptDone = createDeferred<string>()
+      mockPrompt.mockReturnValueOnce(promptDone.promise)
+      mockMessage[1]("initial prompt")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+
+      emitSocketEvent({
+        type: "prompt.status",
+        data: {
+          isStreaming: true,
+          authorUID: "test-user-123",
+          sessionID: "main",
+        },
+      })
+
+      promptDone.resolve("response")
+      await waitFor(() => {
+        expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(false)
+      })
+
+      mockMessage[1]("after local completion")
+      await waitFor(() => {
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(2)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: null,
+          input: [{ type: "text", content: "after local completion" }],
+        })
+      )
+    })
+
     it("enqueues via REST on native when the socket client is unavailable", async () => {
       mockIsNativePlatform = true
       mockSocketClientEnabled = false

@@ -922,6 +922,8 @@ export default function SendMessage(props: SendMessageProps) {
     setIsLocalStreamActive(true)
   }
   const clearLocalPromptStream = () => {
+    const agentID = localStreamAgentID()
+    if (agentID) setThreadWaiting(agentID, false)
     setIsLocalStreamActive(false)
     setLocalStreamAgentID(null)
   }
