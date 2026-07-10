@@ -1499,7 +1499,6 @@ export default function SendMessage(props: SendMessageProps) {
       setAudios([])
       applyQueueCommandEvent(result.event)
       toast.success("Queued for this agent")
-      void chatQueueQuery.refetch?.()
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
       toast.error(

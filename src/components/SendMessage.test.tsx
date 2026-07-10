@@ -2808,6 +2808,7 @@ describe("SendMessage", () => {
         { type: "text", content: "visible agent follow-up" },
       ])
       expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockChatQueueRefetch).not.toHaveBeenCalled()
     })
 
     it("enqueues via REST on native when the socket client is unavailable", async () => {
