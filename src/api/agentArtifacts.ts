@@ -81,6 +81,9 @@ export type AgentArtifactListResult = z.infer<
 
 export interface CreateAgentArtifactInput {
   agentId: string
+  // The active knowledge graph ("" = main). Company/shared graph creates must
+  // target the graph owner's artifact namespace, matching list/read/edit.
+  kg?: string
   path?: string
   title?: string
   artifactType?: string
@@ -158,6 +161,9 @@ const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
 
 const kgQuery = (kg?: string) => (kg ? `?kg=${encodeURIComponent(kg)}` : "")
+
+export const agentArtifactCreatePath = (agentId: string, kg?: string) =>
+  `${artifactsPath(agentId)}${kgQuery(kg)}`
 
 export const agentArtifactReadPath = (
   agentId: string,
@@ -256,7 +262,7 @@ export function readAgentArtifact(
 
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
-    () => artifactsPath(input.agentId),
+    () => agentArtifactCreatePath(input.agentId, input.kg),
     AgentArtifactSchema,
     {
       method: "POST",
