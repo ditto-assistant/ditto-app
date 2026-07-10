@@ -2985,6 +2985,7 @@ describe("SendMessage", () => {
     })
 
     it("steers a queued row over the socket (run now)", () => {
+      mockIsWaitingForResponse[1](true)
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
 
@@ -2992,18 +2993,82 @@ describe("SendMessage", () => {
       expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
     })
 
-    it("immediately seeds the active feed and hides the row after socket run-now succeeds", async () => {
+    it("renders refreshed queued rows in queue order", () => {
+      mockChatQueueState = {
+        items: [
+          queueRow({
+            id: "row-2",
+            messageID: "row-2",
+            clientMessageID: "cm-2",
+            sequence: 2,
+            content: "second queued",
+          }),
+          queueRow({
+            id: "row-1",
+            messageID: "row-1",
+            clientMessageID: "cm-1",
+            sequence: 1,
+            content: "first queued",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      const first = screen.getByText("first queued")
+      const second = screen.getByText("second queued")
+      expect(first.compareDocumentPosition(second)).toBe(
+        Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    })
+
+    it("sends the top queued row through prompt when idle and keeps the next row queued", async () => {
+      mockChatQueueState = {
+        items: [
+          queueRow(),
+          queueRow({
+            id: "row-2",
+            messageID: "row-2",
+            clientMessageID: "cm-2",
+            sequence: 2,
+            content: "second queued",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      fireEvent.click(screen.getAllByLabelText("Run this message now")[0]!)
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          input: [{ type: "text", content: "first queued" }],
+          clientMessageID: "cm-1",
+        })
+      )
+      expect(screen.queryByText("first queued")).not.toBeInTheDocument()
+      expect(screen.getByText("second queued")).toBeInTheDocument()
+    })
+
+    it("immediately seeds the active feed and hides the row after idle run-now succeeds", async () => {
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Run this message now"))
 
       await waitFor(() => {
-        expect(mockStartRemoteStream).toHaveBeenCalledWith(
-          "main",
-          "first queued"
-        )
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "first queued" }],
+        null,
+        expect.any(String)
+      )
 
       const queueWrite = mockQueryClient.setQueryData.mock.calls.find(
         ([key]) => Array.isArray(key) && key[0] === "chatQueue"
@@ -3104,6 +3169,7 @@ describe("SendMessage", () => {
     it("runs a queued row over the socket on native when the socket is open", async () => {
       mockIsNativePlatform = true
       mockSocketStatus[1]("open")
+      mockIsWaitingForResponse[1](true)
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
 

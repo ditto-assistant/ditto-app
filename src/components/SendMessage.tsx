@@ -1001,12 +1001,47 @@ export default function SendMessage(props: SendMessageProps) {
   const queueRowID = (row: ChatSocketEvent) => queueRowIDs(row)[0] ?? ""
   const queueRowMatchesID = (row: ChatSocketEvent, id: string) =>
     !!id && queueRowIDs(row).includes(id)
+  const queueRowsMatch = (a: ChatSocketEvent, b: ChatSocketEvent) => {
+    const aIDs = queueRowIDs(a)
+    if (aIDs.length === 0) return false
+    return aIDs.some((id) => queueRowMatchesID(b, id))
+  }
   const queueRowHasTrackedID = (
     row: ChatSocketEvent,
     trackedIDs: readonly string[]
   ) => {
     const rowIDs = queueRowIDs(row)
     return rowIDs.some((id) => trackedIDs.includes(id))
+  }
+  const queueRowSequence = (row: ChatSocketEvent) => {
+    const sequence = row.sequence || row.seq
+    return Number.isFinite(sequence) && sequence > 0
+      ? sequence
+      : Number.POSITIVE_INFINITY
+  }
+  const queueRowTimestamp = (value: string) => {
+    const timestamp = Date.parse(value)
+    return Number.isFinite(timestamp) ? timestamp : Number.POSITIVE_INFINITY
+  }
+  const compareQueueOrderValue = (a: number, b: number) =>
+    a === b ? 0 : a < b ? -1 : 1
+  const compareQueueRows = (a: ChatSocketEvent, b: ChatSocketEvent) => {
+    const sequenceDelta = compareQueueOrderValue(
+      queueRowSequence(a),
+      queueRowSequence(b)
+    )
+    if (sequenceDelta !== 0) return sequenceDelta
+
+    const createdDelta = compareQueueOrderValue(
+      queueRowTimestamp(a.createdAt),
+      queueRowTimestamp(b.createdAt)
+    )
+    if (createdDelta !== 0) return createdDelta
+
+    return compareQueueOrderValue(
+      queueRowTimestamp(a.updatedAt),
+      queueRowTimestamp(b.updatedAt)
+    )
   }
   const [locallyRunningQueueMessageIDs, setLocallyRunningQueueMessageIDs] =
     createSignal<string[]>([])
@@ -1059,11 +1094,14 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const activeQueuedMessages = createMemo(() => {
     const locallyRunningIDs = locallyRunningQueueMessageIDs()
-    return (activeQueueState()?.items ?? []).filter(
-      (item) =>
-        item.status === "queued" &&
-        !queueRowHasTrackedID(item, locallyRunningIDs)
-    )
+    return (activeQueueState()?.items ?? [])
+      .filter(
+        (item) =>
+          item.status === "queued" &&
+          !queueRowHasTrackedID(item, locallyRunningIDs)
+      )
+      .slice()
+      .sort(compareQueueRows)
   })
   const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
   const activeQueueItemCount = createMemo(
@@ -1670,6 +1708,11 @@ export default function SendMessage(props: SendMessageProps) {
   const nextAutoRunnableQueuedMessage = () =>
     activeQueuedMessages().find((item) => !isQueueRowAutoRunAttempted(item))
 
+  const isTopQueuedMessage = (row: ChatSocketEvent) => {
+    const topRow = activeQueuedMessages()[0]
+    return !!topRow && queueRowsMatch(topRow, row)
+  }
+
   const mergeClaimedQueueRow = (
     queuedRow: ChatSocketEvent,
     claimedRow: ChatSocketEvent
@@ -1825,6 +1868,14 @@ export default function SendMessage(props: SendMessageProps) {
         scheduleTextareaFocusBurst()
       }
     }
+  }
+
+  const runQueuedMessageFromPanel = (row: ChatSocketEvent) => {
+    if (!isPromptBusyForQueueing() && isTopQueuedMessage(row)) {
+      void runQueuedMessageAsPrompt(row)
+      return
+    }
+    void steerQueuedMessage(row)
   }
 
   const scheduleQueueAutoRun = () => {
@@ -3273,7 +3324,7 @@ export default function SendMessage(props: SendMessageProps) {
                                         class="h-7 w-7"
                                         disabled={row.status !== "queued"}
                                         onClick={() =>
-                                          void steerQueuedMessage(row)
+                                          runQueuedMessageFromPanel(row)
                                         }
                                         aria-label="Run this message now"
                                         title="Run now (interrupt current turn)"
