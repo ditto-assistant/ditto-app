@@ -96,10 +96,17 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
     expect(get().isSessionStreaming("main")).toBe(true)
 
+    // Retrieval context arrives before reasoning/content on queued WS turns.
+    const seedMemories = {
+      memories: [{ pairID: "memory-1", preview: "Relevant memory" }],
+    }
+    get().addRemoteSeedMemories("main", seedMemories)
+
     // Reasoning deltas render while the model thinks, then settle before text.
     get().appendRemoteReasoning("main", "Thinking")
     get().appendRemoteReasoning("main", " aloud")
     expect(get().streamingAssistant()!.output).toEqual([
+      { type: "seed_memories", content: JSON.stringify(seedMemories) },
       { type: "reasoning", content: "Thinking aloud", isStreaming: true },
     ])
     get().completeRemoteReasoning("main")
@@ -108,6 +115,7 @@ describe("remote stream ingestion", () => {
     get().appendRemoteStream("main", "Hello")
     get().appendRemoteStream("main", " world")
     expect(get().streamingAssistant()!.output).toEqual([
+      { type: "seed_memories", content: JSON.stringify(seedMemories) },
       { type: "reasoning", content: "Thinking aloud", isStreaming: false },
       { type: "text", content: "Hello world" },
     ])
