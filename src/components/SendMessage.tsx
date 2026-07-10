@@ -326,6 +326,11 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
     : `${failures.length} files failed to upload: ${preview}`
 }
 
+function isInvalidAgentChatRequestError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return message.toLowerCase().includes("invalid agent chat request")
+}
+
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 
@@ -607,6 +612,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
     startRemoteStream,
+    clearRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
@@ -960,17 +966,59 @@ export default function SendMessage(props: SendMessageProps) {
       ? undefined
       : chatQueueQuery.data
   )
-  const activeQueuedMessages = createMemo(() =>
-    (activeQueueState()?.items ?? []).filter((item) => item.status === "queued")
-  )
+  const queueRowID = (row: ChatSocketEvent) =>
+    row.id || row.messageID || row.clientMessageID
+  const [locallyRunningQueueMessageIDs, setLocallyRunningQueueMessageIDs] =
+    createSignal<string[]>([])
+  const markQueueRowLocallyRunning = (messageID: string) => {
+    if (!messageID) return
+    setLocallyRunningQueueMessageIDs((ids) =>
+      ids.includes(messageID) ? ids : [...ids, messageID]
+    )
+  }
+  const unmarkQueueRowLocallyRunning = (messageID: string) => {
+    if (!messageID) return
+    setLocallyRunningQueueMessageIDs((ids) =>
+      ids.includes(messageID) ? ids.filter((id) => id !== messageID) : ids
+    )
+  }
+  const activeQueuedMessages = createMemo(() => {
+    const locallyRunningIDs = locallyRunningQueueMessageIDs()
+    return (activeQueueState()?.items ?? []).filter(
+      (item) =>
+        item.status === "queued" &&
+        !locallyRunningIDs.includes(queueRowID(item))
+    )
+  })
   const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
-  // Feed the enable-gate latch: once a queue is known, keep fetching it.
-  createEffect(() => setHasKnownQueue(activeQueuedCount() > 0))
+  const activeQueueItemCount = createMemo(
+    () => activeQueueState()?.items.length ?? 0
+  )
+  // Keep the local "running" override until the authoritative row disappears.
+  // That protects native run-now from stale REST/socket snapshots that replay
+  // the row as queued even after prompt.status has already moved the composer
+  // into a streaming state.
+  createEffect(() => {
+    const state = activeQueueState()
+    const localIDs = locallyRunningQueueMessageIDs()
+    if (!state || localIDs.length === 0) return
+    const existingIDs = new Set(
+      state.items.map(queueRowID).filter((id): id is string => id.length > 0)
+    )
+    const nextIDs = localIDs.filter((id) => existingIDs.has(id))
+    if (nextIDs.length !== localIDs.length) {
+      setLocallyRunningQueueMessageIDs(nextIDs)
+    }
+  })
+  // Feed the enable-gate latch: once a queue row is known, keep fetching it.
+  createEffect(() =>
+    setHasKnownQueue(
+      activeQueueItemCount() > 0 || locallyRunningQueueMessageIDs().length > 0
+    )
+  )
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
   const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
 
-  const queueRowID = (row: ChatSocketEvent) =>
-    row.id || row.messageID || row.clientMessageID
   const activeThreadTopic = () =>
     activeThreadChatTopicForGraph(
       activeGraph(),
@@ -1484,6 +1532,9 @@ export default function SendMessage(props: SendMessageProps) {
     const agentID = activeAgentId()
     const messageID = queueRowID(row)
     const content = row.content
+    markQueueRowLocallyRunning(messageID)
+    startRemoteStream(agentID, content)
+    if (editingQueueMessageID() === messageID) cancelQueueEdit()
     try {
       const result = await steerChatQueueMessage({
         client: chatSocket.client(),
@@ -1493,9 +1544,16 @@ export default function SendMessage(props: SendMessageProps) {
         allowRestFallback: isNativeApp,
       })
       applyQueueCommandEvent(result.event)
-      startRemoteStream(agentID, content)
-      if (editingQueueMessageID() === messageID) cancelQueueEdit()
     } catch (error) {
+      if (isInvalidAgentChatRequestError(error)) {
+        console.warn(
+          "Native run-now command returned after stream start:",
+          error
+        )
+        return
+      }
+      unmarkQueueRowLocallyRunning(messageID)
+      clearRemoteStream(agentID)
       console.error("Failed to run queued message:", error)
       toast.error(
         error instanceof Error && error.message

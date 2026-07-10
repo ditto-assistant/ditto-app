@@ -79,6 +79,7 @@ const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
 const mockStartRemoteStream = vi.fn()
+const mockClearRemoteStream = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
@@ -425,6 +426,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
     startRemoteStream: mockStartRemoteStream,
+    clearRemoteStream: mockClearRemoteStream,
     refetch: mockRefetchConversationHistory,
   }),
 }))
@@ -2944,7 +2946,42 @@ describe("SendMessage", () => {
       expect(nextState.items[0].status).toBe("running")
       expect(nextState.queuedCount).toBe(0)
       expect(nextState.runningCount).toBe(1)
+      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
       expect(mockChatQueueRefetch).not.toHaveBeenCalled()
+    })
+
+    it("does not leave the composer showing 1 queued after native run-now falls through to the backend 400", async () => {
+      mockIsNativePlatform = true
+      mockSocketClientEnabled = false
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      mockSteerChatMessageREST.mockRejectedValueOnce(
+        new Error("HTTP 400: invalid agent chat request")
+      )
+      renderSendMessage()
+
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "placeholder",
+        "1 queued"
+      )
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockStartRemoteStream).toHaveBeenCalledWith(
+          "main",
+          "first queued"
+        )
+      })
+      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+        "placeholder",
+        "Ditto is typing..."
+      )
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "HTTP 400: invalid agent chat request"
+      )
+      expect(mockClearRemoteStream).not.toHaveBeenCalled()
     })
 
     it("edits a queued row via REST on native when the socket is open", async () => {
