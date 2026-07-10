@@ -95,6 +95,7 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).not.toBeNull()
     expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
     expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
 
     // Retrieval context arrives before reasoning/content on queued WS turns.
     const seedMemories = {
@@ -136,6 +137,7 @@ describe("remote stream ingestion", () => {
     get().clearRemoteStream("main")
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
     expect(
       get()
         .messages()

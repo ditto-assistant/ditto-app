@@ -179,6 +179,10 @@ interface ConversationContextType {
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (local SSE OR remote WS stream). Drives "agent is streaming" UI. */
   isSessionStreaming: (sessionId: string) => boolean
+  /** True when any session has an in-flight local SSE or rendered remote WS
+   *  stream. Used to serialize sends across agent threads without relying on
+   *  event-latched global waiting flags. */
+  isAnySessionStreaming: () => boolean
   /** True only when the given WS frame is the echo of THIS device's own
    *  in-flight LOCAL (SSE) turn on that session, matched PER-TURN by
    *  clientMessageID — excludes remote WS-stream slots. The correct signal for
@@ -397,6 +401,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
    *  (LOCAL SSE turn OR a remote WS stream). Drives "agent is streaming" UI. */
   const isSessionStreaming = (sessionId: string) =>
     !!streamingStore.bySession[sessionId]?.pendingMessageId
+  const isAnySessionStreaming = () =>
+    Object.values(streamingStore.bySession).some(
+      (slot) => !!slot.pendingMessageId
+    )
 
   /**
    * True only when the incoming WS frame is the echo of THIS device's own
@@ -1632,6 +1640,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addSeedMemories,
     cancelPrompt,
     isSessionStreaming,
+    isAnySessionStreaming,
     isLocalEcho,
     completeOptimisticMessageWithoutPair,
     startRemoteStream,

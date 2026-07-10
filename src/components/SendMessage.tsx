@@ -616,6 +616,7 @@ export default function SendMessage(props: SendMessageProps) {
     setReasoningComplete,
     addSeedMemories,
     isSessionStreaming,
+    isAnySessionStreaming,
     startRemoteStream,
     clearRemoteStream,
     refetch: refetchConversationHistory,
@@ -959,18 +960,17 @@ export default function SendMessage(props: SendMessageProps) {
         !isAnyThreadWaiting() &&
         localStreamAgentID() === null)
   )
-  // Queue routing must use concrete active-agent state only. The global
-  // isWaitingForResponse()/isAnyThreadWaiting() values are display/polling
-  // compatibility signals and can outlive the real stream, so they must not be
-  // sufficient to queue a new visible-agent message.
-  const isActivePromptBusyForQueueing = createMemo(() => {
-    // Read the legacy flag only to invalidate this memo on global
-    // busy-state transitions; the value itself is intentionally not a route
-    // to Queue mode unless a concrete queued target exists below.
-    isWaitingForResponse()
-    isAnyThreadWaiting()
-    return isActiveAgentStreamingForQueueing()
-  })
+  // Queue routing is app-wide: a concrete local/remote stream in any agent
+  // serializes new sends into the visible agent's queue. Do not use the legacy
+  // global waiting flags here; those event-latched values can outlive a stream
+  // and previously left idle composers stuck in Queue mode.
+  const isAnyPromptBusyForQueueing = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isActiveAgentStreamingForQueueing() ||
+        isLocalStreamActive() ||
+        isAnySessionStreaming())
+  )
   const composerHasText = () => message().trim().length > 0
 
   // Latches true once we know the active agent has a queue, so the fetch gate
@@ -997,7 +997,7 @@ export default function SendMessage(props: SendMessageProps) {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
-      (socketHealthy() || isActivePromptBusyForQueueing() || hasKnownQueue()),
+      (socketHealthy() || isAnyPromptBusyForQueueing() || hasKnownQueue()),
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -1190,7 +1190,7 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const isPromptBusyForQueueing = createMemo(
     () =>
-      isActivePromptBusyForQueueing() ||
+      isAnyPromptBusyForQueueing() ||
       (isWaitingForResponse() && hasQueuedSubmitTarget())
   )
   const shouldQueueSubmit = createMemo(

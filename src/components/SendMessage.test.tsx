@@ -454,6 +454,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addSeedMemories: mockAddSeedMemories,
     isSessionStreaming: (sessionId: string) =>
       mockStreamingSessionId[0]() === sessionId,
+    isAnySessionStreaming: () => mockStreamingSessionId[0]() !== null,
     startRemoteStream: mockStartRemoteStream,
     clearRemoteStream: mockClearRemoteStream,
     refetch: mockRefetchConversationHistory,
@@ -2846,6 +2847,23 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
+    it("queues for an idle visible agent while another agent has a concrete stream slot", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockStreamingSessionId[1]("main")
+      mockMessage[1]("queue behind main")
+      renderSendMessage()
+
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSocketEnqueue.mock.calls[0]?.[0]).toContain("agent-b")
+    })
+
     it("sends normally for an idle visible agent while another agent has a waiting flag", async () => {
       mockActiveThreadId[1]("agent-b")
       mockIsWaitingForResponse[1](true)
@@ -3481,12 +3499,7 @@ describe("SendMessage", () => {
     it("auto-runs the visible agent queue after another agent finishes streaming", async () => {
       vi.useFakeTimers()
       mockActiveThreadId[1]("agent-b")
-      let otherAgentStreaming = true
-      mockIsWaitingForResponse[1](true)
-      mockIsAnyThreadWaiting.mockImplementation(() => otherAgentStreaming)
-      mockIsThreadWaiting.mockImplementation(
-        (id: string) => id === "main" && otherAgentStreaming
-      )
+      mockStreamingSessionId[1]("main")
       mockChatQueueState = {
         items: [queueRow({ agentID: "agent-b" })],
       }
@@ -3495,9 +3508,7 @@ describe("SendMessage", () => {
       await vi.advanceTimersByTimeAsync(1000)
       expect(mockPrompt).not.toHaveBeenCalled()
 
-      otherAgentStreaming = false
-      mockSetIsWaitingForResponse.mockClear()
-      mockIsWaitingForResponse[1](false)
+      mockStreamingSessionId[1](null)
 
       await vi.advanceTimersByTimeAsync(999)
       expect(mockPrompt).not.toHaveBeenCalled()
