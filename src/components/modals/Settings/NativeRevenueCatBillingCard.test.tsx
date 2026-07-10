@@ -1079,6 +1079,68 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(2)
   })
 
+  it("updates displayed TestFlight tokens after a top-up when subscription patch is stale", async () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      testActive: true,
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
+    let refetchCount = 0
+    mocks.userQuery.refetch.mockImplementation(() => {
+      refetchCount += 1
+      if (refetchCount >= 2) {
+        mocks.userQuery.data = {
+          balance: 0,
+          cancelAtPeriodEnd: false,
+          email: "reviewer@omniaura.ai",
+          planTier: 0,
+          subscriptionStatus: "free",
+          testBalance: 15_000_000_000,
+          testPlanTier: 1,
+          testSubscriptionStatus: "active",
+        }
+      }
+      return Promise.resolve({ data: mocks.userQuery.data })
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
+      alreadyProcessed: false,
+      balance: 0,
+      creditedTokens: 10_000_000_000,
+      testBalance: 15_000_000_000,
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith(
+        "TestFlight purchase verified"
+      )
+    )
+    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
+    )
+    expect(screen.getAllByText("15.000B tokens").length).toBeGreaterThan(0)
+  })
+
   it("confirms TestFlight purchases from backend sandbox state", async () => {
     mocks.userQuery.data = {
       balance: 0,

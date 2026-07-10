@@ -68,7 +68,10 @@ import {
 } from "@/lib/testFlightBilling"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
-import { NativeCreditTopUpSection } from "./CreditTopUpCard"
+import {
+  type CreditBalanceSnapshot,
+  NativeCreditTopUpSection,
+} from "./CreditTopUpCard"
 
 const RECONCILE_ATTEMPTS = 4
 const RECONCILE_DELAY_MS = 1250
@@ -374,6 +377,20 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   )
   const [lastAutoSyncedCancellation, setLastAutoSyncedCancellation] =
     createSignal("")
+
+  const handleCreditTopUpConfirmed = (snapshot: CreditBalanceSnapshot) => {
+    const patch: AccountPatch = {}
+    if (typeof snapshot.balance === "number") patch.balance = snapshot.balance
+    if (typeof snapshot.testBalance === "number") {
+      patch.testBalance = snapshot.testBalance
+    }
+    if (Object.keys(patch).length === 0) return
+
+    setRefreshAccountPatch((current) => ({
+      ...(current ?? {}),
+      ...patch,
+    }))
+  }
 
   const plans = createMemo(() =>
     plansQuery.isLoading || plansQuery.isPending ? [] : (plansQuery.data ?? [])
@@ -1445,6 +1462,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               Top up credits
             </h3>
             <NativeCreditTopUpSection
+              onPurchaseConfirmed={handleCreditTopUpConfirmed}
               showWebPurchaseLink={canShowExternalWebBilling()}
               footer={<ApplePurchaseLegalCopy />}
             />

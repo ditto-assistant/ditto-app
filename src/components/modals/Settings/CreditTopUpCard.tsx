@@ -93,7 +93,7 @@ async function refreshRevenueCatCreditPurchaseWithRetry(
     : new Error("Unable to confirm credit purchase")
 }
 
-type CreditBalanceSnapshot = {
+export type CreditBalanceSnapshot = {
   balance?: number | null
   testBalance?: number | null
 }
@@ -104,6 +104,27 @@ function finiteBalance(value: number | null | undefined) {
 
 function balanceMeetsTarget(value: number | null | undefined, target: number) {
   return typeof value === "number" && Number.isFinite(value) && value >= target
+}
+
+function latestDefinedBalance(...values: Array<number | null | undefined>) {
+  const finiteValues = values.filter(
+    (value): value is number =>
+      typeof value === "number" && Number.isFinite(value)
+  )
+  return finiteValues.length > 0 ? Math.max(...finiteValues) : undefined
+}
+
+function confirmedCreditBalanceSnapshot(
+  refresh: Awaited<ReturnType<typeof refreshRevenueCatCreditPurchase>>,
+  refetchedUser: CreditBalanceSnapshot | null | undefined
+): CreditBalanceSnapshot {
+  return {
+    balance: latestDefinedBalance(refresh.balance, refetchedUser?.balance),
+    testBalance: latestDefinedBalance(
+      refresh.testBalance,
+      refetchedUser?.testBalance
+    ),
+  }
 }
 
 function creditPurchaseConfirmed(
@@ -135,6 +156,7 @@ function sortCreditPacks(a: CreditPack, b: CreditPack) {
 
 export const NativeCreditTopUpSection: Component<{
   footer?: JSX.Element
+  onPurchaseConfirmed?: (snapshot: CreditBalanceSnapshot) => void
   showWebPurchaseLink?: boolean
 }> = (props) => {
   const { user: authUser } = useAuth()
@@ -245,6 +267,9 @@ export const NativeCreditTopUpSection: Component<{
       ) {
         throw new Error("Ditto did not return an increased credit balance")
       }
+      props.onPurchaseConfirmed?.(
+        confirmedCreditBalanceSnapshot(refresh, refetchedUser.data)
+      )
       toast.success(
         refresh.alreadyProcessed ? "Credits already added" : "Credits added"
       )
