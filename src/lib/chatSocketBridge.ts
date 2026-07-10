@@ -287,6 +287,7 @@ export function promptStatusThreadWaiting(
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
+  "seed.memories",
   "reasoning.content",
   "reasoning.complete",
   "stream.done",
@@ -327,6 +328,12 @@ export type StreamEventPlan =
       phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
     }
+  | {
+      kind: "stream"
+      sessionId: string
+      phase: "seed-memories"
+      data: unknown
+    }
   | { kind: "rehydrate"; sessionId: string }
 
 export interface StreamPlanScope {
@@ -364,6 +371,14 @@ export function planStreamEvent(
   // In-flight (start/content) REMOTE frame: render live only on the thread the
   // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
   if (sessionId === scope.activeSessionId) {
+    if (event.type === "seed.memories") {
+      return {
+        kind: "stream",
+        sessionId,
+        phase: "seed-memories",
+        data: event.data,
+      }
+    }
     const phase =
       event.type === "stream.start"
         ? "start"

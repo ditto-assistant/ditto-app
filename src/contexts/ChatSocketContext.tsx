@@ -246,6 +246,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.sessionId,
             streamPlan.content
           )
+        } else if (streamPlan.phase === "seed-memories") {
+          conversation.addRemoteSeedMemories(
+            streamPlan.sessionId,
+            streamPlan.data
+          )
         } else {
           conversation.completeRemoteReasoning(streamPlan.sessionId)
         }

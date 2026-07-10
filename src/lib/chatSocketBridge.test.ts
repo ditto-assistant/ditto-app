@@ -722,6 +722,21 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("renders seed memories before model output for a remote active-thread stream", () => {
+    const data = {
+      memories: [{ pairID: "memory-1", preview: "Relevant memory" }],
+      retrieval: { predictedIntent: "recall" },
+    }
+    expect(
+      planStreamEvent(mainStream("seed.memories", { data }), viewingMain)
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "seed-memories",
+      data,
+    })
+  })
+
   it("does NOT suppress content frames once a REMOTE slot exists (P1 self-suppression regression)", () => {
     // startRemoteStream sets a `remote-*` pendingMessageId; isLocalEcho excludes
     // remote slots (returns false) so chat.content keeps flowing instead of

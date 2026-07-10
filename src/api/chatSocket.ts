@@ -68,6 +68,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "message",
   "stream.start",
   "chat.content",
+  "seed.memories",
   "reasoning.content",
   "reasoning.complete",
   "stream.done",
