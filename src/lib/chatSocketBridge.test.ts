@@ -540,6 +540,33 @@ describe("promptStatusThreadWaiting", () => {
     ).toEqual({ sessionId: MAIN_SESSION_ID, waiting: true })
   })
 
+  it("maps stream terminal frames to their thread's waiting state", () => {
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.start",
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.done",
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", waiting: false })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", waiting: false })
+  })
+
   it("ignores non-prompt.status and frames without a streaming flag", () => {
     expect(
       promptStatusThreadWaiting(event({ type: "stream.start" }))

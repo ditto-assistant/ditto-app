@@ -261,9 +261,9 @@ export function chatEventInvalidations(
 // ---------------------------------------------------------------------------
 
 /**
- * Map a prompt.status frame to a per-thread ("agent") waiting update for
- * ComposeContext.setThreadWaiting, or null when the frame carries no streaming
- * flag / isn't a prompt.status.
+ * Map a stream status/terminal frame to a per-thread ("agent") waiting update
+ * for ComposeContext.setThreadWaiting, or null when the frame carries no
+ * waiting-state information.
  *
  * Unlike promptStatusComposerIntent (which gates the LOCAL composer and so
  * filters to same-session self-authored streams), this drives the background
@@ -271,11 +271,21 @@ export function chatEventInvalidations(
  * session, so another member's stream in a shared graph — or the user's own
  * stream in a background thread — still lights up that thread's "Streaming" pill.
  * The session id comes from the frame's attribution, falling back to the thread
- * topic's threadID, then the default "main" thread.
+ * topic's threadID, then the default "main" thread. Terminal stream frames also
+ * clear the flag; otherwise a missed prompt.status false leaves every composer
+ * permanently routing through Queue.
  */
 export function promptStatusThreadWaiting(
   event: ChatSocketEvent
 ): { sessionId: string; waiting: boolean } | null {
+  if (event.type === "stream.start") {
+    const sessionId = streamSessionIDForEvent(event)
+    return sessionId ? { sessionId, waiting: true } : null
+  }
+  if (event.type === "stream.done" || event.type === "stream.error") {
+    const sessionId = streamSessionIDForEvent(event)
+    return sessionId ? { sessionId, waiting: false } : null
+  }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
   if (isStreaming === null) return null

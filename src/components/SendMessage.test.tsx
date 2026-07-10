@@ -54,9 +54,16 @@ const mockRegisterReturnFocusCallback = vi.fn()
 const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
   mockIsWaitingForResponse[1](v)
 )
-const mockSetThreadWaiting = vi.fn()
-const mockIsThreadWaiting = vi.fn((_id: string) => false)
-const mockIsAnyThreadWaiting = vi.fn(() => false)
+const mockThreadWaiting = createSignal<Record<string, boolean>>({})
+const mockSetThreadWaiting = vi.fn((id: string, waiting: boolean) =>
+  mockThreadWaiting[1]((prev) => ({ ...prev, [id]: waiting }))
+)
+const mockIsThreadWaiting = vi.fn(
+  (id: string) => mockThreadWaiting[0]()[id] === true
+)
+const mockIsAnyThreadWaiting = vi.fn(() =>
+  Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
+)
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -1018,8 +1025,16 @@ beforeEach(() => {
   socketEventListeners.clear()
   capturedUseQueryOptions.length = 0
   mockChatQueueState = undefined
-  mockIsThreadWaiting.mockReturnValue(false)
-  mockIsAnyThreadWaiting.mockReturnValue(false)
+  mockThreadWaiting[1]({})
+  mockSetThreadWaiting.mockImplementation((id: string, waiting: boolean) =>
+    mockThreadWaiting[1]((prev) => ({ ...prev, [id]: waiting }))
+  )
+  mockIsThreadWaiting.mockImplementation(
+    (id: string) => mockThreadWaiting[0]()[id] === true
+  )
+  mockIsAnyThreadWaiting.mockImplementation(() =>
+    Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
+  )
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -2925,6 +2940,46 @@ describe("SendMessage", () => {
         expect.objectContaining({
           sessionId: "agent-b",
           input: [{ type: "text", content: "agent direct send" }],
+        })
+      )
+    })
+
+    it("returns to normal send when stream.done clears a latched thread waiting flag", async () => {
+      mockSocketStatus[1]("open")
+      renderSendMessage()
+
+      emitSocketEvent({
+        type: "prompt.status",
+        data: {
+          isStreaming: true,
+          authorUID: "test-user-123",
+          sessionID: "main",
+        },
+      })
+      mockMessage[1]("after terminal frame")
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "stream.done",
+        topic: "thread:test-user-123\x00main",
+      })
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: null,
+          input: [{ type: "text", content: "after terminal frame" }],
         })
       )
     })
