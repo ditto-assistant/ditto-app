@@ -637,6 +637,7 @@ export default function SendMessage(props: SendMessageProps) {
     setAudios,
     setThreadWaiting,
     isThreadWaiting,
+    isAnyThreadWaiting,
   } = useComposeContext()
   const modal = useModal()
   const openUsageTab = () => {
@@ -912,6 +913,17 @@ export default function SendMessage(props: SendMessageProps) {
   // (distinct-boolean-states doctrine: local SSE ownership vs UI busy state)
   // Query polling should continue when !isLocalStreamActive (other device may be streaming)
   const [isLocalStreamActive, setIsLocalStreamActive] = createSignal(false)
+  const [localStreamAgentID, setLocalStreamAgentID] = createSignal<
+    string | null
+  >(null)
+  const startLocalPromptStream = (agentID: string) => {
+    setLocalStreamAgentID(agentID)
+    setIsLocalStreamActive(true)
+  }
+  const clearLocalPromptStream = () => {
+    setIsLocalStreamActive(false)
+    setLocalStreamAgentID(null)
+  }
 
   // Realtime channel for cross-device prompt status. While the socket is OPEN
   // the server pushes prompt.status frames and the 4s poll below stays
@@ -922,15 +934,27 @@ export default function SendMessage(props: SendMessageProps) {
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
   const activeAgentId = createMemo(() => activeThreadId() ?? MAIN_SESSION_ID)
-  // "Is the active agent busy?" — the composer's Send button becomes Queue and
-  // handleSubmit auto-enqueues while this is true. isWaitingForResponse covers
-  // the immediate LOCAL send (set synchronously at submit, before the backend
-  // echoes a prompt.status frame); isThreadWaiting covers cross-device/background
-  // streams for this agent. Either one means the active agent is streaming.
-  const isActiveAgentStreaming = createMemo(
+  // Visible-agent streaming drives only visible affordances: Stop, the typing
+  // placeholder, and whether THIS visible queue may auto-run. A different agent
+  // can be busy without making the current composer look like it is typing.
+  const isVisibleAgentStreaming = createMemo(
     () =>
       canUseThreadQueue() &&
-      (isWaitingForResponse() || isThreadWaiting(activeAgentId()))
+      (isThreadWaiting(activeAgentId()) ||
+        (isLocalStreamActive() && localStreamAgentID() === activeAgentId()) ||
+        (isWaitingForResponse() &&
+          !isAnyThreadWaiting() &&
+          localStreamAgentID() === null))
+  )
+  // Queue routing is broader: while any agent is responding, new visible-agent
+  // sends must enqueue so a second /prompt doesn't jump in front of the active
+  // stream.
+  const isPromptBusyForQueueing = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isWaitingForResponse() ||
+        isAnyThreadWaiting() ||
+        isThreadWaiting(activeAgentId()))
   )
   const composerHasText = () => message().trim().length > 0
 
@@ -945,8 +969,9 @@ export default function SendMessage(props: SendMessageProps) {
   // write chatQueueKey(agentID)). Enable is RELAXED from the streaming-only gate
   // (#1845 starved the cache): a backlog can outlive the running turn, so keep
   // it visible BETWEEN turns. Fetch whenever the socket is healthy, while the
-  // agent is streaming, or once a queue is already known — so the panel doesn't
-  // vanish the moment a turn finishes.
+  // any prompt is busy, or once a queue is already known — so the visible
+  // agent's panel can receive follow-ups while another agent is responding and
+  // doesn't vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
     queryKey: chatQueueKey(activeAgentId()),
     queryFn: () =>
@@ -957,7 +982,7 @@ export default function SendMessage(props: SendMessageProps) {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
-      (socketHealthy() || isActiveAgentStreaming() || hasKnownQueue()),
+      (socketHealthy() || isPromptBusyForQueueing() || hasKnownQueue()),
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -1049,7 +1074,7 @@ export default function SendMessage(props: SendMessageProps) {
   const shouldQueueSubmit = createMemo(
     () =>
       canUseThreadQueue() &&
-      (isActiveAgentStreaming() || hasQueuedSubmitTarget())
+      (isPromptBusyForQueueing() || hasQueuedSubmitTarget())
   )
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
@@ -1203,7 +1228,7 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         toast.info("Response generation stopped")
       }
-      setIsLocalStreamActive(false)
+      clearLocalPromptStream()
       setIsWaitingForResponse(false)
       if (!user.isLoading) {
         user.refetch()
@@ -1647,7 +1672,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
-    if (!topic || submitInFlight || isWaitingForResponse()) return
+    if (!topic || submitInFlight || isPromptBusyForQueueing()) return
     const agentID = activeAgentId()
     const messageID = queueRowID(row)
     if (!messageID) return
@@ -1678,7 +1703,7 @@ export default function SendMessage(props: SendMessageProps) {
       if (submitCancelled) return
 
       setIsWaitingForResponse(true)
-      setIsLocalStreamActive(true)
+      startLocalPromptStream(agentID)
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
@@ -1766,7 +1791,7 @@ export default function SendMessage(props: SendMessageProps) {
           : "Failed to send queued message"
       )
     } finally {
-      setIsLocalStreamActive(false)
+      clearLocalPromptStream()
       setIsWaitingForResponse(false)
       submitInFlight = false
       submitCancelled = false
@@ -1780,7 +1805,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (queueAutoRunTimer !== null) return
     queueAutoRunTimer = setTimeout(() => {
       queueAutoRunTimer = null
-      if (isActiveAgentStreaming() || editingQueueMessageID()) return
+      if (isPromptBusyForQueueing() || editingQueueMessageID()) return
 
       const row = nextAutoRunnableQueuedMessage()
       if (!row) return
@@ -1793,7 +1818,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   createEffect(() => {
-    if (isActiveAgentStreaming()) {
+    if (isPromptBusyForQueueing()) {
       clearQueueAutoRunTimer()
       if (activeQueuedCount() > 0) setQueueAutoRunArmed(true)
       return
@@ -1900,9 +1925,14 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = message()
+      const pendingThreadId = beforeSubmit()
+      const targetThreadId =
+        pendingThreadId === undefined ? activeThreadId() : pendingThreadId
+      const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
+      const shouldActivateTargetThread = targetThreadId !== activeThreadId()
 
       setIsWaitingForResponse(true)
-      setIsLocalStreamActive(true)
+      startLocalPromptStream(targetAgentID)
       blurTextareaOnMobile()
       // Desktop: re-assert focus the instant we send so the composer keeps the
       // caret and the user can immediately type/queue their next message — don't
@@ -1915,11 +1945,6 @@ export default function SendMessage(props: SendMessageProps) {
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
-      const pendingThreadId = beforeSubmit()
-      const targetThreadId =
-        pendingThreadId === undefined ? activeThreadId() : pendingThreadId
-      const shouldActivateTargetThread = targetThreadId !== activeThreadId()
-
       const restoreInputAfterError = (): "full" | "text" | "none" => {
         const restoredData = rollbackOptimisticMessage()
         if (restoredData) {
@@ -1957,7 +1982,7 @@ export default function SendMessage(props: SendMessageProps) {
           })
 
         if (submitCancelled) {
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           return
         }
@@ -2116,7 +2141,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
 
         // Immediately reset waiting state when prompt completes
-        setIsLocalStreamActive(false)
+        clearLocalPromptStream()
         setIsWaitingForResponse(false)
         blurTextareaOnMobile()
         // Refocus the textarea on desktop so the user can type their next
@@ -2136,7 +2161,7 @@ export default function SendMessage(props: SendMessageProps) {
         dispatchMemoryUpdated({ action: "created" })
       } catch (error) {
         if (submitCancelled) {
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           return
         }
@@ -2174,7 +2199,7 @@ export default function SendMessage(props: SendMessageProps) {
           } else {
             restoreInputAfterError()
           }
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           if (!user.isLoading) {
             user.refetch()
@@ -2191,7 +2216,7 @@ export default function SendMessage(props: SendMessageProps) {
           setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           if (!user.isLoading) {
             user.refetch()
@@ -2246,7 +2271,7 @@ export default function SendMessage(props: SendMessageProps) {
 
           // Rollback optimistic message and restore the user's input
           restoreInputAfterError()
-          setIsLocalStreamActive(false)
+          clearLocalPromptStream()
           setIsWaitingForResponse(false)
           if (!user.isLoading) {
             user.refetch()
@@ -3331,7 +3356,7 @@ export default function SendMessage(props: SendMessageProps) {
                         ? "Queue a follow-up..."
                         : activeQueuedCount() > 0
                           ? `${activeQueuedCount()} queued`
-                          : isActiveAgentStreaming()
+                          : isVisibleAgentStreaming()
                             ? "Ditto is typing..."
                             : "Message Ditto"
                       : "Message Ditto"
@@ -3343,7 +3368,7 @@ export default function SendMessage(props: SendMessageProps) {
                       effectiveTheme() === "light" ? "var(--card)" : undefined,
                     opacity: isUploading()
                       ? 0.6
-                      : isActiveAgentStreaming() && !composerHasText()
+                      : isVisibleAgentStreaming() && !composerHasText()
                         ? 0.85
                         : 1,
                     cursor: isUploading() ? "not-allowed" : "text",
@@ -3651,7 +3676,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <TooltipTrigger asChild>
                           <Show
                             when={
-                              isActiveAgentStreaming() && !composerHasText()
+                              isVisibleAgentStreaming() && !composerHasText()
                             }
                             fallback={
                               <Button
@@ -3702,7 +3727,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Match>
                             <Match
                               when={
-                                isActiveAgentStreaming() && !composerHasText()
+                                isVisibleAgentStreaming() && !composerHasText()
                               }
                             >
                               Stop generation

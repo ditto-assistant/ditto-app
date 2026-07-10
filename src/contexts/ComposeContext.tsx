@@ -43,6 +43,7 @@ interface ComposeContextType {
    */
   setThreadWaiting: (id: string, waiting: boolean) => void
   isThreadWaiting: (id: string) => boolean
+  isAnyThreadWaiting: () => boolean
   registerSubmitCallback: (callback: () => void) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
@@ -71,6 +72,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     setWaitingByAgentId(id, waiting)
   }
   const isThreadWaiting = (id: string) => waitingByAgentId[id] === true
+  const isAnyThreadWaiting = () =>
+    Object.values(waitingByAgentId).some((waiting) => waiting === true)
   // Use local state for better typing performance
   const [localMessage, setLocalMessage] = createSignal("")
   const [isInitialized, setIsInitialized] = createSignal(false)
@@ -213,6 +216,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setIsWaitingForResponse,
         setThreadWaiting,
         isThreadWaiting,
+        isAnyThreadWaiting,
         registerSubmitCallback,
         registerBeforeSubmitCallback,
         beforeSubmit: () => beforeSubmitCallback?.(),

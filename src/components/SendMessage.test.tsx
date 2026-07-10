@@ -56,6 +56,7 @@ const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
 )
 const mockSetThreadWaiting = vi.fn()
 const mockIsThreadWaiting = vi.fn((_id: string) => false)
+const mockIsAnyThreadWaiting = vi.fn(() => false)
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -398,6 +399,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     setThreadWaiting: mockSetThreadWaiting,
     isThreadWaiting: mockIsThreadWaiting,
+    isAnyThreadWaiting: mockIsAnyThreadWaiting,
     registerSubmitCallback: mockRegisterSubmitCallback,
     beforeSubmit: mockBeforeSubmit,
     isOpen: mockIsOpen[0],
@@ -997,6 +999,7 @@ beforeEach(() => {
   capturedUseQueryOptions.length = 0
   mockChatQueueState = undefined
   mockIsThreadWaiting.mockReturnValue(false)
+  mockIsAnyThreadWaiting.mockReturnValue(false)
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
@@ -2774,6 +2777,39 @@ describe("SendMessage", () => {
       })
     })
 
+    it("queues for the visible agent while another agent is streaming", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsWaitingForResponse[1](true)
+      mockIsAnyThreadWaiting.mockReturnValue(true)
+      mockIsThreadWaiting.mockImplementation((id: string) => id === "main")
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      expect(screen.queryByLabelText("Stop generation")).not.toBeInTheDocument()
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+
+      mockMessage[1]("visible agent follow-up")
+
+      await waitFor(() => {
+        expect(textarea).toHaveAttribute("placeholder", "Queue a follow-up...")
+      })
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      const [topic, input] = mockSocketEnqueue.mock.calls[0] as [
+        string,
+        { content: string; metadata: { input: unknown[] } },
+      ]
+      expect(topic).toBe("thread:test-user-123\x00agent-b")
+      expect(input.content).toBe("visible agent follow-up")
+      expect(input.metadata.input).toEqual([
+        { type: "text", content: "visible agent follow-up" },
+      ])
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("enqueues via REST on native when the socket client is unavailable", async () => {
       mockIsNativePlatform = true
       mockSocketClientEnabled = false
@@ -3097,6 +3133,48 @@ describe("SendMessage", () => {
       )
       expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
       expect(screen.getByText("1 queued")).toBeInTheDocument()
+    })
+
+    it("auto-runs the visible agent queue after another agent finishes streaming", async () => {
+      vi.useFakeTimers()
+      mockActiveThreadId[1]("agent-b")
+      let otherAgentStreaming = true
+      mockIsWaitingForResponse[1](true)
+      mockIsAnyThreadWaiting.mockImplementation(() => otherAgentStreaming)
+      mockIsThreadWaiting.mockImplementation(
+        (id: string) => id === "main" && otherAgentStreaming
+      )
+      mockChatQueueState = {
+        items: [queueRow({ agentID: "agent-b" })],
+      }
+      renderSendMessage()
+
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      otherAgentStreaming = false
+      mockSetIsWaitingForResponse.mockClear()
+      mockIsWaitingForResponse[1](false)
+
+      await vi.advanceTimersByTimeAsync(999)
+      expect(mockPrompt).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockCancelChatMessageREST).toHaveBeenCalledWith("agent-b", "row-1")
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: "agent-b",
+          input: [{ type: "text", content: "first queued" }],
+        })
+      )
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "first queued" }],
+        "agent-b",
+        expect.any(String)
+      )
     })
 
     it("runs the next unsent queued row when a sent row reappears with a server id", async () => {
