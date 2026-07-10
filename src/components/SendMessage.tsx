@@ -970,9 +970,18 @@ export default function SendMessage(props: SendMessageProps) {
     row.id || row.messageID || row.clientMessageID
   const [locallyRunningQueueMessageIDs, setLocallyRunningQueueMessageIDs] =
     createSignal<string[]>([])
+  const [autoRunAttemptedQueueMessageIDs, setAutoRunAttemptedQueueMessageIDs] =
+    createSignal<string[]>([])
+  const [queueAutoRunArmed, setQueueAutoRunArmed] = createSignal(false)
   const markQueueRowLocallyRunning = (messageID: string) => {
     if (!messageID) return
     setLocallyRunningQueueMessageIDs((ids) =>
+      ids.includes(messageID) ? ids : [...ids, messageID]
+    )
+  }
+  const markQueueRowAutoRunAttempted = (messageID: string) => {
+    if (!messageID) return
+    setAutoRunAttemptedQueueMessageIDs((ids) =>
       ids.includes(messageID) ? ids : [...ids, messageID]
     )
   }
@@ -994,6 +1003,14 @@ export default function SendMessage(props: SendMessageProps) {
   const activeQueueItemCount = createMemo(
     () => activeQueueState()?.items.length ?? 0
   )
+  const hasQueuedSubmitTarget = createMemo(
+    () => activeQueuedCount() > 0 || locallyRunningQueueMessageIDs().length > 0
+  )
+  const shouldQueueSubmit = createMemo(
+    () =>
+      canUseThreadQueue() &&
+      (isActiveAgentStreaming() || hasQueuedSubmitTarget())
+  )
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -1001,13 +1018,18 @@ export default function SendMessage(props: SendMessageProps) {
   createEffect(() => {
     const state = activeQueueState()
     const localIDs = locallyRunningQueueMessageIDs()
-    if (!state || localIDs.length === 0) return
+    const autoRunIDs = autoRunAttemptedQueueMessageIDs()
+    if (!state || (localIDs.length === 0 && autoRunIDs.length === 0)) return
     const existingIDs = new Set(
       state.items.map(queueRowID).filter((id): id is string => id.length > 0)
     )
     const nextIDs = localIDs.filter((id) => existingIDs.has(id))
     if (nextIDs.length !== localIDs.length) {
       setLocallyRunningQueueMessageIDs(nextIDs)
+    }
+    const nextAutoRunIDs = autoRunIDs.filter((id) => existingIDs.has(id))
+    if (nextAutoRunIDs.length !== autoRunIDs.length) {
+      setAutoRunAttemptedQueueMessageIDs(nextAutoRunIDs)
     }
   })
   // Feed the enable-gate latch: once a queue row is known, keep fetching it.
@@ -1532,6 +1554,8 @@ export default function SendMessage(props: SendMessageProps) {
     const agentID = activeAgentId()
     const messageID = queueRowID(row)
     const content = row.content
+    const shouldRestoreWaitingOnFailure = !isWaitingForResponse()
+    if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(true)
     markQueueRowLocallyRunning(messageID)
     startRemoteStream(agentID, content)
     if (editingQueueMessageID() === messageID) cancelQueueEdit()
@@ -1554,6 +1578,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       unmarkQueueRowLocallyRunning(messageID)
       clearRemoteStream(agentID)
+      if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(false)
       console.error("Failed to run queued message:", error)
       toast.error(
         error instanceof Error && error.message
@@ -1562,6 +1587,27 @@ export default function SendMessage(props: SendMessageProps) {
       )
     }
   }
+
+  createEffect(() => {
+    if (isActiveAgentStreaming()) {
+      if (activeQueuedCount() > 0) setQueueAutoRunArmed(true)
+      return
+    }
+    if (activeQueuedCount() === 0) {
+      if (queueAutoRunArmed()) setQueueAutoRunArmed(false)
+      return
+    }
+    if (!queueAutoRunArmed()) return
+    if (editingQueueMessageID()) return
+    const row = activeQueuedMessages()[0]
+    if (!row) return
+    const messageID = queueRowID(row)
+    if (!messageID || autoRunAttemptedQueueMessageIDs().includes(messageID))
+      return
+    markQueueRowAutoRunAttempted(messageID)
+    setQueueAutoRunArmed(false)
+    void steerQueuedMessage(row)
+  })
 
   const refreshQueue = () => {
     const client = chatSocket.client()
@@ -1597,9 +1643,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
-    // While the active agent is streaming, Send becomes Queue: enqueue the
-    // follow-up instead of starting a new /prompt turn.
-    if (isActiveAgentStreaming()) {
+    // While the active agent is streaming OR has queued backlog, Send becomes
+    // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
+    // of the existing stack.
+    if (shouldQueueSubmit()) {
       await queueFollowupMessage()
       return
     }
@@ -3071,12 +3118,14 @@ export default function SendMessage(props: SendMessageProps) {
                   }}
                   onBlur={() => setIsTextareaFocused(false)}
                   placeholder={
-                    isActiveAgentStreaming()
+                    shouldQueueSubmit()
                       ? composerHasText()
                         ? "Queue a follow-up..."
                         : activeQueuedCount() > 0
                           ? `${activeQueuedCount()} queued`
-                          : "Ditto is typing..."
+                          : isActiveAgentStreaming()
+                            ? "Ditto is typing..."
+                            : "Message Ditto"
                       : "Message Ditto"
                   }
                   disabled={isUploading()}
@@ -3411,7 +3460,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     ? "Signing in..."
                                     : isUploading()
                                       ? "Uploading files..."
-                                      : isActiveAgentStreaming()
+                                      : shouldQueueSubmit()
                                         ? "Queue message"
                                         : "Send message"
                                 }
@@ -3450,7 +3499,7 @@ export default function SendMessage(props: SendMessageProps) {
                             >
                               Stop generation
                             </Match>
-                            <Match when={isActiveAgentStreaming()}>
+                            <Match when={shouldQueueSubmit()}>
                               Queue message
                             </Match>
                           </Switch>

@@ -2860,6 +2860,26 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
+    it("enqueues via the Enter key when queued messages remain after a stream", async () => {
+      mockChatQueueState = { items: [queueRow()] }
+      mockMessage[1]("append after response")
+      renderSendMessage()
+
+      fireEvent.keyDown(screen.getByTestId("message-textarea"), {
+        key: "Enter",
+      })
+
+      await waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      const [, input] = mockSocketEnqueue.mock.calls[0] as [
+        unknown,
+        { content: string },
+      ]
+      expect(input.content).toBe("append after response")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("renders the queued panel with a refresh that re-subscribes and refetches", () => {
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
@@ -3032,6 +3052,53 @@ describe("SendMessage", () => {
         expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
       })
       expect(mockSteerChatMessageREST).not.toHaveBeenCalled()
+    })
+
+    it("auto-runs the top queued row when the active stream finishes", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        items: [
+          queueRow(),
+          queueRow({
+            id: "row-2",
+            messageID: "row-2",
+            clientMessageID: "cm-2",
+            sequence: 2,
+            content: "second queued",
+          }),
+        ],
+      }
+      renderSendMessage()
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+
+      mockSetIsWaitingForResponse.mockClear()
+      mockIsWaitingForResponse[1](false)
+
+      await waitFor(() => {
+        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+      })
+      expect(mockSocketSteer).toHaveBeenCalledTimes(1)
+      expect(mockStartRemoteStream).toHaveBeenCalledWith("main", "first queued")
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
+    })
+
+    it("pauses queue auto-run while a queued row is being edited", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const editInput = screen.getByLabelText("Edit queued message text")
+
+      mockIsWaitingForResponse[1](false)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+
+      fireEvent.keyDown(editInput, { key: "Escape" })
+
+      await waitFor(() => {
+        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+      })
     })
 
     it("refreshes the native queue when the foreground app resumes", async () => {
