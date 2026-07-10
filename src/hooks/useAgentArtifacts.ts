@@ -578,9 +578,11 @@ export function useAgentArtifactRead(
 export function useCreateAgentArtifact() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
-    mutationFn: (input: CreateAgentArtifactInput) => createAgentArtifact(input),
+    mutationFn: (input: CreateAgentArtifactInput) =>
+      createAgentArtifact({ ...input, kg: input.kg ?? activeKgID() }),
     onSuccess: (artifact) => {
       queryClient.setQueryData(
         agentArtifactDetailQueryKey(

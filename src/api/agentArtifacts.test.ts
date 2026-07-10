@@ -1,5 +1,24 @@
 import { describe, expect, it } from "vitest"
-import { agentArtifactReadPath } from "./agentArtifacts"
+import {
+  agentArtifactCreatePath,
+  agentArtifactReadPath,
+} from "./agentArtifacts"
+
+describe("agentArtifactCreatePath", () => {
+  it("scopes company graph creates and encodes the graph id", () => {
+    expect(
+      agentArtifactCreatePath("agent/a", "app_feedback-triager-51e1d2_owner/id")
+    ).toBe(
+      "/api/v5/agents/agent%2Fa/artifacts?kg=app_feedback-triager-51e1d2_owner%2Fid"
+    )
+  })
+
+  it("keeps main-graph creates on the existing path", () => {
+    expect(agentArtifactCreatePath("main")).toBe(
+      "/api/v5/agents/main/artifacts"
+    )
+  })
+})
 
 describe("agentArtifactReadPath", () => {
   it("builds the artifact detail path without optional query params", () => {
