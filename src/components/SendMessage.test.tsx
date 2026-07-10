@@ -181,7 +181,9 @@ const mockSocketUpdate = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
 const mockSocketSteer = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
+let mockSocketClientEnabled = true
 const mockSocketClient = {
+  status: () => mockSocketStatus[0](),
   onEvent: (listener: SocketEventListener) => {
     socketEventListeners.add(listener)
     return () => socketEventListeners.delete(listener)
@@ -210,6 +212,96 @@ const mockSocketClient = {
 function emitSocketEvent(event: Record<string, unknown>) {
   for (const listener of [...socketEventListeners]) listener(event)
 }
+
+const mockQueueRestEvent = (
+  agentID: string,
+  overrides: Record<string, unknown> = {}
+) => ({
+  type: "message",
+  topic: "",
+  eventID: "",
+  id: "rest-row-1",
+  messageID: "rest-row-1",
+  clientMessageID: "",
+  streamID: "",
+  graphID: "",
+  threadID: "",
+  status: "queued",
+  seq: 0,
+  sequence: 1,
+  agentID,
+  authorUID: "",
+  agentTitle: "",
+  role: "user",
+  content: "queued over rest",
+  metadata: null,
+  data: undefined,
+  error: "",
+  createdAt: "",
+  updatedAt: "",
+  ...overrides,
+})
+const mockEnqueueChatMessageREST = vi.fn(
+  async (
+    agentID: string,
+    input: {
+      clientMessageID: string
+      content: string
+      metadata?: Record<string, unknown>
+    }
+  ) =>
+    mockQueueRestEvent(agentID, {
+      id: input.clientMessageID,
+      messageID: input.clientMessageID,
+      clientMessageID: input.clientMessageID,
+      content: input.content,
+      metadata: input.metadata,
+    })
+)
+const mockEditQueuedChatMessageREST = vi.fn(
+  async (
+    agentID: string,
+    messageID: string,
+    input: { content: string; metadata?: Record<string, unknown> }
+  ) =>
+    mockQueueRestEvent(agentID, {
+      id: messageID,
+      messageID,
+      content: input.content,
+      metadata: input.metadata,
+    })
+)
+const mockCancelChatMessageREST = vi.fn(
+  async (agentID: string, messageID: string) =>
+    mockQueueRestEvent(agentID, {
+      id: messageID,
+      messageID,
+      status: "canceled",
+    })
+)
+const mockSteerChatMessageREST = vi.fn(
+  async (agentID: string, messageID: string) =>
+    mockQueueRestEvent(agentID, {
+      id: messageID,
+      messageID,
+      status: "running",
+    })
+)
+
+let mockAppStateChangeListener:
+  | ((state: { isActive: boolean }) => void)
+  | undefined
+const mockAppRemoveListener = vi.fn(async () => {})
+const mockAppAddListener = vi.fn(
+  async (eventName: string, listener: unknown) => {
+    if (eventName === "appStateChange") {
+      mockAppStateChangeListener = listener as (state: {
+        isActive: boolean
+      }) => void
+    }
+    return { remove: mockAppRemoveListener }
+  }
+)
 
 // chatQueue query mock — `mockChatQueueState` feeds the queued-messages panel
 // (undefined by default → panel hidden); `mockChatQueueRefetch` stands in for
@@ -270,7 +362,7 @@ type PromptCallbackArgs = {
 vi.mock("@/contexts/ChatSocketContext", () => ({
   useChatSocket: () => ({
     status: mockSocketStatus[0],
-    client: () => mockSocketClient,
+    client: () => (mockSocketClientEnabled ? mockSocketClient : null),
   }),
 }))
 
@@ -457,11 +549,37 @@ vi.mock("@/api/LLM", () => ({
     mockGetStreamStatus(...args),
 }))
 
+vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
+  const actual = await importOriginal()
+  return {
+    ...actual,
+    enqueueChatMessageREST: (
+      ...args: Parameters<typeof mockEnqueueChatMessageREST>
+    ) => mockEnqueueChatMessageREST(...args),
+    editQueuedChatMessageREST: (
+      ...args: Parameters<typeof mockEditQueuedChatMessageREST>
+    ) => mockEditQueuedChatMessageREST(...args),
+    cancelChatMessageREST: (
+      ...args: Parameters<typeof mockCancelChatMessageREST>
+    ) => mockCancelChatMessageREST(...args),
+    steerChatMessageREST: (
+      ...args: Parameters<typeof mockSteerChatMessageREST>
+    ) => mockSteerChatMessageREST(...args),
+  }
+})
+
 vi.mock("@/api/userContent", () => ({
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
   uploadFile: (...args: Parameters<typeof mockUploadFile>) =>
     mockUploadFile(...args),
+}))
+
+vi.mock("@capacitor/app", () => ({
+  App: {
+    addListener: (...args: Parameters<typeof mockAppAddListener>) =>
+      mockAppAddListener(...args),
+  },
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -869,6 +987,8 @@ beforeEach(() => {
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
   mockSocketStatus[1]("degraded")
+  mockSocketClientEnabled = true
+  mockAppStateChangeListener = undefined
   socketEventListeners.clear()
   capturedUseQueryOptions.length = 0
   mockChatQueueState = undefined
@@ -911,6 +1031,52 @@ beforeEach(() => {
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
+  mockEnqueueChatMessageREST.mockImplementation(
+    async (
+      agentID: string,
+      input: {
+        clientMessageID: string
+        content: string
+        metadata?: Record<string, unknown>
+      }
+    ) =>
+      mockQueueRestEvent(agentID, {
+        id: input.clientMessageID,
+        messageID: input.clientMessageID,
+        clientMessageID: input.clientMessageID,
+        content: input.content,
+        metadata: input.metadata,
+      })
+  )
+  mockEditQueuedChatMessageREST.mockImplementation(
+    async (
+      agentID: string,
+      messageID: string,
+      input: { content: string; metadata?: Record<string, unknown> }
+    ) =>
+      mockQueueRestEvent(agentID, {
+        id: messageID,
+        messageID,
+        content: input.content,
+        metadata: input.metadata,
+      })
+  )
+  mockCancelChatMessageREST.mockImplementation(
+    async (agentID: string, messageID: string) =>
+      mockQueueRestEvent(agentID, {
+        id: messageID,
+        messageID,
+        status: "canceled",
+      })
+  )
+  mockSteerChatMessageREST.mockImplementation(
+    async (agentID: string, messageID: string) =>
+      mockQueueRestEvent(agentID, {
+        id: messageID,
+        messageID,
+        status: "running",
+      })
+  )
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -2603,6 +2769,63 @@ describe("SendMessage", () => {
       })
     })
 
+    it("enqueues via REST on native when the socket client is unavailable", async () => {
+      mockIsNativePlatform = true
+      mockSocketClientEnabled = false
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("native queued follow-up")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await waitFor(() => {
+        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      const [agentID, input] = mockEnqueueChatMessageREST.mock.calls[0]!
+      expect(agentID).toBe("main")
+      expect(input.content).toBe("native queued follow-up")
+      expect(input.metadata?.input).toEqual([
+        { type: "text", content: "native queued follow-up" },
+      ])
+      expect(mockSetMessage).toHaveBeenCalledWith("")
+      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
+    })
+
+    it("uses REST on native while the socket is reconnecting", async () => {
+      mockIsNativePlatform = true
+      mockSocketStatus[1]("degraded")
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("native reconnect follow-up")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await waitFor(() => {
+        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+    })
+
+    it("falls back to REST on native when an open socket rejects the local write", async () => {
+      mockIsNativePlatform = true
+      mockSocketStatus[1]("open")
+      mockSocketEnqueue.mockReturnValueOnce(false)
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("native failed socket write")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await waitFor(() => {
+        expect(mockEnqueueChatMessageREST).toHaveBeenCalled()
+      })
+      expect(toast.error).not.toHaveBeenCalledWith(
+        "Couldn't queue your message. Try again."
+      )
+      expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
+    })
+
     it("toasts the error and does NOT claim success when enqueue is rejected", async () => {
       mockIsThreadWaiting.mockReturnValue(true)
       mockMessage[1]("doomed follow-up")
@@ -2684,6 +2907,73 @@ describe("SendMessage", () => {
 
       fireEvent.click(screen.getByLabelText("Run this message now"))
       expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+    })
+
+    it("edits a queued row via REST on native when the socket is unavailable", async () => {
+      mockIsNativePlatform = true
+      mockSocketClientEnabled = false
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const editInput = screen.getByLabelText("Edit queued message text")
+      fireEvent.input(editInput, { target: { value: "native edited text" } })
+      fireEvent.click(screen.getByText("Save"))
+
+      await waitFor(() => {
+        expect(mockEditQueuedChatMessageREST).toHaveBeenCalled()
+      })
+      expect(mockSocketUpdate).not.toHaveBeenCalled()
+      expect(mockEditQueuedChatMessageREST).toHaveBeenCalledWith(
+        "main",
+        "row-1",
+        expect.objectContaining({ content: "native edited text" })
+      )
+    })
+
+    it("cancels a queued row via REST on native when the socket is unavailable", async () => {
+      mockIsNativePlatform = true
+      mockSocketClientEnabled = false
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Cancel queued message"))
+
+      await waitFor(() => {
+        expect(mockCancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+      })
+      expect(mockSocketSendStatus).not.toHaveBeenCalled()
+    })
+
+    it("runs a queued row via REST on native when the socket is unavailable", async () => {
+      mockIsNativePlatform = true
+      mockSocketClientEnabled = false
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockSteerChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+      })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+    })
+
+    it("refreshes the native queue when the foreground app resumes", async () => {
+      mockIsNativePlatform = true
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      await waitFor(() => {
+        expect(mockAppAddListener).toHaveBeenCalledWith(
+          "appStateChange",
+          expect.any(Function)
+        )
+      })
+      mockAppStateChangeListener?.({ isActive: true })
+
+      expect(mockSocketSubscribe).toHaveBeenCalled()
+      expect(mockChatQueueRefetch).toHaveBeenCalled()
     })
 
     it("hides all row actions for a running row (spinner only)", () => {

@@ -1,0 +1,176 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  cancelChatQueueMessage,
+  type ChatQueueSocketAck,
+  editChatQueueMessage,
+  enqueueChatQueueMessage,
+  steerChatQueueMessage,
+} from "./chatQueueTransport"
+import {
+  cancelChatMessageREST,
+  editQueuedChatMessageREST,
+  enqueueChatMessageREST,
+  steerChatMessageREST,
+} from "@/api/chatSocket"
+
+vi.mock("@/api/chatSocket", () => {
+  const restEvent = (overrides: Record<string, unknown> = {}) => ({
+    type: "message",
+    id: "row-1",
+    messageID: "row-1",
+    status: "queued",
+    agentID: "main",
+    role: "user",
+    content: "queued",
+    ...overrides,
+  })
+
+  return {
+    enqueueChatMessageREST: vi.fn(async () => restEvent()),
+    editQueuedChatMessageREST: vi.fn(async () => restEvent()),
+    cancelChatMessageREST: vi.fn(async () => restEvent({ status: "canceled" })),
+    steerChatMessageREST: vi.fn(async () => restEvent({ status: "running" })),
+  }
+})
+
+function makeAck(): ChatQueueSocketAck {
+  return {
+    promise: Promise.resolve(),
+    cancel: vi.fn(),
+  }
+}
+
+function makeClient(status: "open" | "degraded" = "open") {
+  return {
+    connect: vi.fn(),
+    close: vi.fn(),
+    status: () => status,
+    onStatus: vi.fn(() => vi.fn()),
+    onEvent: vi.fn(() => vi.fn()),
+    subscribe: vi.fn(),
+    unsubscribe: vi.fn(),
+    subscribedTopics: vi.fn(() => []),
+    lastEventID: vi.fn(() => ""),
+    enqueue: vi.fn(() => true),
+    claim: vi.fn(() => true),
+    update: vi.fn(() => true),
+    sendStatus: vi.fn(() => true),
+    steer: vi.fn(() => true),
+  }
+}
+
+describe("chatQueueTransport", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("uses an open socket for enqueue and waits for the ack", async () => {
+    const client = makeClient("open")
+    const waitForSocketAck = vi.fn(() => makeAck())
+
+    const result = await enqueueChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      allowRestFallback: true,
+      waitForSocketAck,
+      input: {
+        clientMessageID: "cm-1",
+        content: "hello",
+      },
+    })
+
+    expect(result).toEqual({ event: null, transport: "socket" })
+    expect(client.enqueue).toHaveBeenCalled()
+    expect(waitForSocketAck).toHaveBeenCalledWith(client, "cm-1")
+    expect(enqueueChatMessageREST).not.toHaveBeenCalled()
+  })
+
+  it("uses REST for native fallback when the socket is degraded", async () => {
+    const client = makeClient("degraded")
+
+    const result = await enqueueChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      allowRestFallback: true,
+      waitForSocketAck: vi.fn(() => makeAck()),
+      input: {
+        clientMessageID: "cm-1",
+        content: "hello",
+      },
+    })
+
+    expect(result.transport).toBe("rest")
+    expect(client.enqueue).not.toHaveBeenCalled()
+    expect(enqueueChatMessageREST).toHaveBeenCalledWith("main", {
+      clientMessageID: "cm-1",
+      content: "hello",
+    })
+  })
+
+  it("falls back to REST when a native socket write fails", async () => {
+    const client = makeClient("open")
+    client.enqueue.mockReturnValueOnce(false)
+    const ack = makeAck()
+
+    const result = await enqueueChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      allowRestFallback: true,
+      waitForSocketAck: vi.fn(() => ack),
+      input: {
+        clientMessageID: "cm-1",
+        content: "hello",
+      },
+    })
+
+    expect(result.transport).toBe("rest")
+    expect(ack.cancel).toHaveBeenCalled()
+    expect(enqueueChatMessageREST).toHaveBeenCalled()
+  })
+
+  it("keeps web socket buffering behavior when REST fallback is disabled", async () => {
+    const client = makeClient("degraded")
+
+    const result = await enqueueChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      allowRestFallback: false,
+      waitForSocketAck: vi.fn(() => makeAck()),
+      input: {
+        clientMessageID: "cm-1",
+        content: "hello",
+      },
+    })
+
+    expect(result.transport).toBe("socket")
+    expect(client.enqueue).toHaveBeenCalled()
+    expect(enqueueChatMessageREST).not.toHaveBeenCalled()
+  })
+
+  it("uses REST fallbacks for queued row mutations when native socket is unavailable", async () => {
+    const common = {
+      client: null,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      messageID: "row-1",
+      allowRestFallback: true,
+    }
+
+    await editChatQueueMessage({
+      ...common,
+      input: { content: "edited" },
+    })
+    await cancelChatQueueMessage(common)
+    await steerChatQueueMessage(common)
+
+    expect(editQueuedChatMessageREST).toHaveBeenCalledWith("main", "row-1", {
+      content: "edited",
+    })
+    expect(cancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+    expect(steerChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+  })
+})
