@@ -3078,8 +3078,59 @@ describe("SendMessage", () => {
         expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
       })
       expect(mockSocketSteer).toHaveBeenCalledTimes(1)
-      expect(mockStartRemoteStream).toHaveBeenCalledWith("main", "first queued")
-      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
+      expect(mockStartRemoteStream).not.toHaveBeenCalled()
+      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
+      expect(screen.getByText("1 queued")).toBeInTheDocument()
+    })
+
+    it("does not auto-run the same logical queued row again when its server id appears later", async () => {
+      mockIsWaitingForResponse[1](true)
+      const queueState = {
+        items: [
+          queueRow({
+            id: "",
+            messageID: "",
+            clientMessageID: "cm-1",
+          }),
+          queueRow({
+            id: "row-2",
+            messageID: "row-2",
+            clientMessageID: "cm-2",
+            sequence: 2,
+            content: "second queued",
+          }),
+        ],
+      }
+      mockChatQueueState = queueState
+      renderSendMessage()
+
+      mockIsWaitingForResponse[1](false)
+
+      await waitFor(() => {
+        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "cm-1")
+      })
+      expect(mockSocketSteer).toHaveBeenCalledTimes(1)
+
+      queueState.items = [
+        queueRow({
+          id: "row-1",
+          messageID: "row-1",
+          clientMessageID: "cm-1",
+        }),
+        queueRow({
+          id: "row-2",
+          messageID: "row-2",
+          clientMessageID: "cm-2",
+          sequence: 2,
+          content: "second queued",
+        }),
+      ]
+      mockIsWaitingForResponse[1](true)
+      mockIsWaitingForResponse[1](false)
+
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(mockSocketSteer).toHaveBeenCalledTimes(1)
+      expect(screen.getByText("1 queued")).toBeInTheDocument()
     })
 
     it("pauses queue auto-run while a queued row is being edited", async () => {

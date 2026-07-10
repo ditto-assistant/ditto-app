@@ -966,37 +966,86 @@ export default function SendMessage(props: SendMessageProps) {
       ? undefined
       : chatQueueQuery.data
   )
-  const queueRowID = (row: ChatSocketEvent) =>
-    row.id || row.messageID || row.clientMessageID
+  const queueRowIDs = (row: ChatSocketEvent): string[] =>
+    [row.id, row.messageID, row.clientMessageID].filter(
+      (id): id is string => typeof id === "string" && id.length > 0
+    )
+  const queueRowID = (row: ChatSocketEvent) => queueRowIDs(row)[0] ?? ""
+  const queueRowMatchesID = (row: ChatSocketEvent, id: string) =>
+    !!id && queueRowIDs(row).includes(id)
+  const queueRowHasTrackedID = (
+    row: ChatSocketEvent,
+    trackedIDs: readonly string[]
+  ) => {
+    const rowIDs = queueRowIDs(row)
+    return rowIDs.some((id) => trackedIDs.includes(id))
+  }
   const [locallyRunningQueueMessageIDs, setLocallyRunningQueueMessageIDs] =
     createSignal<string[]>([])
   const [autoRunAttemptedQueueMessageIDs, setAutoRunAttemptedQueueMessageIDs] =
     createSignal<string[]>([])
+  const [autoRunInFlightQueueMessageIDs, setAutoRunInFlightQueueMessageIDs] =
+    createSignal<string[]>([])
   const [queueAutoRunArmed, setQueueAutoRunArmed] = createSignal(false)
-  const markQueueRowLocallyRunning = (messageID: string) => {
-    if (!messageID) return
-    setLocallyRunningQueueMessageIDs((ids) =>
-      ids.includes(messageID) ? ids : [...ids, messageID]
+  const addQueueIDs = (
+    setIDs: typeof setLocallyRunningQueueMessageIDs,
+    nextIDs: readonly string[]
+  ) => {
+    if (nextIDs.length === 0) return
+    setIDs((ids) => {
+      const merged = [...ids]
+      let changed = false
+      for (const id of nextIDs) {
+        if (merged.includes(id)) continue
+        merged.push(id)
+        changed = true
+      }
+      return changed ? merged : ids
+    })
+  }
+  const removeQueueIDs = (
+    setIDs: typeof setLocallyRunningQueueMessageIDs,
+    removeIDs: readonly string[]
+  ) => {
+    if (removeIDs.length === 0) return
+    setIDs((ids) =>
+      ids.some((id) => removeIDs.includes(id))
+        ? ids.filter((id) => !removeIDs.includes(id))
+        : ids
     )
   }
-  const markQueueRowAutoRunAttempted = (messageID: string) => {
-    if (!messageID) return
-    setAutoRunAttemptedQueueMessageIDs((ids) =>
-      ids.includes(messageID) ? ids : [...ids, messageID]
-    )
+  const markQueueRowLocallyRunning = (row: ChatSocketEvent) => {
+    addQueueIDs(setLocallyRunningQueueMessageIDs, queueRowIDs(row))
   }
-  const unmarkQueueRowLocallyRunning = (messageID: string) => {
-    if (!messageID) return
-    setLocallyRunningQueueMessageIDs((ids) =>
-      ids.includes(messageID) ? ids.filter((id) => id !== messageID) : ids
-    )
+  const unmarkQueueRowLocallyRunning = (row: ChatSocketEvent) => {
+    removeQueueIDs(setLocallyRunningQueueMessageIDs, queueRowIDs(row))
+  }
+  const markQueueRowAutoRunAttempted = (row: ChatSocketEvent) => {
+    addQueueIDs(setAutoRunAttemptedQueueMessageIDs, queueRowIDs(row))
+  }
+  const markQueueRowAutoRunInFlight = (row: ChatSocketEvent) => {
+    addQueueIDs(setAutoRunInFlightQueueMessageIDs, queueRowIDs(row))
+  }
+  const unmarkQueueRowAutoRunInFlight = (row: ChatSocketEvent) => {
+    removeQueueIDs(setAutoRunInFlightQueueMessageIDs, queueRowIDs(row))
+  }
+  const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
+    queueRowHasTrackedID(row, autoRunAttemptedQueueMessageIDs())
+  const hasQueueAutoRunInFlight = createMemo(
+    () => autoRunInFlightQueueMessageIDs().length > 0
+  )
+  let autoRunRecoveryTimeout: ReturnType<typeof setTimeout> | null = null
+  const clearAutoRunRecoveryTimeout = () => {
+    if (autoRunRecoveryTimeout === null) return
+    clearTimeout(autoRunRecoveryTimeout)
+    autoRunRecoveryTimeout = null
   }
   const activeQueuedMessages = createMemo(() => {
     const locallyRunningIDs = locallyRunningQueueMessageIDs()
     return (activeQueueState()?.items ?? []).filter(
       (item) =>
         item.status === "queued" &&
-        !locallyRunningIDs.includes(queueRowID(item))
+        !queueRowHasTrackedID(item, locallyRunningIDs)
     )
   })
   const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
@@ -1004,7 +1053,10 @@ export default function SendMessage(props: SendMessageProps) {
     () => activeQueueState()?.items.length ?? 0
   )
   const hasQueuedSubmitTarget = createMemo(
-    () => activeQueuedCount() > 0 || locallyRunningQueueMessageIDs().length > 0
+    () =>
+      activeQueuedCount() > 0 ||
+      locallyRunningQueueMessageIDs().length > 0 ||
+      autoRunInFlightQueueMessageIDs().length > 0
   )
   const shouldQueueSubmit = createMemo(
     () =>
@@ -1018,24 +1070,30 @@ export default function SendMessage(props: SendMessageProps) {
   createEffect(() => {
     const state = activeQueueState()
     const localIDs = locallyRunningQueueMessageIDs()
-    const autoRunIDs = autoRunAttemptedQueueMessageIDs()
-    if (!state || (localIDs.length === 0 && autoRunIDs.length === 0)) return
-    const existingIDs = new Set(
-      state.items.map(queueRowID).filter((id): id is string => id.length > 0)
-    )
+    const inFlightIDs = autoRunInFlightQueueMessageIDs()
+    if (!state || (localIDs.length === 0 && inFlightIDs.length === 0)) return
+    const existingIDs = new Set(state.items.flatMap(queueRowIDs))
     const nextIDs = localIDs.filter((id) => existingIDs.has(id))
     if (nextIDs.length !== localIDs.length) {
       setLocallyRunningQueueMessageIDs(nextIDs)
     }
-    const nextAutoRunIDs = autoRunIDs.filter((id) => existingIDs.has(id))
-    if (nextAutoRunIDs.length !== autoRunIDs.length) {
-      setAutoRunAttemptedQueueMessageIDs(nextAutoRunIDs)
+    const nextInFlightIDs = inFlightIDs.filter((id) => existingIDs.has(id))
+    if (nextInFlightIDs.length !== inFlightIDs.length) {
+      setAutoRunInFlightQueueMessageIDs(nextInFlightIDs)
     }
   })
+  createEffect(() => {
+    if (autoRunInFlightQueueMessageIDs().length === 0) {
+      clearAutoRunRecoveryTimeout()
+    }
+  })
+  onCleanup(clearAutoRunRecoveryTimeout)
   // Feed the enable-gate latch: once a queue row is known, keep fetching it.
   createEffect(() =>
     setHasKnownQueue(
-      activeQueueItemCount() > 0 || locallyRunningQueueMessageIDs().length > 0
+      activeQueueItemCount() > 0 ||
+        locallyRunningQueueMessageIDs().length > 0 ||
+        autoRunInFlightQueueMessageIDs().length > 0
     )
   )
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
@@ -1480,7 +1538,9 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const startEditQueuedMessage = (row: ChatSocketEvent) => {
-    setEditingQueueMessageID(queueRowID(row))
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    setEditingQueueMessageID(messageID)
     setEditingQueueMessageText(row.content)
   }
 
@@ -1497,12 +1557,14 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const topic = activeThreadTopic()
     if (!topic) return
+    const messageID = queueRowID(row)
+    if (!messageID) return
     try {
       const result = await editChatQueueMessage({
         client: chatSocket.client(),
         topic,
         agentID: activeAgentId(),
-        messageID: queueRowID(row),
+        messageID,
         allowRestFallback: isNativeApp,
         input: {
           content,
@@ -1525,16 +1587,18 @@ export default function SendMessage(props: SendMessageProps) {
   const cancelQueuedMessage = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
     if (!topic) return
+    const messageID = queueRowID(row)
+    if (!messageID) return
     try {
       const result = await cancelChatQueueMessage({
         client: chatSocket.client(),
         topic,
         agentID: activeAgentId(),
-        messageID: queueRowID(row),
+        messageID,
         allowRestFallback: isNativeApp,
       })
       applyQueueCommandEvent(result.event)
-      if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
+      if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
       void chatQueueQuery.refetch?.()
     } catch (error) {
       console.error("Failed to cancel queued message:", error)
@@ -1553,12 +1617,13 @@ export default function SendMessage(props: SendMessageProps) {
     if (!topic) return
     const agentID = activeAgentId()
     const messageID = queueRowID(row)
+    if (!messageID) return
     const content = row.content
     const shouldRestoreWaitingOnFailure = !isWaitingForResponse()
     if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(true)
-    markQueueRowLocallyRunning(messageID)
+    markQueueRowLocallyRunning(row)
     startRemoteStream(agentID, content)
-    if (editingQueueMessageID() === messageID) cancelQueueEdit()
+    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
     try {
       const result = await steerChatQueueMessage({
         client: chatSocket.client(),
@@ -1576,7 +1641,7 @@ export default function SendMessage(props: SendMessageProps) {
         )
         return
       }
-      unmarkQueueRowLocallyRunning(messageID)
+      unmarkQueueRowLocallyRunning(row)
       clearRemoteStream(agentID)
       if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(false)
       console.error("Failed to run queued message:", error)
@@ -1588,7 +1653,61 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
+  const scheduleAutoRunRecovery = (row: ChatSocketEvent) => {
+    clearAutoRunRecoveryTimeout()
+    autoRunRecoveryTimeout = setTimeout(() => {
+      autoRunRecoveryTimeout = null
+      if (isActiveAgentStreaming()) {
+        scheduleAutoRunRecovery(row)
+        return
+      }
+      unmarkQueueRowAutoRunInFlight(row)
+      unmarkQueueRowLocallyRunning(row)
+      void chatQueueQuery.refetch?.()
+    }, 8000)
+  }
+
+  const autoRunQueuedMessage = async (row: ChatSocketEvent) => {
+    const topic = activeThreadTopic()
+    if (!topic) return
+    if (editingQueueMessageID()) return
+    const agentID = activeAgentId()
+    const messageID = queueRowID(row)
+    if (!messageID) return
+
+    markQueueRowAutoRunAttempted(row)
+    markQueueRowAutoRunInFlight(row)
+    markQueueRowLocallyRunning(row)
+    scheduleAutoRunRecovery(row)
+
+    try {
+      const result = await steerChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID,
+        messageID,
+        allowRestFallback: isNativeApp,
+      })
+      // Socket steer is fire-and-forget and only proves the frame was written.
+      // For auto-run, let actual prompt/stream frames create the visible
+      // response state so we don't fabricate an empty typing bubble.
+      if (result.transport === "rest") {
+        applyQueueCommandEvent(result.event)
+      }
+    } catch (error) {
+      unmarkQueueRowAutoRunInFlight(row)
+      unmarkQueueRowLocallyRunning(row)
+      clearAutoRunRecoveryTimeout()
+      if (isInvalidAgentChatRequestError(error)) {
+        console.warn("Queued message auto-run was rejected:", error)
+        return
+      }
+      console.error("Failed to auto-run queued message:", error)
+    }
+  }
+
   createEffect(() => {
+    if (hasQueueAutoRunInFlight()) return
     if (isActiveAgentStreaming()) {
       if (activeQueuedCount() > 0) setQueueAutoRunArmed(true)
       return
@@ -1599,14 +1718,14 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (!queueAutoRunArmed()) return
     if (editingQueueMessageID()) return
-    const row = activeQueuedMessages()[0]
+    const row = activeQueuedMessages().find(
+      (item) => !isQueueRowAutoRunAttempted(item)
+    )
     if (!row) return
     const messageID = queueRowID(row)
-    if (!messageID || autoRunAttemptedQueueMessageIDs().includes(messageID))
-      return
-    markQueueRowAutoRunAttempted(messageID)
+    if (!messageID) return
     setQueueAutoRunArmed(false)
-    void steerQueuedMessage(row)
+    void autoRunQueuedMessage(row)
   })
 
   const refreshQueue = () => {
@@ -2982,8 +3101,10 @@ export default function SendMessage(props: SendMessageProps) {
                           <div class="group flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
                             <Show
                               when={
-                                editingQueueMessageID() === queueRowID(row) &&
-                                row.status === "queued"
+                                queueRowMatchesID(
+                                  row,
+                                  editingQueueMessageID()
+                                ) && row.status === "queued"
                               }
                               fallback={
                                 <>
