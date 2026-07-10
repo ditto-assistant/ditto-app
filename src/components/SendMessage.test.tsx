@@ -2834,6 +2834,62 @@ describe("SendMessage", () => {
       expect(mockChatQueueRefetch).not.toHaveBeenCalled()
     })
 
+    it("sends normally in an idle visible agent when main has queued backlog", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockChatQueueState = {
+        agentID: "main",
+        items: [queueRow()],
+      }
+      mockMessage[1]("agent direct send")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: "agent-b",
+          input: [{ type: "text", content: "agent direct send" }],
+        })
+      )
+    })
+
+    it("does not let a local main queued run force an idle visible agent into queue mode", async () => {
+      mockChatQueueState = {
+        agentID: "main",
+        items: [queueRow()],
+      }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+
+      mockActiveThreadId[1]("agent-b")
+      mockMessage[1]("agent direct after main")
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(2)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: "agent-b",
+          input: [{ type: "text", content: "agent direct after main" }],
+        })
+      )
+    })
+
     it("enqueues via REST on native when the socket client is unavailable", async () => {
       mockIsNativePlatform = true
       mockSocketClientEnabled = false

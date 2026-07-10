@@ -987,13 +987,23 @@ export default function SendMessage(props: SendMessageProps) {
     refetchOnWindowFocus: false,
     retry: false,
   }))
-  const activeQueueState = createMemo<ChatQueueState | undefined>(() =>
-    chatQueueQuery.isLoading ||
-    chatQueueQuery.isPending ||
-    chatQueueQuery.status !== "success"
-      ? undefined
-      : chatQueueQuery.data
-  )
+  const activeQueueState = createMemo<ChatQueueState | undefined>(() => {
+    if (
+      chatQueueQuery.isLoading ||
+      chatQueueQuery.isPending ||
+      chatQueueQuery.status !== "success"
+    ) {
+      return undefined
+    }
+    const state = chatQueueQuery.data
+    if (!state) return undefined
+
+    // Solid Query can briefly expose a previous successful queue snapshot while
+    // the active thread key changes. Never let another agent's queue drive this
+    // visible composer's Queue/Send decision.
+    if (state.agentID && state.agentID !== activeAgentId()) return undefined
+    return state
+  })
   const queueRowIDs = (row: ChatSocketEvent): string[] =>
     [row.id, row.messageID, row.clientMessageID].filter(
       (id): id is string => typeof id === "string" && id.length > 0
@@ -1043,57 +1053,94 @@ export default function SendMessage(props: SendMessageProps) {
       queueRowTimestamp(b.updatedAt)
     )
   }
-  const [locallyRunningQueueMessageIDs, setLocallyRunningQueueMessageIDs] =
-    createSignal<string[]>([])
-  const [autoRunAttemptedQueueMessageIDs, setAutoRunAttemptedQueueMessageIDs] =
-    createSignal<string[]>([])
+  type QueueMessageRef = { agentID: string; id: string }
+  const [locallyRunningQueueMessageRefs, setLocallyRunningQueueMessageRefs] =
+    createSignal<QueueMessageRef[]>([])
+  const [
+    autoRunAttemptedQueueMessageRefs,
+    setAutoRunAttemptedQueueMessageRefs,
+  ] = createSignal<QueueMessageRef[]>([])
   const [queueAutoRunArmed, setQueueAutoRunArmed] = createSignal(false)
   let queueAutoRunTimer: ReturnType<typeof setTimeout> | null = null
-  const addQueueIDs = (
-    setIDs: typeof setLocallyRunningQueueMessageIDs,
+  const queueRefIDsForAgent = (
+    refs: readonly QueueMessageRef[],
+    agentID: string
+  ) => refs.filter((ref) => ref.agentID === agentID).map((ref) => ref.id)
+  const addQueueRefs = (
+    setRefs: typeof setLocallyRunningQueueMessageRefs,
+    agentID: string,
     nextIDs: readonly string[]
   ) => {
     if (nextIDs.length === 0) return
-    setIDs((ids) => {
-      const merged = [...ids]
+    setRefs((refs) => {
+      const merged = [...refs]
       let changed = false
       for (const id of nextIDs) {
-        if (merged.includes(id)) continue
-        merged.push(id)
+        if (merged.some((ref) => ref.agentID === agentID && ref.id === id)) {
+          continue
+        }
+        merged.push({ agentID, id })
         changed = true
       }
-      return changed ? merged : ids
+      return changed ? merged : refs
     })
   }
-  const removeQueueIDs = (
-    setIDs: typeof setLocallyRunningQueueMessageIDs,
+  const removeQueueRefs = (
+    setRefs: typeof setLocallyRunningQueueMessageRefs,
+    agentID: string,
     removeIDs: readonly string[]
   ) => {
     if (removeIDs.length === 0) return
-    setIDs((ids) =>
-      ids.some((id) => removeIDs.includes(id))
-        ? ids.filter((id) => !removeIDs.includes(id))
-        : ids
+    setRefs((refs) =>
+      refs.some((ref) => ref.agentID === agentID && removeIDs.includes(ref.id))
+        ? refs.filter(
+            (ref) => ref.agentID !== agentID || !removeIDs.includes(ref.id)
+          )
+        : refs
     )
   }
-  const markQueueRowLocallyRunning = (row: ChatSocketEvent) => {
-    addQueueIDs(setLocallyRunningQueueMessageIDs, queueRowIDs(row))
+  const queueRowAgentID = (row: ChatSocketEvent, fallback = activeAgentId()) =>
+    row.agentID || fallback
+  const markQueueRowLocallyRunning = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    addQueueRefs(setLocallyRunningQueueMessageRefs, agentID, queueRowIDs(row))
   }
-  const unmarkQueueRowLocallyRunning = (row: ChatSocketEvent) => {
-    removeQueueIDs(setLocallyRunningQueueMessageIDs, queueRowIDs(row))
+  const unmarkQueueRowLocallyRunning = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    removeQueueRefs(
+      setLocallyRunningQueueMessageRefs,
+      agentID,
+      queueRowIDs(row)
+    )
   }
-  const markQueueRowAutoRunAttempted = (row: ChatSocketEvent) => {
-    addQueueIDs(setAutoRunAttemptedQueueMessageIDs, queueRowIDs(row))
+  const markQueueRowAutoRunAttempted = (
+    row: ChatSocketEvent,
+    agentID = queueRowAgentID(row)
+  ) => {
+    addQueueRefs(setAutoRunAttemptedQueueMessageRefs, agentID, queueRowIDs(row))
   }
   const isQueueRowAutoRunAttempted = (row: ChatSocketEvent) =>
-    queueRowHasTrackedID(row, autoRunAttemptedQueueMessageIDs())
+    queueRowHasTrackedID(
+      row,
+      queueRefIDsForAgent(
+        autoRunAttemptedQueueMessageRefs(),
+        queueRowAgentID(row)
+      )
+    )
   const clearQueueAutoRunTimer = () => {
     if (queueAutoRunTimer === null) return
     clearTimeout(queueAutoRunTimer)
     queueAutoRunTimer = null
   }
+  const activeLocallyRunningQueueMessageIDs = createMemo(() =>
+    queueRefIDsForAgent(locallyRunningQueueMessageRefs(), activeAgentId())
+  )
   const activeQueuedMessages = createMemo(() => {
-    const locallyRunningIDs = locallyRunningQueueMessageIDs()
+    const locallyRunningIDs = activeLocallyRunningQueueMessageIDs()
     return (activeQueueState()?.items ?? [])
       .filter(
         (item) =>
@@ -1108,7 +1155,9 @@ export default function SendMessage(props: SendMessageProps) {
     () => activeQueueState()?.items.length ?? 0
   )
   const hasQueuedSubmitTarget = createMemo(
-    () => activeQueuedCount() > 0 || locallyRunningQueueMessageIDs().length > 0
+    () =>
+      activeQueuedCount() > 0 ||
+      activeLocallyRunningQueueMessageIDs().length > 0
   )
   const shouldQueueSubmit = createMemo(
     () =>
@@ -1121,19 +1170,28 @@ export default function SendMessage(props: SendMessageProps) {
   // into a streaming state.
   createEffect(() => {
     const state = activeQueueState()
-    const localIDs = locallyRunningQueueMessageIDs()
+    const stateAgentID = state?.agentID ?? activeAgentId()
+    const localIDs = queueRefIDsForAgent(
+      locallyRunningQueueMessageRefs(),
+      stateAgentID
+    )
     if (!state || localIDs.length === 0) return
     const existingIDs = new Set(state.items.flatMap(queueRowIDs))
-    const nextIDs = localIDs.filter((id) => existingIDs.has(id))
-    if (nextIDs.length !== localIDs.length) {
-      setLocallyRunningQueueMessageIDs(nextIDs)
+    const removeIDs = localIDs.filter((id) => !existingIDs.has(id))
+    if (removeIDs.length > 0) {
+      removeQueueRefs(
+        setLocallyRunningQueueMessageRefs,
+        stateAgentID,
+        removeIDs
+      )
     }
   })
   onCleanup(clearQueueAutoRunTimer)
   // Feed the enable-gate latch: once a queue row is known, keep fetching it.
   createEffect(() =>
     setHasKnownQueue(
-      activeQueueItemCount() > 0 || locallyRunningQueueMessageIDs().length > 0
+      activeQueueItemCount() > 0 ||
+        activeLocallyRunningQueueMessageIDs().length > 0
     )
   )
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
@@ -1673,7 +1731,7 @@ export default function SendMessage(props: SendMessageProps) {
     const content = row.content
     const shouldRestoreWaitingOnFailure = !isWaitingForResponse()
     if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(true)
-    markQueueRowLocallyRunning(row)
+    markQueueRowLocallyRunning(row, agentID)
     startRemoteStream(agentID, content)
     if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
     try {
@@ -1693,7 +1751,7 @@ export default function SendMessage(props: SendMessageProps) {
         )
         return
       }
-      unmarkQueueRowLocallyRunning(row)
+      unmarkQueueRowLocallyRunning(row, agentID)
       clearRemoteStream(agentID)
       if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(false)
       console.error("Failed to run queued message:", error)
@@ -1735,7 +1793,7 @@ export default function SendMessage(props: SendMessageProps) {
 
     submitInFlight = true
     submitCancelled = false
-    markQueueRowLocallyRunning(row)
+    markQueueRowLocallyRunning(row, agentID)
     let claimedPromptRow = row
     try {
       const result = await claimChatQueueMessage({
@@ -1751,8 +1809,8 @@ export default function SendMessage(props: SendMessageProps) {
       applyQueueCommandEvent(result.event)
       if (result.event) {
         claimedPromptRow = mergeClaimedQueueRow(row, result.event)
-        markQueueRowLocallyRunning(claimedPromptRow)
-        markQueueRowAutoRunAttempted(claimedPromptRow)
+        markQueueRowLocallyRunning(claimedPromptRow, agentID)
+        markQueueRowAutoRunAttempted(claimedPromptRow, agentID)
       }
 
       if (submitCancelled) return
@@ -1761,8 +1819,7 @@ export default function SendMessage(props: SendMessageProps) {
       const messageText =
         input.find((part) => part.type === "text")?.content ??
         claimedPromptRow.content
-      const targetThreadId =
-        activeThreadId() ?? (agentID === MAIN_SESSION_ID ? null : agentID)
+      const targetThreadId = agentID === MAIN_SESSION_ID ? null : agentID
       const clientMessageID =
         claimedPromptRow.clientMessageID ||
         row.clientMessageID ||
@@ -1847,9 +1904,9 @@ export default function SendMessage(props: SendMessageProps) {
         user.refetch()
       }
     } catch (error) {
-      unmarkQueueRowLocallyRunning(row)
+      unmarkQueueRowLocallyRunning(row, agentID)
       if (claimedPromptRow !== row) {
-        unmarkQueueRowLocallyRunning(claimedPromptRow)
+        unmarkQueueRowLocallyRunning(claimedPromptRow, agentID)
       }
       rollbackOptimisticMessage()
       setRollbackData(null)
