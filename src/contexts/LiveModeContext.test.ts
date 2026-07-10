@@ -499,4 +499,73 @@ describe("LiveModeProvider websocket setup", () => {
       vi.useRealTimers()
     }
   })
+
+  it("accumulates toolCallDepth across a sequential tool-call chain", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+
+    expect(liveMode().toolCallDepth()).toBe(0)
+
+    receiveMessage(socket, {
+      type: "tool_call",
+      id: "tool-1",
+      name: "search_memories",
+      args: {},
+    })
+    expect(liveMode().toolCallDepth()).toBe(1)
+
+    receiveMessage(socket, { type: "tool_result", id: "tool-1", result: "ok" })
+    receiveMessage(socket, {
+      type: "tool_call",
+      id: "tool-2",
+      name: "read_file",
+      args: {},
+    })
+    expect(liveMode().toolCallDepth()).toBe(2)
+  })
+
+  it("resets toolCallDepth to 0 once Ditto starts speaking", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "tool_call",
+      id: "tool-1",
+      name: "search_memories",
+      args: {},
+    })
+    expect(liveMode().toolCallDepth()).toBe(1)
+
+    receiveMessage(socket, { type: "audio", data: "" })
+
+    expect(liveMode().state()).toBe("speaking")
+    expect(liveMode().toolCallDepth()).toBe(0)
+  })
+
+  it("resets toolCallDepth when an assistant transcript ends the chain", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "tool_call",
+      id: "tool-1",
+      name: "search_memories",
+      args: {},
+    })
+    expect(liveMode().toolCallDepth()).toBe(1)
+
+    receiveMessage(socket, {
+      type: "transcript",
+      role: "assistant",
+      text: "Here is what I found.",
+    })
+
+    expect(liveMode().toolCallDepth()).toBe(0)
+  })
 })

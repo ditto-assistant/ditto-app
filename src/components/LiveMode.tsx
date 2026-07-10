@@ -1,11 +1,13 @@
 import { Camera, CameraOff, Mic, MicOff, Phone } from "lucide-solid"
-import { createEffect, createMemo, For, Show } from "solid-js"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
+import LiveThinkingTimeline from "@/components/LiveThinkingTimeline"
 import VideoPreview from "@/components/VideoPreview"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { cn } from "@/lib/utils"
+
+const TIMELINE_MIN_DISPLAY_MS = 3000
 
 export default function LiveMode() {
   const liveMode = useLiveMode()
@@ -19,6 +21,24 @@ export default function LiveMode() {
     liveMode.transcripts()
     if (transcriptContainerRef) {
       transcriptContainerRef.scrollTop = transcriptContainerRef.scrollHeight
+    }
+  })
+
+  const [showTimeline, setShowTimeline] = createSignal(false)
+  let timelineShownAt = 0
+  let lingerTimer: ReturnType<typeof setTimeout> | undefined
+
+  createEffect(() => {
+    const isThinking = liveMode.state() === "tool_calling"
+    if (isThinking) {
+      clearTimeout(lingerTimer)
+      timelineShownAt = Date.now()
+      setShowTimeline(true)
+    } else if (showTimeline()) {
+      const elapsed = Date.now() - timelineShownAt
+      const remaining = Math.max(0, TIMELINE_MIN_DISPLAY_MS - elapsed)
+      clearTimeout(lingerTimer)
+      lingerTimer = setTimeout(() => setShowTimeline(false), remaining)
     }
   })
 
@@ -63,12 +83,19 @@ export default function LiveMode() {
           </div>
         </div>
 
-        {/* Audio wave visualizer - center of screen */}
-        <div class="flex-1 flex items-center justify-center">
-          <AudioWaveVisualizer
-            amplitude={liveMode.amplitude()}
-            state={liveMode.state()}
-          />
+        {/* Center stage: thinking timeline while tool-calling, else wave visualizer */}
+        <div class="flex-1 flex items-center justify-center px-4">
+          <Show
+            when={showTimeline()}
+            fallback={
+              <AudioWaveVisualizer
+                amplitude={liveMode.amplitude()}
+                state={liveMode.state()}
+              />
+            }
+          >
+            <LiveThinkingTimeline depth={liveMode.toolCallDepth()} />
+          </Show>
         </div>
 
         {/* Transcripts - scrolling at bottom */}
@@ -94,15 +121,6 @@ export default function LiveMode() {
             )}
           </For>
         </div>
-
-        {/* Tool call badge */}
-        <Show when={liveMode.activeToolCall()}>
-          {(tc) => (
-            <div class="flex justify-center px-4 pb-2">
-              <Badge variant="secondary">Using {tc().name}...</Badge>
-            </div>
-          )}
-        </Show>
 
         {/* Video preview */}
         <VideoPreview
