@@ -116,6 +116,7 @@ import {
 import {
   cancelChatQueueMessage,
   type ChatQueueSocketAck,
+  claimChatQueueMessage,
   editChatQueueMessage,
   enqueueChatQueueMessage,
   steerChatQueueMessage,
@@ -1669,6 +1670,19 @@ export default function SendMessage(props: SendMessageProps) {
   const nextAutoRunnableQueuedMessage = () =>
     activeQueuedMessages().find((item) => !isQueueRowAutoRunAttempted(item))
 
+  const mergeClaimedQueueRow = (
+    queuedRow: ChatSocketEvent,
+    claimedRow: ChatSocketEvent
+  ): ChatSocketEvent => ({
+    ...queuedRow,
+    ...claimedRow,
+    id: claimedRow.id || queuedRow.id,
+    messageID: claimedRow.messageID || queuedRow.messageID,
+    clientMessageID: claimedRow.clientMessageID || queuedRow.clientMessageID,
+    content: claimedRow.content || queuedRow.content,
+    metadata: claimedRow.metadata ?? queuedRow.metadata,
+  })
+
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
     if (!topic || submitInFlight || isPromptBusyForQueueing()) return
@@ -1676,30 +1690,40 @@ export default function SendMessage(props: SendMessageProps) {
     const messageID = queueRowID(row)
     if (!messageID) return
 
-    const input = queuedPromptInput(row)
-    const messageText =
-      input.find((part) => part.type === "text")?.content ?? row.content
-    const targetThreadId =
-      activeThreadId() ?? (agentID === MAIN_SESSION_ID ? null : agentID)
-    const clientMessageID = newClientMessageID()
-
     submitInFlight = true
     submitCancelled = false
     markQueueRowLocallyRunning(row)
+    let claimedPromptRow = row
     try {
-      const result = await cancelChatQueueMessage({
+      const result = await claimChatQueueMessage({
         client: chatSocket.client(),
         topic,
         agentID,
-        messageID,
-        // Force the authoritative REST path here. Socket status frames are
-        // fire-and-forget, and leaving the row queued server-side can let the
-        // backend queue worker drain the rest of the stack behind the UI.
+        // Force the authoritative REST path here. Claiming the top row marks
+        // exactly one queued message as running server-side, preventing the
+        // backend worker from draining later queued rows while this device
+        // replays the claimed row through the normal prompt path.
         allowRestFallback: true,
       })
       applyQueueCommandEvent(result.event)
+      if (result.event) {
+        claimedPromptRow = mergeClaimedQueueRow(row, result.event)
+        markQueueRowLocallyRunning(claimedPromptRow)
+        markQueueRowAutoRunAttempted(claimedPromptRow)
+      }
 
       if (submitCancelled) return
+
+      const input = queuedPromptInput(claimedPromptRow)
+      const messageText =
+        input.find((part) => part.type === "text")?.content ??
+        claimedPromptRow.content
+      const targetThreadId =
+        activeThreadId() ?? (agentID === MAIN_SESSION_ID ? null : agentID)
+      const clientMessageID =
+        claimedPromptRow.clientMessageID ||
+        row.clientMessageID ||
+        newClientMessageID()
 
       setIsWaitingForResponse(true)
       startLocalPromptStream(agentID)
@@ -1781,6 +1805,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
     } catch (error) {
       unmarkQueueRowLocallyRunning(row)
+      if (claimedPromptRow !== row) {
+        unmarkQueueRowLocallyRunning(claimedPromptRow)
+      }
       rollbackOptimisticMessage()
       setRollbackData(null)
       console.error("Failed to send queued message as prompt:", error)

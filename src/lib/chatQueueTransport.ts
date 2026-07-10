@@ -2,6 +2,7 @@ import {
   cancelChatMessageREST,
   type ChatSocketClient,
   type ChatSocketEvent,
+  claimChatMessageREST,
   editQueuedChatMessageREST,
   type EnqueueChatMessageInput,
   enqueueChatMessageREST,
@@ -41,6 +42,8 @@ interface EditChatQueueMessageOptions extends ChatQueueTransportBase {
 interface MessageIDChatQueueCommandOptions extends ChatQueueTransportBase {
   messageID: string
 }
+
+type ClaimChatQueueMessageOptions = ChatQueueTransportBase
 
 function socketSteerRunningEvent({
   topic,
@@ -169,6 +172,24 @@ export async function cancelChatQueueMessage({
   }
 
   const event = await cancelChatMessageREST(agentID, messageID)
+  return { event, transport: "rest" }
+}
+
+export async function claimChatQueueMessage({
+  client,
+  topic,
+  agentID,
+  allowRestFallback,
+}: ClaimChatQueueMessageOptions): Promise<ChatQueueCommandResult> {
+  if (shouldUseSocket(client, allowRestFallback)) {
+    const sent = client.claim(topic)
+    if (sent) return { event: null, transport: "socket" }
+    if (!allowRestFallback) throw sendFailedError("claim the next message")
+  } else if (!allowRestFallback) {
+    throw unavailableError()
+  }
+
+  const event = await claimChatMessageREST(agentID)
   return { event, transport: "rest" }
 }
 

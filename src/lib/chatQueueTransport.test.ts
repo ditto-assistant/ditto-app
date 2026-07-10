@@ -2,12 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   cancelChatQueueMessage,
   type ChatQueueSocketAck,
+  claimChatQueueMessage,
   editChatQueueMessage,
   enqueueChatQueueMessage,
   steerChatQueueMessage,
 } from "./chatQueueTransport"
 import {
   cancelChatMessageREST,
+  claimChatMessageREST,
   editQueuedChatMessageREST,
   enqueueChatMessageREST,
   steerChatMessageREST,
@@ -29,6 +31,7 @@ vi.mock("@/api/chatSocket", () => {
     enqueueChatMessageREST: vi.fn(async () => restEvent()),
     editQueuedChatMessageREST: vi.fn(async () => restEvent()),
     cancelChatMessageREST: vi.fn(async () => restEvent({ status: "canceled" })),
+    claimChatMessageREST: vi.fn(async () => restEvent({ status: "running" })),
     steerChatMessageREST: vi.fn(async () => restEvent({ status: "running" })),
   }
 })
@@ -183,6 +186,22 @@ describe("chatQueueTransport", () => {
     expect(steerChatMessageREST).not.toHaveBeenCalled()
   })
 
+  it("uses REST for native claim even when the socket is open", async () => {
+    const client = makeClient("open")
+
+    const result = await claimChatQueueMessage({
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      allowRestFallback: true,
+    })
+
+    expect(result.transport).toBe("rest")
+    expect(result.event).toEqual(expect.objectContaining({ status: "running" }))
+    expect(client.claim).not.toHaveBeenCalled()
+    expect(claimChatMessageREST).toHaveBeenCalledWith("main")
+  })
+
   it("uses REST fallbacks for queued row mutations when native socket is unavailable", async () => {
     const common = {
       client: null,
@@ -197,12 +216,14 @@ describe("chatQueueTransport", () => {
       input: { content: "edited" },
     })
     await cancelChatQueueMessage(common)
+    await claimChatQueueMessage(common)
     await steerChatQueueMessage(common)
 
     expect(editQueuedChatMessageREST).toHaveBeenCalledWith("main", "row-1", {
       content: "edited",
     })
     expect(cancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+    expect(claimChatMessageREST).toHaveBeenCalledWith("main")
     expect(steerChatMessageREST).toHaveBeenCalledWith("main", "row-1")
   })
 })

@@ -183,6 +183,7 @@ const mockSocketEnqueue = vi.fn((..._args: unknown[]) => true)
 const mockSocketUpdate = vi.fn((..._args: unknown[]) => true)
 const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
 const mockSocketSteer = vi.fn((..._args: unknown[]) => true)
+const mockSocketClaim = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
 let mockSocketClientEnabled = true
 const mockSocketClient = {
@@ -208,6 +209,7 @@ const mockSocketClient = {
     return result
   },
   update: (...args: unknown[]) => mockSocketUpdate(...args),
+  claim: (...args: unknown[]) => mockSocketClaim(...args),
   sendStatus: (...args: unknown[]) => mockSocketSendStatus(...args),
   steer: (...args: unknown[]) => mockSocketSteer(...args),
   subscribe: (...args: unknown[]) => mockSocketSubscribe(...args),
@@ -244,6 +246,18 @@ const mockQueueRestEvent = (
   updatedAt: "",
   ...overrides,
 })
+
+const firstQueuedRestEvent = (agentID: string) => {
+  const state = mockChatQueueState as
+    | { items?: Array<Record<string, unknown>> }
+    | undefined
+  const row = state?.items?.find((item) => item.status === "queued") ?? {}
+  return mockQueueRestEvent(agentID, {
+    ...row,
+    status: "running",
+  })
+}
+
 const mockEnqueueChatMessageREST = vi.fn(
   async (
     agentID: string,
@@ -281,6 +295,9 @@ const mockCancelChatMessageREST = vi.fn(
       messageID,
       status: "canceled",
     })
+)
+const mockClaimChatMessageREST = vi.fn(async (agentID: string) =>
+  firstQueuedRestEvent(agentID)
 )
 const mockSteerChatMessageREST = vi.fn(
   async (agentID: string, messageID: string) =>
@@ -568,6 +585,9 @@ vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
     cancelChatMessageREST: (
       ...args: Parameters<typeof mockCancelChatMessageREST>
     ) => mockCancelChatMessageREST(...args),
+    claimChatMessageREST: (
+      ...args: Parameters<typeof mockClaimChatMessageREST>
+    ) => mockClaimChatMessageREST(...args),
     steerChatMessageREST: (
       ...args: Parameters<typeof mockSteerChatMessageREST>
     ) => mockSteerChatMessageREST(...args),
@@ -1075,6 +1095,9 @@ beforeEach(() => {
         messageID,
         status: "canceled",
       })
+  )
+  mockClaimChatMessageREST.mockImplementation(async (agentID: string) =>
+    firstQueuedRestEvent(agentID)
   )
   mockSteerChatMessageREST.mockImplementation(
     async (agentID: string, messageID: string) =>
@@ -3121,10 +3144,13 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
       expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockCancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
       expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
           input: [{ type: "text", content: "first queued" }],
+          clientMessageID: "cm-1",
         })
       )
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
@@ -3164,11 +3190,14 @@ describe("SendMessage", () => {
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
-      expect(mockCancelChatMessageREST).toHaveBeenCalledWith("agent-b", "row-1")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("agent-b")
+      expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
       expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
           sessionId: "agent-b",
           input: [{ type: "text", content: "first queued" }],
+          clientMessageID: "cm-1",
         })
       )
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
@@ -3178,7 +3207,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("runs the next unsent queued row when a sent row reappears with a server id", async () => {
+    it("runs the next unsent queued row when a claimed row reappears with a server id", async () => {
       vi.useFakeTimers()
       mockIsWaitingForResponse[1](true)
       const queueState = {
@@ -3207,13 +3236,15 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
       expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockCancelChatMessageREST).toHaveBeenCalledWith("main", "cm-1")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
 
       queueState.items = [
         queueRow({
           id: "row-1",
           messageID: "row-1",
           clientMessageID: "cm-1",
+          status: "running",
         }),
         queueRow({
           id: "row-2",
@@ -3230,13 +3261,12 @@ describe("SendMessage", () => {
       await waitFor(() => {
         expect(mockPrompt).toHaveBeenCalledTimes(2)
       })
-      expect(mockCancelChatMessageREST).toHaveBeenLastCalledWith(
-        "main",
-        "row-2"
-      )
+      expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(2)
+      expect(mockClaimChatMessageREST).toHaveBeenLastCalledWith("main")
       expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
         expect.objectContaining({
           input: [{ type: "text", content: "second queued" }],
+          clientMessageID: "cm-2",
         })
       )
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
