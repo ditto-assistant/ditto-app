@@ -3080,9 +3080,21 @@ describe("SendMessage", () => {
       expect(mockSocketSteer).not.toHaveBeenCalled()
 
       await vi.advanceTimersByTimeAsync(1)
-      expect(mockSocketSteer).toHaveBeenCalledTimes(1)
-      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
-      expect(mockStartRemoteStream).toHaveBeenCalledWith("main", "first queued")
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockCancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          input: [{ type: "text", content: "first queued" }],
+        })
+      )
+      expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
+        [{ type: "text", content: "first queued" }],
+        null,
+        expect.any(String)
+      )
       expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
       expect(screen.getByText("1 queued")).toBeInTheDocument()
     })
@@ -3112,8 +3124,11 @@ describe("SendMessage", () => {
       mockIsWaitingForResponse[1](false)
 
       await vi.advanceTimersByTimeAsync(1000)
-      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "cm-1")
-      expect(mockSocketSteer).toHaveBeenCalledTimes(1)
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockCancelChatMessageREST).toHaveBeenCalledWith("main", "cm-1")
 
       queueState.items = [
         queueRow({
@@ -3133,12 +3148,17 @@ describe("SendMessage", () => {
       mockIsWaitingForResponse[1](false)
 
       await vi.advanceTimersByTimeAsync(1000)
-      expect(mockSocketSteer).toHaveBeenCalledTimes(2)
-      expect(mockSocketSteer.mock.calls[1]?.[1]).toBe("row-2")
-      expect(mockStartRemoteStream).toHaveBeenNthCalledWith(
-        2,
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(2)
+      })
+      expect(mockCancelChatMessageREST).toHaveBeenLastCalledWith(
         "main",
-        "second queued"
+        "row-2"
+      )
+      expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          input: [{ type: "text", content: "second queued" }],
+        })
       )
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
@@ -3154,15 +3174,88 @@ describe("SendMessage", () => {
 
       mockIsWaitingForResponse[1](false)
       await vi.advanceTimersByTimeAsync(1000)
-      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
 
       fireEvent.keyDown(editInput, { key: "Escape" })
 
       await vi.advanceTimersByTimeAsync(999)
-      expect(mockSocketSteer).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
 
       await vi.advanceTimersByTimeAsync(1)
-      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          input: [{ type: "text", content: "first queued" }],
+        })
+      )
+    })
+
+    it("auto-runs the edited queued content after a save succeeds", async () => {
+      vi.useFakeTimers()
+      mockIsNativePlatform = true
+      mockIsWaitingForResponse[1](true)
+      const queueState = { items: [queueRow()] }
+      mockChatQueueState = queueState
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const editInput = screen.getByLabelText("Edit queued message text")
+      fireEvent.input(editInput, { target: { value: "edited queued text" } })
+      fireEvent.click(screen.getByText("Save"))
+
+      await waitFor(() => {
+        expect(mockEditQueuedChatMessageREST).toHaveBeenCalledWith(
+          "main",
+          "row-1",
+          expect.objectContaining({ content: "edited queued text" })
+        )
+      })
+
+      queueState.items[0]!.content = "edited queued text"
+      queueState.items[0]!.metadata = {
+        input: [{ type: "text", content: "edited queued text" }],
+      }
+      mockIsWaitingForResponse[1](false)
+
+      await vi.advanceTimersByTimeAsync(1000)
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          input: [{ type: "text", content: "edited queued text" }],
+        })
+      )
+    })
+
+    it("does not auto-run a queued row when saving its edit fails", async () => {
+      vi.useFakeTimers()
+      mockIsNativePlatform = true
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      mockEditQueuedChatMessageREST.mockRejectedValueOnce(
+        new Error("HTTP 400: invalid queued edit")
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const editInput = screen.getByLabelText("Edit queued message text")
+      fireEvent.input(editInput, { target: { value: "edited queued text" } })
+      fireEvent.click(screen.getByText("Save"))
+
+      await vi.advanceTimersByTimeAsync(0)
+      expect(toast.error).toHaveBeenCalledWith("HTTP 400: invalid queued edit")
+
+      mockIsWaitingForResponse[1](false)
+      await vi.advanceTimersByTimeAsync(1000)
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
+      expect(screen.getByLabelText("Edit queued message text")).toHaveValue(
+        "edited queued text"
+      )
     })
 
     it("refreshes the native queue when the foreground app resumes", async () => {

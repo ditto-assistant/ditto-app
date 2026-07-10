@@ -1513,6 +1513,19 @@ export default function SendMessage(props: SendMessageProps) {
     return base
   }
 
+  const queuedPromptInput = (row: ChatSocketEvent): PromptV2Content[] => {
+    const metadata = queueEditMetadata(row, row.content)
+    const input = Array.isArray(metadata.input) ? metadata.input : []
+    const promptInput = input.filter((item): item is PromptV2Content => {
+      if (!item || typeof item !== "object") return false
+      const part = item as { type?: unknown; content?: unknown }
+      return typeof part.type === "string" && typeof part.content === "string"
+    })
+    return promptInput.length > 0
+      ? promptInput
+      : [{ type: "text", content: row.content }]
+  }
+
   const startEditQueuedMessage = (row: ChatSocketEvent) => {
     const messageID = queueRowID(row)
     if (!messageID) return
@@ -1632,6 +1645,137 @@ export default function SendMessage(props: SendMessageProps) {
   const nextAutoRunnableQueuedMessage = () =>
     activeQueuedMessages().find((item) => !isQueueRowAutoRunAttempted(item))
 
+  const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    const topic = activeThreadTopic()
+    if (!topic || submitInFlight || isWaitingForResponse()) return
+    const agentID = activeAgentId()
+    const messageID = queueRowID(row)
+    if (!messageID) return
+
+    const input = queuedPromptInput(row)
+    const messageText =
+      input.find((part) => part.type === "text")?.content ?? row.content
+    const targetThreadId =
+      activeThreadId() ?? (agentID === MAIN_SESSION_ID ? null : agentID)
+    const clientMessageID = newClientMessageID()
+
+    submitInFlight = true
+    submitCancelled = false
+    markQueueRowLocallyRunning(row)
+    try {
+      const result = await cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID,
+        messageID,
+        // Force the authoritative REST path here. Socket status frames are
+        // fire-and-forget, and leaving the row queued server-side can let the
+        // backend queue worker drain the rest of the stack behind the UI.
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+
+      if (submitCancelled) return
+
+      setIsWaitingForResponse(true)
+      setIsLocalStreamActive(true)
+      if (!isMobile) {
+        scheduleTextareaFocusBurst()
+      }
+      setRollbackData({
+        messageText,
+        images: [],
+        documents: [],
+        audios: [],
+      })
+      addOptimisticMessage(input, targetThreadId, clientMessageID)
+
+      await prompt({
+        input,
+        sessionId: targetThreadId,
+        kgID: activeKgID(),
+        clientMessageID,
+        textCallback: (chunk) => {
+          updateOptimisticResponse(chunk)
+        },
+        pendingTextCallback: (chunk) => {
+          addPendingModerationResponse(chunk)
+        },
+        approvedTextCallback: (chunk) => {
+          approvePendingModerationResponse(chunk)
+        },
+        revealTextCallback: (text) => {
+          revealPendingModerationResponse(text)
+        },
+        inputModerationCallback: (payload) => {
+          flagOptimisticInputForAndroidModeration(payload)
+        },
+        onPairID: (id) => {
+          finalizeOptimisticMessage(id)
+        },
+        onImagePartial: (toolCallId, index, b64) => {
+          setImagePartial(toolCallId, index, b64)
+        },
+        onImageCompleted: (toolCallId, url, title) => {
+          setImageCompleted(toolCallId, url, title)
+        },
+        onToolCalls: addToolCalls,
+        onToolCallProgress: (toolCallData) => {
+          if (toolCallData.type === "image_preview") {
+            const tcId = String(toolCallData.id || "")
+            const index = Number(toolCallData.index ?? 0)
+            const b64 = String(toolCallData.b64 || "")
+            if (!Number.isNaN(index) && b64) {
+              setImagePartial(tcId, index, b64)
+            }
+          } else {
+            addToolCallProgress(toolCallData)
+          }
+        },
+        onToolCallCompleted: (id, name) => {
+          addToolCallCompleted(id, name)
+        },
+        onToolResult: (toolResult) => {
+          addToolResult(toolResult)
+        },
+        onArtifactPresented: handleArtifactPresented,
+        onReasoningContent: (content) => {
+          addReasoningContent(content)
+        },
+        onReasoningComplete: () => {
+          setReasoningComplete()
+        },
+        onSeedMemories: (seedMemories) => {
+          addSeedMemories(seedMemories)
+        },
+      })
+
+      setRollbackData(null)
+      dispatchMemoryUpdated({ action: "created" })
+      if (!user.isLoading) {
+        user.refetch()
+      }
+    } catch (error) {
+      unmarkQueueRowLocallyRunning(row)
+      rollbackOptimisticMessage()
+      setRollbackData(null)
+      console.error("Failed to send queued message as prompt:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to send queued message"
+      )
+    } finally {
+      setIsLocalStreamActive(false)
+      setIsWaitingForResponse(false)
+      submitInFlight = false
+      submitCancelled = false
+      if (!isMobile) {
+        scheduleTextareaFocusBurst()
+      }
+    }
+  }
+
   const scheduleQueueAutoRun = () => {
     if (queueAutoRunTimer !== null) return
     queueAutoRunTimer = setTimeout(() => {
@@ -1644,7 +1788,7 @@ export default function SendMessage(props: SendMessageProps) {
 
       markQueueRowAutoRunAttempted(row)
       setQueueAutoRunArmed(false)
-      void steerQueuedMessage(row)
+      void runQueuedMessageAsPrompt(row)
     }, QUEUE_AUTO_RUN_DELAY_MS)
   }
 
