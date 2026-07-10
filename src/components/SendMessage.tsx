@@ -947,16 +947,24 @@ export default function SendMessage(props: SendMessageProps) {
           !isAnyThreadWaiting() &&
           localStreamAgentID() === null))
   )
-  // Queue routing is broader: while any agent is responding, new visible-agent
-  // sends must enqueue so a second /prompt doesn't jump in front of the active
-  // stream.
-  const isPromptBusyForQueueing = createMemo(
-    () =>
+  // Attributed queue routing is broader than visible UI state: while any known
+  // agent is responding, new visible-agent sends enqueue so a second /prompt
+  // doesn't jump in front of the active stream. This deliberately ignores the
+  // legacy global isWaitingForResponse() flag by itself: that flag can be left
+  // true by an unscoped poll/status path, and using it alone for routing makes
+  // every thread queue even when no known thread is streaming.
+  const isAttributedPromptBusyForQueueing = createMemo(() => {
+    // Read the legacy flag only to invalidate this memo on global
+    // busy-state transitions; the value itself is intentionally not a route
+    // to Queue mode unless a concrete queued target exists below.
+    isWaitingForResponse()
+    return (
       canUseThreadQueue() &&
-      (isWaitingForResponse() ||
+      ((isLocalStreamActive() && localStreamAgentID() !== null) ||
         isAnyThreadWaiting() ||
         isThreadWaiting(activeAgentId()))
-  )
+    )
+  })
   const composerHasText = () => message().trim().length > 0
 
   // Latches true once we know the active agent has a queue, so the fetch gate
@@ -983,7 +991,9 @@ export default function SendMessage(props: SendMessageProps) {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
-      (socketHealthy() || isPromptBusyForQueueing() || hasKnownQueue()),
+      (socketHealthy() ||
+        isAttributedPromptBusyForQueueing() ||
+        hasKnownQueue()),
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -1158,6 +1168,11 @@ export default function SendMessage(props: SendMessageProps) {
     () =>
       activeQueuedCount() > 0 ||
       activeLocallyRunningQueueMessageIDs().length > 0
+  )
+  const isPromptBusyForQueueing = createMemo(
+    () =>
+      isAttributedPromptBusyForQueueing() ||
+      (isWaitingForResponse() && hasQueuedSubmitTarget())
   )
   const shouldQueueSubmit = createMemo(
     () =>
@@ -2015,7 +2030,8 @@ export default function SendMessage(props: SendMessageProps) {
       await queueFollowupMessage()
       return
     }
-    if (isWaitingForResponse() || submitInFlight) return
+    if (submitInFlight) return
+    if (!canUseThreadQueue() && isWaitingForResponse()) return
     if (
       message() === "" &&
       images().length === 0 &&
@@ -3493,7 +3509,9 @@ export default function SendMessage(props: SendMessageProps) {
                           : isVisibleAgentStreaming()
                             ? "Ditto is typing..."
                             : "Message Ditto"
-                      : "Message Ditto"
+                      : isVisibleAgentStreaming() && !composerHasText()
+                        ? "Ditto is typing..."
+                        : "Message Ditto"
                   }
                   disabled={isUploading()}
                   class={textareaClass()}

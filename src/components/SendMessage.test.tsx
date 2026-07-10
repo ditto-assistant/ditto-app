@@ -2890,6 +2890,45 @@ describe("SendMessage", () => {
       )
     })
 
+    it("sends normally from main when only the legacy global busy flag is stale", async () => {
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("main direct send")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: null,
+          input: [{ type: "text", content: "main direct send" }],
+        })
+      )
+    })
+
+    it("sends normally from an agent when only the legacy global busy flag is stale", async () => {
+      mockActiveThreadId[1]("agent-b")
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("agent direct send")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          sessionId: "agent-b",
+          input: [{ type: "text", content: "agent direct send" }],
+        })
+      )
+    })
+
     it("enqueues via REST on native when the socket client is unavailable", async () => {
       mockIsNativePlatform = true
       mockSocketClientEnabled = false
