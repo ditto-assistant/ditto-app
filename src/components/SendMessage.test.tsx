@@ -2723,7 +2723,7 @@ describe("SendMessage", () => {
       agentTitle: "",
       role: "user",
       content: "first queued",
-      metadata: null,
+      metadata: null as Record<string, unknown> | null,
       error: "",
       createdAt: "",
       updatedAt: "",
