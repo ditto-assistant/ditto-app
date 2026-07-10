@@ -42,6 +42,41 @@ interface MessageIDChatQueueCommandOptions extends ChatQueueTransportBase {
   messageID: string
 }
 
+function socketSteerRunningEvent({
+  topic,
+  agentID,
+  messageID,
+}: {
+  topic: string
+  agentID: string
+  messageID: string
+}): ChatSocketEvent {
+  return {
+    type: "message",
+    topic,
+    eventID: "",
+    id: messageID,
+    clientMessageID: "",
+    messageID,
+    streamID: "",
+    graphID: "",
+    threadID: "",
+    status: "running",
+    seq: 0,
+    sequence: 0,
+    agentID,
+    authorUID: "",
+    agentTitle: "",
+    role: "user",
+    content: "",
+    metadata: null,
+    data: undefined,
+    error: "",
+    createdAt: "",
+    updatedAt: "",
+  }
+}
+
 function shouldUseSocket(
   client: ChatSocketClient | null,
   allowRestFallback: boolean
@@ -146,7 +181,12 @@ export async function steerChatQueueMessage({
 }: MessageIDChatQueueCommandOptions): Promise<ChatQueueCommandResult> {
   if (shouldUseSocketForSteer(client, allowRestFallback)) {
     const sent = client.steer(topic, messageID)
-    if (sent) return { event: null, transport: "socket" }
+    if (sent) {
+      return {
+        event: socketSteerRunningEvent({ topic, agentID, messageID }),
+        transport: "socket",
+      }
+    }
     if (!allowRestFallback) throw sendFailedError("run this queued message")
   } else if (!allowRestFallback) {
     throw unavailableError()

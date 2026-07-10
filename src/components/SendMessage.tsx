@@ -606,6 +606,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    startRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
@@ -1480,17 +1481,20 @@ export default function SendMessage(props: SendMessageProps) {
   const steerQueuedMessage = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
     if (!topic) return
+    const agentID = activeAgentId()
+    const messageID = queueRowID(row)
+    const content = row.content
     try {
       const result = await steerChatQueueMessage({
         client: chatSocket.client(),
         topic,
-        agentID: activeAgentId(),
-        messageID: queueRowID(row),
+        agentID,
+        messageID,
         allowRestFallback: isNativeApp,
       })
       applyQueueCommandEvent(result.event)
-      if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
-      void chatQueueQuery.refetch?.()
+      startRemoteStream(agentID, content)
+      if (editingQueueMessageID() === messageID) cancelQueueEdit()
     } catch (error) {
       console.error("Failed to run queued message:", error)
       toast.error(

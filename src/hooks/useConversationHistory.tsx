@@ -1512,23 +1512,37 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // unfinished queued turn is not present in the durable conversation feed yet,
   // so the synthetic row owns both halves until terminal rehydration.
 
-  // Begin (or reset) a remote streaming slot for a session.
+  // Begin (or preserve) a remote streaming slot for a session.
   const startRemoteStream = (sessionId: string, content: string) => {
     const key = getConversationSessionId(sessionId)
+    const existing = streamingStore.bySession[key]
+    const existingRemote = existing?.pendingMessageId?.startsWith("remote-")
     // Reset the shared tool-args signal so no stale local-turn args leak into
     // this slot's render (remote text streams carry no tool-call args).
     setStreamingArgs(new Map())
     setStreamingStore("bySession", key, {
-      pendingMessageId: `remote-${Date.now()}`,
+      pendingMessageId: existingRemote
+        ? existing.pendingMessageId
+        : `remote-${Date.now()}`,
       pendingSessionId: sessionId,
-      pendingInput: content ? [{ type: "text", content }] : [],
+      pendingInput: content
+        ? [{ type: "text", content }]
+        : existingRemote
+          ? existing.pendingInput
+          : [],
       // Remote slots are never treated as a local echo (isLocalEcho excludes
       // `remote-*` slots), so this id is unused for suppression; kept for shape.
       clientMessageID: "",
-      output: [],
-      pendingModerationText: "",
-      approvedModerationText: "",
-      generatedImagePartial: undefined,
+      output: existingRemote ? existing.output : [],
+      pendingModerationText: existingRemote
+        ? existing.pendingModerationText
+        : "",
+      approvedModerationText: existingRemote
+        ? existing.approvedModerationText
+        : "",
+      generatedImagePartial: existingRemote
+        ? existing.generatedImagePartial
+        : undefined,
     })
   }
 
@@ -1567,9 +1581,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Drop a session's remote streaming slot on its terminal frame. The caller
   // also refetches the feed (invalidateConversation), so the finalized durable
   // pair replaces the live slot with no lingering ghost assistant. No-op when
-  // the session had no live slot (background completion).
+  // the session had no remote live slot (background completion or local SSE).
   const clearRemoteStream = (sessionId: string) => {
-    clearSessionStream(getConversationSessionId(sessionId))
+    const key = getConversationSessionId(sessionId)
+    const slot = streamingStore.bySession[key]
+    if (!slot?.pendingMessageId?.startsWith("remote-")) return
+    clearSessionStream(key)
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.

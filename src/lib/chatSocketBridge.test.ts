@@ -601,6 +601,42 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("reads stream.start prompt text and chat.content deltas from data payloads", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { data: { content: "Queued question" } }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "Queued question",
+    })
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", { data: { data: "token" } }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "token",
+    })
+    expect(
+      planStreamEvent(mainStream("chat.content", { data: "raw token" }), {
+        isLocalEcho: () => false,
+        activeSessionId: MAIN_SESSION_ID,
+      })
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "raw token",
+    })
+  })
+
   it("suppresses a frame that IS this device's own local turn echo (dedupe)", () => {
     for (const type of [
       "stream.start",
@@ -1306,6 +1342,42 @@ describe("planQueueMessage", () => {
 
     expect(patches![0].agentID).toBe("main")
     expect(state.items[0].status).toBe("running")
+  })
+
+  it("uses prompt.status as a queue lifecycle fallback for a single active row", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
+    )
+
+    const runningPatches = planQueueMessage(
+      event({
+        type: "prompt.status",
+        data: { isStreaming: true, sessionID: "main" },
+      })
+    )
+    const runningState = runningPatches![0].apply(initial)
+    expect(runningPatches![0].agentID).toBe("main")
+    expect(runningState.items[0].status).toBe("running")
+    expect(runningState.queuedCount).toBe(0)
+    expect(runningState.runningCount).toBe(1)
+
+    const completedPatches = planQueueMessage(
+      event({
+        type: "prompt.status",
+        data: { isStreaming: false, sessionID: "main" },
+      })
+    )
+    const completedState = completedPatches![0].apply(runningState)
+    expect(completedState.items).toEqual([])
+    expect(completedState.queuedCount).toBe(0)
+    expect(completedState.runningCount).toBe(0)
   })
 
   it("ignores messages without a queue-lifecycle status", () => {

@@ -78,6 +78,7 @@ const mockAddToolResult = vi.fn()
 const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
+const mockStartRemoteStream = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
@@ -423,6 +424,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     addReasoningContent: mockAddReasoningContent,
     setReasoningComplete: mockSetReasoningComplete,
     addSeedMemories: mockAddSeedMemories,
+    startRemoteStream: mockStartRemoteStream,
     refetch: mockRefetchConversationHistory,
   }),
 }))
@@ -2905,6 +2907,44 @@ describe("SendMessage", () => {
 
       fireEvent.click(screen.getByLabelText("Run this message now"))
       expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+    })
+
+    it("immediately seeds the active feed and hides the row after socket run-now succeeds", async () => {
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockStartRemoteStream).toHaveBeenCalledWith(
+          "main",
+          "first queued"
+        )
+      })
+
+      const queueWrite = mockQueryClient.setQueryData.mock.calls.find(
+        ([key]) => Array.isArray(key) && key[0] === "chatQueue"
+      )
+      expect(queueWrite).toBeDefined()
+      expect(queueWrite![0]).toEqual(["chatQueue", "main"])
+
+      const apply = queueWrite![1] as (state: unknown) => {
+        items: Array<{ status: string }>
+        queuedCount: number
+        runningCount: number
+      }
+      const nextState = apply({
+        agentID: "main",
+        agentTitle: "",
+        items: [queueRow()],
+        queuedCount: 1,
+        runningCount: 0,
+        lastActivityAt: "",
+      })
+      expect(nextState.items[0].status).toBe("running")
+      expect(nextState.queuedCount).toBe(0)
+      expect(nextState.runningCount).toBe(1)
+      expect(mockChatQueueRefetch).not.toHaveBeenCalled()
     })
 
     it("edits a queued row via REST on native when the socket is open", async () => {

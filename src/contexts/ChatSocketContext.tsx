@@ -60,6 +60,7 @@ import {
   planQueueMessage,
   planQueueSnapshot,
   planStreamEvent,
+  promptStatusThreadWaiting,
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
 
@@ -267,6 +268,11 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // terminals triggers at most one sessions refetch, not one per terminal.
         scheduleSessionsInvalidation(activeKgID())
         return
+      }
+
+      const promptWaiting = promptStatusThreadWaiting(event)
+      if (promptWaiting && !promptWaiting.waiting) {
+        conversation.clearRemoteStream(promptWaiting.sessionId)
       }
 
       // 3. Fallback: invalidation bridge for events without a dedicated reducer

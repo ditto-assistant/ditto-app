@@ -152,9 +152,43 @@ describe("remote stream ingestion", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  it("preserves an existing remote slot when a later stream.start has no prompt text", () => {
+    const get = renderProvider()
+
+    get().startRemoteStream("main", "Queued question")
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+    get().appendRemoteStream("main", "Hello")
+
+    get().startRemoteStream("main", "")
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Hello" },
+    ])
+    const syntheticRow = get()
+      .messages()
+      .find((m) => m.id === pendingId)
+    expect(syntheticRow!.input).toEqual([
+      { type: "text", content: "Queued question" },
+    ])
+  })
+
   it("does not append to a session with no live slot", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
     expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("does not clear a local optimistic SSE slot via remote cleanup", () => {
+    const get = renderProvider()
+
+    const pendingId = get().addOptimisticMessage(
+      [{ type: "text", content: "Local question" }],
+      "main",
+      "cm-local"
+    )
+    get().clearRemoteStream("main")
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
   })
 })

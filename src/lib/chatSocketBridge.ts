@@ -376,6 +376,26 @@ function streamSessionIDForEvent(event: ChatSocketEvent): string {
   return event.threadID || sessionIDFromPayload(event) || event.agentID || ""
 }
 
+function eventPayloadText(
+  event: ChatSocketEvent,
+  keys: readonly string[] = ["data", "content", "text"]
+): string {
+  if (event.content) return event.content
+  if (typeof event.data === "string") return event.data
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  )
+    return ""
+  const record = event.data as Record<string, unknown>
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === "string") return value
+  }
+  return ""
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
@@ -412,9 +432,9 @@ export function planStreamEvent(
       sessionId,
       phase,
       content:
-        event.type === "reasoning.content" && typeof event.data === "string"
-          ? event.data
-          : event.content,
+        event.type === "stream.start"
+          ? eventPayloadText(event, ["content", "input", "message", "prompt"])
+          : eventPayloadText(event),
     }
   }
   return { kind: "ignore" }
@@ -485,6 +505,11 @@ function queueLifecycleStatus(event: ChatSocketEvent): string {
   if (event.type === "stream.start") return "running"
   if (event.type === "stream.done") return "completed"
   if (event.type === "stream.error") return "failed"
+  if (event.type === "prompt.status") {
+    const isStreaming = promptStatusIsStreaming(event)
+    if (isStreaming === true) return "running"
+    if (isStreaming === false) return "completed"
+  }
   return ""
 }
 

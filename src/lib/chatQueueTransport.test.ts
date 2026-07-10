@@ -169,6 +169,16 @@ describe("chatQueueTransport", () => {
     })
 
     expect(result.transport).toBe("socket")
+    expect(result.event).toEqual(
+      expect.objectContaining({
+        type: "message",
+        topic: "thread:u1\u0000main",
+        agentID: "main",
+        id: "row-1",
+        messageID: "row-1",
+        status: "running",
+      })
+    )
     expect(client.steer).toHaveBeenCalledWith("thread:u1\u0000main", "row-1")
     expect(steerChatMessageREST).not.toHaveBeenCalled()
   })
