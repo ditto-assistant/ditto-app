@@ -11,6 +11,11 @@ const authMocks = vi.hoisted(() => ({
   accountScopedStateVersion: () => 0 as number,
 }))
 
+const threadMocks = vi.hoisted(() => ({
+  activeKgID: vi.fn(() => ""),
+  fetchWithDittoHeaders: vi.fn(),
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: authMocks.user,
@@ -19,7 +24,16 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => threadMocks.activeKgID,
+}))
+
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: (...args: unknown[]) =>
+    threadMocks.fetchWithDittoHeaders(...args),
+}))
+
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPIOrThrow: async () => ({ items: [], nextCursor: "" }),
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -78,6 +92,9 @@ beforeEach(() => {
   const [version, setVersion] = createSignal(0)
   authMocks.accountScopedStateVersion = version
   setAccountScopedStateVersion = setVersion
+  threadMocks.activeKgID.mockReset()
+  threadMocks.activeKgID.mockReturnValue("")
+  threadMocks.fetchWithDittoHeaders.mockReset()
 })
 
 afterEach(() => {
@@ -101,5 +118,36 @@ describe("ThreadProvider", () => {
       expect(threads().activeThreadId()).toBeNull()
       expect(threads().editingSession()).toBeNull()
     })
+  })
+
+  it("scopes agent mutations to the active company graph", async () => {
+    const graphKgID = "app_omniaura-b6ea13_owner-1"
+    threadMocks.activeKgID.mockReturnValue(graphKgID)
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: true,
+      json: async () => makeSession("thread-1"),
+    })
+    const threads = renderThreadProvider()
+
+    await threads().createThread({ title: "Marketing" })
+    await threads().updateThread("thread-1", { title: "Growth" })
+    await threads().deleteThread("thread-1")
+
+    const expectedBase = "/api/v3/users/user-1/sessions"
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining(`${expectedBase}?kg=${graphKgID}`),
+      expect.objectContaining({ method: "POST" })
+    )
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
+      2,
+      expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
+      expect.objectContaining({ method: "PATCH" })
+    )
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenNthCalledWith(
+      3,
+      expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
+      expect.objectContaining({ method: "DELETE" })
+    )
   })
 })

@@ -69,6 +69,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
 
+  const sessionEndpoint = (uid: string, sessionId?: string) => {
+    const suffix = sessionId ? `/${encodeURIComponent(sessionId)}` : ""
+    const url = `${getAPIBaseURL()}/api/v3/users/${uid}/sessions${suffix}`
+    const kgID = activeKgID()
+    if (!kgID) return url
+    return `${url}?${new URLSearchParams({ kg: kgID })}`
+  }
+
   createEffect(
     on(
       accountScopedStateVersion,
@@ -144,17 +152,14 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   ): Promise<Session> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
-    const res = await fetchWithDittoHeaders(
-      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          title: params.title || "",
-          thoughtTrainItems: params.thoughtTrainItems || [],
-        }),
-      }
-    )
+    const res = await fetchWithDittoHeaders(sessionEndpoint(uid), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        title: params.title || "",
+        thoughtTrainItems: params.thoughtTrainItems || [],
+      }),
+    })
     if (!res.ok) throw new Error("Failed to create thread")
     const data: unknown = await res.json()
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
@@ -167,14 +172,11 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   ): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
-    const res = await fetchWithDittoHeaders(
-      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
-      {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(params),
-      }
-    )
+    const res = await fetchWithDittoHeaders(sessionEndpoint(uid, sessionId), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(params),
+    })
     if (!res.ok) throw new Error("Failed to update thread")
     queryClient.invalidateQueries({ queryKey: ["sessions"] })
   }
@@ -228,12 +230,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
   const deleteThread = async (sessionId: string): Promise<void> => {
     const uid = user()?.uid
     if (!uid) throw new Error("Not authenticated")
-    await fetchWithDittoHeaders(
-      `${getAPIBaseURL()}/api/v3/users/${uid}/sessions/${sessionId}`,
-      {
-        method: "DELETE",
-      }
-    )
+    await fetchWithDittoHeaders(sessionEndpoint(uid, sessionId), {
+      method: "DELETE",
+    })
     if (activeThreadId() === sessionId) {
       setActiveThreadIdSignal(null) // back to main thread
     }
