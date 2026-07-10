@@ -28,14 +28,17 @@ export type AgentArtifactShareState = z.infer<
 export interface AgentArtifactShareInput {
   agentId: string
   artifactId: string
+  kg?: string
 }
 
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
 
-const artifactSharePath = (input: AgentArtifactShareInput) =>
-  `/api/v5/agents/${encodeURIComponent(
+const artifactSharePath = (input: AgentArtifactShareInput) => {
+  const path = `/api/v5/agents/${encodeURIComponent(
     normalizeAgentId(input.agentId)
   )}/artifacts/${encodeURIComponent(input.artifactId)}/share`
+  return input.kg ? `${path}?kg=${encodeURIComponent(input.kg)}` : path
+}
 
 const unpublishedArtifactShare = (
   input: AgentArtifactShareInput

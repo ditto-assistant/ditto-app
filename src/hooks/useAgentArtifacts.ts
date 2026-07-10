@@ -74,8 +74,19 @@ export const agentArtifactKeys = {
     ] as const,
   detail: (agentId: string, artifactId: string | null) =>
     ["agent-artifact", agentId, artifactId] as const,
-  share: (agentId: string, artifactId: string | null, userId?: string) =>
-    ["agent-artifact-share", agentId, artifactId, userId ?? ""] as const,
+  share: (
+    agentId: string,
+    artifactId: string | null,
+    userId?: string,
+    scopeKey = ""
+  ) =>
+    [
+      "agent-artifact-share",
+      agentId,
+      artifactId,
+      userId ?? "",
+      scopeKey,
+    ] as const,
   shareAccess: (shareId: string, userId?: string) =>
     ["share-access", shareId, userId ?? ""] as const,
 }
@@ -834,18 +845,26 @@ export function useAgentArtifactShare(
   enabled: Accessor<boolean> = () => true
 ) {
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return useQuery<AgentArtifactShareState, Error>(() => {
     const normalized = normalizedAgentId(agentId())
     const currentArtifactId = artifactId()
     const userId = authUser()?.uid
+    const kg = activeKgID()
 
     return {
-      queryKey: agentArtifactKeys.share(normalized, currentArtifactId, userId),
+      queryKey: agentArtifactKeys.share(
+        normalized,
+        currentArtifactId,
+        userId,
+        kg
+      ),
       queryFn: () =>
         getAgentArtifactShareState({
           agentId: normalized,
           artifactId: currentArtifactId ?? "",
+          kg,
         }),
       enabled: !!userId && !!currentArtifactId && enabled(),
       staleTime: 10 * 1000,
@@ -857,17 +876,24 @@ export function useAgentArtifactShare(
 export function usePublishAgentArtifactShare() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
     mutationFn: (
       input: AgentArtifactShareInput & { visibility?: ShareVisibility }
-    ) => publishAgentArtifactShare(input, input.visibility),
+    ) =>
+      publishAgentArtifactShare(
+        { ...input, kg: input.kg ?? activeKgID() },
+        input.visibility
+      ),
     onSuccess: (share, input) => {
+      const kg = input.kg ?? activeKgID()
       queryClient.setQueryData(
         agentArtifactKeys.share(
           normalizedAgentId(input.agentId),
           input.artifactId,
-          authUser()?.uid
+          authUser()?.uid,
+          kg
         ),
         share
       )
@@ -878,16 +904,22 @@ export function usePublishAgentArtifactShare() {
 export function useUnpublishAgentArtifactShare() {
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
     mutationFn: (input: AgentArtifactShareInput) =>
-      unpublishAgentArtifactShare(input),
+      unpublishAgentArtifactShare({
+        ...input,
+        kg: input.kg ?? activeKgID(),
+      }),
     onSuccess: (_, input) => {
+      const kg = input.kg ?? activeKgID()
       queryClient.setQueryData<AgentArtifactShareState>(
         agentArtifactKeys.share(
           normalizedAgentId(input.agentId),
           input.artifactId,
-          authUser()?.uid
+          authUser()?.uid,
+          kg
         ),
         {
           artifactId: input.artifactId,
