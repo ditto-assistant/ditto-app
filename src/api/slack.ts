@@ -14,6 +14,14 @@ export const SlackInstallSettingsSchema = z.object({
   autoApproveTools: z.array(z.string()).optional(),
   // kg_ids the bot may read from (empty/absent = every graph the sender can read).
   readGraphIds: z.array(z.string()).optional(),
+  // Agentic Code Mode: "off" (direct tools only), "auto" (default — offer run_code
+  // for fast compute + swap to meta-tools on a large catalog), "always" (meta-tools).
+  codeMode: z.enum(["off", "auto", "always"]).optional(),
+  // Turn limits — 0/absent = a sensible default; each clamped server-side to a hard max.
+  maxTurns: z.number().int().optional(), // model⇄tool rounds per reply (default 5, max 12)
+  maxToolCalls: z.number().int().optional(), // total tool calls per reply (default 10, max 40)
+  maxHistory: z.number().int().optional(), // prior thread messages loaded (default 20, max 100)
+  retrievalTopN: z.number().int().optional(), // memories retrieved to ground a reply (default 6, max 25)
 })
 
 export type SlackInstallSettings = z.infer<typeof SlackInstallSettingsSchema>

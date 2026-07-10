@@ -904,6 +904,40 @@ const GitHubSection: Component = () => {
   )
 }
 
+// SLACK_LIMIT_FIELDS drives the "Advanced" turn-limit inputs. Defaults + maxes
+// mirror the backend (pkg/services/chatplatform/turn.go); the help text doubles
+// as the field description. 0/empty means "use the default".
+const SLACK_LIMIT_FIELDS = [
+  {
+    key: "maxTurns",
+    label: "Reasoning rounds",
+    help: "How many model⇄tool rounds one reply may take. Higher = deeper agentic reasoning, but slower.",
+    def: 5,
+    max: 12,
+  },
+  {
+    key: "maxToolCalls",
+    label: "Tool calls per reply",
+    help: "Total tool calls allowed across one reply. Higher = gathers/acts more in a single answer.",
+    def: 10,
+    max: 40,
+  },
+  {
+    key: "maxHistory",
+    label: "History messages",
+    help: "How many prior thread messages are loaded as context. Higher = better continuity, more tokens.",
+    def: 20,
+    max: 100,
+  },
+  {
+    key: "retrievalTopN",
+    label: "Memories retrieved",
+    help: "How many memories are pulled to ground a reply. Higher = broader recall, but more noise.",
+    def: 6,
+    max: 25,
+  },
+] as const
+
 const SlackInstallRow: Component<{
   install: SlackInstall
   onDisconnect: () => void
@@ -939,6 +973,7 @@ const SlackInstallRow: Component<{
   const allowedTools = createMemo(() => draft().allowedTools ?? [])
   const autoApproveTools = createMemo(() => draft().autoApproveTools ?? [])
   const readGraphIds = createMemo(() => draft().readGraphIds ?? [])
+  const codeMode = createMemo(() => draft().codeMode ?? "auto")
 
   // Graphs the user may WRITE channel memories into: their writable, non-main
   // graphs (the backend rejects the main KG as a shared channel target).
@@ -988,6 +1023,24 @@ const SlackInstallRow: Component<{
     if (checked) next.add(kgID)
     else next.delete(kgID)
     commitSettings({ readGraphIds: [...next] })
+  }
+
+  const handleCodeModeChange = (mode: "off" | "auto" | "always") => {
+    track("apps", { action: "slack_code_mode", mode })
+    // Store undefined for the "auto" default so the settings blob stays minimal
+    // (the backend also collapses "auto" → unset).
+    commitSettings({ codeMode: mode === "auto" ? undefined : mode })
+  }
+
+  const handleLimitChange = (
+    key: "maxTurns" | "maxToolCalls" | "maxHistory" | "retrievalTopN",
+    raw: string,
+    max: number
+  ) => {
+    // 0 / empty = "use the default" (stored as undefined to keep the blob small);
+    // anything positive is clamped to the hard max the backend also enforces.
+    const n = Math.max(0, Math.min(max, Math.floor(Number(raw) || 0)))
+    commitSettings({ [key]: n === 0 ? undefined : n })
   }
 
   return (
@@ -1128,6 +1181,78 @@ const SlackInstallRow: Component<{
             }
           />
         </div>
+
+        {/* Code Mode — how Ditto uses tools */}
+        <div class="space-y-1.5 border-t pt-3">
+          <label
+            for={`slack-codemode-${props.install.id}`}
+            class="text-sm font-medium"
+          >
+            How Ditto uses tools
+          </label>
+          <p class="text-xs text-muted-foreground">
+            <span class="font-medium">Auto</span> (recommended): Ditto writes
+            and runs sandboxed code for fast computation and to combine many
+            tools in one step. <span class="font-medium">Off</span>: only
+            direct, one-at-a-time tool calls.{" "}
+            <span class="font-medium">Always</span>: prefer code even for simple
+            asks.
+          </p>
+          <select
+            id={`slack-codemode-${props.install.id}`}
+            value={codeMode()}
+            onChange={(e) =>
+              handleCodeModeChange(
+                e.currentTarget.value as "off" | "auto" | "always"
+              )
+            }
+            disabled={updateInstall.isPending}
+            class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
+          >
+            <option value="auto">
+              Auto — code when it helps (recommended)
+            </option>
+            <option value="off">Off — direct tool calls only</option>
+            <option value="always">Always — prefer code mode</option>
+          </select>
+        </div>
+
+        {/* Advanced — per-install turn limits */}
+        <details class="border-t pt-3">
+          <summary class="cursor-pointer text-sm font-medium select-none">
+            Advanced limits
+          </summary>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Tune how much work one reply may do. Leave a field at 0 to use the
+            recommended default. Higher values are clamped to a safe maximum
+            that keeps replies fast.
+          </p>
+          <div class="mt-2 space-y-2">
+            <For each={SLACK_LIMIT_FIELDS}>
+              {(f) => (
+                <div class="flex items-center justify-between gap-3">
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="text-xs font-medium">{f.label}</div>
+                    <p class="text-[11px] text-muted-foreground">{f.help}</p>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={f.max}
+                    placeholder={String(f.def)}
+                    value={draft()[f.key] ? String(draft()[f.key]) : ""}
+                    onChange={(e) =>
+                      handleLimitChange(f.key, e.currentTarget.value, f.max)
+                    }
+                    disabled={updateInstall.isPending}
+                    aria-label={f.label}
+                    class="w-16 flex-shrink-0 rounded-md border border-border bg-transparent px-2 py-1 text-xs text-foreground text-right disabled:opacity-50"
+                  />
+                </div>
+              )}
+            </For>
+          </div>
+        </details>
 
         {/* Memory Ditto can read from */}
         <Show when={readableGraphs().length > 0}>
