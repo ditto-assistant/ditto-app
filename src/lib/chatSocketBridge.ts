@@ -59,16 +59,21 @@ export function kgOwnerUid(kgID: string, selfUid: string): string {
   return selfUid
 }
 
-/** The socket topic for the active thread in the active graph. */
+/**
+ * The socket topic for the active thread in the active graph.
+ *
+ * The implicit "main" queue is always caller-owned. Only a concrete shared
+ * thread is namespaced by the graph owner. Treating a company graph's blank
+ * thread as owner-owned targets that owner's private main thread, which the
+ * backend must reject.
+ */
 export function activeThreadChatTopic(
   kgID: string,
   selfUid: string,
   activeThreadId: string | null
 ): string {
-  return threadTopic(
-    kgOwnerUid(kgID, selfUid),
-    activeThreadId ?? MAIN_SESSION_ID
-  )
+  const ownerUid = activeThreadId ? kgOwnerUid(kgID, selfUid) : selfUid
+  return threadTopic(ownerUid, activeThreadId ?? MAIN_SESSION_ID)
 }
 
 export interface ActiveThreadTopicGraph {

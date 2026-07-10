@@ -89,6 +89,12 @@ describe("activeThreadChatTopic", () => {
     expect(activeThreadChatTopic("", SELF, null)).toBe(mainThreadTopic)
   })
 
+  it("keeps a shared graph's implicit main thread in the viewer namespace", () => {
+    expect(
+      activeThreadChatTopic(`app_feedback-triager_${OWNER}`, SELF, null)
+    ).toBe(mainThreadTopic)
+  })
+
   it("namespaces the topic by the kg owner, not the viewer", () => {
     expect(activeThreadChatTopic(`user_memories_${OWNER}`, SELF, "t-1")).toBe(
       threadTopic(OWNER, "t-1")
@@ -110,6 +116,16 @@ describe("activeThreadChatTopicForGraph", () => {
   it("uses self for a ready main graph", () => {
     expect(
       activeThreadChatTopicForGraph({ kgID: "", ready: true }, SELF, null)
+    ).toBe(mainThreadTopic)
+  })
+
+  it("uses self for a ready shared graph with no concrete thread", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        { kgID: `app_feedback-triager_${OWNER}`, ready: true },
+        SELF,
+        null
+      )
     ).toBe(mainThreadTopic)
   })
 
