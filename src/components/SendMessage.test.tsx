@@ -1106,6 +1106,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   cleanup()
 })
 
@@ -3055,6 +3056,7 @@ describe("SendMessage", () => {
     })
 
     it("auto-runs the top queued row when the active stream finishes", async () => {
+      vi.useFakeTimers()
       mockIsWaitingForResponse[1](true)
       mockChatQueueState = {
         items: [
@@ -3074,16 +3076,19 @@ describe("SendMessage", () => {
       mockSetIsWaitingForResponse.mockClear()
       mockIsWaitingForResponse[1](false)
 
-      await waitFor(() => {
-        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
-      })
+      await vi.advanceTimersByTimeAsync(999)
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
       expect(mockSocketSteer).toHaveBeenCalledTimes(1)
-      expect(mockStartRemoteStream).not.toHaveBeenCalled()
-      expect(mockSetIsWaitingForResponse).not.toHaveBeenCalledWith(true)
+      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
+      expect(mockStartRemoteStream).toHaveBeenCalledWith("main", "first queued")
+      expect(mockSetIsWaitingForResponse).toHaveBeenCalledWith(true)
       expect(screen.getByText("1 queued")).toBeInTheDocument()
     })
 
-    it("does not auto-run the same logical queued row again when its server id appears later", async () => {
+    it("runs the next unsent queued row when a sent row reappears with a server id", async () => {
+      vi.useFakeTimers()
       mockIsWaitingForResponse[1](true)
       const queueState = {
         items: [
@@ -3106,9 +3111,8 @@ describe("SendMessage", () => {
 
       mockIsWaitingForResponse[1](false)
 
-      await waitFor(() => {
-        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "cm-1")
-      })
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "cm-1")
       expect(mockSocketSteer).toHaveBeenCalledTimes(1)
 
       queueState.items = [
@@ -3128,12 +3132,19 @@ describe("SendMessage", () => {
       mockIsWaitingForResponse[1](true)
       mockIsWaitingForResponse[1](false)
 
-      await new Promise((resolve) => setTimeout(resolve, 0))
-      expect(mockSocketSteer).toHaveBeenCalledTimes(1)
-      expect(screen.getByText("1 queued")).toBeInTheDocument()
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(mockSocketSteer).toHaveBeenCalledTimes(2)
+      expect(mockSocketSteer.mock.calls[1]?.[1]).toBe("row-2")
+      expect(mockStartRemoteStream).toHaveBeenNthCalledWith(
+        2,
+        "main",
+        "second queued"
+      )
+      expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
     })
 
     it("pauses queue auto-run while a queued row is being edited", async () => {
+      vi.useFakeTimers()
       mockIsWaitingForResponse[1](true)
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
@@ -3142,14 +3153,16 @@ describe("SendMessage", () => {
       const editInput = screen.getByLabelText("Edit queued message text")
 
       mockIsWaitingForResponse[1](false)
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await vi.advanceTimersByTimeAsync(1000)
       expect(mockSocketSteer).not.toHaveBeenCalled()
 
       fireEvent.keyDown(editInput, { key: "Escape" })
 
-      await waitFor(() => {
-        expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
-      })
+      await vi.advanceTimersByTimeAsync(999)
+      expect(mockSocketSteer).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(mockSocketSteer).toHaveBeenCalledWith(expect.anything(), "row-1")
     })
 
     it("refreshes the native queue when the foreground app resumes", async () => {
