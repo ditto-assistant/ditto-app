@@ -91,26 +91,38 @@ describe("remote stream ingestion", () => {
     const get = renderProvider()
 
     // start → a slot exists and renders through streamingAssistant()
-    get().startRemoteStream("main")
+    get().startRemoteStream("main", "Queued question")
     expect(get().streamingAssistant()).not.toBeNull()
     expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
     expect(get().isSessionStreaming("main")).toBe(true)
 
-    // content deltas append into a single text block (mirrors the local turn)
+    // Reasoning deltas render while the model thinks, then settle before text.
+    get().appendRemoteReasoning("main", "Thinking")
+    get().appendRemoteReasoning("main", " aloud")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "reasoning", content: "Thinking aloud", isStreaming: true },
+    ])
+    get().completeRemoteReasoning("main")
+
+    // Content deltas append into a single text block (mirrors the local turn).
     get().appendRemoteStream("main", "Hello")
     get().appendRemoteStream("main", " world")
     expect(get().streamingAssistant()!.output).toEqual([
+      { type: "reasoning", content: "Thinking aloud", isStreaming: false },
       { type: "text", content: "Hello world" },
     ])
 
-    // The synthetic feed row for the slot carries EMPTY input, so MessageRow
-    // renders no duplicate user bubble (the durable server row supplies it).
+    // The synthetic feed row renders the queued prompt immediately. An
+    // unfinished queued turn is not in the durable conversation feed yet, so
+    // waiting for a refetch leaves the user bubble blank until completion.
     const pendingId = get().streamingAssistant()!.pendingMessageId
     const syntheticRow = get()
       .messages()
       .find((m) => m.id === pendingId)
     expect(syntheticRow).toBeDefined()
-    expect(syntheticRow!.input).toEqual([])
+    expect(syntheticRow!.input).toEqual([
+      { type: "text", content: "Queued question" },
+    ])
 
     // terminal → slot cleared, no lingering ghost assistant
     get().clearRemoteStream("main")
@@ -123,15 +135,13 @@ describe("remote stream ingestion", () => {
     ).toBe(false)
   })
 
-  it("invalidates the active feed on start so the durable user row appears", () => {
+  it("does not refetch the unfinished pair on start", () => {
     const spy = vi.spyOn(queryClient, "invalidateQueries")
     const get = renderProvider()
     spy.mockClear()
 
-    get().startRemoteStream("main")
-    expect(spy).toHaveBeenCalledWith({
-      queryKey: ["conversations", "user-1", "", "main"],
-    })
+    get().startRemoteStream("main", "Queued question")
+    expect(spy).not.toHaveBeenCalled()
   })
 
   it("does not append to a session with no live slot", () => {

@@ -191,7 +191,7 @@ export function promptStatusComposerIntent(
 /**
  * True when the event signals a FINALIZED pair/message — the moments the REST
  * conversation feed has new durable rows worth refetching. Deliberately
- * excludes in-flight signals (stream.start/stream.content, queued/running
+ * excludes in-flight signals (stream.start/chat.content/reasoning.*, queued/running
  * message states): invalidating mid-stream would refetch a feed that doesn't
  * contain the finished pair yet.
  */
@@ -286,13 +286,15 @@ export function promptStatusThreadWaiting(
 
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
-  "stream.content",
+  "chat.content",
+  "reasoning.content",
+  "reasoning.complete",
   "stream.done",
   "stream.error",
 ])
 
 /**
- * What the caller should do with a stream.* frame for a given thread topic:
+ * What the caller should do with a turn-stream frame for a given thread topic:
  * - `none`     — not a stream frame (or not a thread topic): fall through to the
  *   invalidation bridge.
  * - `suppress` — this frame is an echo of THIS device's own in-flight LOCAL
@@ -302,11 +304,11 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   is scoped to the one turn: a DIFFERENT turn's frames on the same session
  *   (e.g. a rapidly-queued follow-up that runs on the worker) carry a different
  *   clientMessageID and fall through to `stream`/`ignore` so they still render.
- * - `stream`   — an in-flight (start/content) frame for a REMOTE stream on the
+ * - `stream`   — an in-flight content/reasoning frame for a REMOTE stream on the
  *   session the user is CURRENTLY VIEWING (the active thread). Drives a
  *   per-session streaming slot so a dequeued queued message renders its tokens
- *   live, exactly like the local turn does. `phase` mirrors the frame type and
- *   `content` is the per-frame DELTA (append semantics).
+ *   live, exactly like the local turn does. `chat.content` carries token
+ *   deltas; `content` is the per-frame DELTA (append semantics).
  * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream on a
  *   session the user is NOT viewing: nothing to render live on an off-screen
  *   feed, and nothing durable to write yet; the terminal frame rehydrates.
@@ -322,7 +324,7 @@ export type StreamEventPlan =
   | {
       kind: "stream"
       sessionId: string
-      phase: "start" | "content"
+      phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
     }
   | { kind: "rehydrate"; sessionId: string }
@@ -338,7 +340,7 @@ export interface StreamPlanScope {
    * clientMessageID) still render live instead of being dropped.
    *
    * It must EXCLUDE remote WS-stream slots: a remote stream is driven by these
-   * very frames, so treating it as an echo would drop every stream.content
+   * very frames, so treating it as an echo would drop every chat.content
    * after the first (startRemoteStream sets a `remote-*` pendingMessageId).
    */
   isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
@@ -362,11 +364,22 @@ export function planStreamEvent(
   // In-flight (start/content) REMOTE frame: render live only on the thread the
   // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
   if (sessionId === scope.activeSessionId) {
+    const phase =
+      event.type === "stream.start"
+        ? "start"
+        : event.type === "chat.content"
+          ? "content"
+          : event.type === "reasoning.content"
+            ? "reasoning-content"
+            : "reasoning-complete"
     return {
       kind: "stream",
       sessionId,
-      phase: event.type === "stream.start" ? "start" : "content",
-      content: event.content,
+      phase,
+      content:
+        event.type === "reasoning.content" && typeof event.data === "string"
+          ? event.data
+          : event.content,
     }
   }
   return { kind: "ignore" }
