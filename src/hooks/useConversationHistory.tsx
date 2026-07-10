@@ -60,6 +60,26 @@ const conversationKeys = {
     ["conversations", uid, kgID, sessionId] as const,
 } as const
 
+/**
+ * Pick which pages the visible-message list should flatten.
+ *
+ * When the conversation query is pending we cannot read the observer's `.data`
+ * (that suspends), so the caller passes the query-cache snapshot's pages as
+ * `cachePages`. Preferring the cache snapshot while pending keeps an optimistic
+ * pair (and its finalized reply, written to the cache on stream end) on screen
+ * during the cold pending window instead of returning [] — which is what let the
+ * empty-state render over a first-send message on Android (#1779). When not
+ * pending we use the live observer pages. This is independent of the transport
+ * (SSE vs WS): it is a pure render-pipeline selector.
+ */
+export function resolveVisibleMessagePages(
+  isPending: boolean,
+  cachePages: readonly ConversationResponse[] | undefined,
+  observerPages: readonly ConversationResponse[] | undefined
+): readonly ConversationResponse[] {
+  return (isPending ? cachePages : observerPages) ?? []
+}
+
 // Data needed to restore user input when stopping a stream
 interface RollbackData {
   messageText: string
@@ -646,8 +666,30 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Access query.data inside createMemo, only including visible pages.
   const rawMessages = createMemo(() => {
-    const pages =
-      query.isLoading || query.isPending ? [] : (query.data?.pages ?? [])
+    const isPending = query.isLoading || query.isPending
+    // While the query is pending we must NOT read `query.data` — doing so
+    // suspends this subtree (Solid Query suspends on `.data` reads during
+    // render). But an optimistic pair written by addOptimisticMessage — and the
+    // finalized pair written on stream end — live in the query CACHE even while
+    // the cold conversation query is still settling / has just re-keyed. Pull
+    // that cache snapshot directly (getQueryData never suspends) and prefer it
+    // while pending, so the just-sent message and its reply stay visible instead
+    // of collapsing to [] and letting the empty-state render over them on first
+    // send. See #1779.
+    const cachePages = isPending
+      ? queryClient.getQueryData<InfiniteData<ConversationResponse>>(
+          conversationKeys.list(
+            user()?.uid ?? "",
+            activeKgID(),
+            currentConversationSessionId()
+          )
+        )?.pages
+      : undefined
+    const pages = resolveVisibleMessagePages(
+      isPending,
+      cachePages,
+      isPending ? undefined : query.data?.pages
+    )
     const visiblePages = pages.slice(0, visiblePageCount())
     return visiblePages.flatMap((page) => page.items)
   })
@@ -681,14 +723,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const currentSessionId = currentConversationSessionId()
     const currentScopeKey = currentConversationScopeKey()
     const isQueryPending = query.isLoading || query.isPending
+    // Prefer the stable snapshot (preserves object identity for scroll anchoring)
+    // when it matches this scope; otherwise fall back to rawMessages(), which now
+    // reads the optimistic/finalized cache snapshot while pending rather than
+    // returning [] — this is what keeps a first-send message + reply on screen
+    // while the cold conversation query settles instead of flashing empty (#1779).
     const items =
       isQueryPending &&
       stableMessagesScopeKey() === currentScopeKey &&
       stableMessages().length > 0
         ? stableMessages()
-        : isQueryPending
-          ? []
-          : rawMessages()
+        : rawMessages()
     const slot = streamingStore.bySession[currentSessionId]
     const pendingId = slot?.pendingMessageId
     if (!pendingId) return items
