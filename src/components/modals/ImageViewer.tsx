@@ -19,6 +19,7 @@ import PdfPreview from "@/components/PdfPreview"
 import { Button } from "@/components/ui/button"
 import { useImageViewer } from "@/hooks/useImageViewer"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 import { formatMediaTime } from "@/lib/time"
 import "./ImageViewer.css"
 import { ModalId } from "@/hooks/useModal"
@@ -107,7 +108,9 @@ function MediaViewer(props: MediaViewerProps) {
 
   const handleDownload = () => {
     triggerHaptic(HapticPattern.Medium)
-    window.open(props.url, "_blank")
+    openSafeExternalURL(props.url, "_blank", "noopener,noreferrer", {
+      allowBlob: true,
+    })
   }
 
   const toggleControls = (e: MouseEvent) => {

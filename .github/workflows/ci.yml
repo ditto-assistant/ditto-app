@@ -84,6 +84,9 @@ jobs:
       - name: Run oxlint (lint)
         run: ./scripts/run-tool.ts oxlint
 
+      - name: Check Settings tab wiring
+        run: bun run lint:settings-tabs
+
       - name: Run oxfmt (format check)
         run: ./scripts/run-tool.ts oxfmt --check
 

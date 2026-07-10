@@ -19,6 +19,7 @@
     "format": "oxfmt",
     "format:check": "oxfmt --check",
     "lint": "oxlint",
+    "lint:settings-tabs": "bun scripts/lint/check-settings-tabs.ts",
     "lint:fix": "oxlint --fix",
     "check": "oxlint && oxfmt --check",
     "check:fix": "oxlint --fix && oxfmt",

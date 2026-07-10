@@ -12,6 +12,7 @@ import {
   GOOGLE_WORKSPACE_CONNECT_SCOPES,
 } from "@/lib/googleOAuth"
 import { signInWithNativeGoogleWorkspace } from "@/lib/nativeGoogleWorkspaceAuth"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 
 /**
  * Hook for managing the Google OAuth connect flow.
@@ -79,7 +80,7 @@ export function useGoogleOAuth() {
     const height = 700
     const left = window.screenX + (window.outerWidth - width) / 2
     const top = window.screenY + (window.outerHeight - height) / 2
-    const popup = window.open(
+    const popup = openSafeExternalURL(
       authURL,
       "google-oauth",
       `width=${width},height=${height},left=${left},top=${top},popup=1`

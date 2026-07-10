@@ -238,6 +238,7 @@ import {
   renderSafeStyledHtml,
 } from "./MarkdownRenderer"
 import { getPlatformInfo } from "@/lib/platform"
+import { openSafeExternalURL, safeExternalOpenURL } from "@/lib/safeOpenURL"
 import { formatMediaTime } from "@/lib/time"
 import {
   cn,
@@ -597,15 +598,6 @@ const getArtifactOpenURL = (
   artifact.previewURL ||
   attachment?.previewURL ||
   ""
-
-const safeExternalOpenURL = (value: string) => {
-  try {
-    const url = new URL(value, window.location.origin)
-    return url.protocol === "https:" || url.protocol === "http:" ? url.href : ""
-  } catch {
-    return ""
-  }
-}
 
 const getAttachmentPreviewURL = (attachment?: AgentArtifactAttachment | null) =>
   attachment?.previewURL || attachment?.url || attachment?.fileURL || ""
@@ -2059,7 +2051,7 @@ const MarkdownWysiwygEditor: Component<{
             if (editorLink?.href) {
               event.preventDefault()
               event.stopPropagation()
-              window.open(editorLink.href, "_blank", "noopener,noreferrer")
+              openSafeExternalURL(editorLink.href)
               return
             }
           }
@@ -4421,7 +4413,7 @@ const HippiusBucketWorkspace: Component<{
       toast.error("Blocked unsafe Hippius file URL")
       return
     }
-    window.open(safeURL, "_blank", "noopener,noreferrer")
+    openSafeExternalURL(safeURL)
     track("artifacts", { action: "open_hippius_file" })
   }
 
@@ -5441,7 +5433,7 @@ export const ArtifactsWorkspace: Component<{
     // Repo placeholder artifacts open GitHub in a new tab
     const meta = artifact.metadata as Record<string, unknown> | undefined
     if (meta?.isRepoPlaceholder && meta?.repoUrl) {
-      window.open(meta.repoUrl as string, "_blank", "noopener,noreferrer")
+      openSafeExternalURL(meta.repoUrl as string)
       return
     }
 
@@ -7694,7 +7686,7 @@ ${instruction}`
   const openDownload = (artifact: AgentArtifact) => {
     const url = getArtifactOpenURL(artifact)
     if (!url) return
-    window.open(url, "_blank", "noopener,noreferrer")
+    openSafeExternalURL(url)
     track("artifacts", {
       action: "open_download",
       type: artifact.artifactType,
@@ -10520,9 +10512,7 @@ const ArtifactAudioPreview: Component<{
           <div class="mt-5 flex justify-end">
             <Button
               variant="outline"
-              onClick={() =>
-                window.open(props.openURL, "_blank", "noopener,noreferrer")
-              }
+              onClick={() => openSafeExternalURL(props.openURL)}
             >
               <ExternalLink class="h-4 w-4" />
               Open file
@@ -10897,7 +10887,7 @@ const ArtifactBody: Component<{
                 </Show>
               </div>
               <iframe
-                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
+                sandbox="allow-scripts allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox"
                 class="flex-1 border-0 bg-white"
                 src={serviceUrl() || undefined}
                 srcdoc={
@@ -11113,9 +11103,7 @@ const ArtifactBody: Component<{
           </div>
           <Button
             variant="outline"
-            onClick={() =>
-              window.open(openURL(), "_blank", "noopener,noreferrer")
-            }
+            onClick={() => openSafeExternalURL(openURL())}
           >
             <ExternalLink class="h-4 w-4" />
             Open file
