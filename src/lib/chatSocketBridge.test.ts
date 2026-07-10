@@ -1122,6 +1122,59 @@ describe("planQueueMessage", () => {
     expect(state.items).toEqual([])
   })
 
+  it("marks a queued row running when its stream starts", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        clientMessageID: "cm-1",
+        status: "queued",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: threadTopic(SELF, "main"),
+        clientMessageID: "cm-1",
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].status).toBe("running")
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("removes a running row when its stream finishes", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        clientMessageID: "cm-1",
+        status: "running",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.done",
+        topic: threadTopic(SELF, "main"),
+        clientMessageID: "cm-1",
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([])
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
   it("ignores messages without a queue-lifecycle status", () => {
     expect(
       planQueueMessage(event({ type: "message", agentID: "main", id: "a" }))
@@ -1138,9 +1191,15 @@ describe("planQueueMessage", () => {
     ).toBeNull()
   })
 
-  it("ignores non-message frames and rows with no resolvable agent id", () => {
+  it("ignores lifecycle frames without identifiers or no resolvable agent id", () => {
     expect(
-      planQueueMessage(event({ type: "stream.done", status: "queued" }))
+      planQueueMessage(
+        event({
+          type: "stream.done",
+          topic: threadTopic(SELF, "main"),
+          status: "queued",
+        })
+      )
     ).toBeNull()
     expect(
       planQueueMessage(event({ type: "message", id: "a", status: "queued" }))

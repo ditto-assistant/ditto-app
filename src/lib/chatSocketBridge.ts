@@ -458,6 +458,16 @@ const QUEUE_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "canceled",
 ])
 
+function queueLifecycleStatus(event: ChatSocketEvent): string {
+  if (event.type === "message" && QUEUE_MESSAGE_STATUSES.has(event.status)) {
+    return event.status
+  }
+  if (event.type === "stream.start") return "running"
+  if (event.type === "stream.done") return "completed"
+  if (event.type === "stream.error") return "failed"
+  return ""
+}
+
 /**
  * Dedupe a snapshot's message list by stable key, keeping each key's LAST
  * occurrence (a later status wins) at its FIRST-seen position (stable order).
@@ -633,24 +643,25 @@ export function applyQueueMessageEvent(
 }
 
 /**
- * Turn a live `message` frame into a per-agent ["chatQueue"] patch, or null when
- * the frame is not a queue-lifecycle message (no recognized status, or no
- * resolvable agent id). Unlike the snapshots this is an INCREMENTAL upsert —
- * the enqueue echo makes a row appear (optimistically) and terminal frames make
- * it disappear. A terminal frame ALSO finalizes the feed, so the caller must
- * still let it flow to the invalidation fallback.
+ * Turn a live queue-lifecycle frame into a per-agent ["chatQueue"] patch, or
+ * null when the frame cannot address a queue row. `message` frames carry
+ * explicit lifecycle statuses; stream start/done/error frames are treated as
+ * running/completed/failed so the composer panel follows the feed immediately
+ * even when a queued-message `message` echo is delayed or missing.
  */
 export function planQueueMessage(
   event: ChatSocketEvent
 ): QueueSnapshotPatch[] | null {
-  if (event.type !== "message") return null
-  if (!QUEUE_MESSAGE_STATUSES.has(event.status)) return null
+  const status = queueLifecycleStatus(event)
+  if (!status) return null
+  if (queueMessageIdentifiers(event).length === 0) return null
   const agentID = agentIDForEvent(event)
   if (!agentID) return null
+  const queueEvent = status === event.status ? event : { ...event, status }
   return [
     {
       agentID,
-      apply: (state) => applyQueueMessageEvent(state, agentID, event),
+      apply: (state) => applyQueueMessageEvent(state, agentID, queueEvent),
     },
   ]
 }

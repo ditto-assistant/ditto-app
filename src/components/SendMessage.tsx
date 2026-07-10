@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import { App } from "@capacitor/app"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
@@ -108,9 +109,17 @@ import {
   chatQueueKey,
   type ChatQueueState,
   MAIN_SESSION_ID,
+  planQueueMessage,
   promptStatusComposerIntent,
   promptStatusThreadWaiting,
 } from "@/lib/chatSocketBridge"
+import {
+  cancelChatQueueMessage,
+  type ChatQueueSocketAck,
+  editChatQueueMessage,
+  enqueueChatQueueMessage,
+  steerChatQueueMessage,
+} from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -332,18 +341,20 @@ function waitForEnqueueAck(
   client: ChatSocketClient,
   clientMessageID: string,
   timeoutMs = ENQUEUE_ACK_TIMEOUT_MS
-): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false
-    let dispose: (() => void) | undefined
+): ChatQueueSocketAck {
+  let settled = false
+  let dispose: (() => void) | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+
+  const promise = new Promise<void>((resolve, reject) => {
     const finish = (run: () => void) => {
       if (settled) return
       settled = true
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       dispose?.()
       run()
     }
-    const timer = setTimeout(
+    timer = setTimeout(
       () =>
         finish(() =>
           reject(new Error("Timed out waiting for the server to confirm."))
@@ -361,6 +372,16 @@ function waitForEnqueueAck(
       if (event.type === "message") finish(resolve)
     })
   })
+
+  return {
+    promise,
+    cancel: () => {
+      if (settled) return
+      settled = true
+      if (timer) clearTimeout(timer)
+      dispose?.()
+    },
+  }
 }
 
 interface SendMessageProps {
@@ -939,9 +960,7 @@ export default function SendMessage(props: SendMessageProps) {
       : chatQueueQuery.data
   )
   const activeQueuedMessages = createMemo(() =>
-    (activeQueueState()?.items ?? []).filter(
-      (item) => item.status === "queued" || item.status === "running"
-    )
+    (activeQueueState()?.items ?? []).filter((item) => item.status === "queued")
   )
   const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
   // Feed the enable-gate latch: once a queue is known, keep fetching it.
@@ -957,6 +976,16 @@ export default function SendMessage(props: SendMessageProps) {
       authUser()?.uid ?? "",
       activeThreadId()
     )
+  const applyQueueCommandEvent = (event: ChatSocketEvent | null) => {
+    const patches = event ? planQueueMessage(event) : null
+    if (!patches) return
+    for (const patch of patches) {
+      queryClient.setQueryData<ChatQueueState>(
+        chatQueueKey(patch.agentID),
+        (old) => patch.apply(old)
+      )
+    }
+  }
 
   // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
   // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
@@ -1252,10 +1281,10 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Auto-queue a follow-up while the active agent is streaming. Mirrors the
   // normal send's consent + upload preflight, then hands the message to the
-  // socket's enqueue verb instead of the /prompt path. The backend picks it up
-  // when the in-flight turn finishes; the queue-snapshot bridge reflects it in
-  // the panel. Content rides as text; the full input array (incl. attachments)
-  // travels in metadata so the queued turn replays exactly like a direct send.
+  // queue transport instead of the /prompt path. The transport is socket-first
+  // on web and REST-backed for native foreground reconnect/resume gaps. Content
+  // rides as text; the full input array (incl. attachments) travels in metadata
+  // so the queued turn replays exactly like a direct send.
   const queueFollowupMessage = async () => {
     const userID = authUser()?.uid
     if (!userID) {
@@ -1269,9 +1298,10 @@ export default function SendMessage(props: SendMessageProps) {
       audios().length === 0
     )
       return
-    const client = chatSocket.client()
-    if (!client) {
-      toast.error("Reconnecting to chat — try again in a moment.")
+    const agentID = activeAgentId()
+    const topic = activeThreadTopic()
+    if (!topic) {
+      toast.info("Loading your graph — try again in a moment.")
       return
     }
     const messageText = message()
@@ -1286,7 +1316,7 @@ export default function SendMessage(props: SendMessageProps) {
           images: images(),
           documents: documents(),
           audios: audios(),
-          sessionId: activeAgentId(),
+          sessionId: agentID,
         })
       const hasAttachments =
         uploadedImageURIs.length > 0 ||
@@ -1317,27 +1347,18 @@ export default function SendMessage(props: SendMessageProps) {
       )
       const content =
         input.find((item) => item.type === "text")?.content ?? messageText
-      // Register the ack listener BEFORE sending so a fast echo isn't missed.
-      const clientMessageID = newClientMessageID()
-      const ackPromise = waitForEnqueueAck(client, clientMessageID)
-      const topic = activeThreadTopic()
-      if (!topic) {
-        toast.info("Loading your graph — try again in a moment.")
-        return
-      }
-      const enqueued = client.enqueue(topic, {
-        clientMessageID,
-        content,
-        metadata: { input },
+      const result = await enqueueChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID,
+        allowRestFallback: isNativeApp,
+        waitForSocketAck: waitForEnqueueAck,
+        input: {
+          clientMessageID: newClientMessageID(),
+          content,
+          metadata: { input },
+        },
       })
-      if (!enqueued) {
-        // Nothing was sent — no ack will come, so don't leak the listener.
-        ackPromise.catch(() => {})
-        toast.error("Couldn't queue your message. Try again.")
-        return
-      }
-      // Optimistically clear the composer; the panel row appears via the
-      // queue-snapshot reducer on the server's `message` echo.
       setMessage("")
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
@@ -1346,25 +1367,16 @@ export default function SendMessage(props: SendMessageProps) {
       setImages([])
       setDocuments([])
       setAudios([])
-      // The SUCCESS toast must wait for a real server ack: a socket write that
-      // is never acked (or gets an error frame) must NOT look successful.
-      try {
-        await ackPromise
-        toast.success("Queued for this agent")
-        void chatQueueQuery.refetch?.()
-      } catch (ackError) {
-        console.error("Enqueue was not acknowledged:", ackError)
-        toast.error(
-          ackError instanceof Error && ackError.message
-            ? ackError.message
-            : "Failed to queue message"
-        )
-        // Restore the text so the user can retry (uploads already succeeded).
-        if (!message().trim()) setMessage(messageText)
-      }
+      applyQueueCommandEvent(result.event)
+      toast.success("Queued for this agent")
+      void chatQueueQuery.refetch?.()
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
-      toast.error("Failed to queue message")
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to queue message"
+      )
     }
   }
 
@@ -1406,53 +1418,87 @@ export default function SendMessage(props: SendMessageProps) {
     setEditingQueueMessageText("")
   }
 
-  const saveQueuedMessageEdit = (row: ChatSocketEvent) => {
+  const saveQueuedMessageEdit = async (row: ChatSocketEvent) => {
     const content = editingQueueMessageText().trim()
     if (!content) {
       toast.error("Queued message can't be empty")
       return
     }
-    const client = chatSocket.client()
-    if (!client) {
-      toast.error("Reconnecting to chat — try again in a moment.")
-      return
-    }
     const topic = activeThreadTopic()
     if (!topic) return
-    client.update(topic, queueRowID(row), {
-      content,
-      metadata: queueEditMetadata(row, content),
-    })
-    cancelQueueEdit()
-    void chatQueueQuery.refetch?.()
+    try {
+      const result = await editChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        messageID: queueRowID(row),
+        allowRestFallback: isNativeApp,
+        input: {
+          content,
+          metadata: queueEditMetadata(row, content),
+        },
+      })
+      applyQueueCommandEvent(result.event)
+      cancelQueueEdit()
+      void chatQueueQuery.refetch?.()
+    } catch (error) {
+      console.error("Failed to update queued message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to update queued message"
+      )
+    }
   }
 
-  const cancelQueuedMessage = (row: ChatSocketEvent) => {
-    const client = chatSocket.client()
-    if (!client) {
-      toast.error("Reconnecting to chat — try again in a moment.")
-      return
-    }
+  const cancelQueuedMessage = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
     if (!topic) return
-    client.sendStatus(topic, queueRowID(row), "canceled")
-    if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
-    void chatQueueQuery.refetch?.()
+    try {
+      const result = await cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        messageID: queueRowID(row),
+        allowRestFallback: isNativeApp,
+      })
+      applyQueueCommandEvent(result.event)
+      if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
+      void chatQueueQuery.refetch?.()
+    } catch (error) {
+      console.error("Failed to cancel queued message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to cancel queued message"
+      )
+    }
   }
 
   // Interrupt the running turn and run THIS queued message now (the `steer`
   // verb). Only valid on a queued row; the running turn is preempted server-side.
-  const steerQueuedMessage = (row: ChatSocketEvent) => {
-    const client = chatSocket.client()
-    if (!client) {
-      toast.error("Reconnecting to chat — try again in a moment.")
-      return
-    }
-    if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
+  const steerQueuedMessage = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
     if (!topic) return
-    client.steer(topic, queueRowID(row))
-    void chatQueueQuery.refetch?.()
+    try {
+      const result = await steerChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        messageID: queueRowID(row),
+        allowRestFallback: isNativeApp,
+      })
+      applyQueueCommandEvent(result.event)
+      if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
+      void chatQueueQuery.refetch?.()
+    } catch (error) {
+      console.error("Failed to run queued message:", error)
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to run queued message"
+      )
+    }
   }
 
   const refreshQueue = () => {
@@ -1464,6 +1510,28 @@ export default function SendMessage(props: SendMessageProps) {
     client?.subscribe(topic)
     void chatQueueQuery.refetch?.()
   }
+
+  onMount(() => {
+    if (!isNativeApp) return
+
+    let disposed = false
+    let removeListener: (() => Promise<void> | void) | undefined
+    void App.addListener("appStateChange", (state) => {
+      if (!state.isActive) return
+      refreshQueue()
+    }).then((handle) => {
+      if (disposed) {
+        void handle.remove()
+        return
+      }
+      removeListener = () => handle.remove()
+    })
+
+    onCleanup(() => {
+      disposed = true
+      void removeListener?.()
+    })
+  })
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
@@ -2836,7 +2904,9 @@ export default function SendMessage(props: SendMessageProps) {
                                         size="icon"
                                         class="h-7 w-7"
                                         disabled={row.status !== "queued"}
-                                        onClick={() => steerQueuedMessage(row)}
+                                        onClick={() =>
+                                          void steerQueuedMessage(row)
+                                        }
                                         aria-label="Run this message now"
                                         title="Run now (interrupt current turn)"
                                       >
@@ -2861,7 +2931,9 @@ export default function SendMessage(props: SendMessageProps) {
                                         size="icon"
                                         class="h-7 w-7 text-destructive hover:text-destructive"
                                         disabled={row.status !== "queued"}
-                                        onClick={() => cancelQueuedMessage(row)}
+                                        onClick={() =>
+                                          void cancelQueuedMessage(row)
+                                        }
                                         aria-label="Cancel queued message"
                                       >
                                         <Trash2 class="h-3.5 w-3.5" />
@@ -2885,7 +2957,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 onKeyDown={(event) => {
                                   if (event.key === "Enter") {
                                     event.preventDefault()
-                                    saveQueuedMessageEdit(row)
+                                    void saveQueuedMessageEdit(row)
                                   } else if (event.key === "Escape") {
                                     event.preventDefault()
                                     cancelQueueEdit()
@@ -2897,7 +2969,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 variant="ghost"
                                 size="sm"
                                 class="h-7 px-2"
-                                onClick={() => saveQueuedMessageEdit(row)}
+                                onClick={() => void saveQueuedMessageEdit(row)}
                               >
                                 Save
                               </Button>
