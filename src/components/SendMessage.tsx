@@ -84,6 +84,7 @@ import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -622,6 +623,7 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const { hasAudioInput } = useAudioInputAvailability()
   const isNativeApp = isNativePlatform()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
@@ -3198,59 +3200,63 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      {/* Live mode button */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              liveMode.startLiveMode()
-                            }}
-                            disabled={isUploading() || isWaitingForResponse()}
-                            aria-label="Live mode"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <AudioLines class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading()
-                            ? "Uploading files..."
-                            : isWaitingForResponse()
-                              ? "Waiting for response..."
-                              : "Live mode"}
-                        </TooltipContent>
-                      </Tooltip>
+                      <Show when={hasAudioInput()}>
+                        {/* Live mode button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                liveMode.startLiveMode()
+                              }}
+                              disabled={isUploading() || isWaitingForResponse()}
+                              aria-label="Live mode"
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <AudioLines class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {isUploading()
+                              ? "Uploading files..."
+                              : isWaitingForResponse()
+                                ? "Waiting for response..."
+                                : "Live mode"}
+                          </TooltipContent>
+                        </Tooltip>
 
-                      {/* Voice input button */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              track("media", {
-                                action: "view",
-                                context: "voice",
-                              })
-                              setIsVoiceRecording(true)
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Voice input"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Mic class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Voice input"}
-                        </TooltipContent>
-                      </Tooltip>
+                        {/* Voice input button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                track("media", {
+                                  action: "view",
+                                  context: "voice",
+                                })
+                                setIsVoiceRecording(true)
+                              }}
+                              disabled={isUploading()}
+                              aria-label="Voice input"
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Mic class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {isUploading()
+                              ? "Uploading files..."
+                              : "Voice input"}
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
 
                       {/* Send / Stop / Queue button. Stop only shows while the
                         active agent streams AND the composer is empty; a typed

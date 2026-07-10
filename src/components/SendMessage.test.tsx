@@ -140,6 +140,7 @@ const mockPlatformInfo = {
 let mockIsNativePlatform = false
 
 const mockCameraHasCamera = createSignal(false)
+const mockHasAudioInput = createSignal(true)
 
 const mockSetMediaUrl = vi.fn()
 
@@ -428,6 +429,12 @@ vi.mock("@/hooks/useCameraAvailability", () => ({
   useCameraAvailability: () => ({
     info: () => ({ hasCamera: mockCameraHasCamera[0]() }),
     refresh: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useAudioInputAvailability", () => ({
+  useAudioInputAvailability: () => ({
+    hasAudioInput: mockHasAudioInput[0],
   }),
 }))
 
@@ -865,6 +872,7 @@ beforeEach(() => {
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
+  mockHasAudioInput[1](true)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
@@ -1321,6 +1329,15 @@ describe("SendMessage", () => {
       renderSendMessage()
       const voiceBtn = screen.getByLabelText("Voice input")
       expect(voiceBtn).toBeInTheDocument()
+    })
+
+    it("hides audio controls when no audio input device is available", () => {
+      mockHasAudioInput[1](false)
+
+      renderSendMessage()
+
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice input")).not.toBeInTheDocument()
     })
 
     it("renders the add media button", () => {
