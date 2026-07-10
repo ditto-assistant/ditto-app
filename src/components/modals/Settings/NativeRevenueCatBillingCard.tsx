@@ -63,6 +63,7 @@ import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
+  hasVisibleTestFlightBalance,
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
@@ -101,7 +102,7 @@ function hasVisibleTestBalance(
   user: ReturnType<typeof useUser>["data"] | undefined,
   environment: BillingStoreEnvironment | null | undefined
 ) {
-  return canShowTestFlightBillingFields(user, environment)
+  return hasVisibleTestFlightBalance(user, environment)
 }
 
 function hasSyncedCancellation(
@@ -968,7 +969,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             <Show
               when={
                 !hasActiveWebBilling() &&
-                hasVisibleTestBalance(account(), billingEnvironment())
+                canShowTestFlightBillingFields(account(), billingEnvironment())
               }
             >
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
@@ -979,6 +980,13 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
                   {testFlightStatusLabel()}
                 </div>
               </div>
+            </Show>
+            <Show
+              when={
+                !hasActiveWebBilling() &&
+                hasVisibleTestBalance(account(), billingEnvironment())
+              }
+            >
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
                   {testBalanceLabel()}

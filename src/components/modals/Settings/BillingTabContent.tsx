@@ -45,6 +45,7 @@ import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
+  hasVisibleTestFlightBalance,
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
@@ -140,6 +141,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     fallbackTier()
   const showTestFlightFields = () =>
     canShowTestFlightBillingFields(user(), billingEnvironment())
+  const showTestFlightBalance = () =>
+    hasVisibleTestFlightBalance(user(), billingEnvironment())
   const hasTestFlightSubscription = () =>
     hasActiveTestFlightSubscription(user(), billingEnvironment())
   const testFlightTierNumber = () => testFlightPlanTierNumber(user())
@@ -253,6 +256,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                   {testFlightStatusLabel()}
                 </div>
               </div>
+            </Show>
+            <Show when={showTestFlightBalance()}>
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
                   Test Balance

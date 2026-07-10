@@ -224,7 +224,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("$20.00")).toBeInTheDocument()
   })
 
-  it("infers TestFlight status tier from exact test balance when backend tier is missing on web", () => {
+  it("shows generic TestFlight status when backend tier is missing on web", () => {
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -241,8 +241,31 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("TestFlight")).toBeNull()
+    expect(screen.getByText("TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("Strong Ditto - TestFlight")).toBeNull()
+  })
+
+  it("shows top-up-only test balance without TestFlight subscription state on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "none",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$10.00")).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(screen.getByText("Pro")).toBeInTheDocument()
   })
 
   it("hides TestFlight subscription fields in production on web", () => {

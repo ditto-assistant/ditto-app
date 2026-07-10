@@ -518,7 +518,7 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeInTheDocument()
   })
 
-  it("infers TestFlight status tier from exact test balance when backend tier is missing on native", () => {
+  it("shows generic TestFlight status when backend tier is missing on native", () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -538,8 +538,39 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("TestFlight")).toBeNull()
+    expect(screen.getByText("TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
+  })
+
+  it("shows top-up-only test tokens without locking subscription tiers", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "none",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: [],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {},
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
+    expect(screen.queryByText("TestFlight purchase active")).toBeNull()
+    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("10.000B tokens").length).toBeGreaterThan(0)
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).not.toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    ).not.toBeDisabled()
   })
 
   it("allows TestFlight plan changes to mirror production upgrades", async () => {
