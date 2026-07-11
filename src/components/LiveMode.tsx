@@ -1,11 +1,84 @@
-import { Camera, CameraOff, Mic, MicOff, Phone } from "lucide-solid"
+import {
+  Camera,
+  CameraOff,
+  Check,
+  CheckCircle2,
+  CircleAlert,
+  Loader2,
+  Megaphone,
+  Mic,
+  MicOff,
+  Phone,
+  X,
+  XCircle,
+} from "lucide-solid"
 import { createEffect, createMemo, For, Show } from "solid-js"
 import AudioWaveVisualizer from "@/components/AudioWaveVisualizer"
 import VideoPreview from "@/components/VideoPreview"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { useLiveMode } from "@/contexts/LiveModeContext"
+import {
+  type ApprovalResolution,
+  type PendingApproval,
+  useLiveMode,
+} from "@/contexts/LiveModeContext"
 import { cn } from "@/lib/utils"
+
+function approvalHeading(approval: PendingApproval): string {
+  if (approval.name === "file_feedback_for_team") {
+    return "Send feedback to the Ditto team?"
+  }
+  return `Allow ${approval.name}?`
+}
+
+function approvalArgString(
+  approval: PendingApproval,
+  key: string
+): string | null {
+  const value = approval.args[key]
+  return typeof value === "string" && value.trim() !== "" ? value : null
+}
+
+function approvalTitle(approval: PendingApproval): string | null {
+  return approvalArgString(approval, "title")
+}
+
+function approvalSummary(approval: PendingApproval): string | null {
+  return approvalArgString(approval, "summary")
+}
+
+function resolutionHeading(resolution: ApprovalResolution): string {
+  switch (resolution.status) {
+    case "sending":
+      return "Sending feedback…"
+    case "declining":
+      return "Declining feedback…"
+    case "sent":
+      return "Feedback sent to the Ditto team"
+    case "declined":
+      return "Feedback wasn’t sent"
+    case "expired":
+      return "Approval expired — feedback wasn’t sent"
+    case "failed":
+      return "Feedback couldn’t be sent"
+  }
+}
+
+function resolutionDescription(resolution: ApprovalResolution): string {
+  switch (resolution.status) {
+    case "sending":
+    case "declining":
+      return "Waiting for the server to confirm the result."
+    case "sent":
+      return "Your report was filed successfully."
+    case "declined":
+      return "You declined the request."
+    case "expired":
+      return "No approval was received before the request timed out."
+    case "failed":
+      return "The server confirmed that filing the report failed."
+  }
+}
 
 export default function LiveMode() {
   const liveMode = useLiveMode()
@@ -95,13 +168,137 @@ export default function LiveMode() {
           </For>
         </div>
 
-        {/* Tool call badge */}
-        <Show when={liveMode.activeToolCall()}>
-          {(tc) => (
+        {/* User approval card: a tool call is parked server-side until the
+          user taps Approve/Decline (or it times out as a denial). */}
+        <Show when={liveMode.pendingApproval()}>
+          {(approval) => (
             <div class="flex justify-center px-4 pb-2">
-              <Badge variant="secondary">Using {tc().name}...</Badge>
+              <div
+                role="alertdialog"
+                aria-label={approvalHeading(approval())}
+                class="w-full max-w-md rounded-lg border border-border bg-card p-4 shadow-lg"
+              >
+                <div class="flex items-start gap-3">
+                  <Megaphone size={18} class="mt-0.5 text-muted-foreground" />
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-medium">{approvalHeading(approval())}</h3>
+                    <Show when={approvalTitle(approval())}>
+                      <p class="mt-1 text-sm font-medium">
+                        {approvalTitle(approval())}
+                      </p>
+                    </Show>
+                    <Show when={approvalSummary(approval())}>
+                      <p class="mt-0.5 text-sm text-muted-foreground">
+                        {approvalSummary(approval())}
+                      </p>
+                    </Show>
+                    <p class="mt-2 text-xs text-muted-foreground">
+                      Only tapping Approve sends this. Voice commands cannot
+                      approve it.
+                    </p>
+                    <div class="mt-3 flex gap-2">
+                      <Button
+                        size="sm"
+                        class="min-h-11 flex-1"
+                        onClick={() => liveMode.respondToApproval(true)}
+                      >
+                        <Check size={16} /> Approve
+                      </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        class="min-h-11 flex-1"
+                        onClick={() => liveMode.respondToApproval(false)}
+                      >
+                        <X size={16} /> Decline
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
           )}
+        </Show>
+
+        {/* Terminal approval state. The backend reaches this only after a card
+          button response and confirmation of the actual outcome. */}
+        <Show when={liveMode.approvalResolution()}>
+          {(resolution) => (
+            <div class="flex justify-center px-4 pb-2">
+              <div
+                role={resolution().status === "failed" ? "alert" : "status"}
+                aria-live="polite"
+                class={cn(
+                  "w-full max-w-md rounded-lg border bg-card p-4 shadow-lg",
+                  resolution().status === "sent"
+                    ? "border-emerald-500/40"
+                    : resolution().status === "failed"
+                      ? "border-destructive/40"
+                      : "border-border"
+                )}
+              >
+                <div class="flex items-start gap-3">
+                  <Show
+                    when={
+                      resolution().status !== "sending" &&
+                      resolution().status !== "declining"
+                    }
+                    fallback={
+                      <Loader2
+                        size={18}
+                        class="mt-0.5 animate-spin text-muted-foreground"
+                      />
+                    }
+                  >
+                    <Show
+                      when={resolution().status === "sent"}
+                      fallback={
+                        <Show
+                          when={resolution().status === "failed"}
+                          fallback={
+                            <XCircle
+                              size={18}
+                              class="mt-0.5 text-muted-foreground"
+                            />
+                          }
+                        >
+                          <CircleAlert
+                            size={18}
+                            class="mt-0.5 text-destructive"
+                          />
+                        </Show>
+                      }
+                    >
+                      <CheckCircle2 size={18} class="mt-0.5 text-emerald-500" />
+                    </Show>
+                  </Show>
+                  <div class="min-w-0 flex-1">
+                    <h3 class="font-medium">
+                      {resolutionHeading(resolution())}
+                    </h3>
+                    <p class="mt-1 text-sm text-muted-foreground">
+                      {resolutionDescription(resolution())}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </Show>
+
+        {/* Tool call badge (hidden while the approval card is up) */}
+        <Show
+          when={
+            liveMode.activeToolCall() &&
+            !liveMode.pendingApproval() &&
+            !liveMode.approvalResolution()
+          }
+        >
+          <div class="flex justify-center px-4 pb-2">
+            <Badge variant="secondary">
+              Using {liveMode.activeToolCall()?.name}...
+            </Badge>
+          </div>
         </Show>
 
         {/* Video preview */}

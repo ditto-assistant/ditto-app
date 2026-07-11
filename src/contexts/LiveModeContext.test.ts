@@ -433,6 +433,90 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
+  it("replaces an approval card with the server-confirmed sent state", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "feedback-1",
+      name: "file_feedback_for_team",
+      args: { title: "Voice feedback" },
+    })
+    expect(liveMode().pendingApproval()?.id).toBe("feedback-1")
+
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "feedback-1",
+      name: "file_feedback_for_team",
+      status: "sent",
+    })
+
+    expect(liveMode().pendingApproval()).toBeNull()
+    expect(liveMode().approvalResolution()).toEqual({
+      id: "feedback-1",
+      name: "file_feedback_for_team",
+      args: { title: "Voice feedback" },
+      status: "sent",
+    })
+  })
+
+  it("shows progress for a button approval until the backend confirms success", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "feedback-2",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+
+    liveMode().respondToApproval(true)
+
+    expect(socket.send).toHaveBeenCalledWith(
+      JSON.stringify({
+        type: "user_approval_response",
+        id: "feedback-2",
+        approved: true,
+      })
+    )
+    expect(liveMode().pendingApproval()).toBeNull()
+    expect(liveMode().approvalResolution()?.status).toBe("sending")
+
+    receiveMessage(socket, {
+      type: "user_approval_resolved",
+      id: "feedback-2",
+      name: "file_feedback_for_team",
+      status: "sent",
+    })
+    expect(liveMode().approvalResolution()?.status).toBe("sent")
+  })
+
+  it("uses the actual tool result as a terminal fallback", async () => {
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+    const socket = openSocket()
+    receiveMessage(socket, {
+      type: "user_approval_request",
+      id: "feedback-3",
+      name: "file_feedback_for_team",
+      args: {},
+    })
+    receiveMessage(socket, {
+      type: "tool_result",
+      id: "feedback-3",
+      result: JSON.stringify({ reportId: "report-3", status: "new" }),
+    })
+
+    expect(liveMode().pendingApproval()).toBeNull()
+    expect(liveMode().approvalResolution()?.status).toBe("sent")
+  })
+
   it("leaves tool calling state when assistant transcript arrives without audio", async () => {
     const liveMode = renderLiveModeProvider()
 
