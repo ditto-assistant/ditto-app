@@ -6306,7 +6306,8 @@ export const ArtifactsWorkspace: Component<{
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || isSaving() || !isDirty()) return
+    if (!artifact || !read || readQuery.error || isSaving() || !isDirty())
+      return
     // While a revision conflict is unresolved, autosaves pause; the conflict
     // banner's explicit actions are the only way forward for silent saves.
     if (options?.auto && saveConflict()) return
@@ -6365,6 +6366,7 @@ export const ArtifactsWorkspace: Component<{
   const resolveConflictReloadTheirs = async () => {
     try {
       const result = await readQuery.refetch()
+      if (result.error) throw result.error
       const read = result.data
       if (!read) {
         throw result.error ?? new Error("Failed to load latest version")
@@ -6402,6 +6404,7 @@ export const ArtifactsWorkspace: Component<{
   const resolveConflictKeepMine = async () => {
     try {
       const result = await readQuery.refetch()
+      if (result.error) throw result.error
       const read = result.data
       if (!read) {
         throw result.error ?? new Error("Failed to load latest revision")
@@ -7188,7 +7191,14 @@ ${instruction}`
   }
 
   const flushAutosave = () => {
-    if (!isDirty() || isSaving() || selectedIsTruncated() || saveConflict())
+    if (
+      !isDirty() ||
+      isSaving() ||
+      readQuery.error ||
+      !selectedRead() ||
+      selectedIsTruncated() ||
+      saveConflict()
+    )
       return
     void handleSave({ auto: true })
   }
@@ -7202,6 +7212,7 @@ ${instruction}`
     if (
       !isDirty() ||
       isSaving() ||
+      readQuery.error ||
       selectedIsTruncated() ||
       saveConflict() ||
       !selectedArtifact()?.editable ||

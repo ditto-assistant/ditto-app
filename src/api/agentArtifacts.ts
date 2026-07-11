@@ -1,5 +1,8 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { hasErrorStatus } from "@/types/errors"
+
+export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
@@ -258,6 +261,27 @@ export function readAgentArtifact(
     () => agentArtifactReadPath(agentId, artifactId, readOptions),
     AgentArtifactReadResultSchema
   )
+}
+
+export async function readAgentArtifactDetail(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  try {
+    return await readAgentArtifact(agentId, artifactId, {
+      kg,
+      startLine: 1,
+      endLine: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+      maxLines: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+    })
+  } catch (error) {
+    // Older backends reject a bounded read when a markdown document has zero
+    // lines. Retry without a window so empty files and conflict recovery keep
+    // working during a staggered frontend/backend rollout.
+    if (!hasErrorStatus(error, 400)) throw error
+    return readAgentArtifact(agentId, artifactId, { kg })
+  }
 }
 
 export function createAgentArtifact(input: CreateAgentArtifactInput) {

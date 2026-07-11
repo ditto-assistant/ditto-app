@@ -16,7 +16,7 @@ import {
   type ListAgentArtifactsOptions,
   listAgentArtifactsPage,
   listAgentProjectsPage,
-  readAgentArtifact,
+  readAgentArtifactDetail,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
   updateAgentArtifactContent,
@@ -46,7 +46,6 @@ import {
 } from "@/api/agentArtifacts"
 
 export const ALL_AGENT_ARTIFACTS_ID = "__all_agent_artifacts__"
-export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const agentArtifactKeys = {
   list: (agentId: string) => ["agent-artifacts", agentId] as const,
@@ -547,12 +546,7 @@ export function useAgentArtifactRead(
 
         if (!isAllAgents) {
           return rememberRead(
-            await readAgentArtifact(normalized, currentArtifactId, {
-              kg,
-              startLine: 1,
-              endLine: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
-              maxLines: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
-            })
+            await readAgentArtifactDetail(normalized, currentArtifactId, kg)
           )
         }
 
@@ -560,12 +554,11 @@ export function useAgentArtifactRead(
         for (const candidateAgentId of candidateAgentIds) {
           try {
             return rememberRead(
-              await readAgentArtifact(candidateAgentId, currentArtifactId, {
-                kg,
-                startLine: 1,
-                endLine: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
-                maxLines: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
-              })
+              await readAgentArtifactDetail(
+                candidateAgentId,
+                currentArtifactId,
+                kg
+              )
             )
           } catch (error) {
             lastError = error
