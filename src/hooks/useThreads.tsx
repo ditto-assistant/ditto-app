@@ -10,6 +10,7 @@ import {
   createSignal,
   JSX,
   on,
+  onCleanup,
   useContext,
 } from "solid-js"
 import { z } from "zod"
@@ -24,6 +25,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAuth } from "@/hooks/useAuth"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 
 type SessionList = z.infer<typeof SessionListSchema>
 const SESSION_PAGE_SIZE = 50
@@ -146,6 +148,13 @@ export function ThreadProvider(props: { children: JSX.Element }) {
       })
     }
   }
+
+  onCleanup(
+    registerGraphScopedStateReset(() => {
+      setActiveThreadIdSignal(null)
+      setEditingSession(null)
+    })
+  )
 
   const createThread = async (
     params: CreateSessionParams

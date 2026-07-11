@@ -1,5 +1,5 @@
-import { useSearchParams } from "@solidjs/router"
-import { createEffect, createSignal, type JSX } from "solid-js"
+import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
+import { createEffect, createSignal, type JSX, on } from "solid-js"
 
 // The active knowledge graph alias lives in the URL as `?graph=` (absent or
 // `?graph=main` = the user's main KG, for backward compat). The URL is the SINGLE
@@ -27,22 +27,83 @@ const [aliasSignal, setAliasSignal] = createSignal<string>(
   currentLocationGraphAlias()
 )
 let writeParam: (alias: string) => void = () => {}
+let resetGraphScopedState: () => void = () => {}
+
+export function registerGraphScopedStateReset(reset: () => void): () => void {
+  resetGraphScopedState = reset
+  return () => {
+    if (resetGraphScopedState === reset) resetGraphScopedState = () => {}
+  }
+}
+
+/**
+ * A thread id is scoped to the graph that owns it. Switching graphs while
+ * leaving `/chat/:threadId` in place briefly asks the destination graph for the
+ * previous graph's thread, which surfaces as a misleading "thread not found".
+ * Keep the current surface, but reset graph-scoped chat selection atomically
+ * with the query-param change.
+ */
+export function graphSwitchPathname(pathname: string): string {
+  const normalized = pathname.replace(/\/+$/, "") || "/"
+  return normalized.startsWith("/chat/") ? "/chat" : pathname
+}
+
+export function buildGraphSwitchLocation(args: {
+  pathname: string
+  search: string
+  hash: string
+  alias: string
+}): string {
+  const params = new URLSearchParams(args.search)
+  if (!args.alias || args.alias === "main") {
+    params.delete("graph")
+  } else {
+    params.set("graph", args.alias)
+  }
+  const search = params.toString()
+  return `${graphSwitchPathname(args.pathname)}${search ? `?${search}` : ""}${args.hash}`
+}
 
 export function GraphParamProvider(props: {
   children: JSX.Element
 }): JSX.Element {
-  const [params, setParams] = useSearchParams()
+  const [params] = useSearchParams()
+  const location = useLocation()
+  const navigate = useNavigate()
   // URL -> signal projection. Runs on first paint and on every ?graph= change
   // (switch, deep link, back/forward), so consumers above the Router stay in sync.
-  createEffect(() => {
-    const g = params.graph
-    setAliasSignal(g ? String(g) : "main")
-  })
-  writeParam = (alias: string) =>
-    setParams(
-      { graph: !alias || alias === "main" ? undefined : alias },
+  createEffect(
+    on(
+      () => String(params.graph ?? ""),
+      (rawAlias, previousRawAlias) => {
+        const alias = rawAlias || "main"
+        if (
+          previousRawAlias !== undefined &&
+          !graphAliasMatches(previousRawAlias || "main", alias)
+        ) {
+          resetGraphScopedState()
+        }
+        setAliasSignal(alias)
+      }
+    )
+  )
+  writeParam = (alias: string) => {
+    const currentAlias = params.graph ? String(params.graph) : "main"
+    if (graphAliasMatches(currentAlias, alias || "main")) return
+    // Clear graph-scoped state before navigation effects run. Otherwise
+    // ViewUrlSync can reflect the stale id back into `/chat/:threadId` while
+    // the router is still applying the graph switch.
+    resetGraphScopedState()
+    navigate(
+      buildGraphSwitchLocation({
+        pathname: location.pathname,
+        search: location.search,
+        hash: location.hash,
+        alias,
+      }),
       { replace: true }
     )
+  }
   return props.children
 }
 
