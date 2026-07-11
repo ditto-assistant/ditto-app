@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest"
 import { providerModelToLLMModel } from "@/lib/provider-models"
 
 describe("provider model helpers", () => {
-  it("maps native provider catalog models to selectable BYOK models", () => {
+  it("maps native provider catalog models to Ditto or BYOK routes", () => {
     const model = providerModelToLLMModel(
       {
         id: "anthropic/claude-sonnet-4.6",
@@ -33,6 +33,9 @@ describe("provider model helpers", () => {
     expect(model.maxReasoningLevel).toBe(4)
     expect(model.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"])
     expect(model.hasCatalogPricing).toBe(false)
+    expect(model.description).toBe(
+      "Anthropic model available through Ditto billing or your own Anthropic API key."
+    )
   })
 
   it("strips provider prefixes from native provider model names", () => {

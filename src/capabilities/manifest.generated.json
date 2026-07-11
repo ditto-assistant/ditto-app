@@ -247,7 +247,9 @@
         "Ditto connects to many third-party models and picks per task: chat, coding, images, voice",
         "You can override the choice per role in Settings → Models, or per chat in the model picker",
         "Different models trade off speed, quality, and price — Ditto shows the options",
-        "You can bring your own provider key to run on your own account instead of Ditto tokens"
+        "Each supported provider-backed operation checks its matching enabled key; your provider's rates, quotas, and charges apply when BYOK is used",
+        "Ditto adds no markup or token charge to a BYOK operation, while a Ditto-handled operation or available fallback uses Ditto billing",
+        "An unusable key or unavailable route can stop an operation instead of falling back"
       ],
       "keywords": [
         "models",
@@ -302,20 +304,26 @@
     {
       "id": "about.pricing",
       "title": "How tokens and pricing work",
-      "summary": "Usage is metered by model tokens (the text in and out). You either draw from your Ditto balance or bring your own key and pay the provider directly.",
+      "summary": "Ditto-billed services use their listed price, including the standard 15% service markup. Supported BYOK operations use your provider account with no Ditto markup or token charge.",
       "category": "about",
       "kind": "concept",
+      "deepLink": "/settings/usage",
       "exampleQueries": [
         "how does pricing work",
         "what are tokens",
         "how am I billed",
-        "why did that cost tokens"
+        "why did that cost tokens",
+        "is there a BYOK markup",
+        "when does my provider key take priority"
       ],
       "howTo": [
         "Each model has its own price; bigger or more powerful models cost more per request",
         "On a Ditto plan, usage draws from your balance — check it in Settings → Usage",
         "Expensive actions like coding tasks show an estimate before they run",
-        "With your own provider key, you pay that provider directly instead"
+        "Each provider-backed operation evaluates its matching enabled key separately",
+        "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge to that operation",
+        "A Ditto-handled operation, including an available fallback after a direct-provider failure, uses your balance at its listed price, including the 15% service markup",
+        "An unusable key or unavailable route can stop the operation; Ditto Live Mode always uses Ditto billing"
       ],
       "keywords": [
         "tokens",
@@ -323,7 +331,11 @@
         "pricing",
         "billing",
         "cost",
-        "usage"
+        "usage",
+        "byok",
+        "markup",
+        "provider key",
+        "priority"
       ],
       "requires": [],
       "platforms": [
@@ -1193,10 +1205,11 @@
     },
     {
       "id": "code.byok",
-      "title": "Bring your own API keys",
-      "summary": "Connect your own model-provider key (e.g. OpenRouter) so requests run on your account and bill the provider directly instead of using Ditto tokens.",
+      "title": "Bring your own provider key (BYOK)",
+      "summary": "Route each supported provider-backed operation through your own account. Your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge to that operation.",
       "category": "models",
       "kind": "action",
+      "deepLink": "/settings/usage",
       "exampleQueries": [
         "use my own API key",
         "bring my own key",
@@ -1204,15 +1217,23 @@
         "byok"
       ],
       "howTo": [
-        "Open Settings → Models",
-        "Add your provider API key to route requests through your own account"
+        "Open Settings → Usage and add or connect your provider key",
+        "Enable the key, then choose a model or operation that the same provider supports",
+        "Ditto gives the matching key priority for that operation; other operations in the same task evaluate their own routes",
+        "If a direct-provider route cannot start, Ditto may use an available billed fallback; if no route is available, reconnect the key before retrying",
+        "Ditto Live Mode does not support BYOK and always uses Ditto billing"
       ],
       "keywords": [
         "byok",
         "api key",
         "openrouter",
         "own key",
-        "provider"
+        "provider",
+        "precedence",
+        "priority",
+        "markup",
+        "billing",
+        "live mode"
       ],
       "requires": [],
       "platforms": [
@@ -2430,18 +2451,23 @@
     {
       "id": "settings.usage",
       "title": "Usage",
-      "summary": "See your token balance, credits, and usage; top up or review your plan.",
+      "summary": "Manage your balance, plan, and provider keys. Supported BYOK operations use your provider account with no Ditto markup; Ditto-billed services use their listed price, including the standard 15% service markup.",
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/usage",
       "exampleQueries": [
         "how many tokens do I have left",
         "check my usage",
-        "buy more credits"
+        "buy more credits",
+        "how does BYOK billing work",
+        "why did Ditto charge tokens with my key enabled"
       ],
       "howTo": [
-        "Open Settings → Usage",
-        "Review balance and top up"
+        "Open Settings → Usage to review your balance, subscription, and provider keys",
+        "Ditto checks the matching enabled key separately for each supported provider-backed operation",
+        "When BYOK is used, your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge",
+        "Operations handled by Ditto, including an available fallback after a direct-provider failure, use your balance at the listed price, including the 15% service markup",
+        "An unusable key or unavailable route can stop the operation until you reconnect the key; Ditto Live Mode always uses Ditto billing"
       ],
       "keywords": [
         "usage",
@@ -2449,7 +2475,12 @@
         "tokens",
         "billing",
         "subscription",
-        "plan"
+        "plan",
+        "byok",
+        "provider key",
+        "markup",
+        "direct billing",
+        "live mode"
       ],
       "requires": [],
       "platforms": [

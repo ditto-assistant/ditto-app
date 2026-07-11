@@ -266,7 +266,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
               {activeCategory() === "search"
                 ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
-                : "Every provider is available out of the box, billed in Ditto tokens. Add your own encrypted provider key to route through your account instead — BYOK requests are free of Ditto token billing."}
+                : "Every provider is available out of the box through Ditto billing. Add an encrypted key to route matching supported operations through your provider account. Your provider's rates, quotas, and charges apply; Ditto adds no markup or token charge."}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -367,8 +367,9 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                         <p class="mt-2 max-w-xl text-sm text-muted-foreground">
                           This provider's models are already available and
                           billed in Ditto tokens. Enable your own key to route
-                          through your account instead — no Ditto token billing
-                          on those requests.
+                          matching supported operations through your account.
+                          Your provider's rates, quotas, and charges apply;
+                          Ditto adds no markup or token charge.
                         </p>
                       </Show>
                     </div>

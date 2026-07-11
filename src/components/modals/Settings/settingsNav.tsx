@@ -115,7 +115,16 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Usage",
     icon: <KeyRound size={16} />,
     section: "Account",
-    aliases: ["credits", "tokens", "billing", "subscription", "plan"],
+    aliases: [
+      "credits",
+      "tokens",
+      "billing",
+      "subscription",
+      "plan",
+      "byok",
+      "provider key",
+      "markup",
+    ],
   },
   {
     id: "apps",
