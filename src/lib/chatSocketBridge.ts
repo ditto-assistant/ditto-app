@@ -406,14 +406,16 @@ export function planStreamEvent(
 }
 
 // ---------------------------------------------------------------------------
-// Queue snapshots → ["chatQueue", agentID] cache
+// Queue snapshots → ["chatQueue", kgID, agentID] cache
 // ---------------------------------------------------------------------------
 
-/** Query key for a single agent's queued/running chat messages. */
-export const chatQueueKey = (agentID: string) => ["chatQueue", agentID] as const
+/** Query key for one graph-scoped agent's queued/running chat messages. */
+export const chatQueueKey = (agentID: string, kgID = "") =>
+  ["chatQueue", kgID, agentID] as const
 
 /**
- * The ["chatQueue", agentID] cache: the queued/running messages for one agent
+ * The ["chatQueue", kgID, agentID] cache: the queued/running messages for one
+ * graph-scoped agent
  * plus authoritative counts. Fed initially by GET /api/v5/agents/{id}/chat/
  * messages (via chatHistoryToQueueState) and then patched in place by the two
  * queue-snapshot socket frames. The queued-messages panel + sidebar read it.
@@ -560,8 +562,8 @@ function agentIDForEvent(event: ChatSocketEvent): string {
 }
 
 /**
- * A single per-agent patch to apply to the ["chatQueue", agentID] cache. The
- * caller loops these and runs setQueryData(chatQueueKey(agentID), apply).
+ * A single per-agent patch to apply to the active graph's queue cache. The
+ * caller supplies the graph scope when it applies the patch.
  */
 export interface QueueSnapshotPatch {
   agentID: string

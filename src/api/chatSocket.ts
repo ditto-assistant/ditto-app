@@ -931,24 +931,35 @@ function createSimulatorChatSocketClient(
 const emptyChatHistory: ChatHistory = { items: [] }
 const emptyChatQueueSummaryList: ChatQueueSummaryList = { items: [] }
 
+function agentChatMessagesPath(
+  agentID: string,
+  suffix = "",
+  kgID = ""
+): string {
+  const path = `/api/v5/agents/${encodeURIComponent(
+    agentID || "main"
+  )}/chat/messages${suffix}`
+  return kgID ? `${path}?kg=${encodeURIComponent(kgID)}` : path
+}
+
 export function enqueueChatMessageREST(
   agentID: string,
-  input: EnqueueChatMessageInput
+  input: EnqueueChatMessageInput,
+  kgID = ""
 ) {
   return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`,
+    () => agentChatMessagesPath(agentID, "", kgID),
     ChatSocketEventSchema,
     { method: "POST", body: input }
   )
 }
 
 export async function listChatMessagesREST(
-  agentID: string
+  agentID: string,
+  kgID = ""
 ): Promise<ChatHistory> {
   const result = await fetchDittoAPI(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`,
+    () => agentChatMessagesPath(agentID, "", kgID),
     ChatHistorySchema
   )
   if (result.err) {
@@ -961,24 +972,20 @@ export async function listChatMessagesREST(
 export function editQueuedChatMessageREST(
   agentID: string,
   messageID: string,
-  input: { content: string; metadata?: Record<string, unknown> }
+  input: { content: string; metadata?: Record<string, unknown> },
+  kgID = ""
 ) {
   return fetchDittoAPIOrThrow(
     () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}`,
+      agentChatMessagesPath(agentID, `/${encodeURIComponent(messageID)}`, kgID),
     ChatSocketEventSchema,
     { method: "PATCH", body: input }
   )
 }
 
-export function claimChatMessageREST(agentID: string) {
+export function claimChatMessageREST(agentID: string, kgID = "") {
   return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/claim`,
+    () => agentChatMessagesPath(agentID, "/claim", kgID),
     ChatSocketEventSchema,
     { method: "POST", body: {} }
   )
@@ -987,32 +994,36 @@ export function claimChatMessageREST(agentID: string) {
 export function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
-  status: ChatMessageTerminalStatus
+  status: ChatMessageTerminalStatus,
+  kgID = ""
 ) {
   return fetchDittoAPIOrThrow(
     () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}`,
+      agentChatMessagesPath(agentID, `/${encodeURIComponent(messageID)}`, kgID),
     ChatSocketEventSchema,
     { method: "PATCH", body: { status } }
   )
 }
 
-export function cancelChatMessageREST(agentID: string, messageID: string) {
-  return updateChatMessageStatusREST(agentID, messageID, "canceled")
+export function cancelChatMessageREST(
+  agentID: string,
+  messageID: string,
+  kgID = ""
+) {
+  return updateChatMessageStatusREST(agentID, messageID, "canceled", kgID)
 }
 
 /**
  * REST fallback for the socket `steer` verb: interrupt the running turn and run
  * an already-queued message now. Used when the socket isn't open.
  */
-export function steerChatMessageREST(agentID: string, messageID: string) {
+export function steerChatMessageREST(
+  agentID: string,
+  messageID: string,
+  kgID = ""
+) {
   return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(
-        agentID || "main"
-      )}/chat/messages/steer`,
+    () => agentChatMessagesPath(agentID, "/steer", kgID),
     ChatSocketEventSchema,
     { method: "POST", body: { messageID } }
   )

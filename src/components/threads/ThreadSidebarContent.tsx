@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
@@ -449,15 +450,16 @@ function useAgentStreamIndicator(agentId: Accessor<string>) {
   const { isSessionStreaming } = useConversationHistory()
   const { isThreadWaiting } = useComposeContext()
   const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
 
   const streaming = createMemo(
     () => isSessionStreaming(agentId()) || isThreadWaiting(agentId())
   )
 
   const queueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(agentId()),
+    queryKey: chatQueueKey(agentId(), activeKgID()),
     queryFn: () =>
-      listChatMessagesREST(agentId()).then((history) =>
+      listChatMessagesREST(agentId(), activeKgID()).then((history) =>
         chatHistoryToQueueState(agentId(), history)
       ),
     enabled: !!authUser()?.uid && chatSocketRoutesAvailable() && streaming(),

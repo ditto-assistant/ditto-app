@@ -133,6 +133,10 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useSelectedKgWritable: () => () => true,
 }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newThread: "newThread" },
   useModal: () => ({

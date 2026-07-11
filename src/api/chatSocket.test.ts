@@ -8,6 +8,8 @@ import {
   type ChatSocketTicket,
   type ChatWebSocketLike,
   createChatSocketClient,
+  editQueuedChatMessageREST,
+  listChatMessagesREST,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -517,6 +519,32 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
+  it("scopes queue reads and mutations to the active knowledge graph", async () => {
+    mocks.fetchDittoAPI.mockResolvedValue({ ok: { items: [] } })
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      type: "message",
+      id: "message-1",
+    })
+
+    await listChatMessagesREST("thread 1", "app_team_owner")
+    const readPath = mocks.fetchDittoAPI.mock.calls[0]![0] as () => string
+    expect(readPath()).toBe(
+      "/api/v5/agents/thread%201/chat/messages?kg=app_team_owner"
+    )
+
+    await editQueuedChatMessageREST(
+      "thread 1",
+      "message/1",
+      { content: "updated" },
+      "app_team_owner"
+    )
+    const editPath = mocks.fetchDittoAPIOrThrow.mock
+      .calls[0]![0] as () => string
+    expect(editPath()).toBe(
+      "/api/v5/agents/thread%201/chat/messages/message%2F1?kg=app_team_owner"
+    )
+  })
+
   it("returns queue summaries from the REST endpoint", async () => {
     mocks.fetchDittoAPI.mockResolvedValue({
       ok: {

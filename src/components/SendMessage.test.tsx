@@ -84,6 +84,10 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
 })
 const mockIsAuthLoading = createSignal(false)
+const mockGraphWritable = createSignal(true)
+const mockResolveSenderTag = vi.fn((authorUID: string | undefined) =>
+  authorUID ? { uid: authorUID, label: "@teammate", resolved: true } : null
+)
 
 const mockUserRefetch = vi.fn()
 const mockUserDataVersion = createSignal(0)
@@ -347,6 +351,21 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
   useAIDataConsent: () => ({
     ensureAIDataConsent: mockEnsureAIDataConsent,
   }),
+}))
+
+vi.mock(
+  import("@/hooks/useAccessibleKnowledgeGraphs"),
+  async (importOriginal) => {
+    const actual = await importOriginal()
+    return {
+      ...actual,
+      useSelectedKgWritable: () => mockGraphWritable[0],
+    }
+  }
+)
+
+vi.mock("@/hooks/useSenderTagResolver", () => ({
+  useSenderTagResolver: () => () => mockResolveSenderTag,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -869,6 +888,7 @@ beforeEach(() => {
   mockIsOpen[1](false)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
+  mockGraphWritable[1](true)
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
@@ -2560,6 +2580,7 @@ describe("SendMessage", () => {
       id: "row-1",
       messageID: "row-1",
       clientMessageID: "cm-1",
+      authorUID: "test-user-123",
       status: "queued",
       sequence: 1,
       agentID: "main",
@@ -2664,6 +2685,26 @@ describe("SendMessage", () => {
       expect(mockChatQueueRefetch).toHaveBeenCalled()
     })
 
+    it("labels every queued row with its submitting member", () => {
+      mockChatQueueState = {
+        items: [
+          queueRow(),
+          queueRow({
+            id: "row-2",
+            messageID: "row-2",
+            clientMessageID: "cm-2",
+            authorUID: "other-member-uid",
+            content: "teammate queued",
+          }),
+        ],
+      }
+      renderSendMessage()
+
+      expect(screen.getByText("You")).toBeInTheDocument()
+      expect(screen.getByText("@teammate")).toBeInTheDocument()
+      expect(mockResolveSenderTag).toHaveBeenCalledWith("other-member-uid")
+    })
+
     it("cancels a queued row over the socket", () => {
       mockChatQueueState = { items: [queueRow()] }
       renderSendMessage()
@@ -2707,6 +2748,23 @@ describe("SendMessage", () => {
       mockChatQueueState = { items: [queueRow({ status: "running" })] }
       renderSendMessage()
 
+      expect(
+        screen.queryByLabelText("Run this message now")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Edit queued message")
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByLabelText("Cancel queued message")
+      ).not.toBeInTheDocument()
+    })
+
+    it("keeps a viewer's collaborative queue read-only", () => {
+      mockGraphWritable[1](false)
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      expect(screen.getByText("first queued")).toBeInTheDocument()
       expect(
         screen.queryByLabelText("Run this message now")
       ).not.toBeInTheDocument()

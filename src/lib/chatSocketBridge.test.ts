@@ -822,8 +822,12 @@ describe("planStreamEvent", () => {
 })
 
 describe("chatQueueKey", () => {
-  it("keys per agent", () => {
-    expect(chatQueueKey("main")).toEqual(["chatQueue", "main"])
+  it("keys per graph and agent", () => {
+    expect(chatQueueKey("main", "app_team_owner")).toEqual([
+      "chatQueue",
+      "app_team_owner",
+      "main",
+    ])
   })
 })
 
