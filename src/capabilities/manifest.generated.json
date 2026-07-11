@@ -1719,38 +1719,6 @@
       "source": "settingsNav"
     },
     {
-      "id": "settings.admin",
-      "title": "App Review",
-      "summary": "Staff-only app review — approve, reject, and moderate developer app publish requests before they reach the store.",
-      "category": "account",
-      "kind": "settings-tab",
-      "deepLink": "/settings/admin",
-      "exampleQueries": [
-        "review pending apps",
-        "approve an app submission",
-        "open app review"
-      ],
-      "howTo": [
-        "Open Settings → Admin",
-        "Work the pending publish-request queue and approve or reject each app"
-      ],
-      "keywords": [
-        "admin",
-        "review",
-        "app review",
-        "staff",
-        "moderation",
-        "approve"
-      ],
-      "requires": [],
-      "platforms": [
-        "web",
-        "ios",
-        "android"
-      ],
-      "source": "settingsNav"
-    },
-    {
       "id": "settings.agents",
       "title": "Agents",
       "summary": "Connect developer agents — Claude Code, OpenClaw, Hermes, and the MCP server — and manage their API keys.",

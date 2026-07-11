@@ -16,7 +16,6 @@ import {
   MemoryStick,
   Network,
   Palette,
-  ShieldCheck,
   Skull,
   SlidersHorizontal,
   Terminal,
@@ -63,12 +62,6 @@ export interface SettingsNavItem {
    * cover synonyms and common alternative names.
    */
   aliases?: string[]
-  /**
-   * When true the tab is only shown to Ditto staff (verified @omniaura.ai
-   * email). The consumer (Settings.tsx) filters it out otherwise, and the tab
-   * content guards itself so a deep link can't bypass the nav.
-   */
-  omniauraOnly?: boolean
 }
 
 export const settingsNavItems = (): SettingsNavItem[] => [
@@ -236,15 +229,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     icon: <Handshake size={16} />,
     section: "Integrations & Developer",
     aliases: ["api keys", "apps", "publish", "developer"],
-  },
-  {
-    id: "admin",
-    label: "Admin",
-    pageTitle: "App Review",
-    icon: <ShieldCheck size={16} />,
-    section: "Advanced",
-    aliases: ["review", "app review", "staff", "moderation", "approve"],
-    omniauraOnly: true,
   },
   {
     id: "companies",
