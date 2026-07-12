@@ -288,7 +288,12 @@ export function useUpdateCompanySlug(companyId: Accessor<string>) {
       if (r.err) throw r.err
       return r.ok
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      // The company handle is also the active/picker alias of its main graph.
+      queryClient.invalidateQueries({ queryKey: ["writableGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
   }))
 }
 
