@@ -67,16 +67,22 @@ export const AppsListResponseSchema = z.object({
   apps: z.array(AppResponseSchema).default([]),
 })
 
-export function listApps(): Promise<
-  Result<z.infer<typeof AppsListResponseSchema>>
-> {
-  return fetchDittoAPI("/api/v5/admin/apps", AppsListResponseSchema)
+export function listApps(
+  companyId: string
+): Promise<Result<z.infer<typeof AppsListResponseSchema>>> {
+  return fetchDittoAPI(
+    `/api/v5/admin/apps?company=${encodeURIComponent(companyId)}`,
+    AppsListResponseSchema
+  )
 }
 
-export function createApp(name: string): Promise<Result<AppResponse>> {
+export function createApp(
+  name: string,
+  companyId: string
+): Promise<Result<AppResponse>> {
   return fetchDittoAPI("/api/v5/admin/apps", AppResponseSchema, {
     method: "POST",
-    body: { name },
+    body: { name, companyId },
   })
 }
 
@@ -204,17 +210,16 @@ export const PromoteGraphResponseSchema = z.object({
   kind: z.string().optional().default("app"),
 })
 
-// Promote a dedicated graph into a full developer app: enables the user's Ditto
-// Admin org (named by orgName the first time) and flips kind to 'app' in place —
-// the app_id / kg_id never change.
+// Promote a dedicated graph into a full developer app owned by an existing
+// selected company. The app_id / kg_id never change.
 export function promoteGraphToApp(
   appId: string,
-  orgName?: string
+  companyId: string
 ): Promise<Result<z.infer<typeof PromoteGraphResponseSchema>>> {
   return fetchDittoAPI(
     `/api/v5/graphs/${encodeURIComponent(appId)}/promote`,
     PromoteGraphResponseSchema,
-    { method: "POST", body: orgName ? { orgName } : {} }
+    { method: "POST", body: { companyId } }
   )
 }
 
