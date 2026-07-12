@@ -3,12 +3,17 @@ import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { RecipeProposedAction, RecipeStepRun } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
-import { useRecipeRunDetail, useResolveRecipeAction } from "@/hooks/useRecipes"
+import {
+  useRecipe,
+  useRecipeRunDetail,
+  useResolveRecipeAction,
+} from "@/hooks/useRecipes"
 import {
   fmtCost,
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import { type GraphHighlight, RecipeGraphView } from "./RecipeGraphView"
 
 /**
  * RecipeRunDetail makes one recipe run observable: overall status, usage, the
@@ -21,12 +26,42 @@ export const RecipeRunDetail: Component<{
   onBack: () => void
 }> = (props) => {
   const detail = useRecipeRunDetail(() => props.runId)
+  const recipe = useRecipe(() => detail.data?.recipeId)
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
   const run = () => (detail.isPending ? undefined : detail.data)
   const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+
+  // Executed-path highlight over the recipe graph: which nodes ran (and how many
+  // times, for loops), which failed, and which edges the executor followed.
+  const highlight = createMemo<GraphHighlight>(() => {
+    const done = new Set<string>()
+    const failed = new Set<string>()
+    const takenEdgeIds = new Set<string>()
+    const iterations: Record<string, number> = {}
+    for (const sr of steps()) {
+      if (!sr.stepId) continue
+      iterations[sr.stepId] = (iterations[sr.stepId] ?? 0) + 1
+      if (sr.status === "failed") failed.add(sr.stepId)
+      else if (sr.status !== "skipped") done.add(sr.stepId)
+      if (sr.edgeTaken) takenEdgeIds.add(sr.edgeTaken)
+    }
+    return {
+      doneNodeIds: done,
+      failedNodeIds: failed,
+      takenEdgeIds,
+      iterations,
+    }
+  })
+  const graphNodes = createMemo(() =>
+    (recipe.data?.steps ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+    }))
+  )
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
   )
@@ -147,6 +182,18 @@ export const RecipeRunDetail: Component<{
                 )}
               </For>
             </div>
+          </section>
+        </Show>
+
+        {/* Graph with the executed path highlighted */}
+        <Show when={graphNodes().length > 0}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">Flow</h4>
+            <RecipeGraphView
+              nodes={graphNodes()}
+              edges={recipe.data?.edges ?? []}
+              highlight={highlight()}
+            />
           </section>
         </Show>
 

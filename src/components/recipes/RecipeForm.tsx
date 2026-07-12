@@ -25,7 +25,15 @@ import {
   CONDITION_OPS,
   type ConditionOp,
   createRecipe,
+  EDGE_KINDS,
+  type EdgeKind,
+  INPUT_TYPES,
+  type InputParam,
+  type InputType,
+  type NodeControl,
+  type NodeKind,
   type Recipe,
+  type RecipeEdgeSpec,
   type RecipeStepDraft,
   type RecipeStepSpec,
   type RecipeSynthesis,
@@ -69,6 +77,7 @@ import {
   RECIPE_TIPS,
   type RecipeTemplate,
 } from "./recipeTemplates"
+import { RecipeGraphView } from "./RecipeGraphView"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
 // tokens in, a focused result out — used only to PROJECT cost. Actual usage
@@ -149,9 +158,16 @@ const conditionToSpec = (c: ConditionForm): StepCondition | undefined =>
       }
     : undefined
 
+// nodeKey generates a stable client-side node key so edges can reference a step
+// before it has a persisted id. Editing an existing recipe reuses the step id as
+// the key, so its edges round-trip unchanged.
+let keyCounter = 0
+const nodeKey = () => `n${Date.now().toString(36)}_${keyCounter++}`
+
 interface StepForm {
+  key: string
   name: string
-  kind: "agentic" | "script"
+  kind: NodeKind
   goal: string
   script: string
   model: string
@@ -159,19 +175,43 @@ interface StepForm {
   autoApproveTools: string
   inputMapping: string
   outputKey: string
+  // control config for control nodes (fanout/subrecipe), preserved verbatim.
+  control: NodeControl | null
   condition: ConditionForm
   onError: "stop" | "continue"
   open: boolean
+}
+
+// EdgeForm is one typed edge as edited in the form; from/to are step keys.
+interface EdgeForm {
+  from: string
+  to: string
+  kind: EdgeKind
+  guard: ConditionForm
+  maxIterations: number
+}
+
+// InputParamForm mirrors a declared recipe input; defaultText is the raw editor
+// value, coerced to the declared type on save.
+interface InputParamForm {
+  name: string
+  type: InputType
+  required: boolean
+  defaultText: string
+  description: string
 }
 
 interface FormState {
   name: string
   description: string
   steps: StepForm[]
+  edges: EdgeForm[]
+  inputSchema: InputParamForm[]
 }
 
 function blankStep(index: number): StepForm {
   return {
+    key: nodeKey(),
     name: `Step ${index + 1}`,
     kind: "agentic",
     goal: "",
@@ -181,6 +221,7 @@ function blankStep(index: number): StepForm {
     autoApproveTools: "",
     inputMapping: "",
     outputKey: "",
+    control: null,
     condition: blankCondition(),
     onError: "stop",
     open: true,
@@ -198,10 +239,12 @@ const jsonToText = (v: unknown): string => {
 }
 
 function specToForm(spec: RecipeWriteSpec): FormState {
-  return {
-    name: spec.name ?? "",
-    description: spec.description ?? "",
-    steps: (spec.steps ?? []).map((s, i) => ({
+  const keyOf = new Map<number, string>()
+  const steps = (spec.steps ?? []).map((s, i) => {
+    const key = s.key || nodeKey()
+    keyOf.set(i, key)
+    return {
+      key,
       name: s.name || `Step ${i + 1}`,
       kind: s.kind ?? "agentic",
       goal: s.goal ?? "",
@@ -211,10 +254,18 @@ function specToForm(spec: RecipeWriteSpec): FormState {
       autoApproveTools: (s.autoApproveTools ?? []).join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey ?? "",
+      control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError ?? "stop",
       open: true,
-    })),
+    }
+  })
+  return {
+    name: spec.name ?? "",
+    description: spec.description ?? "",
+    steps,
+    edges: (spec.edges ?? []).map(edgeSpecToForm),
+    inputSchema: (spec.inputSchema ?? []).map(inputParamToForm),
   }
 }
 
@@ -225,6 +276,7 @@ function draftToForm(d: RecipeSynthesis): FormState {
     name: d.name,
     description: d.description,
     steps: (d.steps.length > 0 ? d.steps : [blankStepSpec()]).map((s, i) => ({
+      key: nodeKey(),
       name: s.name || `Step ${i + 1}`,
       kind: s.kind,
       goal: s.goal,
@@ -234,10 +286,13 @@ function draftToForm(d: RecipeSynthesis): FormState {
       autoApproveTools: "",
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
+      control: null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
       open: i === 0,
     })),
+    edges: [],
+    inputSchema: [],
   }
 }
 
@@ -255,10 +310,13 @@ function blankStepSpec(): RecipeStepDraft {
 }
 
 function recipeToForm(r: Recipe): FormState {
+  // Use the persisted step id as the client key so the recipe's edges (which
+  // reference step ids) round-trip through an edit unchanged.
   return {
     name: r.name,
     description: r.description,
     steps: r.steps.map((s, i) => ({
+      key: s.id,
       name: s.name || `Step ${i + 1}`,
       kind: s.kind,
       goal: s.goal,
@@ -268,16 +326,74 @@ function recipeToForm(r: Recipe): FormState {
       autoApproveTools: s.autoApproveTools.join(", "),
       inputMapping: jsonToText(s.inputMapping),
       outputKey: s.outputKey,
+      control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
       open: i === 0,
     })),
+    edges: r.edges.map((e) => ({
+      from: e.fromStepId,
+      to: e.toStepId,
+      kind: e.kind,
+      guard: conditionToForm(e.guard),
+      maxIterations: e.maxIterations || 0,
+    })),
+    inputSchema: r.inputSchema.map((p) => ({
+      name: p.name,
+      type: p.type,
+      required: p.required,
+      defaultText: p.default === undefined ? "" : JSON.stringify(p.default),
+      description: p.description ?? "",
+    })),
+  }
+}
+
+// --- edge + input-param <-> form converters ---
+
+function edgeSpecToForm(e: RecipeEdgeSpec): EdgeForm {
+  return {
+    from: e.from,
+    to: e.to,
+    kind: e.kind ?? "seq",
+    guard: conditionToForm(e.guard),
+    maxIterations: e.maxIterations || 0,
+  }
+}
+
+function inputParamToForm(p: InputParam): InputParamForm {
+  return {
+    name: p.name,
+    type: p.type,
+    required: p.required,
+    defaultText: p.default === undefined ? "" : JSON.stringify(p.default),
+    description: p.description ?? "",
+  }
+}
+
+function coerceDefault(type: InputType, text: string): unknown {
+  const t = text.trim()
+  if (!t) return undefined
+  switch (type) {
+    case "number":
+      return Number(t)
+    case "boolean":
+      return t === "true"
+    case "object":
+    case "array":
+      try {
+        return JSON.parse(t)
+      } catch {
+        return t
+      }
+    default:
+      return t
   }
 }
 
 function stepToSpec(s: StepForm): RecipeStepSpec {
   const spec: RecipeStepSpec = {
     name: s.name.trim(),
+    key: s.key,
     kind: s.kind,
     goal: s.kind === "agentic" ? s.goal : "",
     script: s.kind === "script" ? s.script : "",
@@ -285,6 +401,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     allowedTools: csv(s.allowedTools),
     autoApproveTools: csv(s.autoApproveTools),
     outputKey: s.outputKey.trim(),
+    control: isControlKind(s.kind) ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
   }
@@ -299,11 +416,38 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
   return spec
 }
 
+function isControlKind(k: NodeKind): boolean {
+  return k === "fanout" || k === "subrecipe"
+}
+
 function toSpec(f: FormState): RecipeWriteSpec {
+  const keys = new Set(f.steps.map((s) => s.key))
+  // Only keep edges whose endpoints still exist (a step may have been removed).
+  const edges: RecipeEdgeSpec[] = f.edges
+    .filter((e) => keys.has(e.from) && keys.has(e.to))
+    .map((e, i) => ({
+      from: e.from,
+      to: e.to,
+      kind: e.kind,
+      guard: conditionToSpec(e.guard) ?? null,
+      ordinal: i,
+      maxIterations: e.kind === "loop_back" ? e.maxIterations : 0,
+    }))
+  const inputSchema: InputParam[] = f.inputSchema
+    .filter((p) => p.name.trim())
+    .map((p) => ({
+      name: p.name.trim(),
+      type: p.type,
+      required: p.required,
+      default: coerceDefault(p.type, p.defaultText),
+      description: p.description.trim(),
+    }))
   return {
     name: f.name.trim(),
     description: f.description.trim(),
     steps: f.steps.map(stepToSpec),
+    edges,
+    inputSchema,
   }
 }
 
@@ -343,7 +487,13 @@ export const RecipeForm: Component<{
       ? recipeToForm(props.recipe)
       : props.initialSpec
         ? specToForm(props.initialSpec)
-        : { name: "", description: "", steps: [blankStep(0)] }
+        : {
+            name: "",
+            description: "",
+            steps: [blankStep(0)],
+            edges: [],
+            inputSchema: [],
+          }
   )
   const create = useCreateRecipe()
   const update = useUpdateRecipe()
@@ -778,6 +928,110 @@ export const RecipeForm: Component<{
         </Grid>
       </Section>
 
+      <Section title={`Inputs (${f.inputSchema.length})`}>
+        <p class="text-xs text-muted-foreground">
+          Declared parameters make this recipe callable with a signature.
+          They're filled on Run now (and by scheduled/chat triggers) and
+          readable in steps as <code>inputs.&lt;name&gt;</code>.
+        </p>
+        <For each={f.inputSchema}>
+          {(p, i) => (
+            <div class="flex flex-wrap items-end gap-2 rounded-md border border-border p-2">
+              <label class="flex flex-col gap-0.5 text-xs">
+                <span class="text-muted-foreground">Name</span>
+                <input
+                  class={selectClass + " w-32"}
+                  value={p.name}
+                  onInput={(e) =>
+                    set("inputSchema", i(), "name", e.currentTarget.value)
+                  }
+                />
+              </label>
+              <label class="flex flex-col gap-0.5 text-xs">
+                <span class="text-muted-foreground">Type</span>
+                <select
+                  class={selectClass}
+                  value={p.type}
+                  onChange={(e) =>
+                    set(
+                      "inputSchema",
+                      i(),
+                      "type",
+                      e.currentTarget.value as InputType
+                    )
+                  }
+                >
+                  <For each={INPUT_TYPES}>
+                    {(t) => (
+                      <option class={optionClass} value={t}>
+                        {t}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+              <label class="flex flex-col gap-0.5 text-xs">
+                <span class="text-muted-foreground">Default</span>
+                <input
+                  class={selectClass + " w-28"}
+                  value={p.defaultText}
+                  placeholder="optional"
+                  onInput={(e) =>
+                    set(
+                      "inputSchema",
+                      i(),
+                      "defaultText",
+                      e.currentTarget.value
+                    )
+                  }
+                />
+              </label>
+              <label class="flex items-center gap-1 text-xs">
+                <input
+                  type="checkbox"
+                  checked={p.required}
+                  onChange={(e) =>
+                    set("inputSchema", i(), "required", e.currentTarget.checked)
+                  }
+                />
+                required
+              </label>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                aria-label="Remove input"
+                onClick={() =>
+                  set("inputSchema", (arr) => arr.filter((_, j) => j !== i()))
+                }
+              >
+                <Trash2 size={14} class="text-destructive" />
+              </Button>
+            </div>
+          )}
+        </For>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          class="w-fit"
+          onClick={() =>
+            set("inputSchema", (arr) => [
+              ...arr,
+              {
+                name: "",
+                type: "string" as InputType,
+                required: false,
+                defaultText: "",
+                description: "",
+              },
+            ])
+          }
+        >
+          <Plus size={15} /> Add input
+        </Button>
+      </Section>
+
       <Section title={`Steps (${f.steps.length})`}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="text-xs text-muted-foreground">
@@ -830,6 +1084,30 @@ export const RecipeForm: Component<{
         >
           <Plus size={15} /> Add step
         </Button>
+      </Section>
+
+      <Section title="Flow">
+        <p class="text-xs text-muted-foreground">
+          Leave this empty for a simple top-to-bottom flow. Add edges to branch
+          (router), loop, fan out, or wire steps into a graph.
+        </p>
+        <FlowEditor
+          steps={f.steps}
+          edges={f.edges}
+          onAdd={(e) => set("edges", (arr) => [...arr, e])}
+          onUpdate={(idx, patch) =>
+            set(
+              "edges",
+              (arr) =>
+                arr.map((e, j) =>
+                  j === idx ? { ...e, ...patch } : e
+                ) as EdgeForm[]
+            )
+          }
+          onRemove={(idx) =>
+            set("edges", (arr) => arr.filter((_, j) => j !== idx))
+          }
+        />
       </Section>
 
       <Show when={validationError()}>
@@ -962,10 +1240,7 @@ const StepCard: Component<{
                   class={selectClass}
                   value={s().kind}
                   onChange={(e) =>
-                    props.onField(
-                      "kind",
-                      e.currentTarget.value as "agentic" | "script"
-                    )
+                    props.onField("kind", e.currentTarget.value as NodeKind)
                   }
                 >
                   <option class={optionClass} value="agentic">
@@ -974,10 +1249,42 @@ const StepCard: Component<{
                   <option class={optionClass} value="script">
                     Script (Code Mode)
                   </option>
+                  <option class={optionClass} value="router">
+                    Router (branch on a condition)
+                  </option>
+                  <option class={optionClass} value="fanout">
+                    Fan out (run a sub-goal over a list, in parallel)
+                  </option>
+                  <option class={optionClass} value="subrecipe">
+                    Sub-recipe (call another recipe)
+                  </option>
                 </select>
               )}
             </Field>
           </Grid>
+
+          <Show when={s().kind === "router"}>
+            <p class="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
+              A router branches to different steps based on conditions. Wire its
+              outgoing branches in the <span class="font-medium">Flow</span>{" "}
+              section below (add <code>branch</code> edges with guards).
+            </p>
+          </Show>
+
+          <Show when={s().kind === "fanout"}>
+            <FanoutControlFields
+              control={s().control}
+              priorKeys={props.priorKeys}
+              onChange={(c) => props.onField("control", c)}
+            />
+          </Show>
+
+          <Show when={s().kind === "subrecipe"}>
+            <SubrecipeControlFields
+              control={s().control}
+              onChange={(c) => props.onField("control", c)}
+            />
+          </Show>
 
           <Show when={s().kind === "agentic"}>
             <Field
@@ -1492,4 +1799,342 @@ const Field: Component<{
       </div>
     )
   })()
+}
+
+// mergeControl updates one field of a step's NodeControl, preserving the rest.
+function mergeControl(
+  cur: NodeControl | null,
+  patch: Partial<NodeControl>
+): NodeControl {
+  return { ...(cur ?? {}), ...patch }
+}
+
+// FanoutControlFields edits a fanout node's config: which context array to map
+// over, the per-item sub-goal, and caps.
+const FanoutControlFields: Component<{
+  control: NodeControl | null
+  priorKeys: string[]
+  onChange: (c: NodeControl) => void
+}> = (props) => {
+  const c = () => props.control ?? {}
+  return (
+    <div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-2">
+      <Field
+        label="Source list (context key)"
+        hint="A prior step's output that is an array — the fan-out maps over it."
+      >
+        {(id) => (
+          <input
+            id={id}
+            class={selectClass}
+            list={`${id}-keys`}
+            value={c().sourceKey ?? ""}
+            onInput={(e) =>
+              props.onChange(
+                mergeControl(props.control, {
+                  sourceKey: e.currentTarget.value,
+                })
+              )
+            }
+          />
+        )}
+      </Field>
+      <Field label="Sub-goal (run for each item)">
+        {(id) => (
+          <Textarea
+            id={id}
+            rows={2}
+            value={c().subGoal ?? ""}
+            onInput={(e) =>
+              props.onChange(
+                mergeControl(props.control, { subGoal: e.currentTarget.value })
+              )
+            }
+          />
+        )}
+      </Field>
+      <div class="flex gap-2">
+        <Field label="Max items">
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              class={selectClass + " w-24"}
+              value={c().maxItems ?? 20}
+              onInput={(e) =>
+                props.onChange(
+                  mergeControl(props.control, {
+                    maxItems: Number(e.currentTarget.value),
+                  })
+                )
+              }
+            />
+          )}
+        </Field>
+        <Field label="Concurrency">
+          {(id) => (
+            <input
+              id={id}
+              type="number"
+              class={selectClass + " w-24"}
+              value={c().concurrency ?? 4}
+              onInput={(e) =>
+                props.onChange(
+                  mergeControl(props.control, {
+                    concurrency: Number(e.currentTarget.value),
+                  })
+                )
+              }
+            />
+          )}
+        </Field>
+      </div>
+    </div>
+  )
+}
+
+// SubrecipeControlFields edits a subrecipe node's target recipe id (input/output
+// maps are preserved but edited as JSON for now).
+const SubrecipeControlFields: Component<{
+  control: NodeControl | null
+  onChange: (c: NodeControl) => void
+}> = (props) => {
+  const c = () => props.control ?? {}
+  return (
+    <div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-2">
+      <Field
+        label="Recipe id to call"
+        hint="The child recipe's id (same owner)."
+      >
+        {(id) => (
+          <input
+            id={id}
+            class={selectClass}
+            value={c().recipeId ?? ""}
+            onInput={(e) =>
+              props.onChange(
+                mergeControl(props.control, {
+                  recipeId: e.currentTarget.value,
+                })
+              )
+            }
+          />
+        )}
+      </Field>
+      <Field
+        label="Input map (JSON: childInput → parentKey)"
+        hint='e.g. {"topic":"inputs.topic"}'
+      >
+        {(id) => (
+          <input
+            id={id}
+            class={selectClass}
+            value={c().inputMap ? JSON.stringify(c().inputMap) : ""}
+            onInput={(e) => {
+              try {
+                const m = e.currentTarget.value
+                  ? JSON.parse(e.currentTarget.value)
+                  : undefined
+                props.onChange(mergeControl(props.control, { inputMap: m }))
+              } catch {
+                // ignore until valid JSON
+              }
+            }}
+          />
+        )}
+      </Field>
+    </div>
+  )
+}
+
+// FlowEditor is a compact panel-based graph editor: a live graph preview plus a
+// list of typed edges (from/to by step, kind, optional guard + loop cap). This is
+// the "option A" auto-layout editor — no free-form canvas dragging.
+const FlowEditor: Component<{
+  steps: StepForm[]
+  edges: EdgeForm[]
+  onAdd: (e: EdgeForm) => void
+  onUpdate: (idx: number, patch: Partial<EdgeForm>) => void
+  onRemove: (idx: number) => void
+}> = (props) => {
+  const nodes = () =>
+    props.steps.map((s) => ({
+      id: s.key,
+      name: s.name.trim() || "Step",
+      kind: s.kind,
+    }))
+  const graphEdges = () =>
+    props.edges
+      .filter((e) => e.from && e.to)
+      .map((e, i) => ({
+        id: `e${i}`,
+        fromStepId: e.from,
+        toStepId: e.to,
+        kind: e.kind,
+        guard: conditionToSpec(e.guard) ?? null,
+        maxIterations: e.maxIterations,
+      }))
+  const stepLabel = (key: string) => {
+    const idx = props.steps.findIndex((s) => s.key === key)
+    const s = props.steps[idx]
+    return s ? `${idx + 1}. ${s.name.trim() || "Step"}` : "?"
+  }
+  return (
+    <div class="flex flex-col gap-3">
+      <Show when={props.steps.length > 0}>
+        <RecipeGraphView nodes={nodes()} edges={graphEdges()} />
+      </Show>
+      <For each={props.edges}>
+        {(e, i) => (
+          <div class="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-xs">
+            <select
+              class={selectClass}
+              value={e.from}
+              onChange={(ev) =>
+                props.onUpdate(i(), { from: ev.currentTarget.value })
+              }
+            >
+              <option value="">from…</option>
+              <For each={props.steps}>
+                {(s) => (
+                  <option class={optionClass} value={s.key}>
+                    {stepLabel(s.key)}
+                  </option>
+                )}
+              </For>
+            </select>
+            <span class="text-muted-foreground">→</span>
+            <select
+              class={selectClass}
+              value={e.to}
+              onChange={(ev) =>
+                props.onUpdate(i(), { to: ev.currentTarget.value })
+              }
+            >
+              <option value="">to…</option>
+              <For each={props.steps}>
+                {(s) => (
+                  <option class={optionClass} value={s.key}>
+                    {stepLabel(s.key)}
+                  </option>
+                )}
+              </For>
+            </select>
+            <select
+              class={selectClass}
+              value={e.kind}
+              onChange={(ev) =>
+                props.onUpdate(i(), {
+                  kind: ev.currentTarget.value as EdgeKind,
+                })
+              }
+            >
+              <For each={EDGE_KINDS}>
+                {(k) => (
+                  <option class={optionClass} value={k}>
+                    {k}
+                  </option>
+                )}
+              </For>
+            </select>
+            <Show when={e.kind === "loop_back"}>
+              <label class="flex items-center gap-1">
+                max
+                <input
+                  type="number"
+                  class={selectClass + " w-16"}
+                  value={e.maxIterations || 1}
+                  onInput={(ev) =>
+                    props.onUpdate(i(), {
+                      maxIterations: Number(ev.currentTarget.value),
+                    })
+                  }
+                />
+              </label>
+            </Show>
+            <Show when={e.kind === "branch" || e.kind === "loop_back"}>
+              <input
+                class={selectClass + " w-24"}
+                placeholder="guard key"
+                value={e.guard.key}
+                onInput={(ev) =>
+                  props.onUpdate(i(), {
+                    guard: {
+                      ...e.guard,
+                      enabled: true,
+                      key: ev.currentTarget.value,
+                    },
+                  })
+                }
+              />
+              <select
+                class={selectClass}
+                value={e.guard.op}
+                onChange={(ev) =>
+                  props.onUpdate(i(), {
+                    guard: {
+                      ...e.guard,
+                      enabled: true,
+                      op: ev.currentTarget.value as ConditionOp,
+                    },
+                  })
+                }
+              >
+                <For each={CONDITION_OPS}>
+                  {(op) => (
+                    <option class={optionClass} value={op}>
+                      {op}
+                    </option>
+                  )}
+                </For>
+              </select>
+              <Show when={!VALUELESS_CONDITION_OPS.has(e.guard.op)}>
+                <input
+                  class={selectClass + " w-20"}
+                  placeholder="value"
+                  value={e.guard.value}
+                  onInput={(ev) =>
+                    props.onUpdate(i(), {
+                      guard: {
+                        ...e.guard,
+                        enabled: true,
+                        value: ev.currentTarget.value,
+                      },
+                    })
+                  }
+                />
+              </Show>
+            </Show>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-label="Remove edge"
+              onClick={() => props.onRemove(i())}
+            >
+              <Trash2 size={14} class="text-destructive" />
+            </Button>
+          </div>
+        )}
+      </For>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="w-fit"
+        onClick={() =>
+          props.onAdd({
+            from: props.steps[0]?.key ?? "",
+            to: props.steps[1]?.key ?? props.steps[0]?.key ?? "",
+            kind: "seq",
+            guard: blankCondition(),
+            maxIterations: 1,
+          })
+        }
+        disabled={props.steps.length < 1}
+      >
+        <Plus size={15} /> Add edge
+      </Button>
+    </div>
+  )
 }

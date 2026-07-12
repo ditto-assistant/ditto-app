@@ -1,9 +1,10 @@
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
-import { Component, createSignal, For, Show } from "solid-js"
-import type { Recipe, StepCondition } from "@/api/recipes"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import type { InputParam, Recipe, StepCondition } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import {
   useDeleteRecipe,
+  useRecipe,
   useRecipeRuns,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
@@ -13,6 +14,7 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { RecipeForm } from "./RecipeForm"
+import { RecipeGraphView } from "./RecipeGraphView"
 
 /**
  * RecipeDetail shows one recipe's steps and run history, with Run now / Edit /
@@ -46,15 +48,34 @@ export const RecipeDetail: Component<{
   onDeleted: () => void
 }> = (props) => {
   const [editing, setEditing] = createSignal(false)
+  const [showInputs, setShowInputs] = createSignal(false)
+  // The list omits steps/edges/inputSchema (json omitempty), so fetch the full
+  // recipe for the flow graph, steps, and inputs — falling back to the list row.
+  const detail = useRecipe(() => props.recipe.id)
+  const recipe = () => detail.data ?? props.recipe
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
+
+  const inputParams = () => recipe().inputSchema ?? []
+  const graphNodes = createMemo(() =>
+    (recipe().steps ?? []).map((s) => ({
+      id: s.id,
+      name: s.name,
+      kind: s.kind,
+    }))
+  )
+
+  const startRun = (inputs?: Record<string, unknown>) => {
+    runNow.mutate({ id: props.recipe.id, inputs })
+    setShowInputs(false)
+  }
 
   return (
     <Show
       when={!editing()}
       fallback={
-        <RecipeForm recipe={props.recipe} onDone={() => setEditing(false)} />
+        <RecipeForm recipe={recipe()} onDone={() => setEditing(false)} />
       }
     >
       <div class="flex flex-col gap-4">
@@ -75,14 +96,16 @@ export const RecipeDetail: Component<{
               </p>
             </Show>
             <p class="mt-0.5 text-xs text-muted-foreground">
-              {props.recipe.steps.length} step
-              {props.recipe.steps.length === 1 ? "" : "s"}
+              {(recipe().steps ?? []).length} step
+              {(recipe().steps ?? []).length === 1 ? "" : "s"}
             </p>
           </div>
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
-              onClick={() => runNow.mutate({ id: props.recipe.id })}
+              onClick={() =>
+                inputParams().length > 0 ? setShowInputs((v) => !v) : startRun()
+              }
               disabled={runNow.isPending}
             >
               <Play size={15} /> Run now
@@ -109,11 +132,27 @@ export const RecipeDetail: Component<{
           </div>
         </div>
 
+        {/* Run-now inputs form (only when the recipe declares a signature) */}
+        <Show when={showInputs()}>
+          <RunInputsForm
+            params={inputParams()}
+            pending={runNow.isPending}
+            onRun={startRun}
+            onCancel={() => setShowInputs(false)}
+          />
+        </Show>
+
+        {/* Graph view — the recipe's flow (linear draws as a simple chain) */}
+        <section>
+          <h4 class="mb-1 text-sm font-medium">Flow</h4>
+          <RecipeGraphView nodes={graphNodes()} edges={recipe().edges ?? []} />
+        </section>
+
         {/* Steps overview */}
         <section>
           <h4 class="mb-1 text-sm font-medium">Steps</h4>
           <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            <For each={props.recipe.steps}>
+            <For each={recipe().steps ?? []}>
               {(s, i) => (
                 <div class="flex items-start gap-2 rounded-md border border-border p-2.5">
                   <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
@@ -207,5 +246,115 @@ export const RecipeDetail: Component<{
         </section>
       </div>
     </Show>
+  )
+}
+
+/**
+ * RunInputsForm renders a typed form from the recipe's declared input_schema so a
+ * manual run fills the same contract a scheduled/chat trigger does. Values are
+ * coerced to the declared type before being sent.
+ */
+const RunInputsForm: Component<{
+  params: InputParam[]
+  pending: boolean
+  onRun: (inputs: Record<string, unknown>) => void
+  onCancel: () => void
+}> = (props) => {
+  const [values, setValues] = createSignal<Record<string, string>>({})
+
+  const coerce = (p: InputParam, raw: string): unknown => {
+    if (raw === "" && p.default !== undefined) return p.default
+    switch (p.type) {
+      case "number":
+        return raw === "" ? undefined : Number(raw)
+      case "boolean":
+        return raw === "true"
+      case "object":
+      case "array":
+        try {
+          return raw ? JSON.parse(raw) : undefined
+        } catch {
+          return raw
+        }
+      default:
+        return raw
+    }
+  }
+
+  const submit = () => {
+    const out: Record<string, unknown> = {}
+    for (const p of props.params) {
+      const v = coerce(p, values()[p.name] ?? "")
+      if (v !== undefined && v !== "") out[p.name] = v
+    }
+    props.onRun(out)
+  }
+
+  return (
+    <section class="rounded-md border border-border bg-muted/20 p-3">
+      <h4 class="mb-2 text-sm font-medium">Inputs</h4>
+      <div class="flex flex-col gap-2">
+        <For each={props.params}>
+          {(p) => (
+            <label class="flex flex-col gap-1 text-xs">
+              <span class="font-medium">
+                {p.name}
+                <span class="ml-1 text-muted-foreground">
+                  ({p.type}
+                  {p.required ? ", required" : ""})
+                </span>
+              </span>
+              <Show when={p.description}>
+                <span class="text-muted-foreground">{p.description}</span>
+              </Show>
+              <Show
+                when={p.type === "boolean"}
+                fallback={
+                  <input
+                    class="rounded border border-border bg-background px-2 py-1"
+                    placeholder={
+                      p.default !== undefined
+                        ? `default: ${JSON.stringify(p.default)}`
+                        : p.type === "object" || p.type === "array"
+                          ? "JSON"
+                          : ""
+                    }
+                    value={values()[p.name] ?? ""}
+                    onInput={(e) =>
+                      setValues((v) => ({
+                        ...v,
+                        [p.name]: e.currentTarget.value,
+                      }))
+                    }
+                  />
+                }
+              >
+                <select
+                  class="rounded border border-border bg-background px-2 py-1"
+                  value={values()[p.name] ?? "false"}
+                  onChange={(e) =>
+                    setValues((v) => ({
+                      ...v,
+                      [p.name]: e.currentTarget.value,
+                    }))
+                  }
+                >
+                  <option value="false">false</option>
+                  <option value="true">true</option>
+                </select>
+              </Show>
+            </label>
+          )}
+        </For>
+      </div>
+      <div class="mt-3 flex gap-2">
+        <Button size="sm" onClick={submit} disabled={props.pending}>
+          <Play size={14} /> Run
+        </Button>
+        <Button size="sm" variant="outline" onClick={props.onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </section>
   )
 }

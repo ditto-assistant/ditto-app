@@ -56,7 +56,7 @@ export const RecipeRunProposalCard: Component<{
     try {
       await runNow.mutateAsync({
         id: props.proposal.recipeId,
-        context: props.proposal.context,
+        inputs: props.proposal.context,
       })
       setState("started")
     } catch (e) {

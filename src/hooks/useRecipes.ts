@@ -10,6 +10,7 @@ import {
   type RecipeRun,
   RecipeRunSchema,
   RecipeRunsResponseSchema,
+  RecipeSchema,
   type RecipeWriteSpec,
   rejectRecipeAction,
   runRecipeNow,
@@ -24,6 +25,7 @@ const RUNNING_RUN_STATUSES = new Set([
   "pending",
   "running",
   "awaiting_approval",
+  "awaiting_child",
 ])
 
 /** unwrap throws the Result error so mutations surface it via onError. */
@@ -73,6 +75,18 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
         ? 15_000
         : 4_000
     },
+  })
+}
+
+/** A single recipe with its steps + edges + input schema (the detail view). */
+export function useRecipe(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["recipe", recipeId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}`,
+    schema: RecipeSchema,
+    enabled: () => !!recipeId(),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
   })
 }
 
@@ -165,10 +179,10 @@ export function useDeleteRecipe() {
 export function useRunRecipeNow() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  return useMutation<RecipeRun, Error, { id: string; context?: unknown }>(
+  return useMutation<RecipeRun, Error, { id: string; inputs?: unknown }>(
     () => ({
-      mutationFn: async ({ id, context }) =>
-        unwrap(await runRecipeNow(user()!.uid, id, context)),
+      mutationFn: async ({ id, inputs }) =>
+        unwrap(await runRecipeNow(user()!.uid, id, inputs)),
       onSuccess: (_r, vars) => {
         queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
         queryClient.invalidateQueries({ queryKey: ["recipes"] })
