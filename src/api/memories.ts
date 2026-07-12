@@ -118,6 +118,29 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       reranked: z.boolean().optional(),
     })
     .optional(),
+  tokenUsage: z
+    .object({
+      pairID: z.string().optional(),
+      model: z.string(),
+      agentTurns: z.number(),
+      inputTokens: z.number(),
+      cachedInputTokens: z.number().optional(),
+      outputTokens: z.number(),
+      reasoningTokens: z.number().optional(),
+      embeddingCharacters: z.number().optional(),
+      costCredits: z.number(),
+      billed: z.boolean(),
+      costAvailable: z.boolean(),
+      byok: z.boolean().optional(),
+      estimatedInputBreakdown: z
+        .object({
+          systemPromptTokens: z.number(),
+          toolSchemaTokens: z.number(),
+          historyTokens: z.number(),
+        })
+        .optional(),
+    })
+    .optional(),
   feedbackType: z.enum(["like", "dislike"]).optional(),
   feedbackComment: z.string().optional(),
   hasImages: z.boolean().optional(),

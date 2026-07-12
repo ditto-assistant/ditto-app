@@ -1648,8 +1648,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   //    directly — no new array allocation on re-evaluation.
   const finalizedOutputParts = createMemo(() => {
     const msg = props.message
+    let parts = msg.output || []
     if (msg.seedMemories && msg.seedMemories.length > 0) {
-      return [
+      parts = [
         {
           type: "seed_memories" as const,
           content: JSON.stringify({
@@ -1659,10 +1660,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             }),
           }),
         },
-        ...(msg.output || []),
+        ...parts,
       ]
     }
-    return msg.output || []
+    // Persisted usage snapshot (conversations endpoint). Messages streamed
+    // this session already carry a token_usage part from the live chat.usage
+    // event — don't double-render.
+    if (msg.tokenUsage && !parts.some((part) => part.type === "token_usage")) {
+      parts = [
+        ...parts,
+        {
+          type: "token_usage" as const,
+          content: JSON.stringify(msg.tokenUsage),
+        },
+      ]
+    }
+    return parts
   })
 
   const heightFreeze = () => messageHeightFreezes[props.message.id]
