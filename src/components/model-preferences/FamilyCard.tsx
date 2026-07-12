@@ -4,7 +4,14 @@ import { LLMModel } from "@/api/services"
 import { ModelDetailSheet } from "@/components/model-preferences/ModelDetailSheet"
 import { ModelQuickPeek } from "@/components/model-preferences/ModelQuickPeek"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { getBestFlavor, ModelFamily } from "@/lib/model-families"
+import {
+  getBestFlavor,
+  getModelFamilyProLayout,
+  ModelFamily,
+  modelFamilyBaseFlavor,
+  modelFamilyFlavorForProMode,
+  modelFamilyFlavorLabel,
+} from "@/lib/model-families"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
@@ -45,6 +52,25 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
 
   const hasFlavors = () => props.family.flavors.length > 1
 
+  const proVariantLayout = () => getModelFamilyProLayout(props.family)
+
+  const visibleFlavors = () =>
+    proVariantLayout()?.baseFlavors || props.family.flavors
+
+  const selectedBaseFlavor = () => {
+    const selected = activeFlavor()
+    const layout = proVariantLayout()
+    return selected && layout
+      ? modelFamilyBaseFlavor(layout, selected)
+      : selected
+  }
+
+  const isProSelected = () => {
+    const selected = activeFlavor()
+    const layout = proVariantLayout()
+    return !!selected && !!layout?.baseFlavorByProName.has(selected.name)
+  }
+
   const isFlavorAccessible = (flavor: LLMModel) => {
     if (isOpenRouterRoutedModel(flavor)) {
       return true
@@ -54,6 +80,23 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
 
   const isFamilyAccessible = () =>
     props.family.flavors.some((flavor) => isFlavorAccessible(flavor))
+
+  const toggleProMode = () => {
+    const layout = proVariantLayout()
+    if (!layout) return
+    const baseFlavor =
+      selectedBaseFlavor() || modelFamilyBaseFlavor(layout, displayModel())
+    const target = modelFamilyFlavorForProMode(
+      layout,
+      baseFlavor,
+      !isProSelected()
+    )
+    if (!isFlavorAccessible(target)) {
+      props.onInaccessibleSelect()
+      return
+    }
+    props.onSelectModel(target.name)
+  }
 
   const isPendingInFamily = () =>
     props.isPending &&
@@ -200,54 +243,119 @@ export const FamilyCard: Component<FamilyCardProps> = (props) => {
           {props.family.flavors[0].provider}
           <Show when={activeFlavor()}>
             {" "}
-            &bull; {activeFlavor()!.modelFlavor}
+            &bull; {modelFamilyFlavorLabel(props.family, activeFlavor()!)}
           </Show>
         </p>
 
         {/* Flavor pills */}
         <Show when={hasFlavors()}>
-          <div class="flex flex-wrap gap-1 mt-1.5">
-            <For each={props.family.flavors}>
-              {(flavor) => {
-                const isSelected = () => flavor.name === props.currentModelName
-                const isPending = () =>
-                  props.isPending && props.pendingModel === flavor.name
-                const accessible = () => isFlavorAccessible(flavor)
+          <div
+            class="flex flex-wrap items-center gap-1 mt-1.5"
+            role="group"
+            aria-label={`${props.family.name} variants`}
+          >
+            <div
+              class="flex flex-wrap items-center gap-1"
+              role="radiogroup"
+              aria-label={`${props.family.name} primary variants`}
+            >
+              <For each={visibleFlavors()}>
+                {(flavor) => {
+                  const flavorLabel = () =>
+                    modelFamilyFlavorLabel(props.family, flavor)
+                  const targetFlavor = () => {
+                    const layout = proVariantLayout()
+                    return layout
+                      ? modelFamilyFlavorForProMode(
+                          layout,
+                          flavor,
+                          isProSelected()
+                        )
+                      : flavor
+                  }
+                  const isSelected = () =>
+                    selectedBaseFlavor()?.name === flavor.name
+                  const isPending = () =>
+                    props.isPending &&
+                    props.pendingModel === targetFlavor().name
+                  const accessible = () => isFlavorAccessible(targetFlavor())
 
-                return (
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      if (!accessible()) {
-                        props.onInaccessibleSelect()
-                        return
-                      }
-                      props.onSelectModel(flavor.name)
-                    }}
+                  return (
+                    <button
+                      type="button"
+                      role="radio"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        if (!accessible()) {
+                          props.onInaccessibleSelect()
+                          return
+                        }
+                        props.onSelectModel(targetFlavor().name)
+                      }}
+                      class={cn(
+                        "px-1.5 py-0.5 rounded-full text-[10px] font-medium transition-all whitespace-nowrap",
+                        "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                        isSelected()
+                          ? "bg-primary text-primary-foreground shadow-sm"
+                          : accessible()
+                            ? "bg-muted text-foreground hover:bg-muted-foreground/20"
+                            : "bg-muted/50 text-muted-foreground/50"
+                      )}
+                      aria-label={`${props.family.name} ${modelFamilyFlavorLabel(
+                        props.family,
+                        targetFlavor()
+                      )}`}
+                      aria-checked={isSelected()}
+                      title={targetFlavor().displayName}
+                    >
+                      <Show when={isPending()}>
+                        <Loader2 class="w-2.5 h-2.5 animate-spin inline-block mr-0.5 align-[-2px]" />
+                      </Show>
+                      {flavorLabel()}
+                      <Show when={!accessible()}>
+                        <Lock class="w-2 h-2 inline-block ml-0.5 align-[-1px]" />
+                      </Show>
+                    </button>
+                  )
+                }}
+              </For>
+            </div>
+
+            <Show when={proVariantLayout()}>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isProSelected()}
+                aria-label={`Use ${props.family.name} Pro variants`}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  toggleProMode()
+                }}
+                class={cn(
+                  "inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-medium transition-colors",
+                  "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
+                  isProSelected()
+                    ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/40"
+                    : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
+                )}
+              >
+                <span>Pro</span>
+                <span
+                  aria-hidden="true"
+                  class={cn(
+                    "inline-flex h-3.5 w-6 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
+                    isProSelected() ? "bg-primary" : "bg-muted-foreground/40"
+                  )}
+                >
+                  <span
                     class={cn(
-                      "px-1.5 py-0.5 rounded-full text-[10px] font-medium transition-all whitespace-nowrap",
-                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      isSelected()
-                        ? "bg-primary text-primary-foreground shadow-sm"
-                        : accessible()
-                          ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                          : "bg-muted/50 text-muted-foreground/50"
+                      "block h-2.5 w-2.5 rounded-full bg-background shadow-sm transition-transform",
+                      isProSelected() ? "translate-x-2.5" : "translate-x-0"
                     )}
-                    aria-label={`${props.family.name} ${flavor.modelFlavor}`}
-                    aria-pressed={isSelected()}
-                  >
-                    <Show when={isPending()}>
-                      <Loader2 class="w-2.5 h-2.5 animate-spin inline-block mr-0.5 align-[-2px]" />
-                    </Show>
-                    {flavor.modelFlavor || flavor.displayName}
-                    <Show when={!accessible()}>
-                      <Lock class="w-2 h-2 inline-block ml-0.5 align-[-1px]" />
-                    </Show>
-                  </button>
-                )
-              }}
-            </For>
+                  />
+                </span>
+              </button>
+            </Show>
           </div>
         </Show>
       </div>
