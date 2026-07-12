@@ -28,6 +28,7 @@ import {
   deleteCompany,
   deleteCompanyDomain,
   joinCompanyByDomain,
+  mergeCompany,
   promoteCompanyToTeam,
   redeemCompanyInviteLink,
   removeCompanyMember,
@@ -194,6 +195,33 @@ export function useDeleteCompany(companyId: Accessor<string>) {
       queryClient.invalidateQueries({ queryKey: ["entitlements"] })
       queryClient.invalidateQueries({ queryKey: ["writableGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
+  }))
+}
+
+export function useMergeCompany(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (targetCompanyId: string) => {
+      const r = await mergeCompany(companyId(), targetCompanyId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      for (const queryKey of [
+        "companies",
+        "adminAccount",
+        "entitlements",
+        "writableGraphs",
+        "accessibleKnowledgeGraphs",
+        "ownedGraphs",
+        "apps",
+        "companyGraphs",
+        "companyMembers",
+        "companyDomains",
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [queryKey] })
+      }
     },
   }))
 }

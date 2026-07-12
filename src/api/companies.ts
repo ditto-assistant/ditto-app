@@ -34,6 +34,12 @@ export type CompanyLifecycleSummary = z.infer<
   typeof CompanyLifecycleSummarySchema
 >
 
+export const CompanyMergeResultSchema = z.object({
+  target: CompanySchema,
+  moved: CompanyLifecycleSummarySchema,
+})
+export type CompanyMergeResult = z.infer<typeof CompanyMergeResultSchema>
+
 export const CompanyMemberSchema = z.object({
   id: z.string(),
   userUid: z.string(),
@@ -231,6 +237,14 @@ export function deleteCompany(companyId: string) {
   return fetchDittoAPI(`/api/v5/companies/${enc(companyId)}`, z.unknown(), {
     method: "DELETE",
   })
+}
+
+export function mergeCompany(companyId: string, targetCompanyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/merge`,
+    CompanyMergeResultSchema,
+    { method: "POST", body: { targetCompanyId } }
+  )
 }
 
 // upgradeHandleToCompany converts the user's personal handle (@minos the user)
