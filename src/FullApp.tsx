@@ -57,6 +57,8 @@ const CLIAuth = lazy(() => import("@/screens/CLIAuth"))
 const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
+const SlackOAuthCallback = lazy(() => import("@/screens/SlackOAuthCallback"))
+const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
@@ -298,6 +300,24 @@ const FullApp = () => {
                                   component={() => (
                                     <Suspense fallback={<FullScreenSpinner />}>
                                       <GitHubOAuthCallback />
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/slack/callback"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <SlackOAuthCallback />
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/connect/slack-link"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <AuthenticatedRoute>
+                                        <SlackLinkScreen />
+                                      </AuthenticatedRoute>
                                     </Suspense>
                                   )}
                                 />

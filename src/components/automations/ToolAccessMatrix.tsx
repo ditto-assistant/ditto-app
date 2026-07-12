@@ -36,8 +36,15 @@ export const ToolAccessMatrix: Component<{
   // When false, only the Auto-run toggle is shown (used when all tools are
   // already allowed and the user is just pre-authorizing unattended tools).
   showAllow?: boolean
+  // When true, an empty allowlist is presented as "every tool checked" (the
+  // default is all-on) rather than "nothing restricted / all unchecked".
+  // Unchecking a tool from that state materializes the full list minus it;
+  // re-checking the last one collapses back to empty (unrestricted). Automations
+  // leave this off and keep the classic empty = unrestricted-but-shown-unchecked.
+  allByDefault?: boolean
 }> = (props) => {
   const showAllow = () => props.showAllow !== false
+  const allByDefault = () => props.allByDefault === true
   const [query, setQuery] = createSignal("")
 
   // Auto-run only matters for tools that would otherwise park for approval
@@ -121,10 +128,21 @@ export const ToolAccessMatrix: Component<{
     )
   }
   const toggleAllowed = (name: string) => {
-    const s = new Set(allowedSet())
-    if (s.has(name)) s.delete(name)
-    else s.add(name)
-    emit(s, props.onAllowedChange)
+    // In all-by-default mode an empty allowlist means "every tool", so start from
+    // the full catalog when unrestricted; toggling then removes/adds against it.
+    const base =
+      allByDefault() && !restricted()
+        ? new Set(allTools().map((t) => t.name))
+        : new Set(allowedSet())
+    if (base.has(name)) base.delete(name)
+    else base.add(name)
+    // Re-selecting every tool collapses back to the empty = unrestricted default,
+    // so the stored list stays clean instead of pinning the whole catalog.
+    if (allByDefault() && base.size >= allTools().length) {
+      props.onAllowedChange("")
+      return
+    }
+    emit(base, props.onAllowedChange)
   }
   const toggleAuto = (name: string) => {
     const s = new Set(autoSet())
@@ -142,10 +160,19 @@ export const ToolAccessMatrix: Component<{
     <div class="flex flex-col gap-2 rounded-md border border-input p-2.5">
       <Show when={showAllow()}>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-          <span>
-            <span class="font-medium text-foreground">{allowedSet().size}</span>{" "}
-            allowed
-          </span>
+          <Show
+            when={allByDefault() && !restricted()}
+            fallback={
+              <span>
+                <span class="font-medium text-foreground">
+                  {allowedSet().size}
+                </span>{" "}
+                allowed
+              </span>
+            }
+          >
+            <span class="font-medium text-foreground">All tools allowed</span>
+          </Show>
           <Show when={autoSet().size > 0}>
             <span class="text-amber-500">{autoSet().size} auto-run</span>
           </Show>
@@ -191,7 +218,11 @@ export const ToolAccessMatrix: Component<{
                             <input
                               type="checkbox"
                               class="h-3.5 w-3.5 shrink-0 rounded border-input accent-primary"
-                              checked={allowedSet().has(t.name)}
+                              checked={
+                                allByDefault()
+                                  ? effAllowed()
+                                  : allowedSet().has(t.name)
+                              }
                               onClick={stop}
                               onChange={() => toggleAllowed(t.name)}
                               title="Allow this tool"

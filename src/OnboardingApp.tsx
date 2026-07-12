@@ -2,12 +2,14 @@ import { Route, Router } from "@solidjs/router"
 import { lazy, Suspense } from "solid-js"
 import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
 import Layout from "@/components/ui/Layout"
+import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 
 const Login = lazy(() => import("@/components/Login"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
 const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
+const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -70,6 +72,25 @@ const OnboardingApp = () => (
       component={() => (
         <Suspense fallback={<FullScreenSpinner />}>
           <ClaudeConnect />
+        </Suspense>
+      )}
+    />
+    {/*
+     * The Slack account-link screen is entered at /connect/slack-link (the URL
+     * the bot DMs). It MUST be registered here: App.tsx routes every /connect/*
+     * path to this onboarding shell, so if the route lived only in FullApp it
+     * would fall through to the `*` HardReloadFallback below and hard-reload the
+     * same URL forever (a flickering, never-loading page). Wrapped in
+     * AuthenticatedRoute so a signed-out visitor round-trips through /login
+     * (which also lives in this shell) and returns here to finish linking.
+     */}
+    <Route
+      path="/connect/slack-link"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <AuthenticatedRoute>
+            <SlackLinkScreen />
+          </AuthenticatedRoute>
         </Suspense>
       )}
     />

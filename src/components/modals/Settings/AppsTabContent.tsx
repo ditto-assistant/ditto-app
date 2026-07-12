@@ -1,13 +1,19 @@
 import {
+  AlertTriangle,
+  AtSign,
   Check,
+  Copy,
   Download,
   FolderGit2,
   Github,
   Link,
   Loader2,
   Lock,
+  MessageSquare,
   Plus,
   Search,
+  Server,
+  Slack,
   Trash2,
   Unlink,
 } from "lucide-solid"
@@ -25,6 +31,8 @@ import {
   GOOGLE_APPS,
 } from "@/components/apps/GoogleIcons"
 import AppIcon from "@/components/apps/AppIcon"
+import { BASE_URL } from "@/firebaseConfig"
+import { copyTextToClipboard } from "@/lib/clipboard"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -46,6 +54,13 @@ import {
   useGitHubStatus,
 } from "@/hooks/useGitHub"
 import { useGitHubToolPreferences } from "@/hooks/useGitHubToolPreferences"
+import {
+  useSlackOAuth,
+  useSlackStatus,
+  useUpdateSlackInstall,
+} from "@/hooks/useSlack"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_SLACK } from "@/api/features"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import {
@@ -55,7 +70,12 @@ import {
 } from "@/hooks/useAppStore"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { knowledgeGraphLabel } from "@/api/accessibleKnowledgeGraphs"
+import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
+import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GoogleAccount } from "@/api/apps"
+import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
 
 const AppCard: Component<{
   app: AppInfo
@@ -486,6 +506,8 @@ const AppsTabContent: Component = () => {
       <CodeModeSection />
       {/* GitHub */}
       <GitHubSection />
+      {/* Slack */}
+      <SlackSection />
     </div>
   )
 }
@@ -876,6 +898,715 @@ const GitHubSection: Component = () => {
         </Show>
       </CardContent>
     </Card>
+  )
+}
+
+// SLACK_LIMIT_FIELDS drives the "Advanced" turn-limit inputs. Defaults + maxes
+// mirror the backend (pkg/services/chatplatform/turn.go); the help text doubles
+// as the field description. 0/empty means "use the default".
+const SLACK_LIMIT_FIELDS = [
+  {
+    key: "maxTurns",
+    label: "Reasoning rounds",
+    help: "How many model⇄tool rounds one reply may take. Higher = deeper agentic reasoning, but slower.",
+    def: 5,
+    max: 12,
+  },
+  {
+    key: "maxToolCalls",
+    label: "Tool calls per reply",
+    help: "Total tool calls allowed across one reply. Higher = gathers/acts more in a single answer.",
+    def: 10,
+    max: 40,
+  },
+  {
+    key: "maxHistory",
+    label: "History messages",
+    help: "How many prior thread messages are loaded as context. Higher = better continuity, more tokens.",
+    def: 20,
+    max: 100,
+  },
+  {
+    key: "retrievalTopN",
+    label: "Memories retrieved",
+    help: "How many memories are pulled to ground a reply. Higher = broader recall, but more noise.",
+    def: 6,
+    max: 25,
+  },
+] as const
+
+const SlackInstallRow: Component<{
+  install: SlackInstall
+  onDisconnect: () => void
+}> = (props) => {
+  const updateInstall = useUpdateSlackInstall()
+  const graphs = useAccessibleKnowledgeGraphs()
+  const toolCatalog = useAutomationTools()
+
+  // Local optimistic mirror of the JSONB settings. Several quick toggles in the
+  // tool matrix each send the full settings blob; spreading the (still-stale)
+  // server copy would clobber the previous toggle before its refetch lands, so we
+  // accumulate into a draft and resync from server truth when the persisted
+  // settings change (each mutation refetch reflects our just-saved value).
+  const [draft, setDraft] = createSignal<SlackInstallSettings>(
+    props.install.settings ?? {}
+  )
+  createEffect(() => setDraft(props.install.settings ?? {}))
+
+  const commitSettings = (patch: Partial<SlackInstallSettings>) => {
+    const next = { ...draft(), ...patch }
+    setDraft(next)
+    updateInstall.mutate({
+      installId: props.install.id,
+      patch: { settings: next },
+    })
+  }
+
+  const memorySavesEnabled = createMemo(
+    () => draft().memorySavesEnabled ?? false
+  )
+  const defaultKgId = createMemo(() => props.install.defaultKgId ?? "")
+  const responseMode = createMemo(() => draft().responseMode ?? "mention")
+  const allowedTools = createMemo(() => draft().allowedTools ?? [])
+  const autoApproveTools = createMemo(() => draft().autoApproveTools ?? [])
+  const readGraphIds = createMemo(() => draft().readGraphIds ?? [])
+  const codeMode = createMemo(() => draft().codeMode ?? "auto")
+
+  // Graphs the user may WRITE channel memories into: their writable, non-main
+  // graphs (the backend rejects the main KG as a shared channel target).
+  const writableGraphs = createMemo(() =>
+    graphs.isPending
+      ? []
+      : (graphs.data?.knowledgeGraphs ?? []).filter(
+          (g) => g.canWrite && !g.isMain
+        )
+  )
+  const selectedGraphLabel = createMemo(() => {
+    const g = writableGraphs().find((k) => k.kgID === defaultKgId())
+    return g ? knowledgeGraphLabel(g) : ""
+  })
+  // Saving is only actually live when BOTH the toggle is on AND a graph is
+  // chosen — mirror the backend gate (resolveChannelWriteGraph) so the UI never
+  // implies memories are being saved when they aren't.
+  const savingLive = createMemo(() => memorySavesEnabled() && !!defaultKgId())
+
+  // Graphs Ditto can READ from: the sender's readable, non-main shared/subscribed
+  // graphs (main is always available in DMs / never read in channels, so listing
+  // it here would be meaningless). Empty selection = read from all of them.
+  const readableGraphs = createMemo(() =>
+    graphs.isPending
+      ? []
+      : (graphs.data?.knowledgeGraphs ?? []).filter(
+          (g) => g.canRead !== false && !g.isMain
+        )
+  )
+
+  const csv = (a: string[]) => a.join(",")
+  const fromCsv = (v: string) =>
+    v
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+
+  const handleMemorySavesToggle = (enabled: boolean) => {
+    track("apps", { action: "slack_memory_saves", enabled })
+    commitSettings({ memorySavesEnabled: enabled })
+  }
+
+  const handleGraphChange = (kgID: string) => {
+    track("apps", { action: "slack_default_graph", set: !!kgID })
+    updateInstall.mutate({
+      installId: props.install.id,
+      patch: { defaultKgId: kgID },
+    })
+  }
+
+  const toggleReadGraph = (kgID: string, checked: boolean) => {
+    const next = new Set(readGraphIds())
+    if (checked) next.add(kgID)
+    else next.delete(kgID)
+    commitSettings({ readGraphIds: [...next] })
+  }
+
+  const handleCodeModeChange = (mode: "off" | "auto" | "always") => {
+    track("apps", { action: "slack_code_mode", mode })
+    // Store undefined for the "auto" default so the settings blob stays minimal
+    // (the backend also collapses "auto" → unset).
+    commitSettings({ codeMode: mode === "auto" ? undefined : mode })
+  }
+
+  const handleLimitChange = (
+    key: "maxTurns" | "maxToolCalls" | "maxHistory" | "retrievalTopN",
+    raw: string,
+    max: number
+  ) => {
+    // 0 / empty = "use the default" (stored as undefined to keep the blob small);
+    // anything positive is clamped to the hard max the backend also enforces.
+    const n = Math.max(0, Math.min(max, Math.floor(Number(raw) || 0)))
+    commitSettings({ [key]: n === 0 ? undefined : n })
+  }
+
+  return (
+    <div class="space-y-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+      <div class="flex items-center justify-between">
+        <div class="flex items-center gap-3 min-w-0">
+          <Slack class="h-8 w-8 text-muted-foreground flex-shrink-0" />
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="text-sm font-medium truncate">
+                {props.install.teamName || props.install.teamId}
+              </span>
+              <Badge
+                variant="default"
+                class="text-[10px] px-1.5 py-0 gap-1 flex-shrink-0"
+              >
+                <Check class="h-3 w-3" />
+                Connected
+              </Badge>
+            </div>
+            <Show when={props.install.createdAt}>
+              <p class="text-xs text-muted-foreground">
+                Connected{" "}
+                {new Date(props.install.createdAt).toLocaleDateString()}
+              </p>
+            </Show>
+          </div>
+        </div>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={props.onDisconnect}
+          class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+          aria-label={`Disconnect ${props.install.teamName || props.install.teamId}`}
+        >
+          <Unlink class="h-4 w-4" />
+        </Button>
+      </div>
+
+      {/* Per-install config */}
+      <div class="rounded-lg border p-3 space-y-3">
+        {/* Channel memory saving */}
+        <div class="flex items-center justify-between gap-3">
+          <div class="space-y-0.5">
+            <div class="text-sm font-medium">Save channel memories</div>
+            <p class="text-xs text-muted-foreground">
+              Let Ditto remember channel conversations in this workspace, saved
+              to one shared graph the whole team can search. Off by default.
+              Your DMs always save to your personal memory, regardless of this
+              setting.
+            </p>
+          </div>
+          <Switch
+            checked={memorySavesEnabled()}
+            onChange={handleMemorySavesToggle}
+            disabled={updateInstall.isPending}
+            aria-label="Save channel memories"
+          />
+        </div>
+
+        {/* Shared graph picker — required for channel saving to take effect */}
+        <Show when={memorySavesEnabled()}>
+          <div class="space-y-1.5 border-t pt-3">
+            <label
+              for={`slack-graph-${props.install.id}`}
+              class="text-xs font-medium"
+            >
+              Shared memory graph
+            </label>
+            <select
+              id={`slack-graph-${props.install.id}`}
+              value={defaultKgId()}
+              onChange={(e) => handleGraphChange(e.currentTarget.value)}
+              disabled={updateInstall.isPending}
+              class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
+            >
+              <option value="">Select a graph…</option>
+              {/* Keep the current value visible even if it isn't in the writable
+                  list (e.g. a company graph not returned here) so opening
+                  settings never silently drops the target. */}
+              <Show when={defaultKgId() && !selectedGraphLabel()}>
+                <option value={defaultKgId()}>{defaultKgId()}</option>
+              </Show>
+              <For each={writableGraphs()}>
+                {(g) => (
+                  <option value={g.kgID}>{knowledgeGraphLabel(g)}</option>
+                )}
+              </For>
+            </select>
+            <Show
+              when={defaultKgId()}
+              fallback={
+                <div class="flex items-start gap-1.5 text-xs text-amber-500">
+                  <AlertTriangle class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+                  <span>
+                    Pick a shared graph so channel memories have a home — until
+                    then nothing is saved from channels.
+                  </span>
+                </div>
+              }
+            >
+              <p class="text-xs text-muted-foreground">
+                Channel memories save to{" "}
+                <span class="font-medium">
+                  {selectedGraphLabel() || "the selected graph"}
+                </span>
+                , visible to anyone with access to it.
+              </p>
+            </Show>
+          </div>
+        </Show>
+
+        {/* Tools Ditto can use + per-tool auto-run */}
+        <div class="space-y-2 border-t pt-3">
+          <div class="space-y-0.5">
+            <div class="text-sm font-medium">Tools Ditto can use</div>
+            <p class="text-xs text-muted-foreground">
+              By default Ditto can use every tool you've connected. Uncheck{" "}
+              <span class="font-medium">Allow</span> to restrict what it can do
+              in this workspace. <span class="font-medium">Auto-run</span> lets
+              an action that changes things (send, delete, settings, run code,
+              connected-app writes) execute without asking first — otherwise
+              Ditto stops and says it needs approval.
+            </p>
+          </div>
+          <ToolAccessMatrix
+            catalog={toolCatalog.data?.tools ?? []}
+            loading={toolCatalog.isLoading}
+            error={toolCatalog.isError}
+            allByDefault
+            allowed={csv(allowedTools())}
+            autoApprove={csv(autoApproveTools())}
+            onAllowedChange={(v) =>
+              commitSettings({ allowedTools: fromCsv(v) })
+            }
+            onAutoApproveChange={(v) =>
+              commitSettings({ autoApproveTools: fromCsv(v) })
+            }
+          />
+        </div>
+
+        {/* Code Mode — how Ditto uses tools */}
+        <div class="space-y-1.5 border-t pt-3">
+          <label
+            for={`slack-codemode-${props.install.id}`}
+            class="text-sm font-medium"
+          >
+            How Ditto uses tools
+          </label>
+          <p class="text-xs text-muted-foreground">
+            <span class="font-medium">Auto</span> (recommended): Ditto writes
+            and runs sandboxed code for fast computation and to combine many
+            tools in one step. <span class="font-medium">Off</span>: only
+            direct, one-at-a-time tool calls.{" "}
+            <span class="font-medium">Always</span>: prefer code even for simple
+            asks.
+          </p>
+          <select
+            id={`slack-codemode-${props.install.id}`}
+            value={codeMode()}
+            onChange={(e) =>
+              handleCodeModeChange(
+                e.currentTarget.value as "off" | "auto" | "always"
+              )
+            }
+            disabled={updateInstall.isPending}
+            class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
+          >
+            <option value="auto">
+              Auto — code when it helps (recommended)
+            </option>
+            <option value="off">Off — direct tool calls only</option>
+            <option value="always">Always — prefer code mode</option>
+          </select>
+        </div>
+
+        {/* Advanced — per-install turn limits */}
+        <details class="border-t pt-3">
+          <summary class="cursor-pointer text-sm font-medium select-none">
+            Advanced limits
+          </summary>
+          <p class="mt-1 text-xs text-muted-foreground">
+            Tune how much work one reply may do. Leave a field at 0 to use the
+            recommended default. Higher values are clamped to a safe maximum
+            that keeps replies fast.
+          </p>
+          <div class="mt-2 space-y-2">
+            <For each={SLACK_LIMIT_FIELDS}>
+              {(f) => (
+                <div class="flex items-center justify-between gap-3">
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="text-xs font-medium">{f.label}</div>
+                    <p class="text-[11px] text-muted-foreground">{f.help}</p>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={f.max}
+                    placeholder={String(f.def)}
+                    value={draft()[f.key] ? String(draft()[f.key]) : ""}
+                    onChange={(e) =>
+                      handleLimitChange(f.key, e.currentTarget.value, f.max)
+                    }
+                    disabled={updateInstall.isPending}
+                    aria-label={f.label}
+                    class="w-16 flex-shrink-0 rounded-md border border-border bg-transparent px-2 py-1 text-xs text-foreground text-right disabled:opacity-50"
+                  />
+                </div>
+              )}
+            </For>
+          </div>
+        </details>
+
+        {/* Memory Ditto can read from */}
+        <Show when={readableGraphs().length > 0}>
+          <div class="space-y-2 border-t pt-3">
+            <div class="space-y-0.5">
+              <div class="text-sm font-medium">Memory Ditto can read</div>
+              <p class="text-xs text-muted-foreground">
+                By default Ditto reads from every shared graph you can access.
+                Check specific graphs to limit reads to just those. Your
+                personal DM memory is always available regardless.
+              </p>
+            </div>
+            <div class="space-y-1">
+              <For each={readableGraphs()}>
+                {(g) => (
+                  <label class="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={readGraphIds().includes(g.kgID)}
+                      onChange={(e) =>
+                        toggleReadGraph(g.kgID, e.currentTarget.checked)
+                      }
+                      disabled={updateInstall.isPending}
+                      class="h-3.5 w-3.5"
+                    />
+                    <span class="truncate">{knowledgeGraphLabel(g)}</span>
+                  </label>
+                )}
+              </For>
+            </div>
+            <p class="text-xs text-muted-foreground">
+              {readGraphIds().length === 0
+                ? "Reading from all accessible graphs."
+                : `Reading from ${readGraphIds().length} selected graph${
+                    readGraphIds().length === 1 ? "" : "s"
+                  } only.`}
+            </p>
+          </div>
+        </Show>
+
+        <p class="text-xs text-muted-foreground border-t pt-3">
+          Ditto responds{" "}
+          <span class="font-medium">
+            {responseMode() === "all"
+              ? "to every message"
+              : "only when mentioned"}
+          </span>{" "}
+          in this workspace.
+          <Show when={savingLive()}> Channel memories are being saved.</Show>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+const SLACK_CODE_CLASS =
+  "rounded bg-muted px-1 py-0.5 font-mono text-[11px] text-foreground"
+const SLACK_STEP_BADGE_CLASS =
+  "flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-primary/15 text-[11px] font-semibold text-primary"
+
+// SlackSetupGuide explains how to actually use the bot once a workspace is
+// connected. Pre-connect it shows a short capability list; connected it shows
+// step-by-step instructions. DMs are the fully personal memory-backed path;
+// channels read the shared/company knowledge the sender can access and — when
+// "Save channel memories" is enabled with a shared graph — can save into it too.
+const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
+  return (
+    <Show
+      when={props.connected}
+      fallback={
+        <ul class="space-y-1.5 text-xs text-muted-foreground">
+          <li class="flex items-start gap-2">
+            <MessageSquare class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>DM Ditto for private, memory-backed answers.</span>
+          </li>
+          <li class="flex items-start gap-2">
+            <AtSign class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>
+              Mention <span class="font-medium">@Ditto</span> in a channel, or
+              run <span class="font-medium">/ditto</span> anywhere.
+            </span>
+          </li>
+          <li class="flex items-start gap-2">
+            <Lock class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
+            <span>
+              Ditto only replies when you address it — it never reads channels
+              passively.
+            </span>
+          </li>
+        </ul>
+      }
+    >
+      <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
+        <div class="text-sm font-medium">Getting started in Slack</div>
+        <ol class="space-y-2.5 text-xs text-muted-foreground">
+          <li class="flex gap-2.5">
+            <span class={SLACK_STEP_BADGE_CLASS}>1</span>
+            <div class="space-y-1 pt-0.5">
+              <div>
+                <span class="font-medium text-foreground">DM Ditto.</span> In
+                Slack, open a direct message with the{" "}
+                <span class="font-medium">Ditto</span> app and ask a question.
+              </div>
+              <div>
+                The first time, Ditto replies with a one-tap link to connect
+                your account — click it and sign in. After that your DMs use and
+                grow your personal memory, just like chatting here.
+              </div>
+            </div>
+          </li>
+          <li class="flex gap-2.5">
+            <span class={SLACK_STEP_BADGE_CLASS}>2</span>
+            <div class="space-y-1 pt-0.5">
+              <div>
+                <span class="font-medium text-foreground">
+                  Add it to a channel.
+                </span>{" "}
+                Type <code class={SLACK_CODE_CLASS}>/invite @Ditto</code> in the
+                channel, then mention it:
+              </div>
+              <div>
+                <code class={SLACK_CODE_CLASS}>
+                  @Ditto what did we decide about pricing?
+                </code>
+              </div>
+              <div>Ditto answers in a thread to keep things tidy.</div>
+            </div>
+          </li>
+          <li class="flex gap-2.5">
+            <span class={SLACK_STEP_BADGE_CLASS}>3</span>
+            <div class="space-y-1 pt-0.5">
+              <div>
+                <span class="font-medium text-foreground">
+                  Or use the slash command.
+                </span>{" "}
+                Run <code class={SLACK_CODE_CLASS}>/ditto your question</code>{" "}
+                from any channel — even ones Ditto hasn't been added to.
+              </div>
+            </div>
+          </li>
+        </ol>
+        <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+          <span class="font-medium">DMs</span> use and save your personal
+          memory. In channels, Ditto draws on the shared and company knowledge
+          you're authorized to read — never anyone's private notes — and can
+          save channel memories to a shared team graph once you enable it below.
+        </p>
+      </div>
+    </Show>
+  )
+}
+
+// MCP connection values for Slack's "Add MCP Server" dialog. Ditto's MCP server
+// (streamable HTTP at /mcp) speaks OAuth with Dynamic Client Registration, and
+// /userinfo returns {"sub": "<uid>"} — so Slack keys each user to their own Ditto
+// account via $.sub. URLs are derived from the configured API base so each
+// environment shows its own host. See pkg/mcp + pkg/oauth on the backend.
+const MCP_SERVER_URL = `${BASE_URL}/mcp`
+const MCP_IDENTITY_URL = `${BASE_URL}/userinfo`
+
+// CopyField renders a labelled, copyable value for the MCP setup instructions.
+const CopyField: Component<{ label: string; value: string; hint?: string }> = (
+  props
+) => {
+  const [copied, setCopied] = createSignal(false)
+  const copy = async () => {
+    if (await copyTextToClipboard(props.value)) {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    }
+  }
+  return (
+    <div class="space-y-1">
+      <div class="text-[11px] font-medium text-foreground">{props.label}</div>
+      <div class="flex items-center gap-2">
+        <code
+          class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-[11px] text-muted-foreground"
+          title={props.value}
+        >
+          {props.value}
+        </code>
+        <Button
+          variant="ghost"
+          size="sm"
+          class="h-7 flex-shrink-0 px-2"
+          onClick={copy}
+          aria-label={`Copy ${props.label}`}
+        >
+          <Show when={copied()} fallback={<Copy class="h-3.5 w-3.5" />}>
+            <Check class="h-3.5 w-3.5 text-green-500" />
+          </Show>
+        </Button>
+      </div>
+      <Show when={props.hint}>
+        <div class="text-[10px] leading-relaxed text-muted-foreground">
+          {props.hint}
+        </div>
+      </Show>
+    </div>
+  )
+}
+
+// SlackMCPGuide walks the user through connecting Ditto's MCP server to Slack AI
+// (Slack's native "Add MCP Server" connector) so Slack's assistant can search and
+// save Ditto memories directly — separate from, and complementary to, the Ditto
+// bot above.
+const SlackMCPGuide: Component = () => {
+  return (
+    <div class="space-y-3 rounded-lg border bg-muted/30 p-3">
+      <div class="flex items-center gap-2">
+        <Server class="h-4 w-4 flex-shrink-0 text-muted-foreground" />
+        <div class="text-sm font-medium">
+          Use Ditto memory in Slack AI (MCP)
+        </div>
+      </div>
+      <p class="text-xs text-muted-foreground">
+        You can also plug Ditto's memory into{" "}
+        <span class="font-medium">Slack AI</span> as an MCP server, so Slack's
+        own assistant can search and save your Ditto memories. In Slack, go to{" "}
+        <span class="font-medium">
+          Settings &amp; administration → Workspace/Org settings → Slack AI →
+          MCP servers
+        </span>{" "}
+        and click <span class="font-medium">Add MCP Server</span>, then enter:
+      </p>
+      <div class="space-y-2.5">
+        <CopyField label="Name" value="Ditto" />
+        <CopyField label="URL" value={MCP_SERVER_URL} />
+        <div class="space-y-1">
+          <div class="text-[11px] font-medium text-foreground">Auth type</div>
+          <code class={SLACK_CODE_CLASS}>Dynamic Client Registration</code>
+        </div>
+        <CopyField label="Identity URL (optional)" value={MCP_IDENTITY_URL} />
+        <CopyField
+          label="Account Identifier (optional)"
+          value="$.sub"
+          hint="Keys each Slack user to their own Ditto account."
+        />
+      </div>
+      <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
+        On save, Slack sends each user through a one-time Ditto sign-in to
+        authorize access — everyone connects their own memory, and you can
+        revoke it anytime from your Ditto account settings.
+      </p>
+    </div>
+  )
+}
+
+const SlackSection: Component = () => {
+  const slackEnabled = useFeature(FLAG_SLACK)
+  const status = useSlackStatus()
+  const { connect, disconnect, isConnecting } = useSlackOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const installs = createMemo(() =>
+    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
+  )
+
+  const handleDisconnect = (install: SlackInstall) => {
+    showConfirmationDialog({
+      title: "Remove Slack workspace",
+      content: `Remove ${install.teamName || install.teamId}? Ditto will stop responding in this workspace until you reconnect.`,
+      confirmLabel: "Remove",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        track("apps", { action: "disconnect_slack", teamId: install.teamId })
+        disconnect(install.id)
+      },
+      variant: "destructive",
+    })
+  }
+
+  return (
+    <Show when={slackEnabled()}>
+      <Card>
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2 text-base">
+            <Slack class="h-5 w-5" />
+            Slack
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-4">
+          <p class="text-sm text-muted-foreground">
+            Connect Slack to chat with Ditto and save memories from your
+            workspaces.
+          </p>
+
+          <Show
+            when={!status.isLoading && !status.isPending}
+            fallback={
+              <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Checking connection...
+              </div>
+            }
+          >
+            <Show
+              when={status.data?.connected && installs().length > 0}
+              fallback={
+                <div class="space-y-3">
+                  <Button
+                    onClick={connect}
+                    disabled={isConnecting()}
+                    variant="outline"
+                    class="gap-2"
+                  >
+                    <Show
+                      when={isConnecting()}
+                      fallback={<Slack class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    {isConnecting() ? "Connecting..." : "Connect Slack"}
+                  </Button>
+                  <SlackSetupGuide connected={false} />
+                </div>
+              }
+            >
+              <div class="space-y-3">
+                <SlackSetupGuide connected={true} />
+                <For each={installs()}>
+                  {(install) => (
+                    <SlackInstallRow
+                      install={install}
+                      onDisconnect={() => handleDisconnect(install)}
+                    />
+                  )}
+                </For>
+                <Button
+                  onClick={connect}
+                  disabled={isConnecting()}
+                  variant="outline"
+                  size="sm"
+                  class="gap-2"
+                >
+                  <Show
+                    when={isConnecting()}
+                    fallback={<Plus class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  {isConnecting() ? "Connecting..." : "Add workspace"}
+                </Button>
+              </div>
+            </Show>
+          </Show>
+
+          <SlackMCPGuide />
+        </CardContent>
+      </Card>
+    </Show>
   )
 }
 
