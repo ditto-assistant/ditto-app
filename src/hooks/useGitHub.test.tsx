@@ -275,4 +275,24 @@ describe("useGitHubOAuth", () => {
     expect(mocks.removeBrowserClosedListener).toHaveBeenCalled()
     expect(mocks.removeBrowserNavigationListener).toHaveBeenCalled()
   })
+
+  it("prevents duplicate disconnect requests while one is pending", async () => {
+    let finishDisconnect!: () => void
+    mocks.disconnectGitHub.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          finishDisconnect = resolve
+        })
+    )
+    const oauth = renderOAuth()
+
+    const firstDisconnect = oauth().disconnect()
+    expect(oauth().isDisconnecting()).toBe(true)
+    await oauth().disconnect()
+    expect(mocks.disconnectGitHub).toHaveBeenCalledTimes(1)
+
+    finishDisconnect()
+    await firstDisconnect
+    expect(oauth().isDisconnecting()).toBe(false)
+  })
 })
