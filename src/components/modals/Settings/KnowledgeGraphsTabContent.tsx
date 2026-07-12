@@ -926,6 +926,17 @@ export default function KnowledgeGraphsTabContent() {
   const managedCompanyId = createMemo(() =>
     managedCompanyIdForKg(managedCompanies(), activeKgID())
   )
+  const managedCompany = createMemo(() => {
+    if (
+      companiesQuery.isLoading ||
+      companiesQuery.isPending ||
+      companiesQuery.status !== "success"
+    )
+      return undefined
+    return (companiesQuery.data?.companies ?? []).find(
+      (company) => company.id === managedCompanyId()
+    )
+  })
   const companyGraphsQuery = useCompanyGraphs(managedCompanyId)
   const companyGraphs = createMemo<CompanyGraph[]>(() =>
     companyGraphsQuery.isLoading || companyGraphsQuery.isPending
@@ -1013,9 +1024,25 @@ export default function KnowledgeGraphsTabContent() {
             </div>
           }
         >
-          {/* A dedicated/company graph you own also shows its address (slug). */}
-          <Show when={selectedGraph()}>
-            {(g) => <SlugRenameCard graph={g()} />}
+          {/* Dedicated graphs have their own slug. A company main graph is
+              addressed by the company handle, which is edited in Companies. */}
+          <Show
+            when={managedCompany()}
+            fallback={
+              <Show when={selectedGraph()}>
+                {(g) => <SlugRenameCard graph={g()} />}
+              </Show>
+            }
+          >
+            {(company) => (
+              <section class="space-y-1">
+                <h3 class="text-sm font-semibold">Graph address</h3>
+                <p class="text-sm text-muted-foreground">
+                  This company graph uses the company handle: @{company().slug}.
+                  Change it in Settings → Companies.
+                </p>
+              </section>
+            )}
           </Show>
 
           {/* Visibility + subscribers for the SELECTED graph (main or a graph you

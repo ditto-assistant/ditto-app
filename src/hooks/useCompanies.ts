@@ -28,6 +28,7 @@ import {
   deleteCompany,
   deleteCompanyDomain,
   joinCompanyByDomain,
+  mergeCompany,
   promoteCompanyToTeam,
   redeemCompanyInviteLink,
   removeCompanyMember,
@@ -198,6 +199,33 @@ export function useDeleteCompany(companyId: Accessor<string>) {
   }))
 }
 
+export function useMergeCompany(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (targetCompanyId: string) => {
+      const r = await mergeCompany(companyId(), targetCompanyId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      for (const queryKey of [
+        "companies",
+        "adminAccount",
+        "entitlements",
+        "writableGraphs",
+        "accessibleKnowledgeGraphs",
+        "ownedGraphs",
+        "apps",
+        "companyGraphs",
+        "companyMembers",
+        "companyDomains",
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [queryKey] })
+      }
+    },
+  }))
+}
+
 // usePromoteCompanyToTeam flips a personal company into a team company in place.
 // Refresh companies (kind/role change → team UI unlocks) and entitlements (it now
 // counts as a team company against the limit).
@@ -260,7 +288,12 @@ export function useUpdateCompanySlug(companyId: Accessor<string>) {
       if (r.err) throw r.err
       return r.ok
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      // The company handle is also the active/picker alias of its main graph.
+      queryClient.invalidateQueries({ queryKey: ["writableGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
   }))
 }
 
