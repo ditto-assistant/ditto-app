@@ -1,6 +1,7 @@
 import gmailSvg from "@/components/apps/google-icons/gmail.svg?raw"
 import googleCalendarSvg from "@/components/apps/google-icons/google-calendar.svg?raw"
 import googleDocsSvg from "@/components/apps/google-icons/google-docs.svg?raw"
+import googleDriveSvg from "@/components/apps/google-icons/google-drive.svg?raw"
 import googleSheetsSvg from "@/components/apps/google-icons/google-sheets.svg?raw"
 import { Component, type JSX, splitProps } from "solid-js"
 
@@ -42,12 +43,15 @@ const DocsIcon = createGoogleIcon(googleDocsSvg, "Google Docs")
 
 const SheetsIcon = createGoogleIcon(googleSheetsSvg, "Google Sheets")
 
+const DriveIcon = createGoogleIcon(googleDriveSvg, "Google Drive")
+
 /** Map of app ID to icon component */
 export const GOOGLE_APP_ICONS: Record<string, Component<IconProps>> = {
   gmail: GmailIcon,
   calendar: CalendarIcon,
   docs: DocsIcon,
   sheets: SheetsIcon,
+  drive: DriveIcon,
 }
 
 /** App metadata for display */
@@ -64,6 +68,7 @@ export interface GoogleAppToggles {
   calendarEnabled: boolean
   docsEnabled: boolean
   sheetsEnabled: boolean
+  driveEnabled: boolean
 }
 
 export const GOOGLE_APPS: AppInfo[] = [
@@ -94,5 +99,12 @@ export const GOOGLE_APPS: AppInfo[] = [
     toolCount: 4,
     description: "Create, read, update and search spreadsheets",
     settingsKey: "sheetsEnabled",
+  },
+  {
+    id: "drive",
+    name: "Drive",
+    toolCount: 4,
+    description: "List, search, upload and download files",
+    settingsKey: "driveEnabled",
   },
 ]

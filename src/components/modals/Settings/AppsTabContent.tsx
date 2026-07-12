@@ -322,6 +322,7 @@ const AppsTabContent: Component = () => {
     if (s.calendarEnabled) count++
     if (s.docsEnabled) count++
     if (s.sheetsEnabled) count++
+    if (s.driveEnabled) count++
     return count
   })
 
@@ -413,11 +414,32 @@ const AppsTabContent: Component = () => {
           </div>
         </CardHeader>
         <CardContent>
+          <div
+            role="note"
+            aria-label="Google verification notice"
+            class="mb-4 flex gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3"
+          >
+            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+            <div class="space-y-1">
+              <p class="text-xs font-medium text-foreground">
+                Google verification is in progress
+              </p>
+              <p class="text-xs leading-relaxed text-muted-foreground">
+                Google has not yet approved Ditto for expanded Workspace access.
+                Full Drive access requires additional verification and a
+                security audit. The broader Gmail access we're working toward
+                does too. Until that review is complete, Google may show an
+                “unverified app” warning when you connect. This review is common
+                for apps requesting broad account permissions; please review the
+                permissions Google shows before continuing.
+              </p>
+            </div>
+          </div>
           <p class="text-xs text-muted-foreground mb-3">
             Ditto uses the primary account for Google Workspace tools. Add
             multiple accounts, then choose which one should power Gmail,
-            Calendar, Docs, and Sheets actions. You can also save a nickname
-            like Work or Personal to make account selection clearer.
+            Calendar, Docs, Sheets, and Drive actions. You can also save a
+            nickname like Work or Personal to make account selection clearer.
           </p>
           <Show
             when={!googleStatus.isPending}
@@ -481,7 +503,7 @@ const AppsTabContent: Component = () => {
             when={!googleStatus.isPending}
             fallback={
               <div class="space-y-3">
-                <For each={[1, 2, 3, 4]}>
+                <For each={[1, 2, 3, 4, 5]}>
                   {() => <Skeleton class="h-16 w-full rounded-lg" />}
                 </For>
               </div>
