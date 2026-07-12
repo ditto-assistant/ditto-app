@@ -205,10 +205,8 @@ export function useUpdateCompany(companyId: Accessor<string>) {
       return r.ok
     },
     onSuccess: () => {
-      // The name shows in the companies list and bridges into the Developer
-      // org placard (admin account), so refresh both.
+      // The name shows in both Companies and the Developer company selector.
       queryClient.invalidateQueries({ queryKey: ["companies"] })
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
     },
   }))
 }
