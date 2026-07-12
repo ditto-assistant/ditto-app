@@ -1,27 +1,15 @@
-import {
-  Check,
-  CircleAlert,
-  Info,
-  Layers,
-  Loader2,
-  Lock,
-  RefreshCw,
-  Search,
-  Star,
-} from "lucide-solid"
-import {
-  createEffect,
-  createMemo,
-  createSignal,
-  For,
-  on,
-  onCleanup,
-  Show,
-} from "solid-js"
+import { CircleAlert, Loader2, RefreshCw, Search } from "lucide-solid"
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { LLMModel } from "@/api/services"
 import { ModelDetails } from "@/components/model-preferences/ModelDetails"
+import { FusionModeControl } from "@/components/model-preferences/FusionModeControl"
+import {
+  getBestAccessibleFlavor,
+  isExpensiveModel,
+  ModelFamilyRow,
+} from "@/components/model-preferences/ModelFamilyRow"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
@@ -30,11 +18,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useAllServices } from "@/hooks/useAllServices"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -50,19 +33,13 @@ import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
-import { HapticPattern, triggerHaptic, VibrationPatterns } from "@/lib/haptics"
+import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import {
   expandModelsToFamilies,
-  getBestFlavor,
-  getModelFamilyProLayout,
   groupIntoFamilies,
   groupIntoFamiliesNewestFirst,
   ModelFamily,
-  modelFamilyBaseFlavor,
-  modelFamilyDefaultFlavors,
-  modelFamilyFlavorForProMode,
-  modelFamilyFlavorLabel,
 } from "@/lib/model-families"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
@@ -72,10 +49,8 @@ import {
   providerCatalogLabel,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
-import { Vendor } from "@/types/llm"
+import { getModelIcon } from "@/lib/vendor-utils"
 
-const LONG_PRESS_DURATION = 400
 const PROVIDER_ORDER = [
   "google",
   "openai",
@@ -93,8 +68,6 @@ const PROVIDER_ORDER = [
   "zhipu",
 ]
 
-/** Output cost threshold ($/M tokens) above which a model gets the "expensive" treatment */
-const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 const DEFAULT_DITTO_PICK_IDS = [
   "google/gemini-3.1-flash-lite",
   "google/gemini-3.1-pro-preview-customtools",
@@ -551,86 +524,12 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               </For>
             </div>
             <Show when={activeProviderFilter() === "openrouter"}>
-              <div class="mt-2 flex items-center gap-1.5">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={fusion.enabled()}
-                  aria-label="Toggle Fusion mode"
-                  onClick={() => {
-                    triggerHaptic(VibrationPatterns.Success)
-                    fusion.setEnabled(!fusion.enabled())
-                  }}
-                  class={cn(
-                    "flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg border px-3 py-2 text-left transition-colors",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    fusion.enabled()
-                      ? "border-primary/40 bg-linear-to-r from-primary/10 to-primary/5"
-                      : "border-border bg-muted/30 hover:bg-muted/50"
-                  )}
-                >
-                  <div class="flex min-w-0 items-center gap-2.5">
-                    <div
-                      class={cn(
-                        "flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors",
-                        fusion.enabled()
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-muted text-muted-foreground"
-                      )}
-                    >
-                      <Layers class="h-4 w-4" />
-                    </div>
-                    <div class="min-w-0">
-                      <div class="flex items-center gap-2 text-sm font-medium">
-                        <span>Fusion</span>
-                        <Show when={fusion.enabled()}>
-                          <span
-                            class="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary tabular-nums"
-                            aria-live="polite"
-                          >
-                            {fusion.count()} / {MAX_FUSION_MODELS}
-                          </span>
-                        </Show>
-                      </div>
-                      <div class="truncate text-[11px] text-muted-foreground">
-                        Blend up to {MAX_FUSION_MODELS} models into one answer
-                      </div>
-                    </div>
-                  </div>
-                  {/* Visual-only toggle — the whole rectangle is the hitbox. The
-                      off state uses muted-foreground (not bg-input) so it stays
-                      visible across all themes. */}
-                  <span
-                    aria-hidden="true"
-                    class={cn(
-                      "inline-flex h-5 w-9 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-                      fusion.enabled() ? "bg-primary" : "bg-muted-foreground/40"
-                    )}
-                  >
-                    <span
-                      class={cn(
-                        "block h-4 w-4 rounded-full bg-background shadow-lg transition-transform",
-                        fusion.enabled() ? "translate-x-4" : "translate-x-0"
-                      )}
-                    />
-                  </span>
-                </button>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="What is Fusion?"
-                      class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                    >
-                      <Info class="h-4 w-4" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent class="max-w-[220px]">
-                    Blend multiple models into one answer — slower, but combines
-                    their strengths for tougher questions.
-                  </TooltipContent>
-                </Tooltip>
-              </div>
+              <FusionModeControl
+                class="mt-2"
+                enabled={fusion.enabled()}
+                count={fusion.count()}
+                onToggle={() => fusion.setEnabled(!fusion.enabled())}
+              />
             </Show>
             <Show when={isEagerLoadingModels() || isFetchingNextPromptModels()}>
               <div class="mt-2 flex items-center gap-1.5 px-1 text-[11px] text-muted-foreground">
@@ -702,7 +601,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           </div>
                           <For each={section.families}>
                             {(family) => (
-                              <FamilyRow
+                              <ModelFamilyRow
                                 family={family}
                                 currentModelName={currentModelName()}
                                 recommendedModelName={recommendedModelName()}
@@ -820,10 +719,6 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 // Helpers
 // ---------------------------------------------------------------------------
 
-function isExpensiveModel(model: LLMModel): boolean {
-  return model.costPerMillionOutputTokens >= EXPENSIVE_OUTPUT_COST_THRESHOLD
-}
-
 function modelMatchesSearch(model: LLMModel, needle: string) {
   return [
     model.name,
@@ -842,51 +737,6 @@ function modelMatchesSearch(model: LLMModel, needle: string) {
 function catalogSourceForModel(model: LLMModel): ProviderCatalogID {
   if (model.catalogProvider) return model.catalogProvider
   return "openrouter"
-}
-
-function sourceLabelForModel(model: LLMModel) {
-  return providerCatalogLabel(catalogSourceForModel(model))
-}
-
-function modelCostLabel(model: LLMModel) {
-  if (isExplicitlyFreeModel(model)) return "Free"
-  if (!hasPositiveModelPricing(model)) return ""
-  return `${pricePerMillionLabel(model.costPerMillionInputTokens)}/M in · ${pricePerMillionLabel(model.costPerMillionOutputTokens)}/M out`
-}
-
-function hasPositiveModelPricing(model: LLMModel) {
-  return (
-    model.hasCatalogPricing === true ||
-    model.costPerMillionInputTokens > 0 ||
-    model.costPerMillionOutputTokens > 0
-  )
-}
-
-function isExplicitlyFreeModel(model: LLMModel) {
-  return model.modelFlavor === "Free"
-}
-
-function pricePerMillionLabel(value: number) {
-  if (value === 0) return "$0"
-  if (value < 0.01) return `<$0.01`
-  if (value < 1) return `$${value.toFixed(2)}`
-  return `$${value.toFixed(value % 1 === 0 ? 0 : 2)}`
-}
-
-function modelBadges(model: LLMModel) {
-  const badges = [sourceLabelForModel(model)]
-  if (model.catalogProvider && model.catalogProvider !== "openrouter") {
-    // Native provider route: Ditto's key billed in Ditto tokens, or the
-    // user's own key (BYOK) when they've added one.
-    badges.push("Direct")
-  }
-  if (model.catalogProvider === "chutes") {
-    badges.push("TEE")
-  } else if (model.zeroDataRetentionSupported === true) {
-    badges.push("ZDR")
-  }
-  if ((model.maxReasoningLevel ?? 0) > 0) badges.push("Reasoning")
-  return badges
 }
 
 function modelsForIds(modelIds: string[], modelById: Map<string, LLMModel>) {
@@ -933,490 +783,3 @@ function sortedFamiliesForModels(models: LLMModel[]) {
     return bMax - aMax
   })
 }
-
-function getBestAccessibleFlavor(
-  family: ModelFamily,
-  userTier: number,
-  isModelAccessible: (model: LLMModel) => boolean
-): LLMModel {
-  const defaultFlavors = modelFamilyDefaultFlavors(family)
-  const accessible = defaultFlavors.filter(isModelAccessible)
-  if (accessible.length === 0) return getBestFlavor(family, userTier)
-  const affordable = accessible.filter((f) => !isExpensiveModel(f))
-  if (affordable.length > 0) return affordable[affordable.length - 1]
-  return accessible[0]
-}
-
-// ---------------------------------------------------------------------------
-// FamilyRow
-// ---------------------------------------------------------------------------
-
-interface FamilyRowProps {
-  family: ModelFamily
-  currentModelName: string | undefined
-  recommendedModelName: string | undefined
-  userTier: number
-  isModelAccessible: (model: LLMModel) => boolean
-  isPending: boolean
-  pendingModel: string | undefined
-  justSelected: string | null
-  fusionEnabled: boolean
-  isInFusion: (model: LLMModel) => boolean
-  reasoningEffort: string
-  isStarred: (model: LLMModel) => boolean
-  onToggleStar: (model: LLMModel) => void
-  onReasoningChange: (effort: string) => void
-  onSelectPill: (name: string) => void
-  onSelectDefault: () => void
-  onLongPress: (model: LLMModel, returnFocusTo: HTMLElement | null) => void
-}
-
-function FamilyRow(props: FamilyRowProps) {
-  const provider = () => props.family.provider as Vendor
-  const { isMobile } = getPlatformInfo()
-
-  const isActiveFamily = () =>
-    props.family.flavors.some((f) => f.name === props.currentModelName)
-
-  // Only the section that actually holds the top pick's flavor shows the badge,
-  // since flavors are deduped across sections — so it appears exactly once.
-  const isRecommendedFamily = () =>
-    !!props.recommendedModelName &&
-    props.family.flavors.some((f) => f.name === props.recommendedModelName)
-
-  // In fusion mode the row "header" represents the best/displayed flavor, so it
-  // reads as selected when that flavor is part of the fusion set.
-  const isFusedFamily = () =>
-    props.fusionEnabled && props.isInFusion(displayModel())
-
-  const isHighlighted = () =>
-    props.fusionEnabled ? isFusedFamily() : isActiveFamily()
-
-  const activeFlavor = () =>
-    props.family.flavors.find((f) => f.name === props.currentModelName)
-
-  const hasFlavors = () => props.family.flavors.length > 1
-
-  // A complete set such as Sol/Sol Pro, Terra/Terra Pro, and Luna/Luna Pro
-  // is easier to scan as one variant axis plus a separate Pro mode. Fusion
-  // keeps every model visible because its pills are independent checkboxes.
-  const proVariantLayout = () =>
-    props.fusionEnabled ? null : getModelFamilyProLayout(props.family)
-
-  const visibleFlavors = () =>
-    proVariantLayout()?.baseFlavors || props.family.flavors
-
-  const selectedBaseFlavor = () => {
-    const selected = activeFlavor()
-    const layout = proVariantLayout()
-    return selected && layout
-      ? modelFamilyBaseFlavor(layout, selected)
-      : selected
-  }
-
-  const isProSelected = () => {
-    const selected = activeFlavor()
-    const layout = proVariantLayout()
-    return !!selected && !!layout?.baseFlavorByProName.has(selected.name)
-  }
-
-  const displayModel = () =>
-    activeFlavor() ||
-    getBestAccessibleFlavor(
-      props.family,
-      props.userTier,
-      props.isModelAccessible
-    )
-
-  const toggleProMode = () => {
-    const layout = proVariantLayout()
-    if (!layout) return
-    const baseFlavor =
-      selectedBaseFlavor() || modelFamilyBaseFlavor(layout, displayModel())
-    const target = modelFamilyFlavorForProMode(
-      layout,
-      baseFlavor,
-      !isProSelected()
-    )
-    props.onSelectPill(target.name)
-  }
-
-  // Long press handling
-  let longPressTimer: ReturnType<typeof setTimeout> | null = null
-  let isLongPress = false
-  let longPressTarget: HTMLButtonElement | null = null
-
-  const handlePointerDown = (event: PointerEvent) => {
-    if (!isMobile) return
-    isLongPress = false
-    longPressTarget = event.currentTarget as HTMLButtonElement
-    longPressTimer = setTimeout(() => {
-      isLongPress = true
-      triggerHaptic(HapticPattern.Medium)
-      props.onLongPress(displayModel(), longPressTarget)
-    }, LONG_PRESS_DURATION)
-  }
-
-  const clearLongPress = () => {
-    if (longPressTimer) {
-      clearTimeout(longPressTimer)
-      longPressTimer = null
-    }
-    longPressTarget = null
-  }
-
-  const handleClick = () => {
-    if (isMobile && isLongPress) {
-      isLongPress = false
-      return
-    }
-    props.onSelectDefault()
-  }
-
-  onCleanup(clearLongPress)
-
-  const isPendingInFamily = () =>
-    props.isPending &&
-    props.family.flavors.some((f) => f.name === props.pendingModel)
-
-  return (
-    <div
-      class={cn(
-        "rounded-lg border border-transparent transition-all",
-        isHighlighted()
-          ? props.fusionEnabled
-            ? "border-primary/50 bg-accent ring-1 ring-inset ring-primary/40"
-            : "border-primary/20 bg-accent"
-          : "hover:border-border hover:bg-accent/25"
-      )}
-    >
-      {/* Family header — click to select default flavor (or toggle in fusion) */}
-      <div class="flex items-center">
-        <button
-          type="button"
-          onClick={handleClick}
-          onPointerDown={handlePointerDown}
-          onPointerUp={clearLongPress}
-          onPointerLeave={clearLongPress}
-          onPointerCancel={clearLongPress}
-          class="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-lg"
-          role={props.fusionEnabled ? "checkbox" : undefined}
-          aria-checked={props.fusionEnabled ? isFusedFamily() : undefined}
-          aria-label={
-            props.fusionEnabled
-              ? `${isFusedFamily() ? "Remove" : "Add"} ${props.family.name} ${
-                  isFusedFamily() ? "from" : "to"
-                } fusion`
-              : `Select ${props.family.name}`
-          }
-        >
-          {/* Provider icon */}
-          <div
-            class="w-8 h-8 rounded-md flex items-center justify-center shrink-0 p-1.5 shadow-sm"
-            aria-hidden="true"
-            style={{
-              "background-color": VENDOR_COLORS[provider()] || "var(--muted)",
-            }}
-          >
-            {getModelIcon(
-              props.family.flavors[0].displayName,
-              provider(),
-              "text-primary-foreground"
-            )}
-          </div>
-
-          {/* Family name */}
-          <div class="flex-1 min-w-0">
-            <div class="flex items-center gap-2 pr-1">
-              <span class="font-medium truncate">{props.family.name}</span>
-              <Show when={isRecommendedFamily()}>
-                <span class="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-medium text-primary">
-                  Recommended
-                </span>
-              </Show>
-              <Show when={isExpensiveModel(displayModel())}>
-                <span class="shrink-0 rounded bg-destructive/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-destructive">
-                  High cost
-                </span>
-              </Show>
-            </div>
-            <div class="mt-1 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
-              <For each={modelBadges(displayModel())}>
-                {(badge) => (
-                  <span class="rounded bg-muted px-1.5 py-0.5 leading-none">
-                    {badge}
-                  </span>
-                )}
-              </For>
-              <Show when={modelCostLabel(displayModel())}>
-                {(costLabel) => <span class="tabular-nums">{costLabel()}</span>}
-              </Show>
-            </div>
-
-            <Show
-              when={!hasFlavors() && !props.isModelAccessible(displayModel())}
-            >
-              <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                <Lock class="h-3 w-3" />
-                Add credits to unlock
-              </div>
-            </Show>
-          </div>
-
-          {/* Active indicator */}
-          <div class="flex-shrink-0 w-5 h-5">
-            <Show
-              when={props.fusionEnabled}
-              fallback={
-                <Show when={isActiveFamily()}>
-                  <Show
-                    when={!isPendingInFamily()}
-                    fallback={
-                      <Loader2 class="h-5 w-5 animate-spin text-primary" />
-                    }
-                  >
-                    <Check class="h-5 w-5 text-primary" />
-                  </Show>
-                </Show>
-              }
-            >
-              <span
-                class={cn(
-                  "flex h-5 w-5 items-center justify-center rounded-full border transition-colors",
-                  isFusedFamily()
-                    ? "border-primary bg-primary text-primary-foreground"
-                    : "border-muted-foreground/40 text-transparent"
-                )}
-              >
-                <Check class="h-3.5 w-3.5" />
-              </span>
-            </Show>
-          </div>
-        </button>
-        <button
-          type="button"
-          class="mr-2 flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-          aria-pressed={props.isStarred(displayModel())}
-          aria-label={
-            props.isStarred(displayModel())
-              ? `Remove ${displayModel().displayName} from favorites`
-              : `Add ${displayModel().displayName} to favorites`
-          }
-          onClick={(event) => {
-            event.stopPropagation()
-            props.onToggleStar(displayModel())
-          }}
-        >
-          <Star
-            class={cn(
-              "h-4 w-4",
-              props.isStarred(displayModel()) && "fill-current text-amber-500"
-            )}
-          />
-        </button>
-      </div>
-
-      {/* Flavor pills — always visible for multi-flavor families */}
-      <Show when={hasFlavors()}>
-        <div
-          class="flex flex-wrap items-center gap-1.5 px-3 pb-2.5 -mt-0.5"
-          role="group"
-          aria-label={`${props.family.name} variants`}
-        >
-          <div
-            class="flex flex-wrap items-center gap-1.5"
-            role={props.fusionEnabled ? "group" : "radiogroup"}
-            aria-label={`${props.family.name} primary variants`}
-          >
-            <For each={visibleFlavors()}>
-              {(flavor) => {
-                const flavorLabel = () =>
-                  modelFamilyFlavorLabel(props.family, flavor)
-                const targetFlavor = () => {
-                  const layout = proVariantLayout()
-                  return layout
-                    ? modelFamilyFlavorForProMode(
-                        layout,
-                        flavor,
-                        isProSelected()
-                      )
-                    : flavor
-                }
-                // In fusion mode a pill reflects membership in the fusion set;
-                // otherwise it reflects the primary variant, while the Pro
-                // toggle represents the secondary axis.
-                const isSelected = () =>
-                  props.fusionEnabled
-                    ? props.isInFusion(flavor)
-                    : selectedBaseFlavor()?.name === flavor.name
-                const isPending = () =>
-                  !props.fusionEnabled &&
-                  props.isPending &&
-                  props.pendingModel === targetFlavor().name
-                const accessible = () => props.isModelAccessible(targetFlavor())
-                const expensive = () => isExpensiveModel(targetFlavor())
-                const isJustSelected = () =>
-                  !props.fusionEnabled &&
-                  props.justSelected === targetFlavor().name
-
-                return (
-                  <button
-                    type="button"
-                    role={props.fusionEnabled ? "checkbox" : "radio"}
-                    aria-checked={isSelected()}
-                    aria-label={`${props.family.name} ${modelFamilyFlavorLabel(
-                      props.family,
-                      targetFlavor()
-                    )}`}
-                    title={targetFlavor().displayName}
-                    onClick={(e: MouseEvent) => {
-                      e.stopPropagation()
-                      props.onSelectPill(targetFlavor().name)
-                    }}
-                    class={cn(
-                      "flex items-center rounded-md whitespace-nowrap",
-                      "px-2.5 py-1 text-xs font-medium",
-                      "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                      "transition-all duration-200",
-                      isJustSelected() &&
-                        "scale-110 shadow-md motion-reduce:scale-100 motion-reduce:shadow-none",
-                      expensive() && !isSelected()
-                        ? accessible()
-                          ? "bg-destructive/10 text-destructive hover:bg-destructive/20 border border-destructive/20"
-                          : "bg-destructive/5 text-destructive/50 border border-destructive/10"
-                        : isSelected()
-                          ? expensive() && !props.fusionEnabled
-                            ? "bg-destructive text-destructive-foreground shadow-sm"
-                            : "bg-primary text-primary-foreground shadow-sm ring-1 ring-primary/60"
-                          : accessible()
-                            ? "bg-muted text-foreground hover:bg-muted-foreground/20"
-                            : "bg-muted/50 text-muted-foreground/50"
-                    )}
-                  >
-                    <Show when={props.fusionEnabled && isSelected()}>
-                      <Check class="mr-1 h-3 w-3" />
-                    </Show>
-                    <Show when={isPending()}>
-                      <Loader2 class="w-3 h-3 animate-spin mr-1" />
-                    </Show>
-                    {flavorLabel()}
-                    <Show when={!accessible()}>
-                      <Lock class="w-2.5 h-2.5 ml-1" />
-                    </Show>
-                  </button>
-                )
-              }}
-            </For>
-          </div>
-
-          <Show when={proVariantLayout()}>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={isProSelected()}
-              aria-label={`Use ${props.family.name} Pro variants`}
-              onClick={(event) => {
-                event.stopPropagation()
-                toggleProMode()
-              }}
-              class={cn(
-                "inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                isProSelected()
-                  ? "bg-primary/10 text-primary ring-1 ring-inset ring-primary/40"
-                  : "bg-muted text-muted-foreground hover:bg-muted-foreground/20 hover:text-foreground"
-              )}
-            >
-              <span>Pro</span>
-              <span
-                aria-hidden="true"
-                class={cn(
-                  "inline-flex h-4 w-7 shrink-0 items-center rounded-full border-2 border-transparent transition-colors",
-                  isProSelected() ? "bg-primary" : "bg-muted-foreground/40"
-                )}
-              >
-                <span
-                  class={cn(
-                    "block h-3 w-3 rounded-full bg-background shadow-sm transition-transform",
-                    isProSelected() ? "translate-x-3" : "translate-x-0"
-                  )}
-                />
-              </span>
-            </button>
-          </Show>
-        </div>
-      </Show>
-
-      {/* Reasoning effort control — shown when active model supports reasoning */}
-      <Show
-        when={
-          !props.fusionEnabled &&
-          isActiveFamily() &&
-          displayModel().maxReasoningLevel > 0
-        }
-      >
-        <div class="flex items-center gap-2 px-3 pb-2.5 -mt-0.5">
-          <span class="flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">
-            Reasoning
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  aria-label="What is reasoning effort?"
-                  class="flex items-center justify-center rounded text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Info class="h-3 w-3" />
-                </button>
-              </TooltipTrigger>
-              <TooltipContent class="max-w-[220px]">
-                More effort = slower but more thorough answers. Higher levels
-                cost more.
-              </TooltipContent>
-            </Tooltip>
-          </span>
-          <div class="flex gap-1.5 sm:gap-0.5">
-            <For
-              each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
-            >
-              {(level) => (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    props.onReasoningChange(
-                      props.reasoningEffort === level.value ? "" : level.value
-                    )
-                  }}
-                  class={cn(
-                    "rounded font-medium transition-all",
-                    "px-3 py-1.5 text-xs sm:px-2 sm:py-0.5 sm:text-[10px]",
-                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
-                    props.reasoningEffort === level.value
-                      ? "bg-primary text-primary-foreground"
-                      : "bg-muted text-muted-foreground hover:text-foreground hover:bg-muted-foreground/20"
-                  )}
-                  aria-pressed={props.reasoningEffort === level.value}
-                >
-                  {level.label}
-                </button>
-              )}
-            </For>
-          </div>
-        </div>
-      </Show>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Constants
-// ---------------------------------------------------------------------------
-
-const REASONING_LEVELS = [
-  { value: "minimal", label: "Min" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Med" },
-  { value: "high", label: "High" },
-  { value: "xhigh", label: "Max" },
-] as const

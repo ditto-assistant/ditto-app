@@ -1,8 +1,10 @@
-import { Loader2, SearchX } from "lucide-solid"
+import { CircleAlert, Loader2, SearchX } from "lucide-solid"
 import { createMemo, createSignal, For, Show } from "solid-js"
+import { toast } from "sonner-solid"
+import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
-import { VirtualizedList } from "@/components/ui/VirtualizedList"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useModelCuration,
@@ -15,11 +17,15 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
-import { getBestFlavor, groupIntoFamilies } from "@/lib/model-families"
+import { groupIntoFamilies } from "@/lib/model-families"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
+import {
+  getBestAccessibleFlavor,
+  isExpensiveModel,
+  ModelFamilyRow,
+} from "./ModelFamilyRow"
 import { ModelDetails } from "./ModelDetails"
-import { ModelRow } from "./ModelRow"
 
 interface ModelListProps {
   models: (LLMModel | ImageModel)[]
@@ -30,6 +36,9 @@ interface ModelListProps {
   hasMore?: boolean
   isFetchingMore?: boolean
   onLoadMore?: () => void
+  fusionEnabled: boolean
+  isInFusion: (model: LLMModel) => boolean
+  onToggleFusionModel: (model: LLMModel) => boolean
   onResetFilters?: () => void
 }
 
@@ -40,9 +49,11 @@ export const ModelList = (props: ModelListProps) => {
   const starModel = useStarModel()
   const unstarModel = useUnstarModel()
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
+  const { showConfirmationDialog } = useConfirmationDialog()
   const [selectedModelDetails, setSelectedModelDetails] = createSignal<
     LLMModel | ImageModel | null
   >(null)
+  const [justSelected, setJustSelected] = createSignal<string | null>(null)
 
   const user = () => (userQuery.isPending ? undefined : userQuery.data)
 
@@ -56,9 +67,26 @@ export const ModelList = (props: ModelListProps) => {
     return groupIntoFamilies(props.models as LLMModel[])
   })
 
-  // Keep sorted models for list view fallback
-  const sortedModels = createMemo(() => {
-    return props.models
+  const modelById = createMemo(() => {
+    const byId = new Map<string, LLMModel>()
+    if (!isLLMGroup()) return byId
+    for (const model of props.models as LLMModel[]) {
+      byId.set(model.name, model)
+      if (model.openrouterName) byId.set(model.openrouterName, model)
+    }
+    return byId
+  })
+
+  const recommendedModelName = createMemo(() => {
+    if (modelCuration.isPending) return undefined
+    const picks = [...(modelCuration.data?.dittoPicks ?? [])].sort(
+      (a, b) => a.rank - b.rank
+    )
+    for (const pick of picks) {
+      const model = modelById().get(pick.modelId)
+      if (model) return model.name
+    }
+    return undefined
   })
 
   const redirectToAPIKeysTab = () => {
@@ -99,16 +127,56 @@ export const ModelList = (props: ModelListProps) => {
       context: model.name,
     })
     triggerHaptic(VibrationPatterns.Success)
-    maybeWarnBeforeModelSelect(model, () =>
+    maybeWarnBeforeModelSelect(model, () => {
       modelPrefs.updatePreferences({ mainModel: model.name })
-    )
+      setJustSelected(model.name)
+      setTimeout(() => setJustSelected(null), 600)
+    })
   }
 
-  const isModelSelected = (item: LLMModel | ImageModel) => {
-    if (isLLMGroup()) {
-      return item.name === modelPrefs.preferences?.mainModel
+  const confirmExpensiveModel = (model: LLMModel, onConfirm: () => void) => {
+    showConfirmationDialog({
+      title: "Expensive Model",
+      content: (
+        <div class="space-y-3">
+          <div class="flex items-center gap-2 text-red-500">
+            <CircleAlert class="h-5 w-5 shrink-0" />
+            <span class="font-semibold">
+              {model.displayName} is extremely expensive
+            </span>
+          </div>
+          <div class="space-y-1 text-sm text-muted-foreground">
+            <div>
+              Input: ${model.costPerMillionInputTokens.toFixed(2)} / million
+              tokens
+            </div>
+            <div>
+              Output: ${model.costPerMillionOutputTokens.toFixed(2)} / million
+              tokens
+            </div>
+          </div>
+        </div>
+      ),
+      confirmLabel: "Switch Anyway",
+      cancelLabel: "Cancel",
+      variant: "destructive",
+      onConfirm,
+    })
+  }
+
+  const requestLLMModelSelection = (model: LLMModel) => {
+    if (isExpensiveModel(model)) {
+      confirmExpensiveModel(model, () => selectLLMModel(model))
+      return
     }
-    return false
+    selectLLMModel(model)
+  }
+
+  const toggleFusionModel = (model: LLMModel) => {
+    triggerHaptic(VibrationPatterns.Success)
+    if (!props.onToggleFusionModel(model)) {
+      toast.error(`You can fuse up to ${MAX_FUSION_MODELS} models`)
+    }
   }
 
   const viewMode = () => props.viewMode ?? "grid"
@@ -190,43 +258,72 @@ export const ModelList = (props: ModelListProps) => {
             <Show
               when={viewMode() === "grid"}
               fallback={
-                /* List View with virtualization for optimized scrolling */
-                <div class="flex flex-col pb-8 h-full">
-                  <VirtualizedList
-                    items={sortedModels()}
-                    itemHeight={72}
-                    overscan={10}
-                    class="flex-1 overflow-y-auto"
-                    data-scroll-reset-guard
-                    onScroll={handleScroll}
-                    renderItem={(item) => (
-                      <ModelRow
-                        model={item}
-                        isSelected={isModelSelected(item)}
-                        isStarred={
-                          isLLMGroup()
-                            ? isModelStarred(item as LLMModel)
-                            : false
-                        }
-                        isPending={
-                          modelPrefs.isPending &&
-                          modelPrefs.pendingModel === item.name
-                        }
+                <div class="flex h-full flex-col gap-1 pb-8">
+                  <For each={sortedFamilies()}>
+                    {(family) => (
+                      <ModelFamilyRow
+                        family={family}
+                        currentModelName={modelPrefs.preferences?.mainModel}
+                        recommendedModelName={recommendedModelName()}
                         userTier={accessTier()}
-                        onSelect={() => {
-                          if (isModelSelected(item)) return
-                          selectLLMModel(item as LLMModel)
-                        }}
-                        onToggleStar={
-                          isLLMGroup()
-                            ? () => toggleStar(item as LLMModel)
-                            : undefined
+                        isModelAccessible={isLLMModelAccessible}
+                        isPending={modelPrefs.isPending}
+                        pendingModel={modelPrefs.pendingModel}
+                        justSelected={justSelected()}
+                        fusionEnabled={props.fusionEnabled}
+                        isInFusion={props.isInFusion}
+                        reasoningEffort={
+                          modelPrefs.preferences?.reasoningEffort ?? ""
                         }
-                        onShowDetails={() => setSelectedModelDetails(item)}
-                        redirectToSubscription={redirectToAPIKeysTab}
+                        isStarred={isModelStarred}
+                        onToggleStar={toggleStar}
+                        onReasoningChange={(effort) =>
+                          modelPrefs.updatePreferences({
+                            reasoningEffort: effort as any,
+                          })
+                        }
+                        onSelectPill={(name) => {
+                          const model = family.flavors.find(
+                            (flavor) => flavor.name === name
+                          )
+                          if (!model) return
+                          if (!isLLMModelAccessible(model)) {
+                            redirectToAPIKeysTab()
+                            return
+                          }
+                          if (props.fusionEnabled) {
+                            toggleFusionModel(model)
+                            return
+                          }
+                          requestLLMModelSelection(model)
+                        }}
+                        onSelectDefault={() => {
+                          const best = getBestAccessibleFlavor(
+                            family,
+                            accessTier(),
+                            isLLMModelAccessible
+                          )
+                          if (!isLLMModelAccessible(best)) {
+                            redirectToAPIKeysTab()
+                            return
+                          }
+                          if (props.fusionEnabled) {
+                            toggleFusionModel(best)
+                            return
+                          }
+                          requestLLMModelSelection(best)
+                        }}
+                        onLongPress={(model) => setSelectedModelDetails(model)}
+                        onShowDetails={(model) => {
+                          track("model_preferences", {
+                            action: "view_details",
+                            context: model.name,
+                          })
+                          setSelectedModelDetails(model)
+                        }}
                       />
                     )}
-                  />
+                  </For>
                   <ModelListFooter isFetchingMore={props.isFetchingMore} />
                 </div>
               }
@@ -251,22 +348,21 @@ export const ModelList = (props: ModelListProps) => {
                             redirectToAPIKeysTab()
                             return
                           }
-                          if (model) selectLLMModel(model)
+                          if (model) requestLLMModelSelection(model)
                         }}
                         onSelectDefault={() => {
-                          const accessibleFlavors =
-                            family.flavors.filter(isLLMModelAccessible)
-                          if (accessibleFlavors.length === 0) {
+                          const best = getBestAccessibleFlavor(
+                            family,
+                            accessTier(),
+                            isLLMModelAccessible
+                          )
+                          if (!isLLMModelAccessible(best)) {
                             redirectToAPIKeysTab()
                             return
                           }
-                          const best = getBestFlavor(
-                            { ...family, flavors: accessibleFlavors },
-                            accessTier()
-                          )
                           if (best.name === modelPrefs.preferences?.mainModel)
                             return
-                          selectLLMModel(best)
+                          requestLLMModelSelection(best)
                         }}
                         onInaccessibleSelect={() => {
                           track("model_preferences", {
