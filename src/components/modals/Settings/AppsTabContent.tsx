@@ -975,7 +975,11 @@ const SlackInstallRow: Component<{
   // Graphs the user may WRITE channel memories into: their writable, non-main
   // graphs (the backend rejects the main KG as a shared channel target).
   const writableGraphs = createMemo(() =>
-    (graphs.data?.knowledgeGraphs ?? []).filter((g) => g.canWrite && !g.isMain)
+    graphs.isPending
+      ? []
+      : (graphs.data?.knowledgeGraphs ?? []).filter(
+          (g) => g.canWrite && !g.isMain
+        )
   )
   const selectedGraphLabel = createMemo(() => {
     const g = writableGraphs().find((k) => k.kgID === defaultKgId())
@@ -990,9 +994,11 @@ const SlackInstallRow: Component<{
   // graphs (main is always available in DMs / never read in channels, so listing
   // it here would be meaningless). Empty selection = read from all of them.
   const readableGraphs = createMemo(() =>
-    (graphs.data?.knowledgeGraphs ?? []).filter(
-      (g) => g.canRead !== false && !g.isMain
-    )
+    graphs.isPending
+      ? []
+      : (graphs.data?.knowledgeGraphs ?? []).filter(
+          (g) => g.canRead !== false && !g.isMain
+        )
   )
 
   const csv = (a: string[]) => a.join(",")
