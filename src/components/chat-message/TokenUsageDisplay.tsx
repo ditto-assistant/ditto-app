@@ -96,7 +96,7 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           </div>
           <Show when={props.usage.agentTurns > 1}>
             <div class="text-muted-foreground/60">
-              {props.usage.agentTurns} model calls — input re-sent (and
+              {props.usage.agentTurns} model calls, with input re-sent (and
               re-counted) each step
             </div>
           </Show>

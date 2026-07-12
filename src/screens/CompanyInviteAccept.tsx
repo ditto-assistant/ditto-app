@@ -124,7 +124,7 @@ export default function CompanyInviteAccept() {
                 >
                   <p class="text-sm">
                     You're the owner of{" "}
-                    <span class="font-medium">{companyLabel()}</span> — this is
+                    <span class="font-medium">{companyLabel()}</span>. This is
                     your own invite link.
                   </p>
                 </Show>

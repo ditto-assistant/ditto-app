@@ -93,7 +93,7 @@ export default function KgKeyClaim() {
             <Match when={state() === "success" && minted()}>
               <div class="space-y-3">
                 <p class="text-sm">
-                  Your CI/agent key is ready. Copy it now —{" "}
+                  Your CI/agent key is ready. Copy it now because{" "}
                   <span class="font-medium">you won't see it again.</span> It's
                   scoped to this graph only and can never touch your main
                   memory.
@@ -178,7 +178,7 @@ export default function KgKeyClaim() {
                 <span class="font-medium">
                   {user()?.email ?? "your account"}
                 </span>
-                , shown only here — never to the agent.
+                . Your email is shown only here and never to the agent.
                 <Show when={agentId()}>
                   <span class="mt-2 block text-xs">
                     Requested by <span class="font-mono">{agentId()}</span>.

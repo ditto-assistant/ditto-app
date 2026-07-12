@@ -606,10 +606,10 @@ function CompanyPanel(props: { company: Company }) {
               <div class="flex-1 space-y-1">
                 <p class="text-sm font-medium">Invite teammates</p>
                 <p class="text-xs text-muted-foreground">
-                  {props.company.name} is a personal company — just you. Upgrade
-                  it to a team company to invite members, allow email domains,
-                  and share invite links. Your handle, graph, and memories stay
-                  exactly as they are.
+                  {props.company.name} is a personal company for just you.
+                  Upgrade it to a team company to invite members, allow email
+                  domains, and share invite links. Your handle, graph, and
+                  memories stay exactly as they are.
                 </p>
                 <Show
                   when={canPromote()}
@@ -1224,7 +1224,7 @@ export default function CompaniesTabContent() {
       <Show when={supersededHandle() !== ""}>
         <p class="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
           Heads up: <span class="font-medium">@{supersededHandle()}</span> is
-          also your company handle, which takes priority — a published company
+          also your company handle, which takes priority. A published company
           graph at this handle supersedes your personal one. Change your
           personal handle in Account settings if you want them to differ.
         </p>
@@ -1363,8 +1363,7 @@ export default function CompaniesTabContent() {
           <p class="text-xs text-muted-foreground">
             {companyUsageLabel()} team companies
             <Show when={companiesAtLimit()}>
-              {" "}
-              — upgrade your plan to create more.
+              . Upgrade your plan to create more.
             </Show>
           </p>
         </Show>

@@ -973,7 +973,7 @@ const Login = () => {
           </p>
           <Show when={!createdAccountEmail() && !isPasswordReset()}>
             <p class="mx-auto mt-2 max-w-xs text-center text-xs leading-5 text-muted-foreground/80">
-              The AI assistant that remembers you — across every chat.
+              The AI assistant that remembers you across every chat.
             </p>
           </Show>
         </div>

@@ -238,7 +238,7 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
               <li>
                 <span class="mr-2 font-mono text-xs text-primary">1.</span>
                 {props.brand.agentName} installs the skill and creates its own
-                Ditto account — no API key to copy.
+                Ditto account, so there's no API key to copy.
               </li>
               <li>
                 <span class="mr-2 font-mono text-xs text-primary">2.</span>
@@ -246,8 +246,8 @@ const ConnectShell: Component<{ brand: ConnectBrand }> = (props) => {
               </li>
               <li>
                 <span class="mr-2 font-mono text-xs text-primary">3.</span>
-                Open the link and sign in — the account and every memory it
-                saved become yours.
+                Open the link and sign in. The account and every memory it saved
+                become yours.
               </li>
             </ol>
           </CardContent>

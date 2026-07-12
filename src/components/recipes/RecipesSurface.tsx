@@ -128,7 +128,7 @@ const RecipesSurface: Component = () => {
                     <div class="flex items-start justify-between gap-3">
                       <p class="text-sm text-muted-foreground">
                         Ordered, multi-step flows that mix cheap deterministic
-                        scripts with flexible agentic steps — each step's output
+                        scripts with flexible agentic steps. Each step's output
                         feeds the next. Build one here, or ask Ditto in chat to
                         "make a recipe that…". Destructive actions pause the run
                         for your approval unless pre-authorized.

@@ -460,7 +460,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
             for="insight-scope-label"
             class="text-xs text-muted-foreground"
           >
-            Label <span class="opacity-60">(optional — shown in history)</span>
+            Label <span class="opacity-60">(optional, shown in history)</span>
           </label>
           <Input
             id="insight-scope-label"

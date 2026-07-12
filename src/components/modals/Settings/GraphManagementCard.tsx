@@ -85,9 +85,9 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       content: (
         <span>
           This permanently deletes the graph{" "}
-          <span class="font-mono">{props.appID}</span> — all of its memories and
-          content, plus its CI/agent keys. This can't be undone. Your other
-          graphs (including your main Memories) are unaffected.
+          <span class="font-mono">{props.appID}</span>, including all of its
+          memories and content, plus its CI/agent keys. This can't be undone.
+          Your other graphs (including your main Memories) are unaffected.
         </span>
       ),
       confirmLabel: "Delete graph",
@@ -322,7 +322,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={promoteOpen()}
               onClick={togglePromote}
-              title="Give this graph app powers — it stays a graph and can then own more graphs + be published"
+              title="Give this graph app powers while keeping it a graph, so it can own more graphs and be published"
             >
               <Rocket class="h-3.5 w-3.5" />
               Make it an app
@@ -379,7 +379,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={mintedKey()?.apiKey}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">
-            Copy this key now — you won't see it again.
+            Copy this key now. You won't see it again.
           </p>
           <div class="flex items-center gap-2">
             <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
@@ -540,9 +540,9 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">Give this graph app powers</p>
           <p class="mb-2 text-[11px] text-muted-foreground">
-            It stays right here as a graph — and additionally becomes an app you
-            can publish, and that can own more graphs. Nothing is moved or lost;
-            its memories and keys are untouched.
+            It stays right here as a graph and also becomes an app you can
+            publish, with the ability to own more graphs. Nothing is moved or
+            lost. Its memories and keys are untouched.
           </p>
           <form
             class="flex gap-2"
@@ -567,7 +567,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
           </form>
           <Show when={!hasOrg()}>
             <p class="mt-1.5 text-[11px] text-muted-foreground">
-              This also makes you a Ditto developer — a free developer org is
+              This also makes you a Ditto developer. A free developer org is
               created (you can rename it later).
             </p>
           </Show>
