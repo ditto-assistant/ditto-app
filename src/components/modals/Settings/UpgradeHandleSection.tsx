@@ -176,7 +176,7 @@ export default function UpgradeHandleSection() {
                         <span class="font-medium">Adopt my current graph</span>
                         <span class="block text-xs text-muted-foreground">
                           @{oldHandle()}'s graph becomes the official company
-                          graph — everyone already subscribed stays subscribed.
+                          graph. Everyone already subscribed stays subscribed.
                         </span>
                       </span>
                     </label>

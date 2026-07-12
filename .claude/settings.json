@@ -15,6 +15,10 @@
           {
             "type": "command",
             "command": "bun check:fix"
+          },
+          {
+            "type": "command",
+            "command": "bunx faircopy hook-stop"
           }
         ]
       }

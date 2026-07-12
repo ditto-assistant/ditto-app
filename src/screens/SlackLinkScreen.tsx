@@ -66,7 +66,7 @@ export default function SlackLinkScreen() {
               <div class="flex flex-col items-center gap-3 py-4 text-center">
                 <CheckCircle2 class="h-10 w-10 text-green-500" />
                 <p class="text-sm">
-                  Your Slack account is linked — head back to Slack and keep
+                  Your Slack account is linked. Head back to Slack and keep
                   chatting with Ditto there.
                 </p>
                 <Button class="w-full" onClick={() => navigate("/")}>

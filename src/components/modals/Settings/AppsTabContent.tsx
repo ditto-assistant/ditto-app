@@ -228,8 +228,8 @@ const MyInvites: Component = () => {
           <h3 class="text-sm font-semibold">App invitations</h3>
           <p class="text-xs text-muted-foreground">
             Apps that invited you to try them. Accepting gives the app its own
-            isolated memory for you — it must ask separately before touching
-            your main memory.
+            isolated memory for you. It must ask separately before touching your
+            main memory.
           </p>
         </div>
         <For each={list()}>
@@ -1187,8 +1187,8 @@ const SlackInstallRow: Component<{
               <span class="font-medium">Allow</span> to restrict what it can do
               in this workspace. <span class="font-medium">Auto-run</span> lets
               an action that changes things (send, delete, settings, run code,
-              connected-app writes) execute without asking first — otherwise
-              Ditto stops and says it needs approval.
+              connected-app writes) execute without asking first. Otherwise,
+              Ditto stops and asks for approval.
             </p>
           </div>
           <ToolAccessMatrix
@@ -1234,11 +1234,9 @@ const SlackInstallRow: Component<{
             disabled={updateInstall.isPending}
             class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
           >
-            <option value="auto">
-              Auto — code when it helps (recommended)
-            </option>
-            <option value="off">Off — direct tool calls only</option>
-            <option value="always">Always — prefer code mode</option>
+            <option value="auto">Auto: code when it helps (recommended)</option>
+            <option value="off">Off: direct tool calls only</option>
+            <option value="always">Always: prefer code mode</option>
           </select>
         </div>
 
@@ -1383,7 +1381,7 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
               </div>
               <div>
                 The first time, Ditto replies with a one-tap link to connect
-                your account — click it and sign in. After that your DMs use and
+                your account. Open it and sign in. After that your DMs use and
                 grow your personal memory, just like chatting here.
               </div>
             </div>
@@ -1414,7 +1412,7 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
                   Or use the slash command.
                 </span>{" "}
                 Run <code class={SLACK_CODE_CLASS}>/ditto your question</code>{" "}
-                from any channel — even ones Ditto hasn't been added to.
+                from any channel, even ones Ditto hasn't been added to.
               </div>
             </div>
           </li>
@@ -1422,7 +1420,7 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
         <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
           <span class="font-medium">DMs</span> use and save your personal
           memory. In channels, Ditto draws on the shared and company knowledge
-          you're authorized to read — never anyone's private notes — and can
+          you're authorized to read, but never anyone's private notes. It can
           save channel memories to a shared team graph once you enable it below.
         </p>
       </div>
@@ -1519,8 +1517,8 @@ const SlackMCPGuide: Component = () => {
       </div>
       <p class="border-t pt-2.5 text-[11px] leading-relaxed text-muted-foreground">
         On save, Slack sends each user through a one-time Ditto sign-in to
-        authorize access — everyone connects their own memory, and you can
-        revoke it anytime from your Ditto account settings.
+        authorize access. Everyone connects their own memory, and you can revoke
+        it anytime from your Ditto account settings.
       </p>
     </div>
   )

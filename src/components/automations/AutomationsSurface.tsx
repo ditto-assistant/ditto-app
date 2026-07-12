@@ -180,7 +180,7 @@ const AutomationsSurface: Component = () => {
                     <div class="flex items-start justify-between gap-3">
                       <div class="min-w-0">
                         <p class="text-sm text-muted-foreground">
-                          Tasks Ditto runs for you automatically — daily,
+                          Tasks Ditto runs for you automatically, whether daily,
                           weekly, or just once. Ask in chat to "summarize my
                           memories every morning," or set one up here.
                           Destructive actions wait for your approval unless

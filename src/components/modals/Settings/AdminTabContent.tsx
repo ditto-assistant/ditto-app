@@ -75,7 +75,7 @@ const ALLOWED_ICON_TYPES = ["image/png", "image/jpeg", "image/webp"]
 function statusBadge(status: string) {
   switch (status) {
     case "approved":
-      return <Badge variant="secondary">Approved — listed</Badge>
+      return <Badge variant="secondary">Approved and listed</Badge>
     case "rejected":
       return <Badge variant="destructive">Rejected</Badge>
     case "pending":
@@ -210,7 +210,7 @@ const ScopeSelector: Component<{
               advancedOpen() && "rotate-180"
             )}
           />
-          Advanced — individual scopes
+          Advanced: individual scopes
         </button>
         <Show when={advancedOpen()}>
           <div class="mt-2 flex flex-wrap gap-2">
@@ -276,7 +276,7 @@ const NewKeyBanner: Component<{ apiKey: string; onDismiss: () => void }> = (
         </Button>
       </div>
       <p class="text-xs text-muted-foreground">
-        Copy this key now — you won't be able to see it again.
+        Copy this key now. You won't be able to see it again.
       </p>
       <div class="flex items-center gap-2">
         <code class="flex-1 select-all break-all rounded bg-muted px-3 py-2 font-mono text-xs">
@@ -449,7 +449,7 @@ const EnableAdmin: Component = () => {
         </h2>
         <p class="mt-1 max-w-prose text-sm text-muted-foreground">
           Ditto Admin lets your product provision and manage Ditto user accounts
-          programmatically, and link agent accounts on their behalf — through
+          programmatically and link agent accounts on their behalf through
           scoped API keys.
         </p>
       </div>
@@ -470,8 +470,8 @@ const EnableAdmin: Component = () => {
         <div class="space-y-2">
           <Label for="admin-org-name">Organization name</Label>
           <p class="text-xs text-muted-foreground">
-            This is your admin org's display name — separate from your personal
-            Ditto handle. You can rename it later.
+            This is your admin org's display name. It's separate from your
+            personal Ditto handle. You can rename it later.
           </p>
           <div class="flex flex-col gap-2 sm:flex-row">
             <Input
@@ -586,7 +586,7 @@ const AdminAccountHeader: Component<{
           </Badge>
         </div>
         <p class="mt-1 text-xs text-muted-foreground">
-          Your org ID is your company handle — used in the API. Edit the name,
+          Your org ID is your company handle used in the API. Edit the name,
           handle, members, and domains in Settings → Companies.
           <Show when={freeUntilLabel()}> Free until {freeUntilLabel()}.</Show>
         </p>
@@ -907,7 +907,7 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
           <h4 class="text-sm font-medium">Tryout link</h4>
           <p class="text-xs text-muted-foreground">
             Share one link so anyone can try your app before it's public.
-            Accepting provisions an isolated memory for the app — your link's
+            Accepting provisions an isolated memory for the app. Your link's
             pre-requested permissions are shown for the user to approve.
           </p>
         </div>
@@ -960,7 +960,7 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
               disabled={putLink.isPending}
               onClick={onRotate}
               aria-label="Rotate tryout link"
-              title="Rotate — mints a new link and invalidates the old one"
+              title="Rotate to mint a new link and invalidate the old one"
             >
               <RefreshCw class="h-4 w-4" />
             </Button>
@@ -1162,8 +1162,8 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
 
       <div class="space-y-2">
         <p class="text-xs text-muted-foreground">
-          Listed publicly as <span class="font-medium">{props.appName}</span> —
-          rename the app above to change it.
+          Listed publicly as <span class="font-medium">{props.appName}</span>.
+          Rename the app above to change it.
         </p>
         <Input
           placeholder="Tagline (one line)"
@@ -1282,7 +1282,7 @@ const MyAppsSection: Component = () => {
       <Show when={appUsageLabel()}>
         <p class="text-xs text-muted-foreground">
           {appUsageLabel()} apps used
-          <Show when={appsAtLimit()}> — upgrade your plan to create more.</Show>
+          <Show when={appsAtLimit()}>. Upgrade your plan to create more.</Show>
         </p>
       </Show>
 

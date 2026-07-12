@@ -108,7 +108,7 @@ const MemoriesSurface: Component = () => {
           Hidden once a graph is empty — the empty state does the explaining. */}
       <Show when={memoriesTab() === "map" && !isEmpty()}>
         <p class="shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
-          Your memories, grouped by topic — each bubble is something Ditto has
+          Your memories are grouped by topic. Each bubble is something Ditto has
           learned about you.
         </p>
       </Show>

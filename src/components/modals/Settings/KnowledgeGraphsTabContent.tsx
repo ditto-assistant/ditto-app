@@ -343,7 +343,7 @@ const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
             <Building2 class="h-4 w-4" /> Company access
           </h4>
           <p class="mt-1 text-xs text-muted-foreground">
-            Share this graph with a whole company. Members inherit the role —
+            Share this graph with a whole company. Members inherit the role:
             Viewer reads (and can mint read-only keys), Editor reads & writes
             (and can mint read-write keys for their agents).
           </p>

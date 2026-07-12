@@ -137,7 +137,7 @@ const CrossAppInterop: Component = () => {
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           Let one approved app read another app's isolated memory it keeps for
-          you — like granting one tool access to another's data. Access is
+          you, like granting one tool access to another's data. Access is
           read-only, and you can revoke it anytime. Apps already read still keep
           whatever they cached.
         </p>
