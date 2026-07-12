@@ -6,6 +6,7 @@ import {
   EllipsisVertical,
   Flag,
   Loader2,
+  Pencil,
   ThumbsDown,
   ThumbsUp,
   Trash,
@@ -46,6 +47,12 @@ interface MessageActionsProps {
   initialFeedbackComment?: string
   onCopy: () => Promise<boolean>
   onDelete: () => void
+  /**
+   * Only true for the latest user pair in the active thread — restricts the
+   * Edit action so users can't edit older turns out of order.
+   */
+  canEdit?: boolean
+  onEdit?: () => void
 }
 
 const MessageActions: Component<MessageActionsProps> = (props) => {
@@ -120,6 +127,12 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
     }
   }
 
+  const handleEditClick = () => {
+    triggerLightHaptic()
+    track("conversation", { action: "edit" })
+    props.onEdit?.()
+  }
+
   const handleFeedbackClick = (type: FeedbackType) => {
     triggerLightHaptic()
     feedback.toggleFeedback(type)
@@ -167,6 +180,22 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             <Check class="h-5 w-5 text-green-500" />
           </Show>
         </Button>
+
+        {/* Edit button - only for the latest user message pair. Starts a
+            transactional composer state; deletion is deferred until Submit so
+            Cancel leaves the original pair untouched. */}
+        <Show when={props.isUser && props.canEdit && isWritable()}>
+          <Button
+            variant="ghost"
+            size="icon"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20 sm:h-8 sm:w-8"
+            onClick={handleEditClick}
+            disabled={props.isOptimistic}
+            aria-label="Edit message"
+          >
+            <Pencil class="h-5 w-5" />
+          </Button>
+        </Show>
 
         {/* Feedback buttons - only for assistant messages, inline for quick access */}
         <Show

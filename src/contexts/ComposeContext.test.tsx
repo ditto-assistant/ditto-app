@@ -104,3 +104,63 @@ describe("ComposeProvider callback registration", () => {
     expect(compose().beforeSubmit()).toBeUndefined()
   })
 })
+
+describe("ComposeProvider message editing", () => {
+  it("restores the prior draft and attachments when an edit is canceled", () => {
+    const compose = renderComposeProvider()
+    const image = new File(["image"], "draft.png", { type: "image/png" })
+    const document = new File(["document"], "draft.pdf", {
+      type: "application/pdf",
+    })
+
+    compose().setMessage("unfinished draft")
+    compose().setImages([image])
+    compose().setDocuments([document])
+
+    compose().beginMessageEdit("pair-1", "original message")
+
+    expect(compose().editingMessage()).toEqual({
+      pairID: "pair-1",
+      originalText: "original message",
+      agentID: "main",
+    })
+    expect(compose().message()).toBe("original message")
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+
+    compose().setMessage("revised message")
+    compose().cancelMessageEdit()
+
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().message()).toBe("unfinished draft")
+    expect(compose().images()).toEqual([image])
+    expect(compose().documents()).toEqual([document])
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalledWith(
+      "revised message"
+    )
+    expect(promptStorageMock.savePrompt).toHaveBeenLastCalledWith(
+      "unfinished draft"
+    )
+  })
+
+  it("finishes an edit without restoring the previous composer state", () => {
+    const compose = renderComposeProvider()
+
+    compose().setMessage("draft")
+    compose().beginMessageEdit("pair-2", "old text")
+    compose().setMessage("new text")
+    compose().finishMessageEdit()
+
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().message()).toBe("new text")
+  })
+
+  it("ignores empty message edit requests", () => {
+    const compose = renderComposeProvider()
+
+    compose().beginMessageEdit("pair-3", "   ")
+
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().message()).toBe("")
+  })
+})

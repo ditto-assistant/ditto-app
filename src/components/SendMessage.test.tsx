@@ -41,6 +41,11 @@ const mockDocuments = createSignal<File[]>([])
 const mockAudios = createSignal<File[]>([])
 const mockIsWaitingForResponse = createSignal(false)
 const mockIsOpen = createSignal(false)
+const mockEditingMessage = createSignal<{
+  pairID: string
+  originalText: string
+  agentID: string
+} | null>(null)
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -56,6 +61,8 @@ const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
 )
 const mockSetThreadWaiting = vi.fn()
 const mockIsThreadWaiting = vi.fn((_id: string) => false)
+const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
+const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -79,6 +86,7 @@ const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
+const mockDeleteConversation = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -301,6 +309,10 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setDocuments: mockDocuments[1],
     audios: mockAudios[0],
     setAudios: mockAudios[1],
+    editingMessage: mockEditingMessage[0],
+    beginMessageEdit: vi.fn(),
+    cancelMessageEdit: mockCancelMessageEdit,
+    finishMessageEdit: mockFinishMessageEdit,
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     setThreadWaiting: mockSetThreadWaiting,
@@ -465,6 +477,8 @@ vi.mock("@/api/LLM", () => ({
 }))
 
 vi.mock("@/api/userContent", () => ({
+  deleteConversation: (...args: Parameters<typeof mockDeleteConversation>) =>
+    mockDeleteConversation(...args),
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
   uploadFile: (...args: Parameters<typeof mockUploadFile>) =>
@@ -867,6 +881,7 @@ beforeEach(() => {
   mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
+  mockEditingMessage[1](null)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
   mockUserDataVersion[1](0)
@@ -919,6 +934,7 @@ beforeEach(() => {
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
+  mockDeleteConversation.mockResolvedValue({ success: true })
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -961,6 +977,27 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("shows an accessible edit state and lets Cancel leave edit mode", () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Editing your latest message"
+      )
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cancel message edit" })
+      )
+
+      expect(mockCancelMessageEdit).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
     })
 
     it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
@@ -1720,6 +1757,28 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps an empty edit open and explains how to recover", async () => {
+      mockMessage[1]("   ")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Edited message cannot be empty. Enter text or cancel the edit."
+        )
+      )
+      expect(mockDeleteConversation).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+      expect(mockEditingMessage[0]()).not.toBeNull()
+    })
+
     it("does not submit when already waiting for response", async () => {
       mockIsWaitingForResponse[1](true)
       mockMessage[1]("hello")
@@ -1770,6 +1829,34 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("deletes the original pair once before regenerating an edited message", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+
+      expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
+      expect(mockDeleteConversation).toHaveBeenCalledWith("pair-edit")
+      expect(mockFinishMessageEdit).toHaveBeenCalledTimes(1)
+      expect(mockDeleteConversation.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrompt.mock.invocationCallOrder[0]!
+      )
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+      })
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+    })
+
     it("streams safe native Android response text as chunks arrive", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
@@ -2028,6 +2115,56 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
+    it("keeps the original pair and edited text when replacement deletion fails", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockDeleteConversation.mockResolvedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Couldn't update that message: network unavailable. The original is unchanged."
+        )
+      )
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("revised text")
+      expect(mockDispatchMemoryUpdated).not.toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+      })
+    })
+
+    it("explains when regeneration fails after the original pair was deleted", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockPrompt.mockRejectedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+        )
+      )
+
+      expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
+      expect(mockPrompt).toHaveBeenCalledTimes(1)
+      expect(mockSetMessage).toHaveBeenCalledWith("revised text")
+    })
+
     it("streams native Android generated text without local safety scanning", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
