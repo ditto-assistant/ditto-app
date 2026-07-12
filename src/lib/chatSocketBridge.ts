@@ -305,6 +305,13 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
+  "tool.call.progress",
+  "tool.call.completed",
+  "tool.result",
+  "image.partial",
+  "image.completed",
+  "artifact.present",
+  "prompt.moderation",
   "stream.done",
   "stream.error",
 ])
@@ -320,14 +327,10 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   is scoped to the one turn: a DIFFERENT turn's frames on the same session
  *   (e.g. a rapidly-queued follow-up that runs on the worker) carry a different
  *   clientMessageID and fall through to `stream`/`ignore` so they still render.
- * - `stream`   — an in-flight content/reasoning frame for a REMOTE stream on the
- *   session the user is CURRENTLY VIEWING (the active thread). Drives a
- *   per-session streaming slot so a dequeued queued message renders its tokens
- *   live, exactly like the local turn does. `chat.content` carries token
- *   deltas; `content` is the per-frame DELTA (append semantics).
- * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream on a
- *   session the user is NOT viewing: nothing to render live on an off-screen
- *   feed, and nothing durable to write yet; the terminal frame rehydrates.
+ * - `stream`   — an in-flight frame for a REMOTE stream. The conversation store
+ *   is keyed by graph + session, so background turns can accumulate off-screen
+ *   and render immediately if the user switches to that thread mid-stream.
+ * - `ignore`   — reserved for a stream outside the client's current graph scope.
  * - `rehydrate`— a terminal (done/error) frame for a REMOTE stream: refetch that
  *   session's feed to pull the durable pair the backend saved. Finalizes both
  *   the live-rendered active thread (the caller also clears its live slot) and
@@ -339,17 +342,33 @@ export type StreamEventPlan =
   | { kind: "ignore" }
   | {
       kind: "stream"
+      graphId: string
       sessionId: string
       phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
     }
   | {
       kind: "stream"
+      graphId: string
       sessionId: string
       phase: "seed-memories"
       data: unknown
     }
-  | { kind: "rehydrate"; sessionId: string }
+  | {
+      kind: "stream"
+      graphId: string
+      sessionId: string
+      phase:
+        | "tool-call-progress"
+        | "tool-call-completed"
+        | "tool-result"
+        | "image-partial"
+        | "image-completed"
+        | "artifact-present"
+        | "prompt-moderation"
+      data: unknown
+    }
+  | { kind: "rehydrate"; graphId: string; sessionId: string }
 
 export interface StreamPlanScope {
   /**
@@ -365,7 +384,11 @@ export interface StreamPlanScope {
    * very frames, so treating it as an echo would drop every chat.content
    * after the first (startRemoteStream sets a `remote-*` pendingMessageId).
    */
-  isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
+  isLocalEcho: (
+    sessionId: string,
+    clientMessageID: string,
+    graphID: string
+  ) => boolean
   /** Resolved session id of the thread the user is currently viewing. */
   activeSessionId: string
 }
@@ -412,42 +435,61 @@ export function planStreamEvent(
 ): StreamEventPlan {
   if (!STREAM_EVENT_TYPES.has(event.type)) return { kind: "none" }
   const sessionId = streamSessionIDForEvent(event)
+  const graphId = event.graphID
   if (!sessionId) return { kind: "none" }
-  if (scope.isLocalEcho(sessionId, event.clientMessageID))
+  if (scope.isLocalEcho(sessionId, event.clientMessageID, graphId))
     return { kind: "suppress" }
   if (event.type === "stream.done" || event.type === "stream.error") {
-    return { kind: "rehydrate", sessionId }
+    return { kind: "rehydrate", graphId, sessionId }
   }
-  // In-flight (start/content) REMOTE frame: render live only on the thread the
-  // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
-  if (sessionId === scope.activeSessionId) {
-    if (event.type === "seed.memories") {
-      return {
-        kind: "stream",
-        sessionId,
-        phase: "seed-memories",
-        data: event.data,
-      }
-    }
-    const phase =
-      event.type === "stream.start"
-        ? "start"
-        : event.type === "chat.content"
-          ? "content"
-          : event.type === "reasoning.content"
-            ? "reasoning-content"
-            : "reasoning-complete"
+  // Keep every session's in-flight slot current. Only the active session is
+  // rendered, but retaining background frames avoids an empty typing bubble if
+  // the user switches threads after stream.start already arrived.
+  const dataPhase =
+    event.type === "seed.memories"
+      ? "seed-memories"
+      : event.type === "tool.call.progress"
+        ? "tool-call-progress"
+        : event.type === "tool.call.completed"
+          ? "tool-call-completed"
+          : event.type === "tool.result"
+            ? "tool-result"
+            : event.type === "image.partial"
+              ? "image-partial"
+              : event.type === "image.completed"
+                ? "image-completed"
+                : event.type === "artifact.present"
+                  ? "artifact-present"
+                  : event.type === "prompt.moderation"
+                    ? "prompt-moderation"
+                    : null
+  if (dataPhase) {
     return {
       kind: "stream",
+      graphId,
       sessionId,
-      phase,
-      content:
-        event.type === "stream.start"
-          ? eventPayloadText(event, ["content", "input", "message", "prompt"])
-          : eventPayloadText(event),
+      phase: dataPhase,
+      data: event.data,
     }
   }
-  return { kind: "ignore" }
+  const phase =
+    event.type === "stream.start"
+      ? "start"
+      : event.type === "chat.content"
+        ? "content"
+        : event.type === "reasoning.content"
+          ? "reasoning-content"
+          : "reasoning-complete"
+  return {
+    kind: "stream",
+    graphId,
+    sessionId,
+    phase,
+    content:
+      event.type === "stream.start"
+        ? eventPayloadText(event, ["content", "input", "message", "prompt"])
+        : eventPayloadText(event),
+  }
 }
 
 // ---------------------------------------------------------------------------

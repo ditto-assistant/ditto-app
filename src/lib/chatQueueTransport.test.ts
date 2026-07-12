@@ -28,6 +28,8 @@ vi.mock("@/api/chatSocket", () => {
   })
 
   return {
+    CHAT_COMMAND_CAPABILITY: "chat_commands_v2",
+    chatCommandResult: (event: { data?: unknown }) => event.data ?? null,
     enqueueChatMessageREST: vi.fn(async () => restEvent()),
     editQueuedChatMessageREST: vi.fn(async () => restEvent()),
     cancelChatMessageREST: vi.fn(async () => restEvent({ status: "canceled" })),
@@ -49,11 +51,15 @@ function makeClient(status: "open" | "degraded" = "open") {
     close: vi.fn(),
     status: () => status,
     onStatus: vi.fn(() => vi.fn()),
+    onCapabilities: vi.fn(() => vi.fn()),
+    capabilities: vi.fn(() => []),
+    supports: vi.fn(() => false),
     onEvent: vi.fn(() => vi.fn()),
     subscribe: vi.fn(),
     unsubscribe: vi.fn(),
     subscribedTopics: vi.fn(() => []),
     lastEventID: vi.fn(() => ""),
+    executeCommand: vi.fn(),
     enqueue: vi.fn(() => true),
     claim: vi.fn(() => true),
     update: vi.fn(() => true),

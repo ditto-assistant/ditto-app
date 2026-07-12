@@ -1,5 +1,9 @@
 import {
   cancelChatMessageREST,
+  CHAT_COMMAND_CAPABILITY,
+  type ChatCommandName,
+  chatCommandResult,
+  type ChatCommandResult,
   type ChatSocketClient,
   type ChatSocketEvent,
   claimChatMessageREST,
@@ -16,6 +20,7 @@ export interface ChatQueueSocketAck {
 
 export interface ChatQueueCommandResult {
   event: ChatSocketEvent | null
+  command: ChatCommandResult | null
   transport: "socket" | "rest"
 }
 
@@ -24,6 +29,7 @@ interface ChatQueueTransportBase {
   topic: string
   agentID: string
   allowRestFallback: boolean
+  graphID?: string
 }
 
 interface EnqueueChatQueueMessageOptions extends ChatQueueTransportBase {
@@ -36,6 +42,8 @@ interface EnqueueChatQueueMessageOptions extends ChatQueueTransportBase {
 
 interface EditChatQueueMessageOptions extends ChatQueueTransportBase {
   messageID: string
+  leaseID?: string
+  expectedRevision?: number
   input: { content: string; metadata?: Record<string, unknown> }
 }
 
@@ -44,6 +52,37 @@ interface MessageIDChatQueueCommandOptions extends ChatQueueTransportBase {
 }
 
 type ClaimChatQueueMessageOptions = ChatQueueTransportBase
+
+interface EditLeaseChatQueueMessageOptions extends MessageIDChatQueueCommandOptions {
+  leaseID: string
+}
+
+function supportsCommandProtocol(client: ChatSocketClient | null): boolean {
+  return !!client?.supports(CHAT_COMMAND_CAPABILITY)
+}
+
+async function executeQueueCommand(
+  client: ChatSocketClient,
+  options: ChatQueueTransportBase,
+  name: ChatCommandName,
+  payload: Record<string, unknown>,
+  expectedRevision?: number
+): Promise<ChatQueueCommandResult> {
+  const transport = client.status() === "open" ? "socket" : "rest"
+  const response = await client.executeCommand({
+    name,
+    target: {
+      graphID: options.graphID,
+      threadID: options.agentID || "main",
+    },
+    payload,
+    expectedRevision,
+  })
+  const command = chatCommandResult(response)
+  if (!command)
+    throw new Error("The server returned an invalid command result.")
+  return { event: command.message, command, transport }
+}
 
 function socketSteerRunningEvent({
   topic,
@@ -111,20 +150,20 @@ function sendFailedError(action: string) {
   return new Error(`Couldn't ${action}. Try again.`)
 }
 
-export async function enqueueChatQueueMessage({
-  client,
-  topic,
-  agentID,
-  input,
-  allowRestFallback,
-  waitForSocketAck,
-}: EnqueueChatQueueMessageOptions): Promise<ChatQueueCommandResult> {
+export async function enqueueChatQueueMessage(
+  options: EnqueueChatQueueMessageOptions
+): Promise<ChatQueueCommandResult> {
+  const { client, topic, agentID, input, allowRestFallback, waitForSocketAck } =
+    options
+  if (client && supportsCommandProtocol(client)) {
+    return executeQueueCommand(client, options, "turn.submit", { ...input })
+  }
   if (shouldUseSocket(client, allowRestFallback)) {
     const ack = waitForSocketAck(client, input.clientMessageID)
     const sent = client.enqueue(topic, input)
     if (sent) {
       await ack.promise
-      return { event: null, transport: "socket" }
+      return { event: null, command: null, transport: "socket" }
     }
     ack.cancel()
     if (!allowRestFallback) throw sendFailedError("queue your message")
@@ -133,46 +172,62 @@ export async function enqueueChatQueueMessage({
   }
 
   const event = await enqueueChatMessageREST(agentID, input)
-  return { event, transport: "rest" }
+  return { event, command: null, transport: "rest" }
 }
 
-export async function editChatQueueMessage({
-  client,
-  topic,
-  agentID,
-  messageID,
-  input,
-  allowRestFallback,
-}: EditChatQueueMessageOptions): Promise<ChatQueueCommandResult> {
+export async function editChatQueueMessage(
+  options: EditChatQueueMessageOptions
+): Promise<ChatQueueCommandResult> {
+  const { client, topic, agentID, messageID, input, allowRestFallback } =
+    options
+  if (client && supportsCommandProtocol(client)) {
+    if (!options.leaseID || options.expectedRevision === undefined) {
+      throw new Error("The queued message edit lease is missing.")
+    }
+    return executeQueueCommand(
+      client,
+      options,
+      "turn.edit.commit",
+      {
+        turnID: messageID,
+        leaseID: options.leaseID,
+        content: input.content,
+        metadata: input.metadata,
+      },
+      options.expectedRevision
+    )
+  }
   if (shouldUseSocket(client, allowRestFallback)) {
     const sent = client.update(topic, messageID, input)
-    if (sent) return { event: null, transport: "socket" }
+    if (sent) return { event: null, command: null, transport: "socket" }
     if (!allowRestFallback) throw sendFailedError("update this queued message")
   } else if (!allowRestFallback) {
     throw unavailableError()
   }
 
   const event = await editQueuedChatMessageREST(agentID, messageID, input)
-  return { event, transport: "rest" }
+  return { event, command: null, transport: "rest" }
 }
 
-export async function cancelChatQueueMessage({
-  client,
-  topic,
-  agentID,
-  messageID,
-  allowRestFallback,
-}: MessageIDChatQueueCommandOptions): Promise<ChatQueueCommandResult> {
+export async function cancelChatQueueMessage(
+  options: MessageIDChatQueueCommandOptions
+): Promise<ChatQueueCommandResult> {
+  const { client, topic, agentID, messageID, allowRestFallback } = options
+  if (client && supportsCommandProtocol(client)) {
+    return executeQueueCommand(client, options, "turn.cancel", {
+      turnID: messageID,
+    })
+  }
   if (shouldUseSocket(client, allowRestFallback)) {
     const sent = client.sendStatus(topic, messageID, "canceled")
-    if (sent) return { event: null, transport: "socket" }
+    if (sent) return { event: null, command: null, transport: "socket" }
     if (!allowRestFallback) throw sendFailedError("cancel this queued message")
   } else if (!allowRestFallback) {
     throw unavailableError()
   }
 
   const event = await cancelChatMessageREST(agentID, messageID)
-  return { event, transport: "rest" }
+  return { event, command: null, transport: "rest" }
 }
 
 export async function claimChatQueueMessage({
@@ -183,28 +238,31 @@ export async function claimChatQueueMessage({
 }: ClaimChatQueueMessageOptions): Promise<ChatQueueCommandResult> {
   if (shouldUseSocket(client, allowRestFallback)) {
     const sent = client.claim(topic)
-    if (sent) return { event: null, transport: "socket" }
+    if (sent) return { event: null, command: null, transport: "socket" }
     if (!allowRestFallback) throw sendFailedError("claim the next message")
   } else if (!allowRestFallback) {
     throw unavailableError()
   }
 
   const event = await claimChatMessageREST(agentID)
-  return { event, transport: "rest" }
+  return { event, command: null, transport: "rest" }
 }
 
-export async function steerChatQueueMessage({
-  client,
-  topic,
-  agentID,
-  messageID,
-  allowRestFallback,
-}: MessageIDChatQueueCommandOptions): Promise<ChatQueueCommandResult> {
+export async function steerChatQueueMessage(
+  options: MessageIDChatQueueCommandOptions
+): Promise<ChatQueueCommandResult> {
+  const { client, topic, agentID, messageID, allowRestFallback } = options
+  if (client && supportsCommandProtocol(client)) {
+    return executeQueueCommand(client, options, "turn.promote", {
+      turnID: messageID,
+    })
+  }
   if (shouldUseSocketForSteer(client, allowRestFallback)) {
     const sent = client.steer(topic, messageID)
     if (sent) {
       return {
         event: socketSteerRunningEvent({ topic, agentID, messageID }),
+        command: null,
         transport: "socket",
       }
     }
@@ -214,5 +272,41 @@ export async function steerChatQueueMessage({
   }
 
   const event = await steerChatMessageREST(agentID, messageID)
-  return { event, transport: "rest" }
+  return { event, command: null, transport: "rest" }
+}
+
+export function beginChatQueueEdit(
+  options: EditLeaseChatQueueMessageOptions
+): Promise<ChatQueueCommandResult> {
+  if (!options.client || !supportsCommandProtocol(options.client)) {
+    return Promise.resolve({ event: null, command: null, transport: "rest" })
+  }
+  return executeQueueCommand(options.client, options, "turn.edit.begin", {
+    turnID: options.messageID,
+    leaseID: options.leaseID,
+  })
+}
+
+export function renewChatQueueEdit(
+  options: EditLeaseChatQueueMessageOptions
+): Promise<ChatQueueCommandResult> {
+  if (!options.client || !supportsCommandProtocol(options.client)) {
+    return Promise.resolve({ event: null, command: null, transport: "rest" })
+  }
+  return executeQueueCommand(options.client, options, "turn.edit.renew", {
+    turnID: options.messageID,
+    leaseID: options.leaseID,
+  })
+}
+
+export function releaseChatQueueEdit(
+  options: EditLeaseChatQueueMessageOptions
+): Promise<ChatQueueCommandResult> {
+  if (!options.client || !supportsCommandProtocol(options.client)) {
+    return Promise.resolve({ event: null, command: null, transport: "rest" })
+  }
+  return executeQueueCommand(options.client, options, "turn.edit.release", {
+    turnID: options.messageID,
+    leaseID: options.leaseID,
+  })
 }

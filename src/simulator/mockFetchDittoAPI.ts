@@ -1243,6 +1243,12 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { items: [] } }
   }
   if (
+    method === "GET" &&
+    /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { suggestions: [] } }
+  }
+  if (
     method === "POST" &&
     /\/api\/v5\/agents\/[^/?]+\/chat\/messages\/claim(?:\?|$)/.test(path)
   ) {

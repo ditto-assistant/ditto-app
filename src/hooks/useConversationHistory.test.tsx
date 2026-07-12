@@ -133,6 +133,21 @@ describe("remote stream ingestion", () => {
       { type: "text", content: "Queued question" },
     ])
 
+    get().flagRemoteInputForAndroidModeration("main", {
+      code: "moderation_blocked",
+      blockedCategories: ["violence"],
+    })
+    expect(
+      get()
+        .messages()
+        .find((m) => m.id === pendingId)?.input?.[0]?.safety
+    ).toMatchObject({
+      flagged: true,
+      explicit: true,
+      blockedCategories: ["violence"],
+      androidDisplayBlocked: true,
+    })
+
     // terminal → slot cleared, no lingering ghost assistant
     get().clearRemoteStream("main")
     expect(get().streamingAssistant()).toBeNull()
@@ -143,6 +158,28 @@ describe("remote stream ingestion", () => {
         .messages()
         .some((m) => m.id === pendingId)
     ).toBe(false)
+  })
+
+  it("isolates identical session IDs across graphs", () => {
+    const get = renderProvider()
+
+    get().startRemoteStream("main", "Main graph question", "")
+    get().appendRemoteStream("main", "Main answer", "")
+    get().startRemoteStream("main", "Company graph question", "app_company")
+    get().appendRemoteStream("main", "Company answer", "app_company")
+
+    expect(get().isSessionStreaming("main", "")).toBe(true)
+    expect(get().isSessionStreaming("main", "app_company")).toBe(true)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Main answer" },
+    ])
+
+    get().clearRemoteStream("main", "app_company")
+    expect(get().isSessionStreaming("main", "app_company")).toBe(false)
+    expect(get().isSessionStreaming("main", "")).toBe(true)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Main answer" },
+    ])
   })
 
   it("does not refetch the unfinished pair on start", () => {
@@ -179,6 +216,86 @@ describe("remote stream ingestion", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
     expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("renders remote tool progress, results, and progressive images", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Make an image")
+
+    get().addRemoteToolCallProgress("main", {
+      id: "image-tool",
+      name: "create_image",
+      arguments: '{"title":"Sunrise"}',
+    })
+    get().addRemoteToolCallCompleted("main", {
+      id: "image-tool",
+      name: "create_image",
+    })
+    get().setRemoteImagePartial("main", {
+      id: "image-tool",
+      b64: "cHJldmlldw==",
+    })
+    get().setRemoteImageCompleted("main", {
+      id: "image-tool",
+      url: "https://example.com/final.png",
+      alt: "Sunrise",
+    })
+
+    get().addRemoteToolCallProgress("main", {
+      id: "search-tool",
+      name: "search",
+      arguments: '{"q":"weather"}',
+    })
+    get().addRemoteToolCallCompleted("main", {
+      id: "search-tool",
+      name: "search",
+    })
+    get().addRemoteToolResult("main", {
+      id: "search-tool",
+      output: '{"result":"clear"}',
+    })
+
+    expect(get().streamingAssistant()!.output).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "tool_call",
+          toolCall: expect.objectContaining({ id: "image-tool" }),
+        }),
+        expect.objectContaining({
+          type: "tool_result_image",
+          content: "https://example.com/final.png",
+          toolCallResponse: expect.objectContaining({ id: "image-tool" }),
+        }),
+        expect.objectContaining({
+          type: "tool_result",
+          toolCallResponse: {
+            id: "search-tool",
+            output: '{"result":"clear"}',
+          },
+        }),
+      ])
+    )
+  })
+
+  it("keeps remote tool argument buffers isolated by session", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Visible turn")
+    get().addRemoteToolCallProgress("main", {
+      id: "visible-tool",
+      name: "search",
+      arguments: '{"q":"visible"}',
+    })
+
+    get().startRemoteStream("agent-b", "Background turn")
+    get().addRemoteToolCallProgress("agent-b", {
+      id: "background-tool",
+      name: "search",
+      arguments: '{"q":"background"}',
+    })
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["visible-tool", '{"q":"visible"}']])
+    )
   })
 
   it("does not clear a local optimistic SSE slot via remote cleanup", () => {

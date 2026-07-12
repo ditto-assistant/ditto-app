@@ -39,6 +39,7 @@ import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import {
+  CHAT_COMMAND_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -48,6 +49,7 @@ import {
 import {
   type ArtifactPresentedEventData,
   cancelPrompt,
+  getPromptRequestContext,
   getStreamStatus,
   prompt,
   type PromptV2Content,
@@ -115,11 +117,14 @@ import {
   promptStatusThreadWaiting,
 } from "@/lib/chatSocketBridge"
 import {
+  beginChatQueueEdit,
   cancelChatQueueMessage,
   type ChatQueueSocketAck,
   claimChatQueueMessage,
   editChatQueueMessage,
   enqueueChatQueueMessage,
+  releaseChatQueueEdit,
+  renewChatQueueEdit,
   steerChatQueueMessage,
 } from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
@@ -160,6 +165,11 @@ declare global {
 }
 
 const QUEUE_AUTO_RUN_DELAY_MS = 1000
+
+const queuedPromptMetadata = (input: PromptV2Content[]) => ({
+  input,
+  requestContext: getPromptRequestContext(),
+})
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -936,6 +946,8 @@ export default function SendMessage(props: SendMessageProps) {
   // disabled; on degraded/connecting/idle sockets the poll is the fallback.
   const chatSocket = useChatSocket()
   const socketHealthy = () => chatSocket.status() === "open"
+  const usesBackendQueueScheduler = () =>
+    chatSocket.supports(CHAT_COMMAND_CAPABILITY)
 
   // The active thread == the active "agent" for queue purposes. The chatQueue
   // cache and the thread topic are both keyed by this id ("main" for default).
@@ -997,7 +1009,10 @@ export default function SendMessage(props: SendMessageProps) {
       !!authUser()?.uid &&
       activeGraph().ready &&
       chatSocketRoutesAvailable() &&
-      (socketHealthy() || isAnyPromptBusyForQueueing() || hasKnownQueue()),
+      (usesBackendQueueScheduler() ||
+        socketHealthy() ||
+        isAnyPromptBusyForQueueing() ||
+        hasKnownQueue()),
     refetchOnWindowFocus: false,
     retry: false,
   }))
@@ -1180,19 +1195,32 @@ export default function SendMessage(props: SendMessageProps) {
       .sort(compareQueueRows)
   })
   const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
+  const activeRunningMessages = createMemo(() =>
+    (activeQueueState()?.items ?? []).filter(
+      (item) => item.status === "running"
+    )
+  )
   const activeQueueItemCount = createMemo(
     () => activeQueueState()?.items.length ?? 0
   )
   const hasQueuedSubmitTarget = createMemo(
     () =>
       activeQueuedCount() > 0 ||
+      activeRunningMessages().length > 0 ||
       activeLocallyRunningQueueMessageIDs().length > 0
   )
-  const isPromptBusyForQueueing = createMemo(
-    () =>
+  const isPromptBusyForQueueing = createMemo(() => {
+    if (usesBackendQueueScheduler()) {
+      return (
+        isActiveAgentStreamingForQueueing() ||
+        activeRunningMessages().length > 0
+      )
+    }
+    return (
       isAnyPromptBusyForQueueing() ||
       (isWaitingForResponse() && hasQueuedSubmitTarget())
-  )
+    )
+  })
   const shouldQueueSubmit = createMemo(
     () =>
       canUseThreadQueue() &&
@@ -1242,6 +1270,31 @@ export default function SendMessage(props: SendMessageProps) {
   )
   const [editingQueueMessageID, setEditingQueueMessageID] = createSignal("")
   const [editingQueueMessageText, setEditingQueueMessageText] = createSignal("")
+  interface QueueEditLease {
+    agentID: string
+    graphID: string
+    leaseID: string
+    messageID: string
+    revision: number
+    topic: string
+  }
+  const [queueEditLease, setQueueEditLease] =
+    createSignal<QueueEditLease | null>(null)
+  const [activeCommandTurnID, setActiveCommandTurnID] = createSignal("")
+  let queueEditRenewTimer: ReturnType<typeof setInterval> | null = null
+
+  const clearQueueEditRenewTimer = () => {
+    if (queueEditRenewTimer === null) return
+    clearInterval(queueEditRenewTimer)
+    queueEditRenewTimer = null
+  }
+
+  const clearQueueEditState = () => {
+    clearQueueEditRenewTimer()
+    setQueueEditLease(null)
+    setEditingQueueMessageID("")
+    setEditingQueueMessageText("")
+  }
 
   const activeThreadTopic = () =>
     activeThreadChatTopicForGraph(
@@ -1285,6 +1338,24 @@ export default function SendMessage(props: SendMessageProps) {
       const threadWaiting = promptStatusThreadWaiting(event)
       if (threadWaiting) {
         setThreadWaiting(threadWaiting.sessionId, threadWaiting.waiting)
+      }
+
+      const eventSessionID = event.threadID || event.agentID
+      const eventTurnID = event.turnID || event.messageID
+      if (
+        usesBackendQueueScheduler() &&
+        event.type === "stream.start" &&
+        eventSessionID === activeAgentId() &&
+        eventTurnID
+      ) {
+        setActiveCommandTurnID(eventTurnID)
+      }
+      if (
+        (event.type === "stream.done" || event.type === "stream.error") &&
+        eventTurnID &&
+        eventTurnID === activeCommandTurnID()
+      ) {
+        setActiveCommandTurnID("")
       }
 
       const intent = promptStatusComposerIntent(event, {
@@ -1365,6 +1436,38 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleStopGeneration = () => {
     if (isArtifactAssistantStreamActive()) return
+    if (
+      usesBackendQueueScheduler() &&
+      (isSessionStreaming(activeAgentId()) || isWaitingForResponse())
+    ) {
+      const runningRow = activeRunningMessages()[0]
+      const turnID =
+        activeCommandTurnID() || (runningRow && queueRowID(runningRow))
+      const topic = activeThreadTopic()
+      if (!turnID || !topic) return
+      void cancelChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID: turnID,
+        allowRestFallback: true,
+      })
+        .then((result) => applyQueueCommandEvent(result.event))
+        .catch((error) => {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : "Failed to stop response"
+          )
+        })
+      clearRemoteStream(activeAgentId())
+      setThreadWaiting(activeAgentId(), false)
+      setActiveCommandTurnID("")
+      setIsWaitingForResponse(false)
+      toast.info("Response generation stopped")
+      return
+    }
     if (isWaitingForResponse()) {
       submitCancelled = true
       cancelPrompt()
@@ -1631,12 +1734,13 @@ export default function SendMessage(props: SendMessageProps) {
         client: chatSocket.client(),
         topic,
         agentID,
+        graphID: activeKgID(),
         allowRestFallback: isNativeApp,
         waitForSocketAck: waitForEnqueueAck,
         input: {
           clientMessageID: newClientMessageID(),
           content,
-          metadata: { input },
+          metadata: queuedPromptMetadata(input),
         },
       })
       setMessage("")
@@ -1700,17 +1804,118 @@ export default function SendMessage(props: SendMessageProps) {
       : [{ type: "text", content: row.content }]
   }
 
-  const startEditQueuedMessage = (row: ChatSocketEvent) => {
-    const messageID = queueRowID(row)
-    if (!messageID) return
-    setEditingQueueMessageID(messageID)
-    setEditingQueueMessageText(row.content)
+  const releaseQueueEditLease = async (lease: QueueEditLease) => {
+    try {
+      const result = await releaseChatQueueEdit({
+        client: chatSocket.client(),
+        topic: lease.topic,
+        agentID: lease.agentID,
+        graphID: lease.graphID,
+        messageID: lease.messageID,
+        leaseID: lease.leaseID,
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      // The server expires abandoned leases after 30 seconds. A failed release
+      // should not trap the local editor or prevent navigation.
+      console.warn("Failed to release queued message edit lease:", error)
+    }
   }
 
   const cancelQueueEdit = () => {
-    setEditingQueueMessageID("")
-    setEditingQueueMessageText("")
+    const lease = queueEditLease()
+    clearQueueEditState()
+    if (lease) void releaseQueueEditLease(lease)
   }
+
+  const startQueueEditRenewal = (lease: QueueEditLease) => {
+    clearQueueEditRenewTimer()
+    queueEditRenewTimer = setInterval(() => {
+      const current = queueEditLease()
+      if (!current || current.leaseID !== lease.leaseID) {
+        clearQueueEditRenewTimer()
+        return
+      }
+      void renewChatQueueEdit({
+        client: chatSocket.client(),
+        topic: current.topic,
+        agentID: current.agentID,
+        graphID: current.graphID,
+        messageID: current.messageID,
+        leaseID: current.leaseID,
+        allowRestFallback: true,
+      })
+        .then((result) => applyQueueCommandEvent(result.event))
+        .catch((error) => {
+          if (queueEditLease()?.leaseID !== current.leaseID) return
+          clearQueueEditState()
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : "This queued message can no longer be edited"
+          )
+        })
+    }, 10_000)
+  }
+
+  const startEditQueuedMessage = async (row: ChatSocketEvent) => {
+    const messageID = queueRowID(row)
+    if (!messageID) return
+    if (!usesBackendQueueScheduler()) {
+      setEditingQueueMessageID(messageID)
+      setEditingQueueMessageText(row.content)
+      return
+    }
+    const topic = activeThreadTopic()
+    if (!topic) return
+    const leaseID = newClientMessageID()
+    const lease: QueueEditLease = {
+      agentID: activeAgentId(),
+      graphID: activeKgID(),
+      leaseID,
+      messageID,
+      revision: row.revision ?? 0,
+      topic,
+    }
+    try {
+      const result = await beginChatQueueEdit({
+        client: chatSocket.client(),
+        topic,
+        agentID: lease.agentID,
+        graphID: lease.graphID,
+        messageID,
+        leaseID,
+        allowRestFallback: true,
+      })
+      if (!result.command) {
+        throw new Error("The server did not confirm the edit lease.")
+      }
+      lease.revision = result.command.revision
+      applyQueueCommandEvent(result.event)
+      setQueueEditLease(lease)
+      setEditingQueueMessageID(messageID)
+      setEditingQueueMessageText(row.content)
+      startQueueEditRenewal(lease)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "This queued message can no longer be edited"
+      )
+    }
+  }
+
+  onCleanup(() => {
+    const lease = queueEditLease()
+    clearQueueEditState()
+    if (lease) void releaseQueueEditLease(lease)
+  })
+
+  createEffect(() => {
+    const lease = queueEditLease()
+    if (lease && lease.agentID !== activeAgentId()) cancelQueueEdit()
+  })
 
   const saveQueuedMessageEdit = async (row: ChatSocketEvent) => {
     const content = editingQueueMessageText().trim()
@@ -1722,12 +1927,16 @@ export default function SendMessage(props: SendMessageProps) {
     if (!topic) return
     const messageID = queueRowID(row)
     if (!messageID) return
+    const lease = queueEditLease()
     try {
       const result = await editChatQueueMessage({
         client: chatSocket.client(),
         topic,
         agentID: activeAgentId(),
+        graphID: activeKgID(),
         messageID,
+        leaseID: lease?.leaseID,
+        expectedRevision: lease?.revision,
         allowRestFallback: isNativeApp,
         input: {
           content,
@@ -1735,7 +1944,7 @@ export default function SendMessage(props: SendMessageProps) {
         },
       })
       applyQueueCommandEvent(result.event)
-      cancelQueueEdit()
+      clearQueueEditState()
       void chatQueueQuery.refetch?.()
     } catch (error) {
       console.error("Failed to update queued message:", error)
@@ -1757,11 +1966,12 @@ export default function SendMessage(props: SendMessageProps) {
         client: chatSocket.client(),
         topic,
         agentID: activeAgentId(),
+        graphID: activeKgID(),
         messageID,
         allowRestFallback: isNativeApp,
       })
       applyQueueCommandEvent(result.event)
-      if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
+      if (queueRowMatchesID(row, editingQueueMessageID())) clearQueueEditState()
       void chatQueueQuery.refetch?.()
     } catch (error) {
       console.error("Failed to cancel queued message:", error)
@@ -1775,6 +1985,30 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Interrupt the running turn and run THIS queued message now (the `steer`
   // verb). Only valid on a queued row; the running turn is preempted server-side.
+  const promoteQueuedMessage = async (row: ChatSocketEvent) => {
+    const topic = activeThreadTopic()
+    const messageID = queueRowID(row)
+    if (!topic || !messageID) return
+    if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
+    try {
+      const result = await steerChatQueueMessage({
+        client: chatSocket.client(),
+        topic,
+        agentID: activeAgentId(),
+        graphID: activeKgID(),
+        messageID,
+        allowRestFallback: true,
+      })
+      applyQueueCommandEvent(result.event)
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Failed to run queued message"
+      )
+    }
+  }
+
   const steerQueuedMessage = async (row: ChatSocketEvent) => {
     const topic = activeThreadTopic()
     if (!topic) return
@@ -1792,6 +2026,7 @@ export default function SendMessage(props: SendMessageProps) {
         client: chatSocket.client(),
         topic,
         agentID,
+        graphID: activeKgID(),
         messageID,
         allowRestFallback: isNativeApp,
       })
@@ -1985,6 +2220,10 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const runQueuedMessageFromPanel = (row: ChatSocketEvent) => {
+    if (usesBackendQueueScheduler()) {
+      void promoteQueuedMessage(row)
+      return
+    }
     if (!isPromptBusyForQueueing() && isTopQueuedMessage(row)) {
       void runQueuedMessageAsPrompt(row)
       return
@@ -2009,6 +2248,11 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   createEffect(() => {
+    if (usesBackendQueueScheduler()) {
+      clearQueueAutoRunTimer()
+      if (queueAutoRunArmed()) setQueueAutoRunArmed(false)
+      return
+    }
     if (isPromptBusyForQueueing()) {
       clearQueueAutoRunTimer()
       if (activeQueuedCount() > 0) setQueueAutoRunArmed(true)
@@ -2068,7 +2312,7 @@ export default function SendMessage(props: SendMessageProps) {
     // While the active agent is streaming OR has queued backlog, Send becomes
     // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
     // of the existing stack.
-    if (shouldQueueSubmit()) {
+    if (!usesBackendQueueScheduler() && shouldQueueSubmit()) {
       await queueFollowupMessage()
       return
     }
@@ -2122,9 +2366,12 @@ export default function SendMessage(props: SendMessageProps) {
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
       const targetAgentID = targetThreadId ?? MAIN_SESSION_ID
       const shouldActivateTargetThread = targetThreadId !== activeThreadId()
+      const commandDrivenSubmit = usesBackendQueueScheduler()
 
-      setIsWaitingForResponse(true)
-      startLocalPromptStream(targetAgentID)
+      if (!commandDrivenSubmit) {
+        setIsWaitingForResponse(true)
+        startLocalPromptStream(targetAgentID)
+      }
       blurTextareaOnMobile()
       // Desktop: re-assert focus the instant we send so the composer keeps the
       // caret and the user can immediately type/queue their next message — don't
@@ -2230,11 +2477,13 @@ export default function SendMessage(props: SendMessageProps) {
         // second send's frames could be suppressed under the old per-session
         // check and its message would stall on an empty skeleton (dropped).
         const interactiveClientMessageID = newClientMessageID()
-        addOptimisticMessage(
-          optimisticInput,
-          targetThreadId,
-          interactiveClientMessageID
-        )
+        if (!commandDrivenSubmit) {
+          addOptimisticMessage(
+            optimisticInput,
+            targetThreadId,
+            interactiveClientMessageID
+          )
+        }
 
         if (shouldActivateTargetThread) {
           setActiveThreadId(targetThreadId, {
@@ -2269,6 +2518,48 @@ export default function SendMessage(props: SendMessageProps) {
             })
           )
         )
+
+        if (commandDrivenSubmit) {
+          const targetTopic = activeThreadChatTopicForGraph(
+            activeGraph(),
+            userID,
+            targetThreadId
+          )
+          if (!targetTopic) {
+            throw new Error("The target chat thread is not ready.")
+          }
+          const content =
+            input.find((part) => part.type === "text")?.content ?? messageText
+          const result = await enqueueChatQueueMessage({
+            client: chatSocket.client(),
+            topic: targetTopic,
+            agentID: targetAgentID,
+            graphID: activeKgID(),
+            allowRestFallback: true,
+            waitForSocketAck: waitForEnqueueAck,
+            input: {
+              clientMessageID: interactiveClientMessageID,
+              content,
+              metadata: queuedPromptMetadata(input),
+            },
+          })
+          if (!result.command) {
+            throw new Error("The server did not confirm the chat turn.")
+          }
+          applyQueueCommandEvent(result.event)
+          if (result.command.disposition === "starting") {
+            setActiveCommandTurnID(result.command.turnID)
+            setThreadWaiting(targetAgentID, true)
+            setIsWaitingForResponse(true)
+            startRemoteStream(targetAgentID, content)
+          } else {
+            toast.success("Queued for this agent")
+          }
+          setRollbackData(null)
+          dispatchMemoryUpdated({ action: "created" })
+          if (!user.isLoading) user.refetch()
+          return
+        }
 
         await prompt({
           input,
@@ -3442,7 +3733,11 @@ export default function SendMessage(props: SendMessageProps) {
                                           runQueuedMessageFromPanel(row)
                                         }
                                         aria-label="Run this message now"
-                                        title="Run now (interrupt current turn)"
+                                        title={
+                                          usesBackendQueueScheduler()
+                                            ? "Move to next"
+                                            : "Run now (interrupt current turn)"
+                                        }
                                       >
                                         <CornerDownRight class="h-3.5 w-3.5" />
                                       </Button>

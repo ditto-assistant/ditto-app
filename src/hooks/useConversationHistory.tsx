@@ -83,6 +83,7 @@ interface ToolCallProgressData {
 interface SessionStreamState {
   pendingMessageId: string | null // temp ID of message in cache
   pendingSessionId: string | null
+  pendingGraphID: string
   pendingInput: PromptV2Content[]
   // The clientMessageID this turn was enqueued/sent with, so the chat-socket
   // bridge can match THIS turn's own WS echo frames and suppress only them
@@ -178,7 +179,7 @@ interface ConversationContextType {
   cancelPrompt: () => Promise<boolean>
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (local SSE OR remote WS stream). Drives "agent is streaming" UI. */
-  isSessionStreaming: (sessionId: string) => boolean
+  isSessionStreaming: (sessionId: string, graphID?: string) => boolean
   /** True when any session has an in-flight local SSE or rendered remote WS
    *  stream. Used to serialize sends across agent threads without relying on
    *  event-latched global waiting flags. */
@@ -187,29 +188,94 @@ interface ConversationContextType {
    *  in-flight LOCAL (SSE) turn on that session, matched PER-TURN by
    *  clientMessageID — excludes remote WS-stream slots. The correct signal for
    *  suppressing a device's own turn WITHOUT dropping a concurrent turn's frames. */
-  isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
+  isLocalEcho: (
+    sessionId: string,
+    clientMessageID: string,
+    graphID?: string
+  ) => boolean
   /**
    * Finalize a queued turn that streamed on a session the user is NOT viewing:
    * drop the optimistic slot and refetch that feed (no scroll anchor to keep).
    */
-  completeOptimisticMessageWithoutPair: (sessionId: string) => void
+  completeOptimisticMessageWithoutPair: (
+    sessionId: string,
+    graphID?: string
+  ) => void
   /**
    * Begin live rendering a REMOTE (socket-driven) stream on the given session.
    * The stream.start content supplies the queued user bubble until finalization.
    */
-  startRemoteStream: (sessionId: string, content: string) => void
+  startRemoteStream: (
+    sessionId: string,
+    content: string,
+    graphID?: string
+  ) => void
   /** Append a streamed DELTA token to a session's remote streaming slot. */
-  appendRemoteStream: (sessionId: string, delta: string) => void
+  appendRemoteStream: (
+    sessionId: string,
+    delta: string,
+    graphID?: string
+  ) => void
   /** Append a reasoning DELTA to a session's remote streaming slot. */
-  appendRemoteReasoning: (sessionId: string, delta: string) => void
+  appendRemoteReasoning: (
+    sessionId: string,
+    delta: string,
+    graphID?: string
+  ) => void
   /** Add retrieved seed memories to a session's remote streaming slot. */
-  addRemoteSeedMemories: (sessionId: string, seedMemories: unknown) => void
+  addRemoteSeedMemories: (
+    sessionId: string,
+    seedMemories: unknown,
+    graphID?: string
+  ) => void
+  /** Mark the remote queued prompt as explicit for Android display policy. */
+  flagRemoteInputForAndroidModeration: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
   /** Mark the current reasoning block complete for a remote stream. */
-  completeRemoteReasoning: (sessionId: string) => void
+  completeRemoteReasoning: (sessionId: string, graphID?: string) => void
+  /** Apply one tool-call argument delta to a remote stream. */
+  addRemoteToolCallProgress: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
+  /** Mark a remote tool call complete (and seed image-result UI when needed). */
+  addRemoteToolCallCompleted: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
+  /** Append a remote tool result block. */
+  addRemoteToolResult: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
+  /** Apply a progressive image preview to a remote stream. */
+  setRemoteImagePartial: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
+  /** Apply a completed image to a remote stream. */
+  setRemoteImageCompleted: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
+  /** Reconcile an artifact presentation with a remote image tool result. */
+  presentRemoteArtifact: (
+    sessionId: string,
+    data: unknown,
+    graphID?: string
+  ) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
-  clearRemoteStream: (sessionId: string) => void
+  clearRemoteStream: (sessionId: string, graphID?: string) => void
   /** Refetch a single conversation feed by resolved session id. */
-  invalidateConversation: (sessionId: string) => void
+  invalidateConversation: (sessionId: string, graphID?: string) => void
   /** Refetch every conversation feed (all users/graphs/sessions). */
   invalidateAllConversations: () => void
 }
@@ -319,6 +385,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const { activeThreadId, touchSession } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
+  const getConversationStreamKey = (
+    sessionId?: string | null,
+    graphID = activeKgID()
+  ) => `${graphID}\x00${getConversationSessionId(sessionId)}`
   const currentConversationSessionId = () => activeThreadId() ?? "main"
   const currentConversationScopeKey = () =>
     [
@@ -328,11 +398,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       currentConversationSessionId(),
     ].join(":")
 
-  // Per-session streaming state - tracks only the streaming output; the user
+  // Per-graph/thread streaming state - tracks only the streaming output; the user
   // message is already in the query cache. The store is a map keyed by the
-  // RESOLVED session id ("main" for the default thread) so that N sessions can
-  // hold an in-flight optimistic pair at once (background streams once the
-  // switch-mid-stream nav lock is removed). With a single active session it
+  // graph + RESOLVED session id ("main" for the default thread) so that streams
+  // with the same thread id in different graphs cannot overwrite one another.
+  // With a single active session it
   // holds exactly one entry and behaves byte-identically to the previous
   // single-session store.
   const [streamingStore, setStreamingStore] = createStore<{
@@ -376,9 +446,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // No-ops when that session has no slot yet.
   const mutateStream = (
     sessionId: string,
-    fn: (state: SessionStreamState) => void
+    fn: (state: SessionStreamState) => void,
+    graphID?: string
   ) => {
-    const key = getConversationSessionId(sessionId)
+    const key = getConversationStreamKey(sessionId, graphID)
     if (!streamingStore.bySession[key]) return
     setStreamingStore("bySession", key, produce(fn))
   }
@@ -399,8 +470,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   /** True when the given resolved session id ("main") has an in-flight pair
    *  (LOCAL SSE turn OR a remote WS stream). Drives "agent is streaming" UI. */
-  const isSessionStreaming = (sessionId: string) =>
-    !!streamingStore.bySession[sessionId]?.pendingMessageId
+  const isSessionStreaming = (sessionId: string, graphID?: string) =>
+    !!streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
+      ?.pendingMessageId
   const isAnySessionStreaming = () =>
     Object.values(streamingStore.bySession).some(
       (slot) => !!slot.pendingMessageId
@@ -430,8 +502,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
    *   locally-rendered SSE slot with a spurious remote stream. Queued follow-ups
    *   always carry a real clientMessageID, so this never drops them.
    */
-  const isLocalEcho = (sessionId: string, clientMessageID: string) => {
-    const slot = streamingStore.bySession[sessionId]
+  const isLocalEcho = (
+    sessionId: string,
+    clientMessageID: string,
+    graphID?: string
+  ) => {
+    const slot =
+      streamingStore.bySession[getConversationStreamKey(sessionId, graphID)]
     const id = slot?.pendingMessageId
     // No LOCAL optimistic slot on this session (or it's a remote stream slot):
     // this frame is not an echo of a local turn → render it.
@@ -447,7 +524,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   const hasActivePendingMessage = () =>
-    isSessionStreaming(activeThreadId() ?? "main")
+    isSessionStreaming(activeThreadId() ?? "main", activeKgID())
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -455,19 +532,48 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const [streamingArgs, setStreamingArgs] = createSignal<Map<string, string>>(
     new Map()
   )
+  const [remoteStreamingArgs, setRemoteStreamingArgs] = createSignal<
+    Map<string, Map<string, string>>
+  >(new Map())
+  const emptyStreamingArgs = new Map<string, string>()
+
+  const setRemoteStreamingArgsForSession = (
+    sessionId: string,
+    update: (current: Map<string, string>) => Map<string, string>
+  ) => {
+    setRemoteStreamingArgs((all) => {
+      const next = new Map(all)
+      next.set(sessionId, update(all.get(sessionId) ?? emptyStreamingArgs))
+      return next
+    })
+  }
+
+  const clearRemoteStreamingArgs = (sessionId: string) => {
+    setRemoteStreamingArgs((all) => {
+      if (!all.has(sessionId)) return all
+      const next = new Map(all)
+      next.delete(sessionId)
+      return next
+    })
+  }
 
   // Create accessor for consumers — reflects the ACTIVE THREAD's stream (the one
   // ChatFeed renders). Byte-identical for a single session (the one stream is in
   // the active thread); when a background session streams it is not shown here.
   const streamingAssistant = (): StreamingAssistant | null => {
-    const slot = streamingStore.bySession[activeThreadId() ?? "main"]
+    const sessionId = activeThreadId() ?? "main"
+    const streamKey = getConversationStreamKey(sessionId, activeKgID())
+    const slot = streamingStore.bySession[streamKey]
     if (!slot?.pendingMessageId) return null
+    const isRemote = slot.pendingMessageId.startsWith("remote-")
     return {
       pendingMessageId: slot.pendingMessageId,
       output: slot.output,
       pendingModerationText: slot.pendingModerationText,
       generatedImagePartial: slot.generatedImagePartial,
-      streamingArgs,
+      streamingArgs: isRemote
+        ? () => remoteStreamingArgs().get(streamKey) ?? emptyStreamingArgs
+        : streamingArgs,
     }
   }
   let refetchTimer: ReturnType<typeof setTimeout> | undefined
@@ -494,6 +600,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const resetStreamingState = () => {
     setStreamingArgs(new Map())
+    setRemoteStreamingArgs(new Map())
     resetModerationRevealState()
     // Per-session refactor: clear every session's stream slot + the top-level
     // composer rollback. (The old single-session fields now live per-slot in
@@ -697,7 +804,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : isQueryPending
           ? []
           : rawMessages()
-    const slot = streamingStore.bySession[currentSessionId]
+    const slot =
+      streamingStore.bySession[
+        getConversationStreamKey(currentSessionId, activeKgID())
+      ]
     const pendingId = slot?.pendingMessageId
     if (!pendingId) return items
 
@@ -811,6 +921,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
     const cacheSessionId = getConversationSessionId(sessionId)
+    const graphID = activeKgID()
+    const streamKey = getConversationStreamKey(cacheSessionId, graphID)
 
     // Create the pending message with user input (stable) and empty output (streaming)
     const pendingMessage: Memory = {
@@ -830,7 +942,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
-      activeKgID(),
+      graphID,
       cacheSessionId
     )
     const existingConversationCache =
@@ -856,9 +968,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // — it was already set via setRollbackData() and lives at the top level.
     setStreamingArgs(new Map())
     resetModerationRevealState()
-    setStreamingStore("bySession", cacheSessionId, {
+    setStreamingStore("bySession", streamKey, {
       pendingMessageId: tempPairId,
-      pendingSessionId: sessionId,
+      pendingSessionId: cacheSessionId,
+      pendingGraphID: graphID,
       pendingInput: input,
       // Recorded so the socket bridge suppresses only THIS turn's own WS echo
       // (per-turn dedupe), letting a concurrent turn on the same session render.
@@ -868,7 +981,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       approvedModerationText: "",
       generatedImagePartial: undefined,
     })
-    setActiveStreamKey(cacheSessionId)
+    setActiveStreamKey(streamKey)
 
     return tempPairId
   }
@@ -888,8 +1001,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // without stealing position").
     if (pendingId && key != null) {
       const scrollSnapshot = captureChatScrollState()
+      const pendingSessionId = slot?.pendingSessionId ?? "main"
+      const pendingGraphID = slot?.pendingGraphID ?? activeKgID()
       queryClient.setQueryData(
-        conversationKeys.list(user()?.uid ?? "", activeKgID(), key),
+        conversationKeys.list(
+          user()?.uid ?? "",
+          pendingGraphID,
+          pendingSessionId
+        ),
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           removePendingPairFromFirstPage(oldData, pendingId)
       )
@@ -969,7 +1088,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
     const scrollSnapshot = captureChatScrollState()
     queryClient.setQueryData(
-      conversationKeys.list(user()?.uid ?? "", activeKgID(), key),
+      conversationKeys.list(
+        user()?.uid ?? "",
+        slot.pendingGraphID,
+        slot.pendingSessionId ?? "main"
+      ),
       (oldData: InfiniteData<ConversationResponse> | undefined) =>
         mapPendingPairInput(oldData, pendingId, (input) => withSafety(input))
     )
@@ -983,8 +1106,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const key = activeStreamKey()
     const slot = key == null ? undefined : streamingStore.bySession[key]
     const pendingId = slot?.pendingMessageId ?? null
-    // key is the resolved session id; fall back to "main" only for the warn path.
-    const pendingSessionId = key ?? "main"
+    const pendingSessionId = slot?.pendingSessionId ?? "main"
+    const pendingGraphID = slot?.pendingGraphID ?? activeKgID()
     const pendingInput = slot?.pendingInput ?? []
     const streamedOutput = slot?.output ?? []
 
@@ -1013,7 +1136,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // no change in its items — only the message data (output) updates.
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
-      activeKgID(),
+      pendingGraphID,
       pendingSessionId
     )
 
@@ -1051,7 +1174,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // Clear streaming state immediately - user message DOM is stable,
     // only the assistant message DOM updates (no destruction/recreation).
     // rollbackData is top-level and reset alongside the session slot.
-    clearSessionStream(pendingSessionId)
+    if (key != null) clearSessionStream(key)
     setStreamingStore("rollbackData", null)
 
     restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
@@ -1482,11 +1605,11 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Refetch a single conversation feed (by resolved session id, "main" for the
   // default thread) in the active graph. Used to rehydrate a durable pair after
   // a background stream completes without a local optimistic finalize.
-  const invalidateConversation = (sessionId: string) =>
+  const invalidateConversation = (sessionId: string, graphID = activeKgID()) =>
     queryClient.invalidateQueries({
       queryKey: conversationKeys.list(
         user()?.uid ?? "",
-        activeKgID(),
+        graphID,
         getConversationSessionId(sessionId)
       ),
     })
@@ -1501,12 +1624,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // drop the optimistic slot and let the REST feed rehydrate the durable pair on
   // its next fetch. (The active-thread path uses finalizeOptimisticMessage, which
   // keeps the scroll anchor via the two-phase temp-id → pair-id swap.)
-  const completeOptimisticMessageWithoutPair = (sessionId: string) => {
-    const key = getConversationSessionId(sessionId)
+  const completeOptimisticMessageWithoutPair = (
+    sessionId: string,
+    graphID = activeKgID()
+  ) => {
+    const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     if (!slot?.pendingMessageId) return
     clearSessionStream(key)
-    invalidateConversation(key)
+    invalidateConversation(sessionId, graphID)
   }
 
   // ---------------------------------------------------------------------------
@@ -1521,18 +1647,21 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // so the synthetic row owns both halves until terminal rehydration.
 
   // Begin (or preserve) a remote streaming slot for a session.
-  const startRemoteStream = (sessionId: string, content: string) => {
-    const key = getConversationSessionId(sessionId)
+  const startRemoteStream = (
+    sessionId: string,
+    content: string,
+    graphID = activeKgID()
+  ) => {
+    const key = getConversationStreamKey(sessionId, graphID)
     const existing = streamingStore.bySession[key]
     const existingRemote = existing?.pendingMessageId?.startsWith("remote-")
-    // Reset the shared tool-args signal so no stale local-turn args leak into
-    // this slot's render (remote text streams carry no tool-call args).
-    setStreamingArgs(new Map())
+    if (!existingRemote) clearRemoteStreamingArgs(key)
     setStreamingStore("bySession", key, {
       pendingMessageId: existingRemote
         ? existing.pendingMessageId
         : `remote-${Date.now()}`,
-      pendingSessionId: sessionId,
+      pendingSessionId: getConversationSessionId(sessionId),
+      pendingGraphID: graphID,
       pendingInput: content
         ? [{ type: "text", content }]
         : existingRemote
@@ -1556,44 +1685,357 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Append a streamed DELTA token to a session's remote slot (mirrors
   // updateOptimisticResponse, but targets the given session, not the active one).
-  const appendRemoteStream = (sessionId: string, delta: string) => {
+  const appendRemoteStream = (
+    sessionId: string,
+    delta: string,
+    graphID = activeKgID()
+  ) => {
     if (!delta) return
-    mutateStream(sessionId, (state) => {
-      if (!state.pendingMessageId) return
-      appendTextOutput(state.output, delta)
-    })
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        appendTextOutput(state.output, delta)
+      },
+      graphID
+    )
   }
 
-  const appendRemoteReasoning = (sessionId: string, delta: string) => {
+  const appendRemoteReasoning = (
+    sessionId: string,
+    delta: string,
+    graphID = activeKgID()
+  ) => {
     if (!delta) return
-    mutateStream(sessionId, (state) => {
-      if (!state.pendingMessageId) return
-      appendReasoningOutput(state.output, delta)
-    })
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        appendReasoningOutput(state.output, delta)
+      },
+      graphID
+    )
   }
 
-  const addRemoteSeedMemories = (sessionId: string, seedMemories: unknown) => {
-    mutateStream(sessionId, (state) => {
-      if (!state.pendingMessageId) return
-      appendSeedMemoriesOutput(state.output, seedMemories)
-    })
+  const addRemoteSeedMemories = (
+    sessionId: string,
+    seedMemories: unknown,
+    graphID = activeKgID()
+  ) => {
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        appendSeedMemoriesOutput(state.output, seedMemories)
+      },
+      graphID
+    )
   }
 
-  const completeRemoteReasoning = (sessionId: string) => {
-    mutateStream(sessionId, (state) => {
-      if (!state.pendingMessageId) return
-      completeReasoningOutput(state.output)
-    })
+  const completeRemoteReasoning = (
+    sessionId: string,
+    graphID = activeKgID()
+  ) => {
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        completeReasoningOutput(state.output)
+      },
+      graphID
+    )
+  }
+
+  const remoteEventRecord = (data: unknown): Record<string, unknown> | null =>
+    data && typeof data === "object" && !Array.isArray(data)
+      ? (data as Record<string, unknown>)
+      : null
+
+  const flagRemoteInputForAndroidModeration = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const safety = androidExplicitContentSafetyFromPayload(data)
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        state.pendingInput = state.pendingInput.map((part) => ({
+          ...part,
+          safety: { ...safety },
+        }))
+      },
+      graphID
+    )
+  }
+
+  const addRemoteToolCallProgress = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const record = remoteEventRecord(data)
+    if (!record) return
+    const id = typeof record.id === "string" ? record.id : ""
+    const name = typeof record.name === "string" ? record.name : ""
+    const delta = typeof record.arguments === "string" ? record.arguments : ""
+    if (!id) return
+    const streamKey = getConversationStreamKey(sessionId, graphID)
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        let item = state.output.find(
+          (part) => part.type === "tool_call" && part.toolCall?.id === id
+        )
+        if (!item) {
+          item = {
+            type: "tool_call",
+            content: "",
+            toolCall: { id, name, args: "", rawArguments: "" },
+          }
+          state.output.push(item)
+        }
+        if (!item.toolCall) return
+        const current = item.toolCall.rawArguments ?? ""
+        if (delta && !current.endsWith(delta)) {
+          item.toolCall.rawArguments = current + delta
+        }
+        if (delta) {
+          setRemoteStreamingArgsForSession(streamKey, (existing) => {
+            const next = new Map(existing)
+            next.set(id, item.toolCall?.rawArguments ?? current)
+            return next
+          })
+        }
+      },
+      graphID
+    )
+  }
+
+  const addRemoteToolCallCompleted = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const record = remoteEventRecord(data)
+    if (!record) return
+    const id = typeof record.id === "string" ? record.id : ""
+    const name = typeof record.name === "string" ? record.name : ""
+    if (!id) return
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        const toolItem = state.output.find(
+          (part) => part.type === "tool_call" && part.toolCall?.id === id
+        )
+        const toolCall = toolItem?.toolCall
+        if (toolCall?.rawArguments) {
+          toolCall.args = toolCall.args || toolCall.rawArguments
+          toolCall.rawArguments = undefined
+        }
+        if (name !== "create_image") return
+        const existing = state.output.find(
+          (part) =>
+            part.type === "tool_result_image" &&
+            part.toolCallResponse?.id === id
+        )
+        if (existing) return
+        let title = "Image"
+        if (toolCall?.args) {
+          try {
+            const args = JSON.parse(toolCall.args) as Record<string, unknown>
+            if (typeof args.title === "string") title = args.title
+            else if (typeof args.prompt === "string") title = args.prompt
+          } catch {
+            // Keep the generic image title for malformed streamed arguments.
+          }
+        }
+        state.output.push({
+          type: "tool_result_image",
+          content: "",
+          toolCallResponse: { id, output: JSON.stringify({ title }) },
+        })
+      },
+      graphID
+    )
+  }
+
+  const addRemoteToolResult = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const record = remoteEventRecord(data)
+    if (!record) return
+    const id = typeof record.id === "string" ? record.id : ""
+    const output = typeof record.output === "string" ? record.output : ""
+    if (!id) return
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        const existing = state.output.find(
+          (part) =>
+            part.toolCallResponse?.id === id && part.type.includes("result")
+        )
+        if (existing) {
+          existing.toolCallResponse = { id, output }
+        } else {
+          state.output.push({
+            type: "tool_result",
+            content: "",
+            toolCallResponse: { id, output },
+          })
+        }
+        const toolItem = state.output.find(
+          (part) => part.type === "tool_call" && part.toolCall?.id === id
+        )
+        if (toolItem?.toolCall?.rawArguments) {
+          toolItem.toolCall.args =
+            toolItem.toolCall.args || toolItem.toolCall.rawArguments
+          toolItem.toolCall.rawArguments = undefined
+        }
+      },
+      graphID
+    )
+  }
+
+  const applyRemoteImage = (
+    sessionId: string,
+    id: string,
+    content: string,
+    title: string,
+    metadata: Record<string, unknown> = {},
+    graphID = activeKgID()
+  ) => {
+    if (!id || !content) return
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        const existing = state.output.find(
+          (part) =>
+            part.type === "tool_result_image" &&
+            part.toolCallResponse?.id === id
+        )
+        const response = {
+          id,
+          output: JSON.stringify(
+            mergeImageResultMetadata(
+              existing?.toolCallResponse?.output,
+              title || "Image",
+              metadata
+            )
+          ),
+        }
+        if (existing) {
+          if (
+            !isFinalImageResultContent(existing.content) ||
+            !content.startsWith("data:")
+          ) {
+            existing.content = content
+            existing.toolCallResponse = response
+          }
+        } else {
+          state.output.push({
+            type: "tool_result_image",
+            content,
+            toolCallResponse: response,
+          })
+        }
+      },
+      graphID
+    )
+  }
+
+  const setRemoteImagePartial = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const record = remoteEventRecord(data)
+    const id = typeof record?.id === "string" ? record.id : ""
+    const b64 = typeof record?.b64 === "string" ? record.b64 : ""
+    if (b64)
+      applyRemoteImage(
+        sessionId,
+        id,
+        `data:image/png;base64,${b64}`,
+        "Image",
+        {},
+        graphID
+      )
+  }
+
+  const setRemoteImageCompleted = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const record = remoteEventRecord(data)
+    const id = typeof record?.id === "string" ? record.id : ""
+    const url = typeof record?.url === "string" ? record.url : ""
+    const title =
+      typeof record?.alt === "string"
+        ? record.alt
+        : typeof record?.title === "string"
+          ? record.title
+          : "Image"
+    applyRemoteImage(sessionId, id, url, title, {}, graphID)
+  }
+
+  const presentRemoteArtifact = (
+    sessionId: string,
+    data: unknown,
+    graphID = activeKgID()
+  ) => {
+    const record = remoteEventRecord(data)
+    const artifact = remoteEventRecord(record?.artifact)
+    const id =
+      typeof record?.toolCallID === "string"
+        ? record.toolCallID
+        : typeof record?.toolCallId === "string"
+          ? record.toolCallId
+          : ""
+    const previewURL =
+      typeof record?.previewURL === "string"
+        ? record.previewURL
+        : typeof artifact?.previewURL === "string"
+          ? artifact.previewURL
+          : ""
+    const title = typeof artifact?.title === "string" ? artifact.title : "Image"
+    if (!id || !previewURL) return
+    applyRemoteImage(
+      sessionId,
+      id,
+      previewURL,
+      title,
+      {
+        displayed: true,
+        presented: record?.presented ?? true,
+        artifactId: artifact?.id,
+        agentId: artifact?.agentId,
+        fileURL: artifact?.fileURL,
+        artifactURI: record?.uri,
+        markdownLink: record?.markdownLink,
+        instruction: record?.message,
+      },
+      graphID
+    )
   }
 
   // Drop a session's remote streaming slot on its terminal frame. The caller
   // also refetches the feed (invalidateConversation), so the finalized durable
   // pair replaces the live slot with no lingering ghost assistant. No-op when
   // the session had no remote live slot (background completion or local SSE).
-  const clearRemoteStream = (sessionId: string) => {
-    const key = getConversationSessionId(sessionId)
+  const clearRemoteStream = (sessionId: string, graphID = activeKgID()) => {
+    const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     if (!slot?.pendingMessageId?.startsWith("remote-")) return
+    clearRemoteStreamingArgs(key)
     clearSessionStream(key)
   }
 
@@ -1647,7 +2089,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     appendRemoteStream,
     appendRemoteReasoning,
     addRemoteSeedMemories,
+    flagRemoteInputForAndroidModeration,
     completeRemoteReasoning,
+    addRemoteToolCallProgress,
+    addRemoteToolCallCompleted,
+    addRemoteToolResult,
+    setRemoteImagePartial,
+    setRemoteImageCompleted,
+    presentRemoteArtifact,
     clearRemoteStream,
     invalidateConversation,
     invalidateAllConversations,

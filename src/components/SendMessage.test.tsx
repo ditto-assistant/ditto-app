@@ -193,6 +193,8 @@ const mockSocketSendStatus = vi.fn((..._args: unknown[]) => true)
 const mockSocketSteer = vi.fn((..._args: unknown[]) => true)
 const mockSocketClaim = vi.fn((..._args: unknown[]) => true)
 const mockSocketSubscribe = vi.fn((..._args: unknown[]) => undefined)
+const mockCommandProtocolEnabled = createSignal(false)
+const mockSocketExecuteCommand = vi.fn()
 let mockSocketClientEnabled = true
 const mockSocketClient = {
   status: () => mockSocketStatus[0](),
@@ -200,6 +202,8 @@ const mockSocketClient = {
     socketEventListeners.add(listener)
     return () => socketEventListeners.delete(listener)
   },
+  supports: () => mockCommandProtocolEnabled[0](),
+  executeCommand: (...args: unknown[]) => mockSocketExecuteCommand(...args),
   enqueue: (...args: unknown[]) => {
     const result = mockSocketEnqueue(...args)
     const input = args[1] as { clientMessageID?: string; content?: string }
@@ -391,6 +395,7 @@ vi.mock("@/contexts/ChatSocketContext", () => ({
   useChatSocket: () => ({
     status: mockSocketStatus[0],
     client: () => (mockSocketClientEnabled ? mockSocketClient : null),
+    supports: () => mockCommandProtocolEnabled[0](),
   }),
 }))
 
@@ -579,6 +584,13 @@ vi.mock("@/components/theme-provider", () => ({
 vi.mock("@/api/LLM", () => ({
   prompt: (...args: Parameters<typeof mockPrompt>) => mockPrompt(...args),
   cancelPrompt: () => mockCancelPrompt(),
+  getPromptRequestContext: () => ({
+    deviceID: "test-device",
+    appVersion: "1.0.0",
+    platform: "web",
+    androidStreamingModeration: "",
+    timezoneOffset: 0,
+  }),
   getStreamStatus: (...args: Parameters<typeof mockGetStreamStatus>) =>
     mockGetStreamStatus(...args),
 }))
@@ -1025,6 +1037,7 @@ beforeEach(() => {
   mockActiveThreadId[1](null)
   mockStreamingSessionId[1](null)
   mockSocketStatus[1]("degraded")
+  mockCommandProtocolEnabled[1](false)
   mockSocketClientEnabled = true
   mockAppStateChangeListener = undefined
   socketEventListeners.clear()
@@ -3716,6 +3729,155 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
+    })
+
+    it("submits an idle turn through the command protocol instead of /prompt", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockActiveThreadId[1]("agent-b")
+      mockStreamingSessionId[1]("main")
+      mockMessage[1]("parallel agent turn")
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-command-1",
+            messageID: "turn-command-1",
+            disposition: "starting",
+            revision: 1,
+            message: queueRow({
+              id: "turn-command-1",
+              messageID: "turn-command-1",
+              clientMessageID: command.payload.clientMessageID,
+              agentID: "agent-b",
+              content: "parallel agent turn",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      expect(screen.getByLabelText("Send message")).toBeInTheDocument()
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "turn.submit",
+          target: expect.objectContaining({ threadID: "agent-b" }),
+          payload: expect.objectContaining({
+            content: "parallel agent turn",
+            metadata: expect.objectContaining({
+              input: [{ type: "text", content: "parallel agent turn" }],
+              requestContext: expect.objectContaining({
+                deviceID: "test-device",
+                platform: "web",
+                timezoneOffset: 0,
+              }),
+            }),
+          }),
+        })
+      )
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockStartRemoteStream).toHaveBeenCalledWith(
+        "agent-b",
+        "parallel agent turn"
+      )
+    })
+
+    it("leaves draining to the backend scheduler", async () => {
+      vi.useFakeTimers()
+      mockCommandProtocolEnabled[1](true)
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      renderSendMessage()
+
+      mockIsWaitingForResponse[1](false)
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(mockClaimChatMessageREST).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+    })
+
+    it("promotes a queued turn without replaying it through /prompt", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockChatQueueState = { items: [queueRow()] }
+      mockSocketExecuteCommand.mockImplementationOnce(async () => ({
+        type: "command.ack",
+        data: {
+          turnID: "row-1",
+          messageID: "row-1",
+          revision: 2,
+          message: queueRow({ revision: 2 }),
+        },
+      }))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Run this message now"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.promote",
+            payload: { turnID: "row-1" },
+          })
+        )
+      })
+      expect(mockClaimChatMessageREST).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockStartRemoteStream).not.toHaveBeenCalled()
+    })
+
+    it("acquires an edit lease and commits against its revision", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockChatQueueState = { items: [queueRow({ revision: 1 })] }
+      mockSocketExecuteCommand.mockImplementation(
+        async (command: { name: string; payload: Record<string, unknown> }) => {
+          const revision = command.name === "turn.edit.begin" ? 2 : 3
+          return {
+            type: "command.ack",
+            data: {
+              turnID: "row-1",
+              messageID: "row-1",
+              leaseID: command.payload.leaseID,
+              revision,
+              message: queueRow({
+                revision,
+                content: command.payload.content ?? "first queued",
+              }),
+            },
+          }
+        }
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Edit queued message"))
+      const editInput = await screen.findByLabelText("Edit queued message text")
+      fireEvent.input(editInput, { target: { value: "leased edit" } })
+      fireEvent.click(screen.getByText("Save"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+      })
+      expect(mockSocketExecuteCommand.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          name: "turn.edit.begin",
+          payload: expect.objectContaining({ turnID: "row-1" }),
+        })
+      )
+      expect(mockSocketExecuteCommand.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          name: "turn.edit.commit",
+          expectedRevision: 2,
+          payload: expect.objectContaining({
+            turnID: "row-1",
+            content: "leased edit",
+          }),
+        })
+      )
+      expect(mockSocketUpdate).not.toHaveBeenCalled()
     })
   })
 
