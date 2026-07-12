@@ -45,3 +45,4 @@ export type StoredContentType =
   | "tool_result_image"
   | "reasoning"
   | "seed_memories"
+  | "token_usage"

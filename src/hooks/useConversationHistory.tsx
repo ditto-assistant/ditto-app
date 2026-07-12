@@ -17,7 +17,12 @@ import {
 import { createStore, produce } from "solid-js/store"
 import { z } from "zod"
 import { ContentV2 } from "@/api/getMemories"
-import { cancelPrompt, type PromptV2Content, ToolCallInfo } from "@/api/LLM"
+import {
+  cancelPrompt,
+  type PromptV2Content,
+  TokenUsage,
+  ToolCallInfo,
+} from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -172,6 +177,7 @@ interface ConversationContextType {
   addToolResult: (toolResult: { id: string; output: string }) => void
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
+  setTokenUsage: (usage: TokenUsage) => void
   addSeedMemories: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -1455,6 +1461,72 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  // Terminal chat.usage event: attach a token_usage content part to the
+  // message so the breakdown renders with it (same content-part pattern as
+  // seed_memories, appended at the end). chat.usage arrives AFTER pair.created
+  // — the streaming store is usually already finalized and cleared — so the
+  // normal path patches the finalized Memory in the query cache by its real
+  // pair ID. Because finalize swaps the temp ID to the real pair ID a couple
+  // of frames later, a missed match retries briefly before giving up.
+  const setTokenUsage = (usage: TokenUsage, attempt = 0) => {
+    const content = JSON.stringify(usage)
+    let attachedToStream = false
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
+
+      const existing = state.output.find((part) => part.type === "token_usage")
+      if (existing) {
+        existing.content = content
+      } else {
+        state.output.push({ type: "token_usage", content })
+      }
+      attachedToStream = true
+    })
+    if (attachedToStream) return
+
+    if (!usage.pairID) return
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeKgID(),
+      currentConversationSessionId()
+    )
+    let patched = false
+    queryClient.setQueryData(
+      queryKey,
+      (oldData: InfiniteData<ConversationResponse> | undefined) => {
+        if (!oldData) return oldData
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page, idx) => {
+            if (idx !== 0) return page
+            return {
+              ...page,
+              items: page.items.map((item) => {
+                if (item.id !== usage.pairID) return item
+                patched = true
+                return {
+                  ...item,
+                  output: [
+                    ...(item.output ?? []).filter(
+                      (part) => part.type !== "token_usage"
+                    ),
+                    {
+                      type: "token_usage" as const,
+                      content,
+                    },
+                  ],
+                }
+              }),
+            }
+          }),
+        }
+      }
+    )
+    if (!patched && attempt < 5) {
+      setTimeout(() => setTokenUsage(usage, attempt + 1), 100)
+    }
+  }
+
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
 
@@ -1658,6 +1730,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    setTokenUsage,
     cancelPrompt,
     isSessionStreaming,
     isLocalEcho,

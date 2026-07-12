@@ -38,6 +38,36 @@ export interface PromptV2Content {
 }
 
 // Tool call information for streaming
+/**
+ * Per-message token consumption + billed cost, from the terminal `chat.usage`
+ * SSE event (backend types/sse TokenUsage). Token counts are EXACT
+ * provider-reported totals accumulated across every agent turn of the message;
+ * When `costAvailable` is true, `costCredits` is the all-in message balance
+ * debit in the same unit as user.balance (1e9 credits = $1 — see
+ * billingFormat.ts). `embeddingCharacters` is a separate exact character
+ * quantity and is never included in token totals. `estimatedInputBreakdown`
+ * is a chars/4 estimate of the first call's input composition.
+ */
+export interface TokenUsage {
+  pairID?: string
+  model: string
+  agentTurns: number
+  inputTokens: number
+  cachedInputTokens?: number
+  outputTokens: number
+  reasoningTokens?: number
+  embeddingCharacters?: number
+  costCredits: number
+  billed: boolean
+  costAvailable: boolean
+  byok?: boolean
+  estimatedInputBreakdown?: {
+    systemPromptTokens: number
+    toolSchemaTokens: number
+    historyTokens: number
+  }
+}
+
 export interface ToolCallInfo {
   id: string
   name: string
@@ -324,6 +354,7 @@ export async function prompt(opts: {
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onOpen?: () => void
+  onUsage?: (usage: TokenUsage) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -671,6 +702,16 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
+              break
+            }
+
+            case "chat.usage": {
+              // Backend sends: EventContent{Data: TokenUsage} -> {"data": {...}}
+              const usage = eventData?.data as TokenUsage | undefined
+              if (usage && typeof usage.inputTokens === "number") {
+                devLog("✅ [LLM] Token usage received", usage)
+                opts.onUsage?.(usage)
+              }
               break
             }
 

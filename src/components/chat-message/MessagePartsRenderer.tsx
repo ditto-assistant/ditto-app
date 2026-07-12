@@ -43,6 +43,8 @@ import {
 } from "@/components/ui/collapsible"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import type { TokenUsage } from "@/api/LLM"
+import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -1622,6 +1624,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      case "token_usage": {
+        let usage: TokenUsage
+        try {
+          usage = JSON.parse(part.content ?? "")
+        } catch {
+          return null
+        }
+        if (
+          typeof usage?.inputTokens !== "number" ||
+          typeof usage?.outputTokens !== "number" ||
+          typeof usage?.model !== "string" ||
+          typeof usage?.agentTurns !== "number" ||
+          typeof usage?.costCredits !== "number" ||
+          typeof usage?.billed !== "boolean" ||
+          typeof usage?.costAvailable !== "boolean"
+        )
+          return null
+        return <TokenUsageDisplay usage={usage} />
+      }
       case "seed_memories":
         let seedMemoriesData: {
           memories: Array<{
