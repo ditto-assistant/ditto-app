@@ -16,6 +16,7 @@
  */
 
 import type { QueryKey } from "@tanstack/solid-query"
+import type { TokenUsage } from "@/api/LLM"
 import {
   type ChatQueueSummary,
   ChatQueueSummarySchema,
@@ -292,6 +293,7 @@ export function promptStatusThreadWaiting(
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
+  "chat.usage",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -339,6 +341,12 @@ export type StreamEventPlan =
       phase: "seed-memories"
       data: unknown
     }
+  | {
+      kind: "stream"
+      sessionId: string
+      phase: "usage"
+      usage: TokenUsage
+    }
   | { kind: "rehydrate"; sessionId: string }
 
 export interface StreamPlanScope {
@@ -360,6 +368,23 @@ export interface StreamPlanScope {
   activeSessionId: string
 }
 
+function tokenUsageFromData(data: unknown): TokenUsage | null {
+  if (!data || typeof data !== "object") return null
+  const usage = data as Record<string, unknown>
+  if (
+    typeof usage.model !== "string" ||
+    typeof usage.agentTurns !== "number" ||
+    typeof usage.inputTokens !== "number" ||
+    typeof usage.outputTokens !== "number" ||
+    typeof usage.costCredits !== "number" ||
+    typeof usage.billed !== "boolean" ||
+    typeof usage.costAvailable !== "boolean"
+  ) {
+    return null
+  }
+  return usage as unknown as TokenUsage
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
@@ -376,6 +401,12 @@ export function planStreamEvent(
   // In-flight (start/content) REMOTE frame: render live only on the thread the
   // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
   if (sessionId === scope.activeSessionId) {
+    if (event.type === "chat.usage") {
+      const usage = tokenUsageFromData(event.data)
+      return usage
+        ? { kind: "stream", sessionId, phase: "usage", usage }
+        : { kind: "ignore" }
+    }
     if (event.type === "seed.memories") {
       return {
         kind: "stream",
