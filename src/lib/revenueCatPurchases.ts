@@ -2,6 +2,8 @@ import type {
   CustomerInfo,
   MakePurchaseResult,
   PurchasesPackage,
+  PurchasesStoreProduct,
+  PurchasesStoreTransaction,
 } from "@revenuecat/purchases-capacitor"
 import { isNativeIOSPlatform } from "@/lib/platform"
 
@@ -32,18 +34,52 @@ export interface NativePurchaseResult {
   purchaseActive: boolean
 }
 
+export interface NativeCreditProduct {
+  productId: string
+  price: number
+  title: string
+  description: string
+  priceText: string
+  currencyCode?: string
+}
+
+export interface NativeCreditPurchaseResult {
+  customerInfo: CustomerInfo
+  productIdentifier: string
+  transactionIdentifier: string
+  purchaseDate: string
+  purchaseToken?: string | null
+}
+
 type RevenueCatPurchases = Awaited<
   ReturnType<typeof getRevenueCatModule>
 >["Purchases"]
 
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
+const REVENUECAT_PURCHASE_ERROR_LABELS: Record<string, string> = {
+  "0": "unknown purchase error",
+  "1": "purchase cancelled",
+  "2": "store problem",
+  "3": "purchase not allowed",
+  "4": "invalid purchase",
+  "5": "product not available for purchase",
+  "6": "product already purchased",
+  "7": "receipt already in use",
+  "8": "invalid receipt",
+  "9": "missing receipt file",
+  "10": "network error",
+  "11": "invalid credentials",
+}
+const REVENUECAT_PRODUCTS_TIMEOUT_MS = 15_000
+const CREDIT_PURCHASE_RECOVERY_GRACE_MS = 60_000
 const ENABLE_REVENUECAT_DEBUG =
   import.meta.env.VITE_REVENUECAT_DEBUG === "true" || import.meta.env.DEV
 
 let configuredAppUserID: string | null = null
 let configurePromise: Promise<void> | null = null
 let latestPackagesByPlanId = new Map<string, PurchasesPackage>()
+let latestCreditProductsByProductId = new Map<string, PurchasesStoreProduct>()
 let revenueCatModulePromise: Promise<
   typeof import("@revenuecat/purchases-capacitor")
 > | null = null
@@ -51,6 +87,21 @@ let revenueCatModulePromise: Promise<
 function getRevenueCatModule() {
   revenueCatModulePromise ??= import("@revenuecat/purchases-capacitor")
   return revenueCatModulePromise
+}
+
+function withTimeout<T>(
+  promise: Promise<T>,
+  timeoutMs: number,
+  message: string
+): Promise<T> {
+  let timeoutID: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutID = setTimeout(() => reject(new Error(message)), timeoutMs)
+  })
+
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timeoutID) clearTimeout(timeoutID)
+  })
 }
 
 export function isRevenueCatIOSAvailable(): boolean {
@@ -98,6 +149,7 @@ function logCustomerInfo(label: string, customerInfo: CustomerInfo) {
     activeEntitlements: activeEntitlementIDs(customerInfo),
     activeSubscriptions: customerInfo.activeSubscriptions,
     allPurchasedProductIdentifiers: customerInfo.allPurchasedProductIdentifiers,
+    nonSubscriptionTransactions: customerInfo.nonSubscriptionTransactions,
   })
 }
 
@@ -109,6 +161,75 @@ function logRevenueCatDebug(label: string, value?: unknown) {
     return
   }
   console.info(`[RevenueCat] ${label}`, value)
+}
+
+function objectRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function stringValue(value: unknown): string {
+  if (typeof value === "string") return value.trim()
+  if (typeof value === "number") return String(value)
+  return ""
+}
+
+function revenueCatErrorMessage(error: unknown): string {
+  const candidate = objectRecord(error)
+  if (!candidate) return error instanceof Error ? error.message : ""
+
+  const directMessage = stringValue(candidate.message)
+  if (directMessage) return directMessage
+
+  for (const nestedKey of ["data", "userInfo"]) {
+    const nested = objectRecord(candidate[nestedKey])
+    if (!nested) continue
+    for (const messageKey of [
+      "message",
+      "errorMessage",
+      "localizedDescription",
+      "underlyingErrorMessage",
+    ]) {
+      const message = stringValue(nested[messageKey])
+      if (message) return message
+    }
+  }
+
+  return ""
+}
+
+export function revenueCatPurchaseErrorSummary(error: unknown): string | null {
+  const candidate = objectRecord(error)
+  const code = candidate ? stringValue(candidate.code) : ""
+  const label = code ? REVENUECAT_PURCHASE_ERROR_LABELS[code] : undefined
+  const message = revenueCatErrorMessage(error)
+  const messageLower = message.toLowerCase()
+  const details: string[] = []
+
+  if (label) {
+    details.push(`${label} (code ${code})`)
+  } else if (code) {
+    details.push(`code ${code}`)
+  }
+
+  if (
+    candidate?.userCancelled === true &&
+    code !== PURCHASE_CANCELLED_ERROR_CODE
+  ) {
+    details.push("user cancelled")
+  }
+
+  if (message && (!label || !messageLower.includes(label))) {
+    details.push(message)
+  }
+
+  if (details.length === 0) return null
+
+  const summary = details.join(": ")
+  return /[.!?]$/.test(summary)
+    ? `Store reported ${summary}`
+    : `Store reported ${summary}.`
 }
 
 async function setRevenueCatEmail(
@@ -151,6 +272,51 @@ async function syncAndReloadCustomerInfo(
     logRevenueCatDebug("customer info reload failed", error)
     return null
   }
+}
+
+function purchaseDateMs(transaction: PurchasesStoreTransaction): number {
+  const timestamp = Date.parse(transaction.purchaseDate)
+  return Number.isFinite(timestamp) ? timestamp : 0
+}
+
+function latestCreditTransaction(
+  customerInfo: CustomerInfo,
+  productIdentifier: string,
+  startedAtMs: number
+): PurchasesStoreTransaction | null {
+  const minPurchaseDateMs = startedAtMs - CREDIT_PURCHASE_RECOVERY_GRACE_MS
+  const transactions = (customerInfo.nonSubscriptionTransactions ?? [])
+    .filter(
+      (transaction) =>
+        transaction.productIdentifier === productIdentifier &&
+        transaction.transactionIdentifier &&
+        purchaseDateMs(transaction) >= minPurchaseDateMs
+    )
+    .sort((left, right) => purchaseDateMs(right) - purchaseDateMs(left))
+
+  return transactions[0] ?? null
+}
+
+async function recoverRevenueCatCreditPurchase(
+  Purchases: RevenueCatPurchases,
+  productIdentifier: string,
+  startedAtMs: number,
+  reason: string
+): Promise<{
+  customerInfo: CustomerInfo
+  transaction: PurchasesStoreTransaction
+} | null> {
+  const customerInfo = await syncAndReloadCustomerInfo(Purchases, reason)
+  if (!customerInfo) return null
+
+  const transaction = latestCreditTransaction(
+    customerInfo,
+    productIdentifier,
+    startedAtMs
+  )
+  if (!transaction) return null
+
+  return { customerInfo, transaction }
 }
 
 async function configureRevenueCatForUser(
@@ -229,6 +395,7 @@ export async function logOutRevenueCatPurchases(): Promise<void> {
   configuredAppUserID = null
   configurePromise = null
   latestPackagesByPlanId = new Map()
+  latestCreditProductsByProductId = new Map()
 }
 
 function cleanProductTitle(title: string): string {
@@ -358,6 +525,19 @@ function mapPackageToPlan(aPackage: PurchasesPackage): NativePurchasePlan {
   }
 }
 
+function mapStoreProductToCreditProduct(
+  product: PurchasesStoreProduct
+): NativeCreditProduct {
+  return {
+    productId: product.identifier,
+    price: product.price,
+    title: cleanProductTitle(product.title || product.identifier),
+    description: product.description || "Ditto credits",
+    priceText: product.priceString,
+    currencyCode: product.currencyCode,
+  }
+}
+
 function comparePlans(a: NativePurchasePlan, b: NativePurchasePlan): number {
   const periodOrder: Record<NativeBillingPeriod, number> = {
     monthly: 0,
@@ -429,6 +609,50 @@ export async function loadRevenueCatPlans(
   return rankedPlans
 }
 
+export async function loadRevenueCatCreditProducts(
+  appUserID: string | undefined,
+  productIdentifiers: string[]
+): Promise<NativeCreditProduct[]> {
+  await initRevenueCatPurchases(appUserID)
+  requireIOSPurchaseSupport()
+
+  const identifiers = [...new Set(productIdentifiers.filter(Boolean))]
+  if (identifiers.length === 0) {
+    latestCreditProductsByProductId = new Map()
+    return []
+  }
+
+  const { PRODUCT_CATEGORY, Purchases } = await getRevenueCatModule()
+  const { products } = await withTimeout(
+    Purchases.getProducts({
+      productIdentifiers: identifiers,
+      type: PRODUCT_CATEGORY.NON_SUBSCRIPTION,
+    }),
+    REVENUECAT_PRODUCTS_TIMEOUT_MS,
+    "Timed out loading App Store credit products."
+  )
+
+  const productsById = new Map(
+    products.map((product) => [product.identifier, product] as const)
+  )
+  latestCreditProductsByProductId = productsById
+
+  if (ENABLE_REVENUECAT_DEBUG) {
+    console.info("[RevenueCat] credit products loaded", {
+      requestedProductIds: identifiers,
+      productIds: products.map((product) => product.identifier),
+    })
+  }
+
+  return identifiers
+    .map((identifier) => productsById.get(identifier))
+    .filter(
+      (product): product is PurchasesStoreProduct =>
+        typeof product !== "undefined"
+    )
+    .map(mapStoreProductToCreditProduct)
+}
+
 async function getPackageForPlan(
   appUserID: string | undefined,
   planId: string
@@ -443,6 +667,22 @@ async function getPackageForPlan(
   }
 
   return reloadedPackage
+}
+
+async function getCreditProduct(
+  appUserID: string | undefined,
+  productIdentifier: string
+): Promise<PurchasesStoreProduct> {
+  const cachedProduct = latestCreditProductsByProductId.get(productIdentifier)
+  if (cachedProduct) return cachedProduct
+
+  await loadRevenueCatCreditProducts(appUserID, [productIdentifier])
+  const reloadedProduct = latestCreditProductsByProductId.get(productIdentifier)
+  if (!reloadedProduct) {
+    throw new Error("Selected credit pack is no longer available.")
+  }
+
+  return reloadedProduct
 }
 
 export function hasActiveRevenueCatEntitlement(
@@ -560,6 +800,78 @@ export async function purchaseRevenueCatPlan(
   }
 }
 
+export async function purchaseRevenueCatCreditProduct(
+  appUserID: string | undefined,
+  productIdentifier: string
+): Promise<NativeCreditPurchaseResult> {
+  await initRevenueCatPurchases(appUserID)
+  const product = await getCreditProduct(appUserID, productIdentifier)
+  const { Purchases } = await getRevenueCatModule()
+  const purchaseStartedAtMs = Date.now()
+  let result: MakePurchaseResult
+  try {
+    result = await Purchases.purchaseStoreProduct({
+      product,
+    })
+  } catch (error) {
+    logRevenueCatDebug("credit purchase rejected", error)
+    if (isRevenueCatPurchaseCancelled(error)) throw error
+
+    const recovered = await recoverRevenueCatCreditPurchase(
+      Purchases,
+      product.identifier,
+      purchaseStartedAtMs,
+      "credit purchase rejection"
+    )
+    if (!recovered) throw error
+
+    return {
+      customerInfo: recovered.customerInfo,
+      productIdentifier:
+        recovered.transaction.productIdentifier || product.identifier,
+      transactionIdentifier: recovered.transaction.transactionIdentifier,
+      purchaseDate: recovered.transaction.purchaseDate,
+      purchaseToken: recovered.transaction.purchaseToken,
+    }
+  }
+
+  let transaction = result.transaction
+  let customerInfo = result.customerInfo
+  const purchasedProductIdentifier =
+    result.productIdentifier ||
+    transaction.productIdentifier ||
+    product.identifier
+
+  logCustomerInfo("customer info after credit purchase", customerInfo)
+
+  if (!transaction.transactionIdentifier) {
+    const recovered = await recoverRevenueCatCreditPurchase(
+      Purchases,
+      purchasedProductIdentifier,
+      purchaseStartedAtMs,
+      "credit purchase without transaction identifier"
+    )
+    if (recovered) {
+      customerInfo = recovered.customerInfo
+      transaction = recovered.transaction
+    }
+  }
+
+  if (!transaction.transactionIdentifier) {
+    throw new Error(
+      "Apple completed the purchase, but Ditto could not find a transaction identifier."
+    )
+  }
+
+  return {
+    customerInfo,
+    productIdentifier: purchasedProductIdentifier,
+    transactionIdentifier: transaction.transactionIdentifier,
+    purchaseDate: transaction.purchaseDate,
+    purchaseToken: transaction.purchaseToken,
+  }
+}
+
 export async function restoreRevenueCatPurchases(
   appUserID: string | undefined
 ): Promise<NativePurchaseResult> {
@@ -587,9 +899,9 @@ export async function restoreRevenueCatPurchases(
 }
 
 export function isRevenueCatPurchaseCancelled(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false
+  const candidate = objectRecord(error)
+  if (!candidate) return false
 
-  const candidate = error as { code?: unknown; userCancelled?: unknown }
   return (
     candidate.userCancelled === true ||
     candidate.code === PURCHASE_CANCELLED_ERROR_CODE
@@ -602,5 +914,6 @@ export function resetRevenueCatPurchasesForTests(): void {
   configuredAppUserID = null
   configurePromise = null
   latestPackagesByPlanId = new Map()
+  latestCreditProductsByProductId = new Map()
   revenueCatModulePromise = null
 }

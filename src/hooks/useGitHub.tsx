@@ -51,6 +51,7 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
       !!user()?.uid &&
       !status.isLoading &&
       !status.isPending &&
+      status.status === "success" &&
       !!status.data?.connected,
     staleTime: 60_000,
   }))

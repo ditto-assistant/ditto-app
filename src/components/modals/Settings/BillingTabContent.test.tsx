@@ -40,6 +40,10 @@ vi.mock("./NativeRevenueCatBillingCard", () => ({
   default: () => <div>RevenueCat billing</div>,
 }))
 
+vi.mock("./CreditTopUpCard", () => ({
+  default: () => <div>Credit top-up</div>,
+}))
+
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => ({ email: "test@example.com", uid: "user-1" }),
@@ -51,6 +55,7 @@ vi.mock("@/hooks/useUser", () => ({
     data: mocks.userData,
     isLoading: false,
     isPending: false,
+    status: "success",
   }),
 }))
 
@@ -76,6 +81,7 @@ vi.mock("@tanstack/solid-query", () => ({
     },
     isLoading: false,
     isPending: false,
+    status: "success",
   }),
 }))
 
@@ -99,6 +105,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Ditto billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
   })
@@ -110,6 +117,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("RevenueCat billing")).toBeInTheDocument()
+    expect(screen.queryByText("Credit top-up")).toBeNull()
     expect(screen.queryByText("Browser handoff billing")).toBeNull()
   })
 
@@ -120,6 +128,7 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Browser handoff billing")).toBeInTheDocument()
+    expect(screen.getByText("Credit top-up")).toBeInTheDocument()
     expect(screen.queryByText("RevenueCat billing")).toBeNull()
   })
 
@@ -215,7 +224,7 @@ describe("BillingTabContent", () => {
     expect(screen.getByText("$20.00")).toBeInTheDocument()
   })
 
-  it("infers TestFlight status tier from exact test balance when backend tier is missing on web", () => {
+  it("shows generic TestFlight status when backend tier is missing on web", () => {
     mocks.userData = {
       balance: 0,
       billingProvider: "none",
@@ -232,8 +241,31 @@ describe("BillingTabContent", () => {
     render(() => <BillingTabContent />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Strong Ditto - TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("TestFlight")).toBeNull()
+    expect(screen.getByText("TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("Strong Ditto - TestFlight")).toBeNull()
+  })
+
+  it("shows top-up-only test balance without TestFlight subscription state on web", () => {
+    mocks.userData = {
+      balance: 0,
+      billingProvider: "none",
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      stripeCustomerID: undefined,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "none",
+    }
+
+    render(() => <BillingTabContent />)
+
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
+    expect(screen.getByText("Test Balance")).toBeInTheDocument()
+    expect(screen.getByText("$10.00")).toBeInTheDocument()
+    expect(screen.queryByText("Managed through Apple")).toBeNull()
+    expect(screen.getByText("Pro")).toBeInTheDocument()
   })
 
   it("hides TestFlight subscription fields in production on web", () => {

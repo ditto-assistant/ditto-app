@@ -75,11 +75,10 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
   // claim screen / settings modal). Until it resolves, treat as not-connected
   // (falls through to the manual owner/repo input).
   const ghConnected = createMemo(
-    () =>
-      !ghStatus.isLoading && !ghStatus.isPending && !!ghStatus.data?.connected
+    () => !ghStatus.isPending && !!ghStatus.data?.connected
   )
   const repoList = createMemo<GitHubRepo[]>(() =>
-    repos.isLoading ? [] : (repos.data ?? [])
+    repos.isPending ? [] : (repos.data ?? [])
   )
   const filteredRepos = createMemo(() => {
     const q = repoQuery().trim().toLowerCase()

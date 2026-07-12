@@ -2,11 +2,12 @@ import { createMemo } from "solid-js"
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
+  type AccessibleKnowledgeGraph,
   AccessibleKnowledgeGraphsResponseSchema,
   deleteAccessibleKnowledgeGraph,
   MAIN_KG_ALIAS,
 } from "@/api/accessibleKnowledgeGraphs"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
+import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
@@ -37,17 +38,30 @@ export function useAccessibleKnowledgeGraphs() {
   })
 }
 
+export function findKnowledgeGraphByAlias(
+  list: AccessibleKnowledgeGraph[],
+  alias: string
+): AccessibleKnowledgeGraph | undefined {
+  return (
+    list.find((g) => g.alias === alias) ??
+    list.find((g) => graphAliasMatches(g.alias, alias))
+  )
+}
+
 // Whether the currently-selected Memories KG is writable by the caller. A
 // subscribed graph (someone else's) is read-only, so write controls (generate
-// insight, edit/delete subject) hide. Guards .data with isLoading and defaults
-// to writable while loading / for an unknown alias — the backend is the real
-// enforcement, so this only drives UI affordances, never security.
+// insight, edit/delete subject) hide. Guards .data with query status and
+// defaults to writable while loading / for an unknown alias — the backend is the
+// real enforcement, so this only drives UI affordances, never security. Match
+// aliases the same way the active-graph resolver does (`minos` == `@minos`) so
+// a public graph deep link cannot briefly mount writable controls.
 export function useSelectedKgWritable() {
   const kgQuery = useAccessibleKnowledgeGraphs()
   return createMemo(() => {
-    if (kgQuery.isLoading || kgQuery.isPending) return true
+    if (kgQuery.isLoading || kgQuery.isPending || kgQuery.status !== "success")
+      return true
     const list = kgQuery.data?.knowledgeGraphs ?? []
-    const g = list.find((k) => k.alias === activeGraphAlias())
+    const g = findKnowledgeGraphByAlias(list, activeGraphAlias())
     return g ? g.canWrite : true
   })
 }

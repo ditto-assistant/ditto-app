@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/button"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { patchSubject } from "@/api/kg"
 import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
@@ -349,6 +348,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
   // A subscribed graph is read-only — hide the edit affordances (the backend
   // also rejects edits to a graph the caller doesn't own).
   const writable = useSelectedKgWritable()
+  const activeKgID = useActiveGraphKgID()
 
   // Inline editing state
   const [editingName, setEditingName] = createSignal(false)
@@ -384,7 +384,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       const result = await patchSubject({
         subjectId: props.subject.id,
         updates: { [field]: value },
-        kg: activeGraphAlias(),
+        kg: activeKgID(),
       })
       if (result.err) {
         toast.error(`Failed to update: ${result.err.message}`)
@@ -412,8 +412,6 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       setEditingDesc(false)
     }
   }
-
-  const activeKgID = useActiveGraphKgID()
 
   // KG-aware single-subject read: one v5 call returns the subject's memories with
   // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
@@ -444,10 +442,10 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
     staleTime: FIVE_MINUTES_MS,
   }))
 
-  // Guard .data access with .isLoading to prevent Suspense from
+  // Guard .data access with isPending to prevent Suspense from
   // blocking the entire layout (data-guard-suspense)
   const memories = createMemo((): SubjectMemoryItem[] => {
-    if (memoriesQuery.isLoading || memoriesQuery.isPending) return []
+    if (memoriesQuery.isPending) return []
     return memoriesQuery.data ?? []
   })
 

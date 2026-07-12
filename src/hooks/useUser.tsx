@@ -20,6 +20,7 @@ import { isPaymentRequiredError } from "@/types/errors"
 import { useAuth } from "@/hooks/useAuth"
 
 export const USER_QUERY_BASE_KEY = "user"
+export const USER_PROFILE_STALE_TIME_MS = 30 * 1000
 export const userQueryKey = (userId: string | undefined) =>
   [USER_QUERY_BASE_KEY, userId] as const
 
@@ -32,7 +33,7 @@ export function useUser() {
     url: (userId) => `/api/v2/users/${userId}`,
     schema: UserSchema,
     transform: normalizeUserHandle,
-    staleTime: 30 * 1000, // 30 seconds - balance changes with every message
+    staleTime: USER_PROFILE_STALE_TIME_MS, // Balance changes with every message.
     placeholderData: keepPreviousData,
     refetchOnWindowFocus: true,
   })

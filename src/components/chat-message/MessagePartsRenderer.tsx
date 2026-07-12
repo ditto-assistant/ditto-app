@@ -12,6 +12,7 @@ import {
   Hash,
   Image as ImageIcon,
   Link,
+  Megaphone,
   Palette,
   Pause,
   Play,
@@ -42,6 +43,8 @@ import {
 } from "@/components/ui/collapsible"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
+import type { TokenUsage } from "@/api/LLM"
+import { TokenUsageDisplay } from "@/components/chat-message/TokenUsageDisplay"
 import { parseDittoLink } from "@/lib/ditto-links"
 import { formatMediaTime } from "@/lib/time"
 import { cn } from "@/lib/utils"
@@ -78,6 +81,10 @@ import {
   WorkflowApprovalCard,
 } from "./WorkflowApprovalCard"
 import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
+import {
+  FeedbackApprovalCard,
+  parseFeedbackApprovalProposal,
+} from "./FeedbackApprovalCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -145,6 +152,11 @@ const TOOL_META: Record<
     icon: Wrench,
     activeLabel: "Finding tools...",
     doneLabel: "Found tools",
+  },
+  file_feedback_for_team: {
+    icon: Megaphone,
+    activeLabel: "Drafting team feedback...",
+    doneLabel: "Feedback draft ready",
   },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
@@ -1011,6 +1023,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
+        if (!isStringFallback && parsedOutput?.kind === "feedback_proposal") {
+          const proposal = parseFeedbackApprovalProposal(parsedOutput)
+          if (proposal) {
+            return (
+              <FeedbackApprovalCard
+                proposal={proposal}
+                idempotencyKey={part.toolCallResponse?.id}
+              />
+            )
+          }
+        }
+
         if (!isStringFallback && parsedOutput?.kind === "recipe_run_proposal") {
           const proposal = parseRecipeRunProposal(parsedOutput)
           if (proposal) {
@@ -1600,6 +1624,25 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             </div>
           </Collapsible>
         )
+      case "token_usage": {
+        let usage: TokenUsage
+        try {
+          usage = JSON.parse(part.content ?? "")
+        } catch {
+          return null
+        }
+        if (
+          typeof usage?.inputTokens !== "number" ||
+          typeof usage?.outputTokens !== "number" ||
+          typeof usage?.model !== "string" ||
+          typeof usage?.agentTurns !== "number" ||
+          typeof usage?.costCredits !== "number" ||
+          typeof usage?.billed !== "boolean" ||
+          typeof usage?.costAvailable !== "boolean"
+        )
+          return null
+        return <TokenUsageDisplay usage={usage} />
+      }
       case "seed_memories":
         let seedMemoriesData: {
           memories: Array<{
@@ -1788,6 +1831,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           kind === "job_approval_proposal" ||
           kind === "workflow_approval_proposal" ||
           kind === "settings_proposal" ||
+          kind === "feedback_proposal" ||
           kind === "capability_walkthrough"
         )
       })

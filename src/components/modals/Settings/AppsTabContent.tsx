@@ -219,7 +219,7 @@ const MyInvites: Component = () => {
   const invites = useMyAppInvites()
   const accept = useAcceptAppInvite()
   const list = createMemo(() =>
-    invites.isLoading || invites.isPending ? [] : (invites.data?.invites ?? [])
+    invites.isPending ? [] : (invites.data?.invites ?? [])
   )
   return (
     <Show when={list().length > 0}>
@@ -264,9 +264,7 @@ const MyInvites: Component = () => {
 // ===== discover: public store catalog =====
 const DiscoverApps: Component = () => {
   const apps = useStoreApps()
-  const list = createMemo(() =>
-    apps.isLoading || apps.isPending ? [] : (apps.data?.apps ?? [])
-  )
+  const list = createMemo(() => (apps.isPending ? [] : (apps.data?.apps ?? [])))
   return (
     <section class="space-y-3">
       <div>
@@ -312,7 +310,7 @@ const AppsTabContent: Component = () => {
   const { showConfirmationDialog } = useConfirmationDialog()
 
   const status = createMemo(() => {
-    if (googleStatus.isLoading || googleStatus.isPending) return null
+    if (googleStatus.isPending) return null
     return googleStatus.data
   })
 
@@ -422,7 +420,7 @@ const AppsTabContent: Component = () => {
             like Work or Personal to make account selection clearer.
           </p>
           <Show
-            when={!googleStatus.isLoading && !googleStatus.isPending}
+            when={!googleStatus.isPending}
             fallback={
               <div class="space-y-2">
                 <Skeleton class="h-8 w-full" />
@@ -480,7 +478,7 @@ const AppsTabContent: Component = () => {
         </CardHeader>
         <CardContent>
           <Show
-            when={!googleStatus.isLoading && !googleStatus.isPending}
+            when={!googleStatus.isPending}
             fallback={
               <div class="space-y-3">
                 <For each={[1, 2, 3, 4]}>
@@ -584,9 +582,7 @@ const GitHubSection: Component = () => {
     })
   }
 
-  const allRepos = createMemo(() =>
-    repos.isLoading || repos.isPending ? [] : (repos.data ?? [])
-  )
+  const allRepos = createMemo(() => (repos.isPending ? [] : (repos.data ?? [])))
 
   // Group repos by owner
   const groupedRepos = createMemo(() => {
@@ -644,7 +640,7 @@ const GitHubSection: Component = () => {
         </p>
 
         <Show
-          when={!status.isLoading && !status.isPending}
+          when={!status.isPending}
           fallback={
             <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
@@ -672,27 +668,28 @@ const GitHubSection: Component = () => {
             }
           >
             {(_) => {
-              const conn = () => status.data!.connection!
+              const conn = () =>
+                status.isPending ? undefined : status.data?.connection
               return (
                 <div class="space-y-4">
                   <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
                     <div class="flex items-center gap-3">
                       <Show
-                        when={conn().avatarUrl}
+                        when={conn()?.avatarUrl}
                         fallback={
                           <Github class="h-8 w-8 text-muted-foreground" />
                         }
                       >
                         <img
-                          src={conn().avatarUrl}
-                          alt={conn().githubLogin}
+                          src={conn()?.avatarUrl}
+                          alt={conn()?.githubLogin}
                           class="h-8 w-8 rounded-full"
                         />
                       </Show>
                       <div>
                         <div class="flex items-center gap-2">
                           <span class="text-sm font-medium">
-                            {conn().githubLogin}
+                            {conn()!.githubLogin}
                           </span>
                           <Badge
                             variant="default"
@@ -704,7 +701,7 @@ const GitHubSection: Component = () => {
                         </div>
                         <p class="text-xs text-muted-foreground">
                           Connected{" "}
-                          {new Date(conn().createdAt).toLocaleDateString()}
+                          {new Date(conn()!.createdAt).toLocaleDateString()}
                         </p>
                       </div>
                     </div>
@@ -759,7 +756,7 @@ const GitHubSection: Component = () => {
                   </div>
 
                   {/* Install prompt — shown when connected but app not installed */}
-                  <Show when={!conn().installationId}>
+                  <Show when={!conn()!.installationId}>
                     <div class="rounded-lg border border-amber-400/20 bg-amber-400/5 p-3 space-y-2">
                       <div class="flex items-center gap-2 text-sm font-medium text-amber-400">
                         <Download class="h-4 w-4" />
@@ -784,7 +781,7 @@ const GitHubSection: Component = () => {
 
                   {/* Repos */}
                   <Show
-                    when={!repos.isLoading && !repos.isPending}
+                    when={!repos.isPending}
                     fallback={
                       <div class="space-y-2">
                         <For each={[1, 2, 3]}>

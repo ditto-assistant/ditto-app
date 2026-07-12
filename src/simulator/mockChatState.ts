@@ -330,6 +330,19 @@ export const listSimulatorConversations = (
   return { items: pageItems, nextCursor }
 }
 
+export const deleteSimulatorConversation = (pairID: string) => {
+  for (const [sessionID, conversations] of simulatorConversationsBySession) {
+    const next = conversations.filter(
+      (conversation) => conversation.id !== pairID
+    )
+    if (next.length === conversations.length) continue
+    simulatorConversationsBySession.set(sessionID, next)
+    updateSimulatorSession(sessionID, {})
+    return true
+  }
+  return false
+}
+
 export const addSimulatorConversation = (
   sessionId: string | null | undefined,
   input: PromptV2Content[],

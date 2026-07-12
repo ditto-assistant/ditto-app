@@ -24,9 +24,9 @@ export const AutomationRunDetail: Component<{
   // The action currently being resolved, so only its buttons disable (not all).
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
-  const run = () => detail.data?.run
-  const events = () => detail.data?.events ?? []
-  const actions = () => detail.data?.actions ?? []
+  const run = () => (detail.isPending ? undefined : detail.data?.run)
+  const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
+  const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
   )

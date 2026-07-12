@@ -18,7 +18,13 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { GitHubRepo } from "@/api/github"
@@ -35,6 +41,11 @@ const mockDocuments = createSignal<File[]>([])
 const mockAudios = createSignal<File[]>([])
 const mockIsWaitingForResponse = createSignal(false)
 const mockIsOpen = createSignal(false)
+const mockEditingMessage = createSignal<{
+  pairID: string
+  originalText: string
+  agentID: string
+} | null>(null)
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -50,6 +61,8 @@ const mockSetIsWaitingForResponse = vi.fn((v: boolean) =>
 )
 const mockSetThreadWaiting = vi.fn()
 const mockIsThreadWaiting = vi.fn((_id: string) => false)
+const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
+const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -73,6 +86,7 @@ const mockAddReasoningContent = vi.fn()
 const mockSetReasoningComplete = vi.fn()
 const mockAddSeedMemories = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
+const mockDeleteConversation = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -80,6 +94,8 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
 const mockIsAuthLoading = createSignal(false)
 
 const mockUserRefetch = vi.fn()
+const mockUserDataVersion = createSignal(0)
+const mockUserDataUpdatedAt = createSignal(1)
 const mockUserData = {
   balance: 1000,
   planTier: 1,
@@ -96,7 +112,13 @@ let mockModelDetailsData:
       displayName: string
       name?: string
       provider?: string
-      catalogProvider?: "openrouter" | "gm" | "openai" | "anthropic" | "chutes"
+      catalogProvider?:
+        | "openrouter"
+        | "gm"
+        | "openai"
+        | "anthropic"
+        | "chutes"
+        | "google-ai"
       modelFamilyDisplayName?: string
       modelFlavor?: string
       attachableImageCount?: number
@@ -126,6 +148,7 @@ const mockPlatformInfo = {
 let mockIsNativePlatform = false
 
 const mockCameraHasCamera = createSignal(false)
+const mockHasAudioInput = createSignal(true)
 
 const mockSetMediaUrl = vi.fn()
 
@@ -286,6 +309,10 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setDocuments: mockDocuments[1],
     audios: mockAudios[0],
     setAudios: mockAudios[1],
+    editingMessage: mockEditingMessage[0],
+    beginMessageEdit: vi.fn(),
+    cancelMessageEdit: mockCancelMessageEdit,
+    finishMessageEdit: mockFinishMessageEdit,
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     setThreadWaiting: mockSetThreadWaiting,
@@ -336,8 +363,15 @@ vi.mock("@/hooks/useAIDataConsent", () => ({
 
 vi.mock("@/hooks/useUser", () => ({
   useUser: () => ({
-    data: mockUserData,
+    get data() {
+      mockUserDataVersion[0]()
+      return mockUserData
+    },
+    get dataUpdatedAt() {
+      return mockUserDataUpdatedAt[0]()
+    },
     isLoading: false,
+    isPending: false,
     refetch: mockUserRefetch,
   }),
 }))
@@ -410,6 +444,12 @@ vi.mock("@/hooks/useCameraAvailability", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAudioInputAvailability", () => ({
+  useAudioInputAvailability: () => ({
+    hasAudioInput: mockHasAudioInput[0],
+  }),
+}))
+
 vi.mock("@/hooks/useReadAloud", () => ({
   useReadAloud: () => ({
     isSupported: mockIsReadAloudSupported[0],
@@ -437,6 +477,8 @@ vi.mock("@/api/LLM", () => ({
 }))
 
 vi.mock("@/api/userContent", () => ({
+  deleteConversation: (...args: Parameters<typeof mockDeleteConversation>) =>
+    mockDeleteConversation(...args),
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
   uploadFile: (...args: Parameters<typeof mockUploadFile>) =>
@@ -505,16 +547,23 @@ type MockUseGitHubReposOptions = {
 type MockUseGitHubReposResult = {
   data: GitHubRepo[] | undefined
   isLoading: boolean
+  isPending: boolean
 }
 type MockRepoMentionPopoverProps = {
+  query: string
   repos: GitHubRepo[]
   isLoading: boolean
+  visible: boolean
+  selectedIndex: number
+  onSelect: (repo: GitHubRepo) => void
+  onDismiss: () => void
 }
 const mockUseGitHubRepos = vi.hoisted(() =>
   vi.fn(
     (_: MockUseGitHubReposOptions = {}): MockUseGitHubReposResult => ({
       data: [],
       isLoading: false,
+      isPending: false,
     })
   )
 )
@@ -579,6 +628,7 @@ vi.mock("@tanstack/solid-query", () => ({
         data: mockChatQueueState,
         isLoading: false,
         isPending: false,
+        status: "success",
         refetch: mockChatQueueRefetch,
       }
     }
@@ -586,6 +636,7 @@ vi.mock("@tanstack/solid-query", () => ({
       data: { isStreaming: false },
       isLoading: false,
       isPending: false,
+      status: "success",
       isPlaceholderData: true,
       refetch: vi.fn(),
     }
@@ -821,6 +872,7 @@ function renderSendMessage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  delete window.__dittoDesktopInitialComposerAutofocusDone
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -829,9 +881,13 @@ beforeEach(() => {
   mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
+  mockEditingMessage[1](null)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
+  mockUserDataVersion[1](0)
+  mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
+  mockHasAudioInput[1](true)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
@@ -866,12 +922,19 @@ beforeEach(() => {
   mockIsNativePlatform = false
 
   // Reset mock implementations
-  mockUseGitHubRepos.mockReturnValue({ data: [], isLoading: false })
+  mockUseGitHubRepos.mockReturnValue({
+    data: [],
+    isLoading: false,
+    isPending: false,
+  })
   mockRepoMentionPopover.mockReturnValue(null)
   mockRollbackOptimisticMessage.mockReturnValue(null)
+  mockRegisterSubmitCallback.mockImplementation(() => vi.fn())
+  mockRegisterReturnFocusCallback.mockImplementation(() => vi.fn())
   mockBeforeSubmit.mockReturnValue(undefined)
   mockEnsureAIDataConsent.mockResolvedValue(true)
   mockPrompt.mockResolvedValue("response")
+  mockDeleteConversation.mockResolvedValue({ success: true })
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -888,6 +951,10 @@ beforeEach(() => {
     openAIKey: undefined,
     claudeKey: undefined,
     chutesKey: undefined,
+    googleAIKey: undefined,
+    testBalance: undefined,
+    testPlanTier: undefined,
+    testSubscriptionStatus: undefined,
     preferences: { enterKeyBehavior: "send" },
   })
 })
@@ -912,6 +979,27 @@ describe("SendMessage", () => {
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
     })
 
+    it("shows an accessible edit state and lets Cancel leave edit mode", () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Editing your latest message"
+      )
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cancel message edit" })
+      )
+
+      expect(mockCancelMessageEdit).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    })
+
     it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
       renderSendMessage()
 
@@ -927,7 +1015,11 @@ describe("SendMessage", () => {
     })
 
     it("isolates GitHub repo loading to the mention popover", () => {
-      mockUseGitHubRepos.mockReturnValue({ data: undefined, isLoading: true })
+      mockUseGitHubRepos.mockReturnValue({
+        data: undefined,
+        isLoading: true,
+        isPending: true,
+      })
 
       renderSendMessage()
 
@@ -936,6 +1028,62 @@ describe("SendMessage", () => {
         repos: [],
         isLoading: true,
       })
+    })
+
+    it("restores textarea focus after activating repo mentions", async () => {
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      textarea.focus()
+      expect(document.activeElement).toBe(textarea)
+
+      fireEvent.input(textarea, {
+        target: { value: "@" },
+      })
+      textarea.blur()
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea)
+      })
+    })
+
+    it("restores textarea focus after selecting a repo mention", async () => {
+      const repo: GitHubRepo = {
+        id: 1,
+        name: "backend",
+        fullName: "ditto-assistant/backend",
+        private: true,
+        description: "",
+        htmlUrl: "https://github.com/ditto-assistant/backend",
+        cloneUrl: "https://github.com/ditto-assistant/backend.git",
+        language: "Go",
+        defaultBranch: "main",
+      }
+      mockUseGitHubRepos.mockReturnValue({
+        data: [repo],
+        isLoading: false,
+        isPending: false,
+      })
+      renderSendMessage()
+
+      const textarea = screen.getByTestId(
+        "message-textarea"
+      ) as HTMLTextAreaElement
+      textarea.focus()
+      fireEvent.input(textarea, {
+        target: { value: "@back" },
+      })
+      textarea.blur()
+
+      const props = mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      expect(props?.visible).toBe(true)
+      props?.onSelect(repo)
+
+      await waitFor(() => {
+        expect(document.activeElement).toBe(textarea)
+      })
+      expect(mockSetMessage).toHaveBeenCalledWith("@ditto-assistant/backend")
+      expect(textarea.selectionStart).toBe("@ditto-assistant/backend".length)
     })
 
     it("does not autofocus installed iOS PWA composers on app launch", () => {
@@ -1071,6 +1219,122 @@ describe("SendMessage", () => {
       focusSpy.mockRestore()
     })
 
+    it("autofocuses desktop once on initial page load only", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        renderSendMessage()
+        vi.advanceTimersByTime(320)
+        expect(focusSpy).toHaveBeenCalled()
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+
+        focusSpy.mockClear()
+        window.dispatchEvent(new Event("focus"))
+        window.dispatchEvent(new Event("pageshow"))
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not rerun desktop initial autofocus after a same-window remount", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        const firstRender = renderSendMessage()
+        vi.advanceTimersByTime(320)
+        expect(focusSpy).toHaveBeenCalled()
+
+        focusSpy.mockClear()
+        firstRender.unmount()
+        renderSendMessage()
+        vi.advanceTimersByTime(1000)
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("keeps explicit desktop focus requests available", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        renderSendMessage()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        focusSpy.mockClear()
+        callback?.()
+        vi.advanceTimersByTime(320)
+        expect(focusSpy).toHaveBeenCalled()
+        expect(focusSpy).toHaveBeenCalledWith({ preventScroll: true })
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not run stale return-focus callbacks against a detached textarea", () => {
+      vi.useFakeTimers()
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        const { unmount } = renderSendMessage()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        focusSpy.mockClear()
+        unmount()
+        callback?.()
+        vi.advanceTimersByTime(1000)
+
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
+    it("does not autofocus the composer while a modal root is active", () => {
+      vi.useFakeTimers()
+      const modalRoot = document.createElement("div")
+      modalRoot.setAttribute("data-modal-root", "true")
+      document.body.appendChild(modalRoot)
+      const focusSpy = vi
+        .spyOn(HTMLTextAreaElement.prototype, "focus")
+        .mockImplementation(() => {})
+
+      try {
+        renderSendMessage()
+        const callback = mockRegisterReturnFocusCallback.mock.calls.at(-1)?.[0]
+        expect(callback).toBeTypeOf("function")
+
+        focusSpy.mockClear()
+        callback?.()
+        vi.advanceTimersByTime(1000)
+
+        expect(focusSpy).not.toHaveBeenCalled()
+      } finally {
+        modalRoot.remove()
+        focusSpy.mockRestore()
+        vi.useRealTimers()
+      }
+    })
+
     it("does not steal focus from another editable element during delayed autofocus", () => {
       vi.useFakeTimers()
       const otherInput = document.createElement("input")
@@ -1102,6 +1366,15 @@ describe("SendMessage", () => {
       renderSendMessage()
       const voiceBtn = screen.getByLabelText("Voice input")
       expect(voiceBtn).toBeInTheDocument()
+    })
+
+    it("hides audio controls when no audio input device is available", () => {
+      mockHasAudioInput[1](false)
+
+      renderSendMessage()
+
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice input")).not.toBeInTheDocument()
     })
 
     it("renders the add media button", () => {
@@ -1431,6 +1704,19 @@ describe("SendMessage", () => {
         expect.any(Function)
       )
     })
+
+    it("unregisters compose callbacks on unmount", () => {
+      const unregisterSubmit = vi.fn()
+      const unregisterReturnFocus = vi.fn()
+      mockRegisterSubmitCallback.mockReturnValueOnce(unregisterSubmit)
+      mockRegisterReturnFocusCallback.mockReturnValueOnce(unregisterReturnFocus)
+
+      const { unmount } = renderSendMessage()
+      unmount()
+
+      expect(unregisterSubmit).toHaveBeenCalledTimes(1)
+      expect(unregisterReturnFocus).toHaveBeenCalledTimes(1)
+    })
   })
 
   // --------------------------------------------------------------------------
@@ -1469,6 +1755,28 @@ describe("SendMessage", () => {
       await vi.waitFor(() => {
         expect(mockPrompt).not.toHaveBeenCalled()
       })
+    })
+
+    it("keeps an empty edit open and explains how to recover", async () => {
+      mockMessage[1]("   ")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Edited message cannot be empty. Enter text or cancel the edit."
+        )
+      )
+      expect(mockDeleteConversation).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+      expect(mockEditingMessage[0]()).not.toBeNull()
     })
 
     it("does not submit when already waiting for response", async () => {
@@ -1521,6 +1829,34 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("deletes the original pair once before regenerating an edited message", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+
+      expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
+      expect(mockDeleteConversation).toHaveBeenCalledWith("pair-edit")
+      expect(mockFinishMessageEdit).toHaveBeenCalledTimes(1)
+      expect(mockDeleteConversation.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrompt.mock.invocationCallOrder[0]!
+      )
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+      })
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+    })
+
     it("streams safe native Android response text as chunks arrive", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
@@ -1779,6 +2115,56 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
+    it("keeps the original pair and edited text when replacement deletion fails", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockDeleteConversation.mockResolvedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Couldn't update that message: network unavailable. The original is unchanged."
+        )
+      )
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("revised text")
+      expect(mockDispatchMemoryUpdated).not.toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+      })
+    })
+
+    it("explains when regeneration fails after the original pair was deleted", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockPrompt.mockRejectedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+        )
+      )
+
+      expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
+      expect(mockPrompt).toHaveBeenCalledTimes(1)
+      expect(mockSetMessage).toHaveBeenCalledWith("revised text")
+    })
+
     it("streams native Android generated text without local safety scanning", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
@@ -1916,9 +2302,9 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an API key to continue",
+          "Buy credits or add an API key to continue",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "API Keys" }),
+            action: expect.objectContaining({ label: "Usage" }),
           })
         )
       })
@@ -1951,11 +2337,36 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(toast.error).toHaveBeenCalledWith(
-          "Add an API key to continue",
+          "Buy credits or add an API key to continue",
           expect.objectContaining({
-            action: expect.objectContaining({ label: "API Keys" }),
+            action: expect.objectContaining({ label: "Usage" }),
           })
         )
+      })
+    })
+
+    it("restores the composer after a payment error when refreshed balance is positive", async () => {
+      mockMessage[1]("hello")
+      mockPrompt.mockRejectedValue(new Error("HTTP 402"))
+      renderSendMessage()
+
+      const sendBtn = screen.getByLabelText("Send message")
+      fireEvent.click(sendBtn)
+
+      await vi.waitFor(() => {
+        expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+        expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
+      })
+
+      Object.assign(mockUserData, { balance: 5_000_000_000 })
+      mockUserDataUpdatedAt[1](2)
+      mockUserDataVersion[1]((version) => version + 1)
+
+      await vi.waitFor(() => {
+        expect(
+          screen.queryByText("You're out of tokens")
+        ).not.toBeInTheDocument()
+        expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
       })
     })
 
@@ -3203,13 +3614,14 @@ describe("SendMessage", () => {
       expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
-    it("offers upgrade, buy tokens, and BYOK CTAs for users without BYOK", () => {
+    it("offers buy credits, BYOK, and plan-management CTAs for users without BYOK", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("Upgrade subscription")).toBeInTheDocument()
-      expect(screen.getByText("Buy tokens")).toBeInTheDocument()
+      expect(screen.getByText("Buy credits")).toBeInTheDocument()
       expect(screen.getByText("Add your own API key")).toBeInTheDocument()
+      expect(screen.getByText("Change subscription")).toBeInTheDocument()
+      expect(screen.queryByText("Upgrade subscription")).not.toBeInTheDocument()
     })
 
     it("does not block composer when selected model provider BYOK is enabled", () => {
@@ -3230,6 +3642,27 @@ describe("SendMessage", () => {
           configured: true,
           enabled: true,
           keyHint: "gm_l...1f8e",
+        },
+      })
+      renderSendMessage()
+
+      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
+    })
+
+    it("does not block composer when Google AI Studio BYOK is enabled", () => {
+      mockModelDetailsData = {
+        displayName: "Gemini 2.5 Flash",
+        provider: "google-ai",
+        catalogProvider: "google-ai",
+      }
+      Object.assign(mockUserData, {
+        balance: 0,
+        planTier: 0,
+        googleAIKey: {
+          configured: true,
+          enabled: true,
+          keyHint: "AIza...abcd",
         },
       })
       renderSendMessage()

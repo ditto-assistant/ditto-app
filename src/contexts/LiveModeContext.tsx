@@ -39,6 +39,7 @@ export type LiveClientMessage =
   | { type: "image"; data: string; mimeType: string }
   | { type: "activity_start" }
   | { type: "activity_end" }
+  | { type: "user_approval_response"; id: string; approved: boolean }
 
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
@@ -84,11 +85,75 @@ interface ToolCallInfo {
   args: Record<string, unknown>
 }
 
+/**
+ * A tool call the backend parked pending the user's explicit approval
+ * (user_approval_request websocket message). The user must tap Approve or
+ * Decline; the backend resolves the parked call from the response (or times
+ * it out as a denial). See backend pkg/api/v2/realtime_user_approval.go.
+ */
+export interface PendingApproval {
+  id: string
+  name: string
+  args: Record<string, unknown>
+}
+
+export type ApprovalResolutionStatus =
+  | "sending"
+  | "declining"
+  | "sent"
+  | "declined"
+  | "expired"
+  | "failed"
+
+export interface ApprovalResolution extends PendingApproval {
+  status: ApprovalResolutionStatus
+}
+
+const TERMINAL_APPROVAL_STATUSES = new Set<ApprovalResolutionStatus>([
+  "sent",
+  "declined",
+  "expired",
+  "failed",
+])
+
+function approvalStatusFromServer(
+  value: unknown
+): ApprovalResolutionStatus | null {
+  return typeof value === "string" &&
+    TERMINAL_APPROVAL_STATUSES.has(value as ApprovalResolutionStatus)
+    ? (value as ApprovalResolutionStatus)
+    : null
+}
+
+function approvalStatusFromToolResult(
+  value: unknown
+): ApprovalResolutionStatus | null {
+  if (typeof value !== "string") return null
+  try {
+    const parsed = JSON.parse(value) as { reportId?: unknown; error?: unknown }
+    if (typeof parsed.reportId === "string" && parsed.reportId !== "") {
+      return "sent"
+    }
+    if (typeof parsed.error === "string" && parsed.error !== "") {
+      return "failed"
+    }
+  } catch {
+    // Older backends return human-readable denial strings. Keep this fallback
+    // until every deployed backend emits user_approval_resolved.
+  }
+  if (value.includes("did not respond")) return "expired"
+  if (value.includes("Feedback NOT sent")) return "declined"
+  return null
+}
+
 interface LiveModeContextValue {
   isActive: Accessor<boolean>
   state: Accessor<LiveModeState>
   transcripts: Accessor<Transcript[]>
   activeToolCall: Accessor<ToolCallInfo | null>
+  pendingApproval: Accessor<PendingApproval | null>
+  approvalResolution: Accessor<ApprovalResolution | null>
+  respondToApproval: (approved: boolean) => void
   amplitude: Accessor<number>
   /** True while the backend is generating a session summary after voice mode ends */
   isSummarizing: Accessor<boolean>
@@ -146,6 +211,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [activeToolCall, setActiveToolCall] = createSignal<ToolCallInfo | null>(
     null
   )
+  const [pendingApproval, setPendingApproval] =
+    createSignal<PendingApproval | null>(null)
+  const [approvalResolution, setApprovalResolution] =
+    createSignal<ApprovalResolution | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
 
   let ws: WebSocket | null = null
@@ -377,14 +446,59 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
         break
 
-      case "tool_result":
+      case "user_approval_request":
+        // The backend parked a tool call pending explicit user approval —
+        // show the Approve/Decline card. The call stays parked server-side
+        // until the user responds or it times out as a denial.
+        setApprovalResolution(null)
+        setPendingApproval({
+          id: (data.id as string) ?? "",
+          name: (data.name as string) ?? "tool",
+          args: (data.args as Record<string, unknown>) ?? {},
+        })
+        break
+
+      case "user_approval_resolved": {
+        const id = (data.id as string) ?? ""
+        const status = approvalStatusFromServer(data.status)
+        if (!id || !status) break
+        const current =
+          (pendingApproval()?.id === id ? pendingApproval() : null) ??
+          (approvalResolution()?.id === id ? approvalResolution() : null)
+        setPendingApproval((approval) =>
+          approval?.id === id ? null : approval
+        )
+        setApprovalResolution({
+          id,
+          name: current?.name ?? (data.name as string) ?? "tool",
+          args: current?.args ?? {},
+          status,
+        })
+        break
+      }
+
+      case "tool_result": {
         setActiveToolCall(null)
+        // Backward-compatible terminal fallback for an older backend or a
+        // dropped user_approval_resolved frame. Never infer success from model
+        // speech: only the server's actual tool result can close this card.
+        const approval =
+          (pendingApproval()?.id === data.id ? pendingApproval() : null) ??
+          (approvalResolution()?.id === data.id ? approvalResolution() : null)
+        if (approval) {
+          setPendingApproval(null)
+          const status = approvalStatusFromToolResult(data.result)
+          if (status) {
+            setApprovalResolution({ ...approval, status })
+          }
+        }
         // Don't set "listening" yet — Gemini may still produce audio after the
         // tool response. Stay in "tool_calling" briefly; the next audio or
         // transcript message will transition the state.
         startToolResultGraceTimer()
         startSilenceTimer()
         break
+      }
 
       case "interrupt":
         resetToolResultGraceTimer()
@@ -440,7 +554,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     // Show tasteful notice for free tier users
-    const user = userQuery.isLoading ? undefined : userQuery.data
+    const user = userQuery.isPending ? undefined : userQuery.data
     if (user && user.subscriptionStatus === "free") {
       toast.info("Live mode will use your subscription balance", {
         description:
@@ -454,6 +568,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     sessionStartedAt = Date.now()
     setTranscripts([])
     setActiveToolCall(null)
+    setPendingApproval(null)
+    setApprovalResolution(null)
 
     // Keep screen awake during live mode
     try {
@@ -626,6 +742,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setState("idle")
     setIsActive(false)
     setActiveToolCall(null)
+    setPendingApproval(null)
+    setApprovalResolution(null)
     sessionStartedAt = 0
     currentWsUrl = ""
     reconnectAttempts = 0
@@ -679,11 +797,37 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     clearSummarizing()
   })
 
+  // Sends the user's tap on the approval card back to the backend, which
+  // resolves the parked tool call. Replace the actionable card with an
+  // in-flight indicator immediately; only the backend resolution can mark it
+  // sent, so model-claimed success never drives the UI.
+  function respondToApproval(approved: boolean) {
+    const approval = pendingApproval()
+    if (!approval) return
+    sendLiveMessage({
+      type: "user_approval_response",
+      id: approval.id,
+      approved,
+    })
+    setPendingApproval(null)
+    setApprovalResolution({
+      ...approval,
+      status: approved ? "sending" : "declining",
+    })
+    track("Live Mode User Approval", {
+      action: approved ? "approve" : "decline",
+      tool: approval.name,
+    })
+  }
+
   const value: LiveModeContextValue = {
     isActive,
     state,
     transcripts,
     activeToolCall,
+    pendingApproval,
+    approvalResolution,
+    respondToApproval,
     amplitude: audio.amplitude,
     isSummarizing,
     clearSummarizing,

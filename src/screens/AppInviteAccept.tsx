@@ -29,7 +29,7 @@ export default function AppInviteAccept() {
   // email/username, it appears in their invite list with the app + admin info.
   const invites = useMyAppInvites()
   const match = createMemo(() => {
-    if (invites.isLoading) return undefined
+    if (invites.isPending) return undefined
     return invites.data?.invites.find((i) => i.token === token())
   })
 

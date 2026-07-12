@@ -55,6 +55,7 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -193,6 +194,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const [switchingThread, setSwitchingThread] = createSignal(false)
   let switchTimer: ReturnType<typeof setTimeout> | undefined
   let pendingScrollTimeout: ReturnType<typeof setTimeout> | undefined
+  const isNewChatSurface = createMemo(
+    () => mainSurface() === "new-chat" && !activeThreadId()
+  )
 
   onCleanup(() => {
     clearTimeout(switchTimer)
@@ -280,6 +284,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
       (_key, prevKey) => {
         if (_key !== prevKey && prevKey !== undefined) {
+          if (isNewChatSurface()) {
+            clearTimeout(switchTimer)
+            setSwitchingThread(false)
+            return
+          }
           setSwitchingThread(true)
           // Safety timeout — clear after 2s even if query hangs
           clearTimeout(switchTimer)
@@ -386,14 +395,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
 
-  const isNewChatSurface = createMemo(
-    () => mainSurface() === "new-chat" && !activeThreadId()
-  )
   const isLoading = createMemo(
     () =>
-      switchingThread() ||
-      (conversationHistory.isLoading() && !isNewChatSurface()) ||
-      (isAuthLoading() && !isNewChatSurface())
+      !isNewChatSurface() &&
+      (switchingThread() || conversationHistory.isLoading() || isAuthLoading())
   )
   const hasContentRaw = createMemo(() => messages().length > 0)
 
@@ -415,8 +420,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const hasContent = () => feedReadyLatch() || hasContentRaw()
   const showLoadingSkeleton = createMemo(
     () =>
-      switchingThread() ||
-      ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent())
+      !isNewChatSurface() &&
+      (switchingThread() ||
+        ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
 
   // Main surfaces are first-class views, not side effects of the chat feed.
@@ -626,13 +632,11 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               </Switch>
             </Suspense>
             {/* 4. SendMessage - keep one stable DOM subtree across home -> feed.
-                Wrapped in its OWN <Suspense> so that any cold/pending query read
-                in the composer subtree suspends HERE — contained — instead of
-                bubbling to the app-wide <Suspense fallback={AppSkeleton}> in
-                FullApp, which tears down and remounts the entire shell (and the
-                composer with it) on every cold-query resolution during a fresh
-                home/new-chat mount. That app-wide remount cascade is what makes
-                the mobile keyboard flap on Files -> New Chat (see #1845). */}
+                This boundary is only a containment backstop: SendMessage's own
+                query/lazy readers must be guarded so the fallback never appears
+                during normal navigation. The stability harness asserts both the
+                app shell and the composer textarea stay mounted on Settings
+                return, so an activated fallback fails the regression test. */}
             <div
               class={
                 showHome()
@@ -1137,6 +1141,7 @@ const ThreadEmptyState: Component = () => {
   const compose = useComposeContext()
   const { activeThreadId, sessions } = useThreads()
   const { user } = useAuth()
+  const isGraphWritable = useSelectedKgWritable()
 
   const activeSession = createMemo(() => {
     const threadId = activeThreadId()
@@ -1150,9 +1155,9 @@ const ThreadEmptyState: Component = () => {
   const [dynamicPrompts] = createResource(
     () => {
       const uid = user()?.uid
-      const sessionId = activeThreadId()
-      if (!uid || !sessionId) return null
-      return { uid, sessionId }
+      const session = activeSession()
+      if (!uid || !session?.id || !isGraphWritable()) return null
+      return { uid, sessionId: session.id }
     },
     async (params) => {
       if (!params) return null
@@ -1483,9 +1488,14 @@ const MessagesList: Component<MessagesListProps> = (props) => {
             collapseTimer = undefined
             if (!containerRef) return
             runCollapseCleanup()
+            // Capture intent BEFORE the reset below: if the reader took over
+            // scrolling during the stream, the collapse must not snap to bottom
+            // and hijack their upward scroll (#1709).
+            const readerMovedDuringStream = userScrollDuringStream
             collapseCleanup = collapseGestureBuffer(containerRef, {
               instant: prefersReducedMotion() === true,
               preserveSnapshot: streamReaderSnapshot,
+              userScrolled: readerMovedDuringStream,
             })
             streamReaderSnapshot = null
             userScrollDuringStream = false
@@ -1522,6 +1532,13 @@ const MessagesList: Component<MessagesListProps> = (props) => {
     runCollapseCleanup()
   })
 
+  // props.messages is oldest-first (ServerMessages/ChatFeed reverse the
+  // newest-first cache for top-to-bottom rendering), so the last entry is the
+  // latest pair — the only one Edit is allowed on.
+  const latestMessageId = createMemo(
+    () => props.messages[props.messages.length - 1]?.id
+  )
+
   return (
     <div ref={containerRef} class="messages-list">
       <ServerMessages
@@ -1529,6 +1546,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         resolveSender={props.resolveSender}
+        latestMessageId={latestMessageId()}
       />
       <Show when={props.isSummarizing}>
         <SummarizingIndicator />
@@ -1582,6 +1600,8 @@ interface ServerMessagesProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  /** id of the latest (most recent) message pair — gates the Edit action. */
+  latestMessageId?: string
 }
 
 // ----------------------------------------------------------------------------
@@ -1595,6 +1615,8 @@ interface MessageRowProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  /** id of the latest (most recent) message pair — gates the Edit action. */
+  latestMessageId?: string
 }
 
 const MessageRow: Component<MessageRowProps> = (props) => {
@@ -1602,6 +1624,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // Recalculates only when streamingAssistant changes — not when other messages update.
   const isPending = createMemo(
     () => props.streamingAssistant?.pendingMessageId === props.message.id
+  )
+
+  // Edit is only offered on the latest pair, and never while its assistant
+  // response is still streaming in (deleting a pair mid-stream would desync
+  // the in-flight request from the feed).
+  const isLatestEditablePair = createMemo(
+    () => props.message.id === props.latestMessageId && !isPending()
   )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a
@@ -1619,8 +1648,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   //    directly — no new array allocation on re-evaluation.
   const finalizedOutputParts = createMemo(() => {
     const msg = props.message
+    let parts = msg.output || []
     if (msg.seedMemories && msg.seedMemories.length > 0) {
-      return [
+      parts = [
         {
           type: "seed_memories" as const,
           content: JSON.stringify({
@@ -1630,10 +1660,22 @@ const MessageRow: Component<MessageRowProps> = (props) => {
             }),
           }),
         },
-        ...(msg.output || []),
+        ...parts,
       ]
     }
-    return msg.output || []
+    // Persisted usage snapshot (conversations endpoint). Messages streamed
+    // this session already carry a token_usage part from the live chat.usage
+    // event — don't double-render.
+    if (msg.tokenUsage && !parts.some((part) => part.type === "token_usage")) {
+      parts = [
+        ...parts,
+        {
+          type: "token_usage" as const,
+          content: JSON.stringify(msg.tokenUsage),
+        },
+      ]
+    }
+    return parts
   })
 
   const heightFreeze = () => messageHeightFreezes[props.message.id]
@@ -1665,6 +1707,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={true}
           userAvatarSrc={props.userAvatarSrc}
           senderTag={senderTag()}
+          isLatestMessagePair={isLatestEditablePair()}
           menuProps={{
             id: props.message.id,
           }}
@@ -1752,6 +1795,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           streamingAssistant={props.streamingAssistant}
           userAvatarSrc={props.userAvatarSrc}
           resolveSender={props.resolveSender}
+          latestMessageId={props.latestMessageId}
         />
       )}
     </For>

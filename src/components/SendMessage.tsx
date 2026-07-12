@@ -51,9 +51,8 @@ import {
   prompt,
   type PromptV2Content,
 } from "@/api/LLM"
-import { startTokenCheckout } from "@/api/buyTokens"
 import { getSubscriptionTiers } from "@/api/subscriptions"
-import { uploadFile, uploadImage } from "@/api/userContent"
+import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -85,6 +84,7 @@ import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -104,7 +104,7 @@ import { track } from "@/lib/analytics"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { isArtifactAssistantStreamActive } from "@/lib/artifactAssistantStream"
 import {
-  activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
   chatHistoryToQueueState,
   chatQueueKey,
   type ChatQueueState,
@@ -117,6 +117,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
@@ -141,6 +142,12 @@ import {
   isPaymentRequiredError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
+
+declare global {
+  interface Window {
+    __dittoDesktopInitialComposerAutofocusDone?: boolean
+  }
+}
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
 function formatBytes(bytes: number): string {
@@ -171,6 +178,15 @@ type UploadProgressState = {
 type UploadFailure = {
   label: string
   message: string
+}
+
+class MessageEditDeletionError extends Error {
+  constructor(
+    message = "Couldn't update that message. The original is unchanged."
+  ) {
+    super(message)
+    this.name = "MessageEditDeletionError"
+  }
 }
 
 type ModelButtonState = "loading" | "error" | "ready"
@@ -378,6 +394,14 @@ export default function SendMessage(props: SendMessageProps) {
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const closeModelSwitch = () => {
+    setIsModelSwitchOpen(false)
+    const target = modelSwitchReturnFocusTo()
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus({ preventScroll: true })
+      setModelSwitchReturnFocusTo(null)
+    })
+  }
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
@@ -398,11 +422,10 @@ export default function SendMessage(props: SendMessageProps) {
   const currentModelQuery = useLLMModelDetails(
     () => currentModelName() as Model | undefined
   )
-  const isCurrentModelLoading = createMemo(
-    () => currentModelQuery.isLoading || currentModelQuery.isPending
-  )
+  const isCurrentModelLoading = createMemo(() => currentModelQuery.isPending)
   const currentModelDetails = createMemo(() => {
-    if (isCurrentModelLoading() || currentModelQuery.isError) return undefined
+    if (currentModelQuery.isPending || currentModelQuery.isError)
+      return undefined
     return currentModelQuery.data
   })
   let lastMissingModelFallback = ""
@@ -572,6 +595,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    setTokenUsage,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
   const { activeThreadId, setActiveThreadId } = useThreads()
@@ -592,6 +616,9 @@ export default function SendMessage(props: SendMessageProps) {
     setDocuments,
     audios,
     setAudios,
+    editingMessage,
+    cancelMessageEdit,
+    finishMessageEdit,
     setThreadWaiting,
     isThreadWaiting,
   } = useComposeContext()
@@ -601,11 +628,15 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
+  const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
+    createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const { hasAudioInput } = useAudioInputAvailability()
   const isNativeApp = isNativePlatform()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
@@ -626,7 +657,7 @@ export default function SendMessage(props: SendMessageProps) {
     ).toLowerCase()
   )
   const selectedModelBYOKEnabled = createMemo(() => {
-    if (user.isLoading || user.isPending) return false
+    if (user.isPending) return false
     switch (currentModelProvider()) {
       case "openrouter":
         return !!user.data?.openRouterKey?.enabled
@@ -638,23 +669,39 @@ export default function SendMessage(props: SendMessageProps) {
         return !!user.data?.claudeKey?.enabled
       case "chutes":
         return !!user.data?.chutesKey?.enabled
+      case "google-ai":
+        return !!user.data?.googleAIKey?.enabled
       default:
         return false
     }
   })
-  const showSalesPitch = createMemo(() => {
-    if (selectedModelBYOKEnabled()) return false
-    return (
-      paymentError() ||
-      (user.isLoading || user.isPending
-        ? false
-        : (user.data?.balance ?? 1_000_000_000) <= 0)
-    )
+  const userBalance = createMemo(() =>
+    user.isPending ? undefined : user.data?.balance
+  )
+  createEffect(() => {
+    if (!paymentError()) return
+
+    const dataUpdatedAt = user.dataUpdatedAt ?? 0
+    const paymentErrorAt = paymentErrorDataUpdatedAt()
+    if (
+      paymentErrorAt !== null &&
+      dataUpdatedAt > paymentErrorAt &&
+      (userBalance() ?? 0) > 0
+    ) {
+      setPaymentError(false)
+      setPaymentErrorDataUpdatedAt(null)
+    }
   })
 
-  // Subscription tiers — only needed to know whether the user is already on the
-  // highest tier (so we can hide the "Upgrade subscription" CTA). Public
-  // endpoint; gate the fetch on the sales pitch actually being visible.
+  const showSalesPitch = createMemo(() => {
+    if (selectedModelBYOKEnabled()) return false
+    return paymentError() || (userBalance() ?? 1_000_000_000) <= 0
+  })
+
+  // Subscription tiers — only needed to know whether plan management is useful.
+  // The depleted-balance recovery path should lead with credits, not a forced
+  // subscription upgrade. Public endpoint; gate the fetch on the sales pitch
+  // actually being visible.
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
@@ -670,40 +717,58 @@ export default function SendMessage(props: SendMessageProps) {
     // composer's setup on every New Chat mount; an isLoading-only guard let the
     // idle-pending `.data` read suspend the app-root <Suspense> and remount the
     // whole shell (incl. the composer/textarea). Guard with isPending. (#1845)
-    if (tiersQuery.isLoading || tiersQuery.isPending)
+    if (tiersQuery.isPending || tiersQuery.status !== "success")
       return Number.POSITIVE_INFINITY
     const tiers = tiersQuery.data?.tiers ?? []
     if (tiers.length === 0) return Number.POSITIVE_INFINITY
     return Math.max(...tiers.map((tier) => tier.planTier))
   })
   const currentPlanTier = createMemo(() =>
-    user.isLoading || user.isPending ? 0 : effectivePlanTier(user.data)
+    user.isPending ? 0 : effectivePlanTier(user.data)
   )
-  // Hide "Upgrade subscription" once the user is already on the highest tier.
+  // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
 
-  const handleUpgradeSubscription = () => openUsageTab()
+  const handleChangeSubscription = () => openUsageTab()
   const handleAddApiKey = () => openUsageTab()
-  const handleBuyTokens = async () => {
-    // Native builds must never surface in-app Stripe checkout; subscription
-    // upgrades route through the platform-specific Usage billing surface.
-    if (isNativeApp) {
-      openUsageTab()
-      return
-    }
-    try {
-      await startTokenCheckout()
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to start token checkout"
-      )
-    }
+  const handleBuyTokens = () => {
+    // Credit purchases route through Usage so web users can choose an amount and
+    // native builds can stay on the platform billing surface.
+    openUsageTab()
   }
 
   const pendingFocusTimeouts = new Set<number>()
+  let pendingMentionFocusFrame: number | null = null
   const [isTextareaFocused, setIsTextareaFocused] = createSignal(false)
+
+  const scheduleMentionTextareaFocus = (
+    options: { force?: boolean; caretPosition?: number } = {}
+  ) => {
+    const shouldRestoreFocus =
+      options.force || document.activeElement === textAreaRef
+    if (!shouldRestoreFocus || document.visibilityState === "hidden") return
+
+    if (pendingMentionFocusFrame !== null) {
+      cancelAnimationFrame(pendingMentionFocusFrame)
+    }
+
+    pendingMentionFocusFrame = requestAnimationFrame(() => {
+      pendingMentionFocusFrame = null
+      const textarea = textAreaRef
+      if (!canFocusTextareaNode(textarea)) return
+
+      if (document.activeElement !== textarea) {
+        textarea.focus({ preventScroll: true })
+      }
+
+      if (
+        typeof options.caretPosition === "number" &&
+        document.activeElement === textarea
+      ) {
+        textarea.setSelectionRange(options.caretPosition, options.caretPosition)
+      }
+    })
+  }
 
   // @ repo mention popover state
   const [mentionActive, setMentionActive] = createSignal(false)
@@ -718,7 +783,7 @@ export default function SendMessage(props: SendMessageProps) {
   // `.data` read suspend the app-root <Suspense> and remount the shell. Guard
   // with isPending. (#1845)
   const mentionRepos = createMemo(() =>
-    githubRepos.isLoading || githubRepos.isPending
+    githubRepos.isPending || githubRepos.status !== "success"
       ? []
       : (githubRepos.data ?? [])
   )
@@ -741,9 +806,12 @@ export default function SendMessage(props: SendMessageProps) {
     const start = mentionStartPos()
     const before = msg.slice(0, start)
     const after = msg.slice(start + mentionQuery().length + 1) // +1 for @
-    setMessage(before + "@" + repo.fullName + after) // Remove the extra " "
+    const nextMessage = before + "@" + repo.fullName + after
+    const caretPosition = before.length + repo.fullName.length + 1
+    setMessage(nextMessage) // Remove the extra " "
     setMentionActive(false)
     setMentionQuery("")
+    scheduleMentionTextareaFocus({ force: true, caretPosition })
   }
 
   const handleArtifactPresented = (data: ArtifactPresentedEventData) => {
@@ -845,7 +913,9 @@ export default function SendMessage(props: SendMessageProps) {
   // echoes a prompt.status frame); isThreadWaiting covers cross-device/background
   // streams for this agent. Either one means the active agent is streaming.
   const isActiveAgentStreaming = createMemo(
-    () => isWaitingForResponse() || isThreadWaiting(activeAgentId())
+    () =>
+      canUseThreadQueue() &&
+      (isWaitingForResponse() || isThreadWaiting(activeAgentId()))
   )
   const composerHasText = () => message().trim().length > 0
 
@@ -870,13 +940,18 @@ export default function SendMessage(props: SendMessageProps) {
       ),
     enabled:
       !!authUser()?.uid &&
+      activeGraph().ready &&
       chatSocketRoutesAvailable() &&
       (socketHealthy() || isActiveAgentStreaming() || hasKnownQueue()),
     refetchOnWindowFocus: false,
     retry: false,
   }))
   const activeQueueState = createMemo<ChatQueueState | undefined>(() =>
-    chatQueueQuery.isPending ? undefined : chatQueueQuery.data
+    chatQueueQuery.isLoading ||
+    chatQueueQuery.isPending ||
+    chatQueueQuery.status !== "success"
+      ? undefined
+      : chatQueueQuery.data
   )
   const activeQueuedMessages = createMemo(() =>
     (activeQueueState()?.items ?? []).filter(
@@ -892,7 +967,11 @@ export default function SendMessage(props: SendMessageProps) {
   const queueRowID = (row: ChatSocketEvent) =>
     row.id || row.messageID || row.clientMessageID
   const activeThreadTopic = () =>
-    activeThreadChatTopic(activeKgID(), authUser()?.uid ?? "", activeThreadId())
+    activeThreadChatTopicForGraph(
+      activeGraph(),
+      authUser()?.uid ?? "",
+      activeThreadId()
+    )
 
   // Drive isWaitingForResponse from pushed prompt.status frames. Scoping is
   // pure logic in chatSocketBridge: only SAME-SESSION SELF-AUTHORED streams
@@ -956,7 +1035,7 @@ export default function SendMessage(props: SendMessageProps) {
   // - Handles completion for streams detected via polling
   createEffect(
     on(
-      () => !streamStatusQuery.isLoading && streamStatusQuery.data,
+      () => !streamStatusQuery.isPending && streamStatusQuery.data,
       (status) => {
         if (!status) return
         // Skip placeholder data - only react to real backend responses
@@ -1256,7 +1335,12 @@ export default function SendMessage(props: SendMessageProps) {
       // Register the ack listener BEFORE sending so a fast echo isn't missed.
       const clientMessageID = newClientMessageID()
       const ackPromise = waitForEnqueueAck(client, clientMessageID)
-      const enqueued = client.enqueue(activeThreadTopic(), {
+      const topic = activeThreadTopic()
+      if (!topic) {
+        toast.info("Loading your graph — try again in a moment.")
+        return
+      }
+      const enqueued = client.enqueue(topic, {
         clientMessageID,
         content,
         metadata: { input },
@@ -1348,7 +1432,9 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Reconnecting to chat — try again in a moment.")
       return
     }
-    client.update(activeThreadTopic(), queueRowID(row), {
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client.update(topic, queueRowID(row), {
       content,
       metadata: queueEditMetadata(row, content),
     })
@@ -1362,7 +1448,9 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error("Reconnecting to chat — try again in a moment.")
       return
     }
-    client.sendStatus(activeThreadTopic(), queueRowID(row), "canceled")
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client.sendStatus(topic, queueRowID(row), "canceled")
     if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
     void chatQueueQuery.refetch?.()
   }
@@ -1376,7 +1464,9 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     if (editingQueueMessageID() === queueRowID(row)) cancelQueueEdit()
-    client.steer(activeThreadTopic(), queueRowID(row))
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client.steer(topic, queueRowID(row))
     void chatQueueQuery.refetch?.()
   }
 
@@ -1384,19 +1474,41 @@ export default function SendMessage(props: SendMessageProps) {
     const client = chatSocket.client()
     // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
     // refetch pulls the authoritative REST state in parallel.
-    client?.subscribe(activeThreadTopic())
+    const topic = activeThreadTopic()
+    if (!topic) return
+    client?.subscribe(topic)
     void chatQueueQuery.refetch?.()
   }
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
+    const messageEdit = editingMessage()
+    let messageEditDeleted = false
     // While the active agent is streaming, Send becomes Queue: enqueue the
     // follow-up instead of starting a new /prompt turn.
     if (isActiveAgentStreaming()) {
+      if (messageEdit) {
+        toast.info(
+          "Wait for the current response to finish before saving the edit."
+        )
+        return
+      }
       await queueFollowupMessage()
       return
     }
     if (isWaitingForResponse() || submitInFlight) return
+    if (
+      messageEdit &&
+      message().trim() === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    ) {
+      toast.error(
+        "Edited message cannot be empty. Enter text or cancel the edit."
+      )
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -1411,6 +1523,12 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (!preferences.preferences) {
       toast.error("Please set your model preferences")
+      return
+    }
+    if (messageEdit && messageEdit.agentID !== activeAgentId()) {
+      toast.error(
+        "This edit belongs to another thread. Reopen it and try again."
+      )
       return
     }
     // Active-graph readiness guard: never send while a non-main graph alias is
@@ -1450,10 +1568,10 @@ export default function SendMessage(props: SendMessageProps) {
       // backstop, which left a whole-stream window with no focus if anything
       // transiently blurred). Mobile is deliberately excluded — it was just
       // blurred above so the soft keyboard drops while the response streams.
-      // scheduleTextareaFocus() is desktop-safe (no keyboard flap) and won't
+      // scheduleTextareaFocusBurst() is desktop-safe (no keyboard flap) and won't
       // steal focus from another element the user intentionally clicked.
       if (!isMobile) {
-        scheduleTextareaFocus()
+        scheduleTextareaFocusBurst()
       }
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
@@ -1500,6 +1618,32 @@ export default function SendMessage(props: SendMessageProps) {
           setIsLocalStreamActive(false)
           setIsWaitingForResponse(false)
           return
+        }
+
+        if (messageEdit) {
+          let result
+          try {
+            result = await deleteConversation(messageEdit.pairID)
+          } catch {
+            throw new MessageEditDeletionError()
+          }
+          if (result instanceof Error || !result.success) {
+            throw new MessageEditDeletionError(
+              result instanceof Error && result.message
+                ? `Couldn't update that message: ${result.message}. The original is unchanged.`
+                : undefined
+            )
+          }
+
+          // The destructive half happens only after consent and uploads have
+          // succeeded. Finish the edit before clearing the composer so the
+          // normal draft is cleared exactly like an ordinary successful send.
+          finishMessageEdit()
+          dispatchMemoryUpdated({
+            memoryId: messageEdit.pairID,
+            action: "deleted",
+          })
+          messageEditDeleted = true
         }
 
         // Clear local message state (backend will clear draft automatically after prompt send)
@@ -1653,6 +1797,9 @@ export default function SendMessage(props: SendMessageProps) {
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
           },
+          onUsage: (usage) => {
+            setTokenUsage(usage)
+          },
         })
 
         // Immediately reset waiting state when prompt completes
@@ -1664,7 +1811,7 @@ export default function SendMessage(props: SendMessageProps) {
         // keyboard back up over the freshly streamed response, which is
         // jarring while the user is still reading it — so skip it there.
         if (!isMobile) {
-          scheduleTextareaFocus()
+          scheduleTextareaFocusBurst()
         }
         setRollbackData(null)
 
@@ -1681,7 +1828,12 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
-        if (isModerationBlockedError(error)) {
+        if (error instanceof MessageEditDeletionError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (isModerationBlockedError(error)) {
           const moderationPayload =
             error instanceof Error && "payload" in error
               ? (error as { payload?: unknown }).payload
@@ -1721,13 +1873,14 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error("Add an API key to continue", {
+          toast.error("Buy credits or add an API key to continue", {
             action: {
-              label: "API Keys",
+              label: "Usage",
               onClick: openUsageTab,
             },
             duration: 10_000,
           })
+          setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
           setIsLocalStreamActive(false)
@@ -1747,7 +1900,10 @@ export default function SendMessage(props: SendMessageProps) {
           // Provide a more specific error message to the user
           let errorMessage = "An error occurred while sending your message."
 
-          if (error instanceof Error) {
+          if (messageEditDeleted) {
+            errorMessage =
+              "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+          } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
             // Check if it's a file upload error (thrown from uploadFiles)
@@ -1764,7 +1920,7 @@ export default function SendMessage(props: SendMessageProps) {
             ) {
               errorMessage = "Files are too large to upload."
             } else if (status === 402) {
-              errorMessage = "Add an API key to continue."
+              errorMessage = "Buy credits or add an API key to continue."
             } else if (status === 429) {
               errorMessage = "Too many requests. Please try again later."
             } else if (status === 208) {
@@ -1866,8 +2022,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   })
 
-  createEffect(() => {
-    registerSubmitCallback(() => handleSubmit())
+  onMount(() => {
+    const unregisterSubmitCallback = registerSubmitCallback(() =>
+      handleSubmit()
+    )
+    onCleanup(unregisterSubmitCallback)
   })
 
   const handleImageUpload = (
@@ -1967,6 +2126,13 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
 
+    if (e.key === "Escape" && editingMessage()) {
+      e.preventDefault()
+      cancelMessageEdit()
+      scheduleTextareaFocusBurst()
+      return
+    }
+
     if (isMobile && !isTablet) {
       if (e.key === "Enter") {
         if (e.ctrlKey || e.metaKey) {
@@ -2032,6 +2198,7 @@ export default function SendMessage(props: SendMessageProps) {
           setMentionQuery(query)
           setMentionStartPos(lastAtIndex)
           setMentionIndex(0)
+          scheduleMentionTextareaFocus()
           return
         }
       }
@@ -2301,6 +2468,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const scrollTextareaIntoView = () => {
     if (!textAreaRef) return
+    if (!textAreaRef.isConnected) return
     if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
     textAreaRef.scrollIntoView({
@@ -2354,15 +2522,19 @@ export default function SendMessage(props: SendMessageProps) {
     )
   }
 
+  const canFocusTextareaNode = (
+    textarea: HTMLTextAreaElement | undefined
+  ): textarea is HTMLTextAreaElement => {
+    if (!textarea || !textarea.isConnected || textarea.disabled) return false
+    if (document.visibilityState === "hidden") return false
+    if (hasActiveModalRoot()) return false
+    return true
+  }
+
   const focusTextarea = () => {
-    if (
-      !shouldAutoFocusTextarea() ||
-      !textAreaRef ||
-      isUploading() ||
-      showSalesPitch()
-    )
-      return
-    if (document.visibilityState === "hidden") return
+    if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
+    const textarea = textAreaRef
+    if (!canFocusTextareaNode(textarea)) return
     const activeElement = document.activeElement
     // Already focused — skip re-calling focus(). It's a harmless no-op on desktop,
     // but on mobile re-focusing an already-focused textarea re-summons the soft
@@ -2371,14 +2543,14 @@ export default function SendMessage(props: SendMessageProps) {
     // keyboard. We DON'T cancel the pending burst here — if a genuine blur occurs
     // (e.g. a transient remount during a surface transition) a later attempt must
     // still restore focus.
-    if (activeElement === textAreaRef) return
-    if (activeElement && activeElement !== textAreaRef) {
+    if (activeElement === textarea) return
+    if (activeElement && activeElement !== textarea) {
       if (isInteractiveElement(activeElement)) {
         clearPendingFocusTimeouts()
         return
       }
     }
-    textAreaRef.focus({ preventScroll: true })
+    textarea.focus({ preventScroll: true })
     if (!isIOS) {
       requestAnimationFrame(scrollTextareaIntoView)
     }
@@ -2391,7 +2563,7 @@ export default function SendMessage(props: SendMessageProps) {
     pendingFocusTimeouts.clear()
   }
 
-  const scheduleTextareaFocus = () => {
+  const scheduleTextareaFocusBurst = () => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     requestAnimationFrame(focusTextarea)
@@ -2404,11 +2576,11 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const scheduleTextareaFocusForMobileKeyboard = () => {
-    if (!shouldAutoFocusTextarea()) return
+  const scheduleMobileTextareaFocusAfterSurfaceReturn = () => {
+    if (!shouldAutoFocusTextarea() || !shouldUseMobileAutofocus()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
 
-    scheduleTextareaFocus()
-
+    scheduleTextareaFocusBurst()
     for (const delay of [650, 1000]) {
       const timeoutId = window.setTimeout(() => {
         pendingFocusTimeouts.delete(timeoutId)
@@ -2416,6 +2588,26 @@ export default function SendMessage(props: SendMessageProps) {
       }, delay)
       pendingFocusTimeouts.add(timeoutId)
     }
+  }
+
+  const scheduleTextareaFocusForExplicitRequest = () => {
+    if (!shouldAutoFocusTextarea()) return
+    if (textAreaRef && document.activeElement === textAreaRef) return
+
+    if (shouldUseMobileAutofocus()) {
+      scheduleMobileTextareaFocusAfterSurfaceReturn()
+      return
+    }
+
+    scheduleTextareaFocusBurst()
+  }
+
+  const scheduleInitialDesktopTextareaFocus = () => {
+    if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
+    if (window.__dittoDesktopInitialComposerAutofocusDone) return
+
+    window.__dittoDesktopInitialComposerAutofocusDone = true
+    scheduleTextareaFocusBurst()
   }
 
   // On mobile, dismiss the soft keyboard so the streaming response has room
@@ -2438,36 +2630,47 @@ export default function SendMessage(props: SendMessageProps) {
     notifyMobileKeyboardDismissed()
   }
 
-  // Auto-focus textarea on desktop and installed mobile PWAs for mount,
-  // reload, BFCache restore, and tab/app foregrounding.
+  // Desktop gets one page-load autofocus so a fresh New Chat is ready for
+  // typing, but not recurring lifecycle refocus. Settings -> New Chat can
+  // remount the composer after the first stable-looking frame, so repeated
+  // desktop return focus produces a visible focus -> blur flicker.
+  // Installed mobile PWAs still use return focus to restore the soft keyboard.
   onMount(() => {
     if (!shouldAutoFocusTextarea() || !textAreaRef) return
 
     const onVisible = () => {
       if (document.visibilityState === "visible") {
-        scheduleTextareaFocusForMobileKeyboard()
+        scheduleMobileTextareaFocusAfterSurfaceReturn()
       }
     }
 
-    registerReturnFocusCallback(() => {
-      scheduleTextareaFocusForMobileKeyboard()
+    const unregisterReturnFocusCallback = registerReturnFocusCallback(() => {
+      scheduleTextareaFocusForExplicitRequest()
     })
 
-    scheduleTextareaFocusForMobileKeyboard()
+    scheduleInitialDesktopTextareaFocus()
+    scheduleMobileTextareaFocusAfterSurfaceReturn()
     document.addEventListener("visibilitychange", onVisible)
-    window.addEventListener("focus", scheduleTextareaFocusForMobileKeyboard)
-    window.addEventListener("pageshow", scheduleTextareaFocusForMobileKeyboard)
+    window.addEventListener(
+      "focus",
+      scheduleMobileTextareaFocusAfterSurfaceReturn
+    )
+    window.addEventListener(
+      "pageshow",
+      scheduleMobileTextareaFocusAfterSurfaceReturn
+    )
 
     onCleanup(() => {
       document.removeEventListener("visibilitychange", onVisible)
       window.removeEventListener(
         "focus",
-        scheduleTextareaFocusForMobileKeyboard
+        scheduleMobileTextareaFocusAfterSurfaceReturn
       )
       window.removeEventListener(
         "pageshow",
-        scheduleTextareaFocusForMobileKeyboard
+        scheduleMobileTextareaFocusAfterSurfaceReturn
       )
+      unregisterReturnFocusCallback()
       clearPendingFocusTimeouts()
     })
   })
@@ -2477,7 +2680,7 @@ export default function SendMessage(props: SendMessageProps) {
       () => activeThreadId(),
       (_id, prevId) => {
         if (prevId === undefined || _id === prevId) return
-        scheduleTextareaFocusForMobileKeyboard()
+        scheduleMobileTextareaFocusAfterSurfaceReturn()
       },
       { defer: true }
     )
@@ -2504,6 +2707,9 @@ export default function SendMessage(props: SendMessageProps) {
 
   onCleanup(() => {
     clearPendingFocusTimeouts()
+    if (pendingMentionFocusFrame !== null) {
+      cancelAnimationFrame(pendingMentionFocusFrame)
+    }
   })
 
   onMount(() => {
@@ -2578,27 +2784,15 @@ export default function SendMessage(props: SendMessageProps) {
                   with one of the options below.
                 </CardContent>
                 <CardFooter class="flex-col items-stretch gap-2 p-3 pt-0">
-                  <Show when={showUpgradeCta()}>
-                    <Button
-                      type="button"
-                      variant="default"
-                      size="sm"
-                      class="w-full justify-start"
-                      onClick={handleUpgradeSubscription}
-                    >
-                      <Sparkles class="mr-2 h-4 w-4" />
-                      Upgrade subscription
-                    </Button>
-                  </Show>
                   <Button
                     type="button"
-                    variant={showUpgradeCta() ? "outline" : "default"}
+                    variant="default"
                     size="sm"
                     class="w-full justify-start"
                     onClick={handleBuyTokens}
                   >
                     <Coins class="mr-2 h-4 w-4" />
-                    Buy tokens
+                    Buy credits
                   </Button>
                   <Button
                     type="button"
@@ -2610,6 +2804,18 @@ export default function SendMessage(props: SendMessageProps) {
                     <KeyRound class="mr-2 h-4 w-4" />
                     Add your own API key
                   </Button>
+                  <Show when={showUpgradeCta()}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      class="w-full justify-start"
+                      onClick={handleChangeSubscription}
+                    >
+                      <Sparkles class="mr-2 h-4 w-4" />
+                      Change subscription
+                    </Button>
+                  </Show>
                 </CardFooter>
               </Card>
             }
@@ -2789,6 +2995,32 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </Suspense>
 
+              <Show when={editingMessage()}>
+                <div
+                  id="message-edit-status"
+                  role="status"
+                  class="mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                >
+                  <div class="flex min-w-0 items-center gap-2 text-sm">
+                    <Pencil class="h-4 w-4 shrink-0 text-primary" />
+                    <span class="truncate">Editing your latest message</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-9 shrink-0 px-3"
+                    onClick={() => {
+                      cancelMessageEdit()
+                      scheduleTextareaFocusBurst()
+                    }}
+                    aria-label="Cancel message edit"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </Show>
+
               {/* The raw textarea row lives OUTSIDE every composer-chrome
                   <Suspense> boundary. It reads only non-suspendable signals
                   (message text, upload/streaming flags), so it stays mounted —
@@ -2809,6 +3041,9 @@ export default function SendMessage(props: SendMessageProps) {
                   autofocus={shouldUseMobileAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
+                  aria-describedby={
+                    editingMessage() ? "message-edit-status" : undefined
+                  }
                   onInput={handleTextareaChange}
                   onFocus={() => {
                     setIsTextareaFocused(true)
@@ -3077,59 +3312,63 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      {/* Live mode button */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              liveMode.startLiveMode()
-                            }}
-                            disabled={isUploading() || isWaitingForResponse()}
-                            aria-label="Live mode"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <AudioLines class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading()
-                            ? "Uploading files..."
-                            : isWaitingForResponse()
-                              ? "Waiting for response..."
-                              : "Live mode"}
-                        </TooltipContent>
-                      </Tooltip>
+                      <Show when={hasAudioInput()}>
+                        {/* Live mode button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                liveMode.startLiveMode()
+                              }}
+                              disabled={isUploading() || isWaitingForResponse()}
+                              aria-label="Live mode"
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <AudioLines class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {isUploading()
+                              ? "Uploading files..."
+                              : isWaitingForResponse()
+                                ? "Waiting for response..."
+                                : "Live mode"}
+                          </TooltipContent>
+                        </Tooltip>
 
-                      {/* Voice input button */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              track("media", {
-                                action: "view",
-                                context: "voice",
-                              })
-                              setIsVoiceRecording(true)
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Voice input"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Mic class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Voice input"}
-                        </TooltipContent>
-                      </Tooltip>
+                        {/* Voice input button */}
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={() => {
+                                if (isSimulator) return gate()
+                                track("media", {
+                                  action: "view",
+                                  context: "voice",
+                                })
+                                setIsVoiceRecording(true)
+                              }}
+                              disabled={isUploading()}
+                              aria-label="Voice input"
+                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                              onPointerDown={vibrateLight}
+                            >
+                              <Mic class="h-5 w-5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            {isUploading()
+                              ? "Uploading files..."
+                              : "Voice input"}
+                          </TooltipContent>
+                        </Tooltip>
+                      </Show>
 
                       {/* Send / Stop / Queue button. Stop only shows while the
                         active agent streams AND the composer is empty; a typed
@@ -3158,7 +3397,9 @@ export default function SendMessage(props: SendMessageProps) {
                                       ? "Uploading files..."
                                       : isActiveAgentStreaming()
                                         ? "Queue message"
-                                        : "Send message"
+                                        : editingMessage()
+                                          ? "Save message edit"
+                                          : "Send message"
                                 }
                                 class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 onPointerDown={handleSendPointerDown}
@@ -3182,7 +3423,7 @@ export default function SendMessage(props: SendMessageProps) {
                         <TooltipContent>
                           <Switch fallback={<>Send message</>}>
                             <Match when={showSalesPitch()}>
-                              Add an API key to use this model
+                              Buy credits or add an API key
                             </Match>
                             <Match when={isAuthLoading()}>Signing in...</Match>
                             <Match when={isUploading()}>
@@ -3197,6 +3438,9 @@ export default function SendMessage(props: SendMessageProps) {
                             </Match>
                             <Match when={isActiveAgentStreaming()}>
                               Queue message
+                            </Match>
+                            <Match when={editingMessage()}>
+                              Save message edit
                             </Match>
                           </Switch>
                         </TooltipContent>
@@ -3333,12 +3577,18 @@ export default function SendMessage(props: SendMessageProps) {
         </div>
       </div>
 
-      {/* Model switch modal */}
-      <ModelSwitchModal
-        isOpen={isModelSwitchOpen()}
-        onClose={() => setIsModelSwitchOpen(false)}
-        returnFocusTo={modelSwitchReturnFocusTo()}
-      />
+      {/* Lazily mount the model catalog modal only while open. When mounted
+          while closed, its catalog queries can suspend during New Chat surface
+          restoration and tear down the app-wide shell. */}
+      <Show when={isModelSwitchOpen()}>
+        <Suspense fallback={null}>
+          <ModelSwitchModal
+            isOpen
+            onClose={closeModelSwitch}
+            returnFocusTo={modelSwitchReturnFocusTo()}
+          />
+        </Suspense>
+      </Show>
     </div>
   )
 }

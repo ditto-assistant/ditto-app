@@ -43,7 +43,7 @@ import {
   publishChatSocketConnected,
   userTopic,
 } from "@/api/chatSocket"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
@@ -52,7 +52,7 @@ import {
   restoreReaderScrollAfterLayout,
 } from "@/lib/chat-scroll"
 import {
-  activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
   chatEventInvalidations,
   chatQueueKey,
   type ChatQueueState,
@@ -89,7 +89,8 @@ interface ChatSocketProviderProps {
 export function ChatSocketProvider(props: ChatSocketProviderProps) {
   const auth = useAuth()
   const queryClient = useQueryClient()
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const activeKgID = () => activeGraph().kgID
   const { activeThreadId } = useThreads()
   const conversation = useConversationHistory()
 
@@ -228,16 +229,35 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         return
       }
       if (streamPlan.kind === "stream") {
-        // Live token rendering for a queued turn on the active thread: `start`
-        // opens the slot (and pulls the durable user row into the feed);
-        // `content` appends each DELTA token to that slot's output.
+        // Live token rendering for a queued turn on the active thread. The WS
+        // stream mirrors the SSE surface, including visible reasoning deltas.
         if (streamPlan.phase === "start") {
-          conversation.startRemoteStream(streamPlan.sessionId)
-        } else {
+          conversation.startRemoteStream(
+            streamPlan.sessionId,
+            streamPlan.content
+          )
+        } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(
             streamPlan.sessionId,
             streamPlan.content
           )
+        } else if (streamPlan.phase === "reasoning-content") {
+          conversation.appendRemoteReasoning(
+            streamPlan.sessionId,
+            streamPlan.content
+          )
+        } else if (streamPlan.phase === "seed-memories") {
+          conversation.addRemoteSeedMemories(
+            streamPlan.sessionId,
+            streamPlan.data
+          )
+        } else if (streamPlan.phase === "usage") {
+          conversation.setRemoteTokenUsage(
+            streamPlan.sessionId,
+            streamPlan.usage
+          )
+        } else {
+          conversation.completeRemoteReasoning(streamPlan.sessionId)
         }
         return
       }
@@ -289,7 +309,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const activeClient = client()
     const uid = auth.user()?.uid ?? ""
     if (!activeClient || !uid) return
-    const topic = activeThreadChatTopic(activeKgID(), uid, activeThreadId())
+    const topic = activeThreadChatTopicForGraph(
+      activeGraph(),
+      uid,
+      activeThreadId()
+    )
+    if (!topic) return
     if (topic === currentThreadTopic) return
     if (currentThreadTopic) activeClient.unsubscribe(currentThreadTopic)
     currentThreadTopic = topic

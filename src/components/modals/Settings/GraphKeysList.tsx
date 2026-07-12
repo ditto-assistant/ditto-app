@@ -37,7 +37,7 @@ const GraphKeysList: Component<{ appId: string }> = (props) => {
   }
 
   const list = createMemo<GraphKey[]>(() =>
-    keys.isLoading ? [] : (keys.data?.keys ?? [])
+    keys.isPending ? [] : (keys.data?.keys ?? [])
   )
 
   const [editFor, setEditFor] = createSignal<number | null>(null)

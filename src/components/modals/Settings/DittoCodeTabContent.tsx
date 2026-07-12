@@ -212,8 +212,11 @@ const DittoCodeTabContent: Component = () => {
       const catalog = modelCatalog(model)
       counts.set(catalog, (counts.get(catalog) ?? 0) + 1)
     }
+    const keys = keyStorageQuery.isPending
+      ? undefined
+      : keyStorageQuery.data?.keys
     const enabled = new Set(
-      userEnabledProviderCatalogs(keyStorageQuery.data?.keys)
+      userEnabledProviderCatalogs(keys)
         .filter((status) => status.enabled)
         .map((status) => status.id)
     )

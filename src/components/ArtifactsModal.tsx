@@ -23,6 +23,7 @@ import {
   FolderOpen,
   Github,
   Globe,
+  Info,
   Link2,
   ListFilter,
   Loader2,
@@ -117,6 +118,12 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { RowActionsMenu } from "@/components/artifacts/RowActionsMenu"
+import {
+  type ArtifactDetailsData,
+  ArtifactDetailsDialog,
+} from "@/components/artifacts/ArtifactDetailsDialog"
+import { RenameArtifactDialog } from "@/components/artifacts/RenameArtifactDialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -4858,9 +4865,21 @@ export const ArtifactsWorkspace: Component<{
   // confirm (which lives in an open dropdown and caused menu reflow/flicker).
   const [deleteDialogArtifact, setDeleteDialogArtifact] =
     createSignal<AgentArtifact | null>(null)
-  const [confirmDeleteFolder, setConfirmDeleteFolder] = createSignal<
-    string | null
+  // Folder/file row actions now route through a ⋯ menu + shared dialogs
+  // instead of an inline double-tap trash: a folder-delete confirm target, a
+  // rename target (file or folder), and a read-only details descriptor.
+  const [folderDeleteTarget, setFolderDeleteTarget] = createSignal<{
+    target: ArtifactFolderTarget
+    name: string
+  } | null>(null)
+  const [renameState, setRenameState] = createSignal<
+    | { kind: "file"; artifact: AgentArtifact; currentName: string }
+    | { kind: "folder"; target: ArtifactFolderTarget; currentName: string }
+    | null
   >(null)
+  const [renaming, setRenaming] = createSignal(false)
+  const [detailsData, setDetailsData] =
+    createSignal<ArtifactDetailsData | null>(null)
   const [handledInitialTarget, setHandledInitialTarget] = createSignal("")
   const [browserPaneCollapsed, setBrowserPaneCollapsed] = createSignal(false)
   const [draftSourceArtifactId, setDraftSourceArtifactId] = createSignal<
@@ -6287,7 +6306,8 @@ export const ArtifactsWorkspace: Component<{
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || isSaving() || !isDirty()) return
+    if (!artifact || !read || readQuery.error || isSaving() || !isDirty())
+      return
     // While a revision conflict is unresolved, autosaves pause; the conflict
     // banner's explicit actions are the only way forward for silent saves.
     if (options?.auto && saveConflict()) return
@@ -6346,6 +6366,7 @@ export const ArtifactsWorkspace: Component<{
   const resolveConflictReloadTheirs = async () => {
     try {
       const result = await readQuery.refetch()
+      if (result.error) throw result.error
       const read = result.data
       if (!read) {
         throw result.error ?? new Error("Failed to load latest version")
@@ -6383,6 +6404,7 @@ export const ArtifactsWorkspace: Component<{
   const resolveConflictKeepMine = async () => {
     try {
       const result = await readQuery.refetch()
+      if (result.error) throw result.error
       const read = result.data
       if (!read) {
         throw result.error ?? new Error("Failed to load latest revision")
@@ -7169,7 +7191,14 @@ ${instruction}`
   }
 
   const flushAutosave = () => {
-    if (!isDirty() || isSaving() || selectedIsTruncated() || saveConflict())
+    if (
+      !isDirty() ||
+      isSaving() ||
+      readQuery.error ||
+      !selectedRead() ||
+      selectedIsTruncated() ||
+      saveConflict()
+    )
       return
     void handleSave({ auto: true })
   }
@@ -7183,6 +7212,7 @@ ${instruction}`
     if (
       !isDirty() ||
       isSaving() ||
+      readQuery.error ||
       selectedIsTruncated() ||
       saveConflict() ||
       !selectedArtifact()?.editable ||
@@ -7321,6 +7351,164 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
+  }
+
+  // Live artifacts under a folder, honoring the same agent scoping as delete.
+  const folderArtifactsFor = (target: ArtifactFolderTarget) => {
+    const targetAgentId = target.agentId
+      ? normalizeArtifactAgentId(target.agentId)
+      : ""
+    return loadedArtifacts().filter((artifact) => {
+      if (!artifact.path.startsWith(target.path + "/")) return false
+      return (
+        !targetAgentId ||
+        normalizeArtifactAgentId(artifact.agentId) === targetAgentId
+      )
+    })
+  }
+
+  // A folder backs a DittoCode project when its files carry projectDir. Renaming
+  // it via path-rewrite would drift the path off projectDir and orphan the
+  // project (card shows, files vanish) — the exact bug the backend just fixed.
+  const folderIsProject = (target: ArtifactFolderTarget) =>
+    folderArtifactsFor(target).some(
+      (a) => (a.metadata as Record<string, unknown> | undefined)?.projectDir
+    )
+
+  const handleRenameFolder = async (
+    target: ArtifactFolderTarget,
+    newName: string
+  ) => {
+    const oldPath = target.path
+    const parent = oldPath.includes("/")
+      ? oldPath.slice(0, oldPath.lastIndexOf("/") + 1)
+      : ""
+    // A folder rename only changes the last path segment; never a slashed path.
+    const segment = newName.trim().replace(/\//g, "-")
+    if (!segment) return
+    const newPath = parent + segment
+    if (newPath === oldPath) return
+
+    const artifacts = folderArtifactsFor(target)
+    let renamed = 0
+    for (const artifact of artifacts) {
+      try {
+        await renameArtifact.mutateAsync({
+          agentId: artifact.agentId || agentId(),
+          artifactId: artifact.id,
+          path: newPath + artifact.path.slice(oldPath.length),
+          silent: true,
+        })
+        renamed++
+      } catch {
+        // keep renaming the rest; a collision leaves that file in place
+      }
+    }
+    invalidateAllArtifactQueries()
+    track("artifacts", { action: "rename_folder", folder: oldPath })
+    toast.success(`Renamed folder to ${segment}`)
+    return renamed
+  }
+
+  const handleRenameFile = async (artifact: AgentArtifact, newName: string) => {
+    const storedName = artifact.path.includes("/")
+      ? artifact.path.slice(artifact.path.lastIndexOf("/") + 1)
+      : artifact.path
+    const dir = artifact.path.slice(0, artifact.path.length - storedName.length)
+    // Preserve any hidden wrapper suffix (e.g. the ".md" the UI strips) so the
+    // stored filename convention survives the rename.
+    const suffix = storedName.slice(stripMdWrapper(storedName).length)
+    const newStoredName = newName.trim().replace(/\//g, "-") + suffix
+    if (!newStoredName || dir + newStoredName === artifact.path) return
+    await renameArtifact.mutateAsync({
+      agentId: artifact.agentId || agentId(),
+      artifactId: artifact.id,
+      path: dir + newStoredName,
+      title: newStoredName,
+    })
+    track("artifacts", { action: "rename", type: artifact.artifactType })
+  }
+
+  const performRename = async (newName: string) => {
+    const state = renameState()
+    if (!state) return
+    setRenaming(true)
+    try {
+      if (state.kind === "folder") {
+        await handleRenameFolder(state.target, newName)
+      } else {
+        await handleRenameFile(state.artifact, newName)
+      }
+      setRenameState(null)
+    } catch {
+      // mutation hooks surface their own error toast; keep the dialog open
+    } finally {
+      setRenaming(false)
+    }
+  }
+
+  const openRenameFolder = (
+    target: ArtifactFolderTarget,
+    currentName: string
+  ) => {
+    if (folderIsProject(target)) {
+      toast.error("Rename a project from the Projects tab")
+      return
+    }
+    setRenameState({ kind: "folder", target, currentName })
+  }
+
+  const openRenameFile = (artifact: AgentArtifact) => {
+    setRenameState({
+      kind: "file",
+      artifact,
+      currentName: stripMdWrapper(artifact.title || artifact.path),
+    })
+  }
+
+  const openFileDetails = (artifact: AgentArtifact) => {
+    const fields: ArtifactDetailsData["fields"] = [
+      { label: "Type", value: getArtifactKindLabel(artifact) || "File" },
+      { label: "Path", value: artifact.path, mono: true },
+    ]
+    if (artifact.totalLines)
+      fields.push({ label: "Lines", value: String(artifact.totalLines) })
+    if (artifact.updatedAt)
+      fields.push({
+        label: "Updated",
+        value: formatTimestamp(artifact.updatedAt),
+      })
+    if (artifact.createdAt)
+      fields.push({
+        label: "Created",
+        value: formatTimestamp(artifact.createdAt),
+      })
+    setDetailsData({
+      kind: "file",
+      title: stripMdWrapper(artifact.title || artifact.path),
+      fields,
+    })
+  }
+
+  const openFolderDetails = (
+    target: ArtifactFolderTarget,
+    name: string,
+    agentCount: number
+  ) => {
+    const artifacts = folderArtifactsFor(target)
+    const latest = artifacts.reduce(
+      (max, a) => (a.updatedAt > max ? a.updatedAt : max),
+      ""
+    )
+    const fields: ArtifactDetailsData["fields"] = [
+      { label: "Path", value: target.path, mono: true },
+      { label: "Files", value: String(artifacts.length) },
+    ]
+    if (agentCount > 1)
+      fields.push({ label: "Agents", value: String(agentCount) })
+    if (latest)
+      fields.push({ label: "Updated", value: formatTimestamp(latest) })
+    setDetailsData({ kind: "folder", title: name, fields })
   }
 
   const invalidateAllArtifactQueries = () => {
@@ -7727,9 +7915,16 @@ ${instruction}`
                       isExpanded={folderIsExpanded}
                       onToggle={toggleFolder}
                       onSelect={selectSavedItem}
-                      onDeleteFolder={handleDeleteFolder}
-                      confirmDeleteFolder={confirmDeleteFolder()}
-                      onConfirmDeleteFolder={setConfirmDeleteFolder}
+                      onRequestDeleteFolder={(target, name) =>
+                        setFolderDeleteTarget({ target, name })
+                      }
+                      onRenameFolder={(target, name) =>
+                        openRenameFolder(target, name)
+                      }
+                      onFolderDetails={openFolderDetails}
+                      onRequestDeleteFile={setDeleteDialogArtifact}
+                      onRenameFile={openRenameFile}
+                      onFileDetails={openFileDetails}
                       showAgentBadge={isAllConversationsList()}
                     />
                   </Show>
@@ -9105,8 +9300,8 @@ ${instruction}`
 
               <Show when={selectedIsTruncated()}>
                 <div class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
-                  Showing the first 400 lines. Editing is disabled until the
-                  backend exposes a full-content read.
+                  Showing the first 400 lines. Editing and markdown downloads
+                  are disabled for partial previews.
                 </div>
               </Show>
 
@@ -9420,6 +9615,59 @@ ${instruction}`
               </DialogFooter>
             </DialogContent>
           </Dialog>
+          <Dialog
+            open={folderDeleteTarget() !== null}
+            onOpenChange={(open) => {
+              if (!open) setFolderDeleteTarget(null)
+            }}
+          >
+            <DialogContent class="max-w-sm">
+              <DialogHeader>
+                <DialogTitle>Delete folder</DialogTitle>
+                <DialogDescription>
+                  Are you sure you want to delete{" "}
+                  <strong>{folderDeleteTarget()?.name}</strong> and all its
+                  files? This cannot be undone.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter class="flex gap-2">
+                <Button
+                  variant="outline"
+                  onClick={() => setFolderDeleteTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="destructive"
+                  onClick={async () => {
+                    const pending = folderDeleteTarget()
+                    if (!pending) return
+                    setFolderDeleteTarget(null)
+                    await handleDeleteFolder(pending.target)
+                  }}
+                >
+                  Delete folder
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+          <RenameArtifactDialog
+            target={
+              renameState()
+                ? {
+                    kind: renameState()!.kind,
+                    currentName: renameState()!.currentName,
+                  }
+                : null
+            }
+            pending={renaming()}
+            onCancel={() => setRenameState(null)}
+            onConfirm={performRename}
+          />
+          <ArtifactDetailsDialog
+            data={detailsData()}
+            onClose={() => setDetailsData(null)}
+          />
         </div>
       </Match>
     </Switch>
@@ -9752,12 +10000,32 @@ const ArtifactTreeList: Component<{
   isExpanded: (path: string, fallbackPath?: string) => boolean
   onToggle: (path: string) => void
   onSelect: (item: SavedItem) => void
-  onDeleteFolder?: (target: ArtifactFolderTarget) => void
-  confirmDeleteFolder?: string | null
-  onConfirmDeleteFolder?: (folderPath: string | null) => void
+  onRequestDeleteFolder?: (target: ArtifactFolderTarget, name: string) => void
+  onRenameFolder?: (
+    target: ArtifactFolderTarget,
+    name: string,
+    agentCount: number
+  ) => void
+  onFolderDetails?: (
+    target: ArtifactFolderTarget,
+    name: string,
+    agentCount: number
+  ) => void
+  onRequestDeleteFile?: (artifact: AgentArtifact) => void
+  onRenameFile?: (artifact: AgentArtifact) => void
+  onFileDetails?: (artifact: AgentArtifact) => void
   showAgentBadge?: boolean
 }> = (props) => {
   const depth = () => props.depth ?? 0
+  const folderTargetFor = (
+    folder: Extract<ArtifactTreeNode, { type: "folder" }>
+  ): ArtifactFolderTarget => ({
+    // A merged folder spans several agents — act unscoped so every agent's
+    // files under the path are affected; single-agent folders stay scoped.
+    path: folder.canonicalPath,
+    agentId:
+      folder.agentIds?.length === 1 ? folder.agentIds[0] : folder.agentId,
+  })
 
   return (
     <div class="space-y-1">
@@ -9781,6 +10049,9 @@ const ArtifactTreeList: Component<{
                     (node as Extract<ArtifactTreeNode, { type: "file" }>).item
                   )
                 }
+                onRename={props.onRenameFile}
+                onDetails={props.onFileDetails}
+                onDelete={props.onRequestDeleteFile}
               />
             }
           >
@@ -9830,41 +10101,49 @@ const ArtifactTreeList: Component<{
                         {folder.count}
                       </span>
                     </button>
-                    <Show when={props.onDeleteFolder}>
-                      <button
-                        type="button"
-                        class={cn(
-                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-md transition-all",
-                          props.confirmDeleteFolder === folder.id
-                            ? "bg-red-500/20 text-red-400"
-                            : "text-muted-foreground/0 hover:bg-red-500/10 hover:text-red-400 group-hover/folder:text-muted-foreground/50"
-                        )}
-                        title={
-                          props.confirmDeleteFolder === folder.id
-                            ? "Click again to confirm"
-                            : "Delete folder"
-                        }
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          if (props.confirmDeleteFolder === folder.id) {
-                            // A merged folder spans several agents — delete
-                            // unscoped so every agent's files under the path
-                            // are removed; single-agent folders stay scoped.
-                            props.onDeleteFolder?.({
-                              path: folder.canonicalPath,
-                              agentId:
-                                folder.agentIds?.length === 1
-                                  ? folder.agentIds[0]
-                                  : folder.agentId,
-                            })
-                            props.onConfirmDeleteFolder?.(null)
-                          } else {
-                            props.onConfirmDeleteFolder?.(folder.id)
+                    <Show
+                      when={
+                        props.onRequestDeleteFolder ||
+                        props.onRenameFolder ||
+                        props.onFolderDetails
+                      }
+                    >
+                      <div class="shrink-0 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/folder:opacity-100">
+                        <RowActionsMenu
+                          ariaLabel={`Actions for ${folder.name}`}
+                          onRename={
+                            props.onRenameFolder
+                              ? () =>
+                                  props.onRenameFolder?.(
+                                    folderTargetFor(folder),
+                                    folder.name,
+                                    folder.agentIds?.length ?? 1
+                                  )
+                              : undefined
                           }
-                        }}
-                      >
-                        <Trash2 class="h-3 w-3" />
-                      </button>
+                          onDetails={
+                            props.onFolderDetails
+                              ? () =>
+                                  props.onFolderDetails?.(
+                                    folderTargetFor(folder),
+                                    folder.name,
+                                    folder.agentIds?.length ?? 1
+                                  )
+                              : undefined
+                          }
+                          onDelete={
+                            props.onRequestDeleteFolder
+                              ? () =>
+                                  props.onRequestDeleteFolder?.(
+                                    folderTargetFor(folder),
+                                    folder.name
+                                  )
+                              : undefined
+                          }
+                          renameLabel="Rename folder"
+                          deleteLabel="Delete folder"
+                        />
+                      </div>
                     </Show>
                   </div>
                   <Show when={expanded()}>
@@ -9875,9 +10154,12 @@ const ArtifactTreeList: Component<{
                       isExpanded={props.isExpanded}
                       onToggle={props.onToggle}
                       onSelect={props.onSelect}
-                      onDeleteFolder={props.onDeleteFolder}
-                      confirmDeleteFolder={props.confirmDeleteFolder}
-                      onConfirmDeleteFolder={props.onConfirmDeleteFolder}
+                      onRequestDeleteFolder={props.onRequestDeleteFolder}
+                      onRenameFolder={props.onRenameFolder}
+                      onFolderDetails={props.onFolderDetails}
+                      onRequestDeleteFile={props.onRequestDeleteFile}
+                      onRenameFile={props.onRenameFile}
+                      onFileDetails={props.onFileDetails}
                       showAgentBadge={props.showAgentBadge}
                     />
                   </Show>
@@ -9897,6 +10179,9 @@ const SavedItemListItem: Component<{
   indent?: number
   onSelect: () => void
   showAgentBadge?: boolean
+  onRename?: (artifact: AgentArtifact) => void
+  onDetails?: (artifact: AgentArtifact) => void
+  onDelete?: (artifact: AgentArtifact) => void
 }> = (props) => {
   const artifact = () => props.item.artifact
   const isRepoPlaceholder = () =>
@@ -9909,90 +10194,111 @@ const SavedItemListItem: Component<{
   const isBookmark = () => isBookmarkArtifact(artifact())
   const imagePreviewURL = () =>
     isImageArtifact(artifact()) ? getArtifactPreviewURL(artifact()) : ""
+  const hasActions = () =>
+    !!(props.onRename || props.onDetails || props.onDelete)
 
   return (
-    <button
-      type="button"
-      onClick={props.onSelect}
-      class={cn(
-        "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
-        props.selected
-          ? "border-primary/35 bg-primary/5 shadow-sm"
-          : "border-transparent hover:border-primary/25 hover:bg-primary/5"
-      )}
-      style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
-    >
-      <div
+    <div class="group/file relative flex items-stretch">
+      <button
+        type="button"
+        onClick={props.onSelect}
         class={cn(
-          "flex min-w-0 items-start gap-3",
-          imagePreviewURL() && "min-h-20"
+          "w-full min-w-0 select-none overflow-hidden rounded-md border px-3 py-2.5 text-left transition-colors",
+          hasActions() && "pr-10",
+          props.selected
+            ? "border-primary/35 bg-primary/5 shadow-sm"
+            : "border-transparent hover:border-primary/25 hover:bg-primary/5"
         )}
+        style={{ "padding-left": `${0.75 + (props.indent ?? 0) * 0.75}rem` }}
       >
-        <Show
-          when={imagePreviewURL()}
-          fallback={
-            <div
-              class={cn(
-                "mt-0.5 rounded-md border p-1.5",
-                props.selected
-                  ? "border-primary/30 bg-primary/5 text-primary"
-                  : "border-border bg-muted/30 text-muted-foreground"
-              )}
-            >
-              {(() => {
-                const Icon = ItemIcon()
-                return <Icon class="h-4 w-4" />
-              })()}
-            </div>
-          }
-        >
-          {(url) => (
-            <div class="h-16 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
-              <img
-                src={url()}
-                alt=""
-                loading="lazy"
-                class="h-full w-full object-cover"
-              />
-            </div>
+        <div
+          class={cn(
+            "flex min-w-0 items-start gap-3",
+            imagePreviewURL() && "min-h-20"
           )}
-        </Show>
-        <div class="min-w-0 flex-1">
-          <p class="truncate text-sm font-semibold leading-5">
-            <Show
-              when={isBookmark()}
-              fallback={stripMdWrapper(artifact().title)}
-            >
-              {getBookmarkTitle(artifact())}
-            </Show>
-          </p>
-          <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
-            <Show
-              when={isRepoPlaceholder()}
-              fallback={
-                <>
-                  <span>{getArtifactKindLabel(artifact())}</span>
-                  <Show
-                    when={shouldShowLineCount(artifact(), artifact().content)}
-                  >
-                    <span>{artifact().totalLines} lines</span>
-                  </Show>
-                  <span>{formatTimestamp(artifact().updatedAt)}</span>
-                </>
-              }
-            >
-              <span class="flex items-center gap-1 text-primary">
-                <ExternalLink class="h-3 w-3" />
-                Open on GitHub
-              </span>
-            </Show>
-            <Show when={props.showAgentBadge}>
-              <AgentBadge agentId={artifact().agentId} />
-            </Show>
+        >
+          <Show
+            when={imagePreviewURL()}
+            fallback={
+              <div
+                class={cn(
+                  "mt-0.5 rounded-md border p-1.5",
+                  props.selected
+                    ? "border-primary/30 bg-primary/5 text-primary"
+                    : "border-border bg-muted/30 text-muted-foreground"
+                )}
+              >
+                {(() => {
+                  const Icon = ItemIcon()
+                  return <Icon class="h-4 w-4" />
+                })()}
+              </div>
+            }
+          >
+            {(url) => (
+              <div class="h-16 w-20 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30">
+                <img
+                  src={url()}
+                  alt=""
+                  loading="lazy"
+                  class="h-full w-full object-cover"
+                />
+              </div>
+            )}
+          </Show>
+          <div class="min-w-0 flex-1">
+            <p class="truncate text-sm font-semibold leading-5">
+              <Show
+                when={isBookmark()}
+                fallback={stripMdWrapper(artifact().title)}
+              >
+                {getBookmarkTitle(artifact())}
+              </Show>
+            </p>
+            <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted-foreground">
+              <Show
+                when={isRepoPlaceholder()}
+                fallback={
+                  <>
+                    <span>{getArtifactKindLabel(artifact())}</span>
+                    <Show
+                      when={shouldShowLineCount(artifact(), artifact().content)}
+                    >
+                      <span>{artifact().totalLines} lines</span>
+                    </Show>
+                    <span>{formatTimestamp(artifact().updatedAt)}</span>
+                  </>
+                }
+              >
+                <span class="flex items-center gap-1 text-primary">
+                  <ExternalLink class="h-3 w-3" />
+                  Open on GitHub
+                </span>
+              </Show>
+              <Show when={props.showAgentBadge}>
+                <AgentBadge agentId={artifact().agentId} />
+              </Show>
+            </div>
           </div>
         </div>
-      </div>
-    </button>
+      </button>
+      <Show when={hasActions()}>
+        <div class="absolute right-1.5 top-1/2 -translate-y-1/2 opacity-100 transition-opacity focus-within:opacity-100 md:opacity-0 md:group-hover/file:opacity-100">
+          <RowActionsMenu
+            ariaLabel={`Actions for ${stripMdWrapper(artifact().title)}`}
+            onRename={
+              props.onRename ? () => props.onRename?.(artifact()) : undefined
+            }
+            onDetails={
+              props.onDetails ? () => props.onDetails?.(artifact()) : undefined
+            }
+            onDelete={
+              props.onDelete ? () => props.onDelete?.(artifact()) : undefined
+            }
+          />
+        </div>
+      </Show>
+    </div>
   )
 }
 
@@ -10864,6 +11170,33 @@ function ProjectCardList(props: {
   const [unpublishing, setUnpublishing] = createSignal<string | null>(null)
   const [downloading, setDownloading] = createSignal<string | null>(null)
   const [opening, setOpening] = createSignal<string | null>(null)
+  const [detailsProject, setDetailsProject] = createSignal<ProjectGroup | null>(
+    null
+  )
+  const projectDetailsData = (): ArtifactDetailsData | null => {
+    const p = detailsProject()
+    if (!p) return null
+    const fields: ArtifactDetailsData["fields"] = [
+      {
+        label: "Type",
+        value: p.projectType === "code" ? "Code project" : "App",
+      },
+      { label: "Folder", value: p.projectDir, mono: true },
+      { label: "Files", value: String(p.fileCount) },
+    ]
+    if (p.repos?.length)
+      fields.push({ label: "Repos", value: p.repos.join(", ") })
+    if (p.serviceUrl)
+      fields.push({
+        label: "URL",
+        value: p.serviceUrl,
+        mono: true,
+        href: p.serviceUrl,
+      })
+    if (p.created)
+      fields.push({ label: "Created", value: formatTimestamp(p.created) })
+    return { kind: "project", title: p.name || p.projectDir, fields }
+  }
 
   // Opening a project preview needs its entrypoint file artifact, which the
   // aggregated grid no longer has loaded — fetch the project's files on demand
@@ -11056,6 +11389,12 @@ function ProjectCardList(props: {
                           View files
                         </DropdownMenuItem>
                         <DropdownMenuItem
+                          onSelect={() => setDetailsProject(project)}
+                        >
+                          <Info class="h-4 w-4" />
+                          Details
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
                           disabled={downloading() !== null}
                           onSelect={() => {
                             void handleDownloadZip(project)
@@ -11093,6 +11432,12 @@ function ProjectCardList(props: {
                     >
                       <FolderOpen class="h-4 w-4" />
                       View project files
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onSelect={() => setDetailsProject(project)}
+                    >
+                      <Info class="h-4 w-4" />
+                      Details
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       disabled={downloading() !== null}
@@ -11210,6 +11555,10 @@ function ProjectCardList(props: {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ArtifactDetailsDialog
+        data={projectDetailsData()}
+        onClose={() => setDetailsProject(null)}
+      />
     </Show>
   )
 }

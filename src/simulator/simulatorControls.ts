@@ -8,6 +8,9 @@ import {
   requestFiles,
   requestMainAgent,
   requestNewChat,
+  requestSettings,
+  setSettingsSurfaceTab,
+  type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import type { useThreads } from "@/hooks/useThreads"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
@@ -24,6 +27,14 @@ import {
 
 type ThreadsContext = ReturnType<typeof useThreads>
 
+type SimulatorQueryState = {
+  queryKey: readonly unknown[]
+  status: string
+  fetchStatus: string
+  hasData: boolean
+  observerCount: number
+}
+
 declare global {
   interface Window {
     __dittoSimulator?: {
@@ -33,9 +44,14 @@ declare global {
       openFilesSurface: () => void
       openFilesSurfacePreservingThread: () => void
       openFilesPreview: () => void
+      openSettingsTab: (tab: SettingsSurfaceTab) => void
       invalidateConversations: () => Promise<void>
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
+      refetchAdminFeatureFlags: () => Promise<void>
+      resetAdminFeatureFlags: () => Promise<void>
+      refetchAppReview: () => Promise<void>
+      refetchFeatures: () => Promise<void>
       /**
        * Simulate an image content mutation in a conversation message.
        * Changes the image URL of the first image part in the specified message,
@@ -75,6 +91,8 @@ declare global {
        * the last data and models a background-poll failure).
        */
       resetAgentTasks: () => Promise<void>
+      /** Snapshot query cache state for simulator stability diagnostics. */
+      queryStates: () => SimulatorQueryState[]
     }
   }
 }
@@ -116,6 +134,11 @@ export function installSimulatorControls(
       requestArtifactWorkspaceMode("artifacts")
       withScrollPreservationSync(() => setRightSidebarOpen(true))
     },
+    openSettingsTab: (tab) => {
+      setRightSidebarOpen(false)
+      setSettingsSurfaceTab(tab)
+      requestSettings()
+    },
     invalidateConversations: async () => {
       await queryClient.invalidateQueries({
         queryKey: conversationsQueryKey(),
@@ -130,6 +153,18 @@ export function installSimulatorControls(
       await queryClient.refetchQueries({
         queryKey: conversationsQueryKey(),
       })
+    },
+    refetchAdminFeatureFlags: async () => {
+      await queryClient.refetchQueries({ queryKey: ["adminFeatureFlags"] })
+    },
+    resetAdminFeatureFlags: async () => {
+      await queryClient.resetQueries({ queryKey: ["adminFeatureFlags"] })
+    },
+    refetchAppReview: async () => {
+      await queryClient.refetchQueries({ queryKey: ["appReview"] })
+    },
+    refetchFeatures: async () => {
+      await queryClient.refetchQueries({ queryKey: ["features"] })
     },
     mutateImageInConversation: async ({ threadId, messageId, newImageUrl }) => {
       const conversations = simulatorConversationsBySession.get(threadId)
@@ -179,5 +214,16 @@ export function installSimulatorControls(
         queryClient.resetQueries({ queryKey: ["agent-workflows"] }),
       ])
     },
+    queryStates: () =>
+      queryClient
+        .getQueryCache()
+        .getAll()
+        .map((query) => ({
+          queryKey: query.queryKey,
+          status: query.state.status,
+          fetchStatus: query.state.fetchStatus,
+          hasData: query.state.data !== undefined,
+          observerCount: query.getObserversCount(),
+        })),
   }
 }

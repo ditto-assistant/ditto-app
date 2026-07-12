@@ -1,10 +1,12 @@
 /// <reference lib="dom" />
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const viewArtifactMock = vi.fn()
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
   useArtifactViewer: () => ({
-    viewArtifact: vi.fn(),
+    viewArtifact: viewArtifactMock,
   }),
 }))
 
@@ -31,6 +33,9 @@ import MarkdownRenderer, {
 } from "./MarkdownRenderer"
 
 describe("MarkdownRenderer link text formatting", () => {
+  beforeEach(() => {
+    viewArtifactMock.mockClear()
+  })
   it("renders fenced code blocks with language labels and copy controls", () => {
     const source = "```tsx\nconst value = 1\n```"
 
@@ -191,6 +196,52 @@ describe("MarkdownRenderer link text formatting", () => {
     expect(button).toHaveAttribute("data-artifactid", "artifact-study-plan")
     expect(button).toHaveAttribute("data-agentid", "main")
     expect(button.querySelector("strong")?.textContent).toBe("Finals")
+  })
+
+  it("opens nested artifact link content in the artifact viewer", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[**Study** plan](ditto://artifact/main/artifact-study-plan)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Study plan",
+    })
+
+    fireEvent.click(button.querySelector("strong")!)
+
+    expect(viewArtifactMock).toHaveBeenCalledTimes(1)
+    expect(viewArtifactMock).toHaveBeenCalledWith("artifact-study-plan", "main")
+  })
+
+  it("opens the artifact viewer without an agent id for single-segment URLs", () => {
+    render(() => (
+      <MarkdownRenderer>
+        {"[Note](ditto://artifact/artifact-note)"}
+      </MarkdownRenderer>
+    ))
+
+    const button = screen.getByRole("button", {
+      name: "Open artifact: Note",
+    })
+
+    fireEvent.click(button)
+
+    expect(viewArtifactMock).toHaveBeenCalledTimes(1)
+    expect(viewArtifactMock).toHaveBeenCalledWith("artifact-note")
+  })
+
+  it("keeps ordinary external links as secure new-tab anchors", () => {
+    render(() => (
+      <MarkdownRenderer>{"[Ditto](https://www.heyditto.ai/)"}</MarkdownRenderer>
+    ))
+
+    const link = screen.getByRole("link", { name: "Ditto" })
+    expect(link).toHaveAttribute("href", "https://www.heyditto.ai/")
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    expect(viewArtifactMock).not.toHaveBeenCalled()
   })
 
   it("blurs Ditto protocol artifact links before opening side panels", () => {

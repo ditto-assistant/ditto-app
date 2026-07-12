@@ -3,6 +3,8 @@
   "entry": ["src/App.tsx"],
   "project": ["src/**/*.{ts,tsx,js,jsx}"],
   "ignore": [
+    ".bun-cache/**",
+    ".tmp/**",
     "scripts/**",
     "src/components/ui/**",
     "src/lib/fetch-event-source/**",

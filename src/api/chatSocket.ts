@@ -7,8 +7,10 @@
  *   with subprotocol "ditto-agent-chat"
  * - Client verbs: subscribe / enqueue / claim / update / status
  * - Server events: ready / keepalive / subscribed / queue.summary.snapshot /
- *   queue.messages.snapshot / message / stream.start / stream.content /
- *   stream.done / stream.error / prompt.status / sync.required / error
+ *   queue.messages.snapshot / message / stream.start / chat.content /
+ *   chat.usage /
+ *   reasoning.content / reasoning.complete / stream.done / stream.error /
+ *   prompt.status / sync.required / error
  * - Topics: "user:<uid>" and "thread:<ownerUid>\x00<threadID>"
  * - Per-topic monotonic eventID; resume via sinceEventID; on sync.required
  *   the client drops resume state and callers rehydrate via REST.
@@ -66,7 +68,11 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "queue.messages.snapshot",
   "message",
   "stream.start",
-  "stream.content",
+  "chat.content",
+  "chat.usage",
+  "seed.memories",
+  "reasoning.content",
+  "reasoning.complete",
   "stream.done",
   "stream.error",
   "prompt.status",
@@ -88,9 +94,14 @@ export const ChatSocketEventSchema = z.object({
   id: z.string().optional().default(""),
   clientMessageID: z.string().optional().default(""),
   messageID: z.string().optional().default(""),
+  streamID: z.string().optional().default(""),
+  graphID: z.string().optional().default(""),
+  threadID: z.string().optional().default(""),
   status: z.string().optional().default(""),
+  seq: z.number().optional().default(0),
   sequence: z.number().optional().default(0),
   agentID: z.string().optional().default(""),
+  authorUID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
   role: z.string().optional().default(""),
   content: z.string().optional().default(""),

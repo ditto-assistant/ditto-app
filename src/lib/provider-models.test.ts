@@ -93,4 +93,29 @@ describe("provider model helpers", () => {
     expect(model.modelFamilyDisplayName).toBe("Qwen3 32B TEE")
     expect(model.zeroDataRetentionSupported).toBe(true)
   })
+
+  it("maps Google AI Studio provider catalog models", () => {
+    const model = providerModelToLLMModel(
+      {
+        id: "google-ai/gemini-2.5-flash",
+        canonicalSlug: "gemini-2.5-flash",
+        name: "Gemini 2.5 Flash",
+        inputModalities: ["text", "image", "file"],
+        supportedParameters: ["tools", "reasoning_effort"],
+        pricing: {},
+        free: false,
+        recommended: false,
+      },
+      "google-ai"
+    )
+
+    expect(model.name).toBe("google-ai/gemini-2.5-flash")
+    expect(model.provider).toBe("google-ai")
+    expect(model.catalogProvider).toBe("google-ai")
+    expect(model.displayName).toBe("Gemini 2.5 Flash")
+    expect(model.modelFlavor).toBe("Google AI Studio")
+    expect(model.characterClass).toBe("google-ai")
+    expect(model.supportsTools).toBe(true)
+    expect(model.maxReasoningLevel).toBe(3)
+  })
 })

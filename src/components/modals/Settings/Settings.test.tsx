@@ -148,12 +148,6 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-// The staff-tab gate reads useUser(); mock it so the settings surface renders
-// without a QueryClient (non-staff by default → omniauraOnly tabs stay hidden).
-vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ data: undefined, isLoading: false }),
-}))
-
 // Feature-flag tab gating reads useFeatures(); mock it (all flags on) so the
 // rollout-gated tabs (graphs/apps/developer/companies) stay visible in tests.
 vi.mock("@/hooks/useFeatures", () => ({

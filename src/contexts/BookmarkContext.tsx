@@ -56,7 +56,10 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   const bookmarkArtifacts = () =>
-    (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (artifactsQuery.isPending
+      ? []
+      : (artifactsQuery.data?.pages.flatMap((page) => page.items) ?? [])
+    ).filter(
       (artifact) =>
         artifact.artifactType === "bookmark" || artifact.fileType === "bookmark"
     )
@@ -74,14 +77,14 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
   }
 
   const isBookmarked = (pairId: string): boolean => {
-    if (artifactsQuery.isLoading || artifactsQuery.isPending) return false
+    if (artifactsQuery.isPending) return false
     return bookmarkArtifacts().some(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )
   }
 
   const getBookmarkId = (pairId: string): string | null => {
-    if (artifactsQuery.isLoading || artifactsQuery.isPending) return null
+    if (artifactsQuery.isPending) return null
     const bookmark = bookmarkArtifacts().find(
       (artifact) => bookmarkConversationId(artifact) === pairId
     )

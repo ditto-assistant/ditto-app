@@ -26,7 +26,9 @@ const mocks = vi.hoisted(() => ({
     uid: string
   } | null,
   hasRevenueCatCancelledRenewal: vi.fn(() => false),
+  purchaseRevenueCatCreditProduct: vi.fn(),
   purchaseRevenueCatPlan: vi.fn(),
+  refreshRevenueCatCreditPurchase: vi.fn(),
   refreshRevenueCatSubscription: vi.fn(() => Promise.resolve({})),
   restoreRevenueCatPurchases: vi.fn(),
   showNativeSubscriptionManagement: vi.fn(() => Promise.resolve()),
@@ -94,6 +96,37 @@ const mocks = vi.hoisted(() => ({
     isPending: false,
     refetch: vi.fn(),
   },
+  creditPacksQuery: {
+    data: {
+      packs: [
+        {
+          id: "credits_10",
+          revenueCatProductId: "ditto_credits_10",
+          tokens: 10_000_000_000,
+          label: "$10 credit pack",
+          sortOrder: 1,
+        },
+      ],
+    },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  },
+  creditProductsQuery: {
+    data: [
+      {
+        currencyCode: "USD",
+        description: "10B Ditto credits",
+        price: 4.99,
+        priceText: "$4.99",
+        productId: "ditto_credits_10",
+        title: "Ditto Credits",
+      },
+    ],
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  },
   userQuery: {
     data: {
       balance: 0,
@@ -125,9 +158,14 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/solid-query", () => ({
   useQuery: (factory: () => { queryKey: unknown[] }) => {
     const options = factory()
-    return options.queryKey[0] === "revenuecat-customer-info"
-      ? mocks.customerInfoQuery
-      : mocks.plansQuery
+    if (options.queryKey[0] === "revenuecat-customer-info") {
+      return mocks.customerInfoQuery
+    }
+    if (options.queryKey[0] === "creditPacks") return mocks.creditPacksQuery
+    if (options.queryKey[0] === "revenuecat-credit-products") {
+      return mocks.creditProductsQuery
+    }
+    return mocks.plansQuery
   },
 }))
 
@@ -137,6 +175,11 @@ vi.mock("sonner-solid", () => ({
 
 vi.mock("@/api/subscriptions", () => ({
   refreshRevenueCatSubscription: mocks.refreshRevenueCatSubscription,
+}))
+
+vi.mock("@/api/creditPacks", () => ({
+  getCreditPacks: vi.fn(),
+  refreshRevenueCatCreditPurchase: mocks.refreshRevenueCatCreditPurchase,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -167,8 +210,10 @@ vi.mock("@/lib/revenueCatPurchases", () => ({
   getRevenueCatEntitlementId: () => "pro",
   hasRevenueCatCancelledRenewal: mocks.hasRevenueCatCancelledRenewal,
   isRevenueCatPurchaseCancelled: () => false,
+  loadRevenueCatCreditProducts: vi.fn(),
   loadRevenueCatCustomerInfo: vi.fn(),
   loadRevenueCatPlans: vi.fn(),
+  purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan: mocks.purchaseRevenueCatPlan,
   restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
@@ -183,6 +228,33 @@ describe("NativeRevenueCatBillingCard", () => {
       managementURL: null,
       subscriptionsByProductIdentifier: {},
     }
+    mocks.creditPacksQuery.data = {
+      packs: [
+        {
+          id: "credits_10",
+          revenueCatProductId: "ditto_credits_10",
+          tokens: 10_000_000_000,
+          label: "$10 credit pack",
+          sortOrder: 1,
+        },
+      ],
+    }
+    mocks.creditPacksQuery.isError = false
+    mocks.creditPacksQuery.isLoading = false
+    mocks.creditPacksQuery.isPending = false
+    mocks.creditProductsQuery.data = [
+      {
+        currencyCode: "USD",
+        description: "10B Ditto credits",
+        price: 4.99,
+        priceText: "$4.99",
+        productId: "ditto_credits_10",
+        title: "Ditto Credits",
+      },
+    ]
+    mocks.creditProductsQuery.isError = false
+    mocks.creditProductsQuery.isLoading = false
+    mocks.creditProductsQuery.isPending = false
     mocks.plansQuery.data = [
       {
         billingPeriod: "monthly",
@@ -233,6 +305,17 @@ describe("NativeRevenueCatBillingCard", () => {
       subscriptionsByProductIdentifier: {},
     })
     mocks.hasRevenueCatCancelledRenewal.mockReturnValue(false)
+    mocks.purchaseRevenueCatCreditProduct.mockResolvedValue({
+      productIdentifier: "ditto_credits_10",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+      transactionIdentifier: "txn_1",
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
+      alreadyProcessed: false,
+      balance: 10_000_000_000,
+      creditedTokens: 10_000_000_000,
+    })
     mocks.purchaseRevenueCatPlan.mockResolvedValue({
       customerInfo: {},
       entitlementActive: true,
@@ -262,8 +345,9 @@ describe("NativeRevenueCatBillingCard", () => {
 
     expect(screen.getByText("Status")).toBeInTheDocument()
     expect(screen.getByText("Free")).toBeInTheDocument()
-    expect(screen.getByText("Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("2.500B tokens")).toBeInTheDocument()
+    expect(screen.getByText("Subscription")).toBeInTheDocument()
     expect(screen.getByText("Ditto Plus")).toBeInTheDocument()
     expect(screen.getByText("$9.99")).toBeInTheDocument()
     expect(screen.getByText("Tokens/month")).toBeInTheDocument()
@@ -276,26 +360,41 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(
       screen.getByRole("button", { name: /Subscribe with Apple/i })
     ).toBeInTheDocument()
+    expect(screen.getByText("Top up credits")).toBeInTheDocument()
+    expect(screen.getByText("Credit pack")).toBeInTheDocument()
+    expect(screen.getByText("$4.99")).toBeInTheDocument()
+    expect(screen.getByText("10.000B tokens")).toBeInTheDocument()
+    expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
   })
 
   it("shows native subscription legal links", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(
-      screen.getByText(/Apple handles payment/i).closest("p")
+      screen
+        .getByText(/Apple handles payment, plan changes, and cancellation/i)
+        .closest("p")
     ).toHaveTextContent(
-      "By subscribing, you agree to Apple's standard EULA for iOS apps as well as Ditto's Terms and Privacy Policy."
+      "By purchasing, you agree to Apple's standard EULA for iOS apps as well as Ditto's Terms and Privacy Policy."
     )
-    expect(screen.getByRole("link", { name: "EULA" })).toHaveAttribute(
+    const topUpLegal = screen
+      .getByText(/^Apple handles payment\./i)
+      .closest("p")
+    expect(topUpLegal).toHaveTextContent(
+      "Apple handles payment. By purchasing, you agree to Apple's standard EULA for iOS apps as well as Ditto's Terms and Privacy Policy."
+    )
+    expect(topUpLegal).not.toHaveTextContent("plan changes")
+    expect(topUpLegal).not.toHaveTextContent("cancellation")
+    expect(screen.getAllByRole("link", { name: "EULA" })[0]).toHaveAttribute(
       "href",
       "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/"
     )
-    expect(screen.getByRole("link", { name: "Terms" })).toHaveAttribute(
+    expect(screen.getAllByRole("link", { name: "Terms" })[0]).toHaveAttribute(
       "href",
       "https://heyditto.ai/terms"
     )
     expect(
-      screen.getByRole("link", { name: "Privacy Policy" })
+      screen.getAllByRole("link", { name: "Privacy Policy" })[0]
     ).toHaveAttribute("href", "https://heyditto.ai/privacy")
   })
 
@@ -365,7 +464,7 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("Free")).toBeInTheDocument()
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
     expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("Tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("Test Tokens")).toBeInTheDocument()
     expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
     expect(screen.getByText("TestFlight purchase active")).toBeInTheDocument()
@@ -419,7 +518,7 @@ describe("NativeRevenueCatBillingCard", () => {
     ).toBeInTheDocument()
   })
 
-  it("infers TestFlight status tier from exact test balance when backend tier is missing on native", () => {
+  it("shows generic TestFlight status when backend tier is missing on native", () => {
     mocks.userQuery.data = {
       balance: 0,
       cancelAtPeriodEnd: false,
@@ -439,8 +538,39 @@ describe("NativeRevenueCatBillingCard", () => {
     render(() => <NativeRevenueCatBillingCard embedded />)
 
     expect(screen.getByText("Status - TestFlight")).toBeInTheDocument()
-    expect(screen.getByText("Spark Ditto - TestFlight")).toBeInTheDocument()
-    expect(screen.queryByText("TestFlight")).toBeNull()
+    expect(screen.getByText("TestFlight")).toBeInTheDocument()
+    expect(screen.queryByText("Spark Ditto - TestFlight")).toBeNull()
+  })
+
+  it("shows top-up-only test tokens without locking subscription tiers", () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+      testBalance: 10_000_000_000,
+      testPlanTier: 0,
+      testSubscriptionStatus: "none",
+    }
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: [],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {},
+    }
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.queryByText("Status - TestFlight")).toBeNull()
+    expect(screen.queryByText("TestFlight purchase active")).toBeNull()
+    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("10.000B tokens").length).toBeGreaterThan(0)
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).not.toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    ).not.toBeDisabled()
   })
 
   it("allows TestFlight plan changes to mirror production upgrades", async () => {
@@ -949,6 +1079,68 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledTimes(2)
   })
 
+  it("updates displayed TestFlight tokens after a top-up when subscription patch is stale", async () => {
+    mocks.userQuery.data = {
+      balance: 0,
+      cancelAtPeriodEnd: false,
+      email: "reviewer@omniaura.ai",
+      planTier: 0,
+      subscriptionStatus: "free",
+    }
+    mocks.refreshRevenueCatSubscription.mockResolvedValue({
+      testActive: true,
+      testBalance: 5_000_000_000,
+      testPlanTier: 1,
+      testSubscriptionStatus: "active",
+    })
+    let refetchCount = 0
+    mocks.userQuery.refetch.mockImplementation(() => {
+      refetchCount += 1
+      if (refetchCount >= 2) {
+        mocks.userQuery.data = {
+          balance: 0,
+          cancelAtPeriodEnd: false,
+          email: "reviewer@omniaura.ai",
+          planTier: 0,
+          subscriptionStatus: "free",
+          testBalance: 15_000_000_000,
+          testPlanTier: 1,
+          testSubscriptionStatus: "active",
+        }
+      }
+      return Promise.resolve({ data: mocks.userQuery.data })
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockResolvedValue({
+      alreadyProcessed: false,
+      balance: 0,
+      creditedTokens: 10_000_000_000,
+      testBalance: 15_000_000_000,
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith(
+        "TestFlight purchase verified"
+      )
+    )
+    expect(screen.getByText("Test Tokens")).toBeInTheDocument()
+    expect(screen.getAllByText("5.000B tokens").length).toBeGreaterThan(0)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith("Credits added")
+    )
+    expect(screen.getAllByText("15.000B tokens").length).toBeGreaterThan(0)
+  })
+
   it("confirms TestFlight purchases from backend sandbox state", async () => {
     mocks.userQuery.data = {
       balance: 0,
@@ -1276,6 +1468,9 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(
       screen.getByRole("link", { name: /Subscribe on web/i })
     ).toBeInTheDocument()
+    expect(
+      screen.getByRole("link", { name: /Buy credits on web/i })
+    ).toBeInTheDocument()
   })
 
   it("uses Apple purchase options for inactive Stripe customers outside the US storefront", () => {
@@ -1297,6 +1492,9 @@ describe("NativeRevenueCatBillingCard", () => {
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("link", { name: /Subscribe on web/i })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: /Buy credits on web/i })
     ).not.toBeInTheDocument()
   })
 })

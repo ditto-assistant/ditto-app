@@ -64,6 +64,8 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
 import { getErrorMessage } from "@/types/errors"
 import UpgradeHandleSection from "./UpgradeHandleSection"
+import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 
 // Jump to Settings → Usage (checkout/subscribe) from an upgrade prompt. We're
 // already inside the Settings surface, so this just switches the active tab.
@@ -100,13 +102,17 @@ function CompanyPanel(props: { company: Company }) {
   const isTeam = () => props.company.kind === "company"
   const user = useUser()
   const tierName = useCompanyTierName()
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
   const promote = usePromoteCompanyToTeam(companyId)
   // Promotion consumes a team-company slot, so it needs the company-creating plan
-  // tier. Gate the action; below the tier we show the upgrade-your-plan note.
+  // tier or the temporary per-user whitelist.
   const canPromote = () =>
-    !user.isLoading &&
-    !user.isPending &&
-    effectivePlanTier(user.data) >= COMPANY_TIER
+    hasCompanyCreationWhitelist() ||
+    (!user.isLoading &&
+      !user.isPending &&
+      effectivePlanTier(user.data) >= COMPANY_TIER)
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -212,7 +218,7 @@ function CompanyPanel(props: { company: Company }) {
   // which otherwise show up as confusing duplicates). Pending invites render in
   // their own section below.
   const memberList = (): CompanyMember[] =>
-    members.isLoading || members.isPending
+    members.isLoading || members.isPending || members.status !== "success"
       ? []
       : (members.data?.members ?? []).filter((m) => m.status !== "removed")
   const domainList = (): CompanyDomain[] =>
@@ -1027,6 +1033,9 @@ export default function CompaniesTabContent() {
   const [expandedId, setExpandedId] = createSignal("")
   const user = useUser()
   const tierName = useCompanyTierName()
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
 
   // Deep-link: Settings → Developer (and other surfaces) link here with
   // ?company=<companyId> to focus a specific company. On arrival we expand and
@@ -1040,7 +1049,7 @@ export default function CompaniesTabContent() {
   createEffect(() => {
     const target = searchParams.company ? String(searchParams.company) : ""
     if (!target || target === appliedCompanyParam) return
-    if (companies.isLoading) return
+    if (companies.isPending) return
     if (!companyList().some((c) => c.id === target)) return
     appliedCompanyParam = target
     setExpandedId(target)
@@ -1127,15 +1136,16 @@ export default function CompaniesTabContent() {
   const memberCompanies = (): Company[] =>
     companyList().filter((c) => c.role !== "owner" && c.role !== "admin")
 
-  // Create is Hero-gated and limited to one real company for now (the auto
-  // personal dev-org, kind='personal', doesn't count). Backend enforces; the FE
-  // mirrors it so we don't show a form that will just 402/409.
+  // Create normally requires Hero, with a temporary per-user whitelist, and is
+  // limited to one real company (the personal dev-org doesn't count).
   const isHero = () =>
     !user.isLoading &&
     !user.isPending &&
     effectivePlanTier(user.data) >= COMPANY_TIER
   const hasCompany = () => companyList().some((c) => c.kind === "company")
-  const canCreate = () => isHero() && !hasCompany()
+  const hasCompanyCreationAccess = () =>
+    isHero() || hasCompanyCreationWhitelist()
+  const canCreate = () => hasCompanyCreationAccess() && !hasCompany()
 
   // Company entitlement (DB-configured tier limit). Used for the "X of Y" hint
   // and to mirror the at-cap state; the backend still enforces (402/409). Guard
@@ -1304,7 +1314,7 @@ export default function CompaniesTabContent() {
         fallback={
           <p class="text-sm text-muted-foreground">
             <Show
-              when={isHero()}
+              when={hasCompanyCreationAccess()}
               fallback={
                 <button
                   type="button"
@@ -1361,7 +1371,7 @@ export default function CompaniesTabContent() {
       </Show>
 
       <Show
-        when={!companies.isLoading}
+        when={!companies.isPending}
         fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
       >
         <Show

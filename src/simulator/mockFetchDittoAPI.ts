@@ -22,6 +22,7 @@ import {
 } from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
+  deleteSimulatorConversation,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
@@ -85,8 +86,11 @@ type SimulatorArtifactShare = {
 }
 
 type SimulatorResponse =
-  | { handled: true; status: number; body?: unknown }
+  | { handled: true; status: number; body?: unknown; delayMs?: number }
   | { handled: false }
+
+const delay = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 const simulatorArtifactContent = `# Google Drive Access Rollout Memo
 
@@ -257,6 +261,74 @@ let simulatorBookmarks = [
       "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
   },
 ]
+
+type SimulatorFeatureFlag = {
+  key: string
+  description: string
+  enabled: boolean
+  rolloutPct: number
+  minPlanTier: number
+  overrides: Array<{
+    subjectType: string
+    subjectId: string
+    state: boolean
+    email?: string
+    username?: string
+    slug?: string
+    name?: string
+  }>
+}
+
+const simulatorFeatureFlagSeedKeys = [
+  "apps",
+  "companies",
+  "dedicated_graphs",
+  "graph_sharing",
+  "company_group_chat",
+  "automation_recipes",
+  "code_mode",
+  "native_billing",
+  "mcp_tool_scopes",
+  "agent_read_scopes",
+  "artifact_merge_suggestions",
+  "folder_graph_search",
+  "voice_input",
+  "model_fusion",
+  "public_app_store",
+  "company_graph_transfers",
+  "ditto_code",
+  "memory_insights",
+]
+
+let simulatorFeatureFlags: SimulatorFeatureFlag[] =
+  simulatorFeatureFlagSeedKeys.map((key, index) => ({
+    key,
+    description: `Simulator rollout flag ${index + 1}`,
+    enabled: true,
+    rolloutPct: index % 3 === 0 ? 100 : 75,
+    minPlanTier: -1,
+    overrides:
+      index % 4 === 0
+        ? [
+            {
+              subjectType: "user",
+              subjectId: SIMULATOR_USER_ID,
+              state: true,
+              email: SIMULATOR_EMAIL,
+              username: "maya",
+            },
+          ]
+        : [],
+  }))
+
+const resolvedSimulatorFeatures = () =>
+  Object.fromEntries(simulatorFeatureFlags.map((flag) => [flag.key, true]))
+
+const cloneSimulatorFeatureFlags = () =>
+  simulatorFeatureFlags.map((flag) => ({
+    ...flag,
+    overrides: flag.overrides.map((override) => ({ ...override })),
+  }))
 
 const simulatorCollections = [
   {
@@ -751,6 +823,24 @@ const simulatorNativeProviderModels = {
       zeroDataRetentionSupported: false,
     },
   ],
+  "google-ai": [
+    {
+      id: "google-ai/gemini-2.5-flash",
+      canonicalSlug: "gemini-2.5-flash",
+      name: "Gemini 2.5 Flash",
+      created: 1800000000,
+      description: "Google AI Studio simulator model available through BYOK.",
+      contextLength: 1048576,
+      maxCompletionTokens: 65536,
+      inputModalities: ["text", "image", "file"],
+      outputModalities: ["text"],
+      supportedParameters: ["tools", "reasoning_effort"],
+      pricing: { prompt: "", completion: "", request: "" },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    },
+  ],
 }
 
 const simulatorMainModel = {
@@ -1126,7 +1216,12 @@ const handleSimulatorRequest = (
   // over what any endpoint returns. See simulatorOverrides.ts.
   const override = matchSimulatorOverride(path, method)
   if (override) {
-    return { handled: true, status: override.status, body: override.body }
+    return {
+      handled: true,
+      status: override.status,
+      body: override.body,
+      delayMs: override.delayMs,
+    }
   }
 
   // --- Agent chat realtime (chatSocket.ts) ---
@@ -1615,10 +1710,14 @@ const handleSimulatorRequest = (
   }
 
   const nativeProviderMatch = path.match(
-    /^\/api\/v5\/models\/(openai|anthropic|chutes)(?:\?|$)/
+    /^\/api\/v5\/models\/(openai|anthropic|chutes|google-ai)(?:\?|$)/
   )
   if (method === "GET" && nativeProviderMatch) {
-    const provider = nativeProviderMatch[1] as "openai" | "anthropic" | "chutes"
+    const provider = nativeProviderMatch[1] as
+      | "openai"
+      | "anthropic"
+      | "chutes"
+      | "google-ai"
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     const query = params.get("q")?.toLowerCase() ?? ""
     const page = Number(params.get("page") || "1")
@@ -1649,7 +1748,9 @@ const handleSimulatorRequest = (
         ? "OpenAI"
         : provider === "anthropic"
           ? "Anthropic"
-          : "Chutes"
+          : provider === "google-ai"
+            ? "Google AI Studio"
+            : "Chutes"
     return {
       handled: true,
       status: 200,
@@ -1787,7 +1888,8 @@ const handleSimulatorRequest = (
   }
 
   // Memories-tab KG selector data source. The simulator user has only their
-  // main KG, so the selector stays hidden and behavior is unchanged.
+  // main KG plus one company graph fixture so graph-alias refreshes can exercise
+  // the same active-graph pending -> resolved transition as production previews.
   if (method === "GET" && path === "/api/v5/knowledge-graphs") {
     return {
       handled: true,
@@ -1799,6 +1901,15 @@ const handleSimulatorRequest = (
             kgID: "user_memories_simulator",
             isMain: true,
             appID: "",
+            canRead: true,
+            canWrite: true,
+          },
+          {
+            alias: "omniaura",
+            kgID: "app_omniaura_simulator",
+            isMain: false,
+            appID: "omniaura",
+            name: "Omni Aura graph",
             canRead: true,
             canWrite: true,
           },
@@ -1827,6 +1938,13 @@ const handleSimulatorRequest = (
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
   }
+  if (method === "GET" && path === "/api/v5/features") {
+    return {
+      handled: true,
+      status: 200,
+      body: { features: resolvedSimulatorFeatures() },
+    }
+  }
 
   // Ditto Admin (developer) surfaces. The simulator account is enabled with no
   // apps, so the Admin tab renders its "Create your first app" empty state.
@@ -1839,6 +1957,83 @@ const handleSimulatorRequest = (
   }
   if (method === "GET" && path === "/api/v5/admin/scopes") {
     return { handled: true, status: 200, body: { scopes: [], all: "*" } }
+  }
+  if (method === "GET" && path === "/api/v5/admin/app-review/apps") {
+    return { handled: true, status: 200, body: { apps: [] } }
+  }
+  if (
+    method === "POST" &&
+    /^\/api\/v5\/admin\/app-review\/requests\/[^/]+\/(?:approve|reject)$/.test(
+      path
+    )
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "GET" && path === "/api/v5/admin/feature-flags") {
+    return {
+      handled: true,
+      status: 200,
+      body: { flags: cloneSimulatorFeatureFlags() },
+    }
+  }
+  const featureFlagMatch = path.match(
+    /^\/api\/v5\/admin\/feature-flags\/([^/?]+)(?:\/overrides)?(?:\?|$)/
+  )
+  if (featureFlagMatch) {
+    const key = decodeURIComponent(featureFlagMatch[1])
+    const flag = simulatorFeatureFlags.find((item) => item.key === key)
+    if (!flag) {
+      return { handled: true, status: 404, body: { error: "not found" } }
+    }
+
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as Partial<SimulatorFeatureFlag>
+      flag.enabled =
+        typeof body.enabled === "boolean" ? body.enabled : flag.enabled
+      flag.rolloutPct =
+        typeof body.rolloutPct === "number" ? body.rolloutPct : flag.rolloutPct
+      flag.minPlanTier =
+        typeof body.minPlanTier === "number"
+          ? body.minPlanTier
+          : flag.minPlanTier
+      return { handled: true, status: 200, body: { ...flag } }
+    }
+
+    if (path.includes("/overrides")) {
+      if (method === "PUT") {
+        const body = (options.body ?? {}) as {
+          subjectType?: string
+          subject?: string
+          subjectId?: string
+          state?: boolean
+        }
+        const subjectId = body.subjectId || body.subject || SIMULATOR_USER_ID
+        flag.overrides = [
+          ...flag.overrides.filter(
+            (override) =>
+              override.subjectType !== (body.subjectType ?? "user") ||
+              override.subjectId !== subjectId
+          ),
+          {
+            subjectType: body.subjectType ?? "user",
+            subjectId,
+            state: body.state ?? true,
+          },
+        ]
+        return { handled: true, status: 200, body: { ok: true } }
+      }
+      if (method === "DELETE") {
+        const params = new URLSearchParams(path.split("?")[1] ?? "")
+        const subjectType = params.get("subjectType")
+        const subjectId = params.get("subjectId")
+        flag.overrides = flag.overrides.filter(
+          (override) =>
+            override.subjectType !== subjectType ||
+            override.subjectId !== subjectId
+        )
+        return { handled: true, status: 200, body: { ok: true } }
+      }
+    }
   }
   // Per-app dev routes. MOST-SPECIFIC FIRST: the nested keys / publish-request /
   // invites / icon patterns must match before the bare apps list/create below,
@@ -2529,6 +2724,32 @@ const handleSimulatorRequest = (
     }
   }
 
+  const deleteConversationMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+  )
+  if (method === "DELETE" && deleteConversationMatch) {
+    const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
+    const deleted = deleteSimulatorConversation(pairID)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        success: deleted,
+        message: deleted
+          ? "Conversation deleted successfully"
+          : "Conversation not found",
+        cleanupStats: {
+          firestoreDeleted: deleted,
+          kgPairDeleted: deleted,
+          subjectsOrphaned: 0,
+          attachmentsClean: true,
+          orphanPairsCleaned: 0,
+          orphanSubjectsCleaned: 0,
+        },
+      },
+    }
+  }
+
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
     const sourcePairID = getSourcePairIdFromPath(path)
     if (!sourcePairID) {
@@ -2903,6 +3124,17 @@ const handleSimulatorRequest = (
     return { handled: true, status: 405 }
   }
 
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { suggestions: [] },
+    }
+  }
+
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts\/[^?]+/.test(path)) {
     const artifactId = getArtifactIdFromPath(path)
     const artifact = simulatorArtifacts.find((item) => item.id === artifactId)
@@ -2976,6 +3208,10 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
     const simulatorResponse = handleSimulatorRequest(requestPath, options)
 
     if (simulatorResponse.handled) {
+      if (simulatorResponse.delayMs && simulatorResponse.delayMs > 0) {
+        await delay(simulatorResponse.delayMs)
+      }
+
       if (simulatorResponse.status >= 400) {
         return {
           err: new DittoHTTPError(

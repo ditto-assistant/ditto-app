@@ -1,5 +1,8 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { hasErrorStatus } from "@/types/errors"
+
+export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
@@ -81,6 +84,9 @@ export type AgentArtifactListResult = z.infer<
 
 export interface CreateAgentArtifactInput {
   agentId: string
+  // The active knowledge graph ("" = main). Company/shared graph creates must
+  // target the graph owner's artifact namespace, matching list/read/edit.
+  kg?: string
   path?: string
   title?: string
   artifactType?: string
@@ -142,6 +148,13 @@ export interface ListAgentArtifactsOptions {
   kg?: string
 }
 
+export interface ReadAgentArtifactOptions {
+  kg?: string
+  startLine?: number
+  endLine?: number
+  maxLines?: number
+}
+
 const normalizeAgentId = (agentId: string) => agentId.trim() || "main"
 
 const artifactsPath = (agentId: string) =>
@@ -151,6 +164,29 @@ const artifactPath = (agentId: string, artifactId: string) =>
   `${artifactsPath(agentId)}/${encodeURIComponent(artifactId)}`
 
 const kgQuery = (kg?: string) => (kg ? `?kg=${encodeURIComponent(kg)}` : "")
+
+export const agentArtifactCreatePath = (agentId: string, kg?: string) =>
+  `${artifactsPath(agentId)}${kgQuery(kg)}`
+
+export const agentArtifactReadPath = (
+  agentId: string,
+  artifactId: string,
+  options: ReadAgentArtifactOptions = {}
+) => {
+  const params = new URLSearchParams()
+  if (options.kg) params.set("kg", options.kg)
+  if (options.startLine !== undefined) {
+    params.set("startLine", String(options.startLine))
+  }
+  if (options.endLine !== undefined) {
+    params.set("endLine", String(options.endLine))
+  }
+  if (options.maxLines !== undefined) {
+    params.set("maxLines", String(options.maxLines))
+  }
+  const query = params.toString()
+  return `${artifactPath(agentId, artifactId)}${query ? `?${query}` : ""}`
+}
 
 export function listAgentArtifactsPage(
   agentId: string,
@@ -218,18 +254,39 @@ export function listAgentProjectsPage(agentId: string, kg?: string) {
 export function readAgentArtifact(
   agentId: string,
   artifactId: string,
-  kg?: string
+  options: ReadAgentArtifactOptions | string = {}
 ) {
-  const qs = kg ? `?kg=${encodeURIComponent(kg)}` : ""
+  const readOptions = typeof options === "string" ? { kg: options } : options
   return fetchDittoAPIOrThrow(
-    () => `${artifactPath(agentId, artifactId)}${qs}`,
+    () => agentArtifactReadPath(agentId, artifactId, readOptions),
     AgentArtifactReadResultSchema
   )
 }
 
+export async function readAgentArtifactDetail(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  try {
+    return await readAgentArtifact(agentId, artifactId, {
+      kg,
+      startLine: 1,
+      endLine: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+      maxLines: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+    })
+  } catch (error) {
+    // Older backends reject a bounded read when a markdown document has zero
+    // lines. Retry without a window so empty files and conflict recovery keep
+    // working during a staggered frontend/backend rollout.
+    if (!hasErrorStatus(error, 400)) throw error
+    return readAgentArtifact(agentId, artifactId, { kg })
+  }
+}
+
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
-    () => artifactsPath(input.agentId),
+    () => agentArtifactCreatePath(input.agentId, input.kg),
     AgentArtifactSchema,
     {
       method: "POST",

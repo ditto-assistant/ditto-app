@@ -7,6 +7,7 @@ import {
 } from "@/api/chatSocket"
 import {
   activeThreadChatTopic,
+  activeThreadChatTopicForGraph,
   applyQueueMessageEvent,
   applyQueueMessages,
   applyQueueSummary,
@@ -88,9 +89,55 @@ describe("activeThreadChatTopic", () => {
     expect(activeThreadChatTopic("", SELF, null)).toBe(mainThreadTopic)
   })
 
+  it("keeps a shared graph's implicit main thread in the viewer namespace", () => {
+    expect(
+      activeThreadChatTopic(`app_feedback-triager_${OWNER}`, SELF, null)
+    ).toBe(mainThreadTopic)
+  })
+
   it("namespaces the topic by the kg owner, not the viewer", () => {
     expect(activeThreadChatTopic(`user_memories_${OWNER}`, SELF, "t-1")).toBe(
       threadTopic(OWNER, "t-1")
+    )
+  })
+})
+
+describe("activeThreadChatTopicForGraph", () => {
+  it("does not derive a topic while a non-main graph alias is unresolved", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        { kgID: "", ready: false },
+        SELF,
+        "external:minos-public-knowledge-graph-1-0-0-791e2647"
+      )
+    ).toBeNull()
+  })
+
+  it("uses self for a ready main graph", () => {
+    expect(
+      activeThreadChatTopicForGraph({ kgID: "", ready: true }, SELF, null)
+    ).toBe(mainThreadTopic)
+  })
+
+  it("uses self for a ready shared graph with no concrete thread", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        { kgID: `app_feedback-triager_${OWNER}`, ready: true },
+        SELF,
+        null
+      )
+    ).toBe(mainThreadTopic)
+  })
+
+  it("uses the graph owner for a ready shared graph", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        { kgID: `user_memories_${OWNER}`, ready: true },
+        SELF,
+        "external:minos-public-knowledge-graph-1-0-0-791e2647"
+      )
+    ).toBe(
+      threadTopic(OWNER, "external:minos-public-knowledge-graph-1-0-0-791e2647")
     )
   })
 })
@@ -297,7 +344,7 @@ describe("isPairFinalizedEvent", () => {
       "keepalive",
       "subscribed",
       "stream.start",
-      "stream.content",
+      "chat.content",
       "queue.summary.snapshot",
       "queue.messages.snapshot",
       "error",
@@ -422,7 +469,7 @@ describe("chatEventInvalidations", () => {
   it("ignores non-finalizing events and foreign topics", () => {
     expect(
       chatEventInvalidations(
-        event({ type: "stream.content", topic: mainThreadTopic }),
+        event({ type: "chat.content", topic: mainThreadTopic }),
         scope()
       )
     ).toEqual([])
@@ -539,7 +586,7 @@ describe("planStreamEvent", () => {
   it("suppresses a frame that IS this device's own local turn echo (dedupe)", () => {
     for (const type of [
       "stream.start",
-      "stream.content",
+      "chat.content",
       "stream.done",
       "stream.error",
     ]) {
@@ -566,7 +613,7 @@ describe("planStreamEvent", () => {
     ).toEqual({ kind: "suppress" })
     expect(
       planStreamEvent(
-        mainStream("stream.content", {
+        mainStream("chat.content", {
           clientMessageID: "cmid-A",
           content: "a",
         }),
@@ -589,7 +636,7 @@ describe("planStreamEvent", () => {
     })
     expect(
       planStreamEvent(
-        mainStream("stream.content", {
+        mainStream("chat.content", {
           clientMessageID: "cmid-B",
           content: "tok",
         }),
@@ -613,7 +660,7 @@ describe("planStreamEvent", () => {
   it("passes the frame's clientMessageID through to isLocalEcho", () => {
     const seen: Array<[string, string]> = []
     planStreamEvent(
-      mainStream("stream.content", { clientMessageID: "cmid-Z", content: "x" }),
+      mainStream("chat.content", { clientMessageID: "cmid-Z", content: "x" }),
       {
         isLocalEcho: (sessionId, clientMessageID) => {
           seen.push([sessionId, clientMessageID])
@@ -658,7 +705,7 @@ describe("planStreamEvent", () => {
     })
     expect(
       planStreamEvent(
-        mainStream("stream.content", { content: "tok" }),
+        mainStream("chat.content", { content: "tok" }),
         viewingMain
       )
     ).toEqual({
@@ -669,9 +716,78 @@ describe("planStreamEvent", () => {
     })
   })
 
+  it("renders reasoning deltas for a remote active-thread stream", () => {
+    expect(
+      planStreamEvent(
+        mainStream("reasoning.content", { data: "thinking token" }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "reasoning-content",
+      content: "thinking token",
+    })
+    expect(
+      planStreamEvent(mainStream("reasoning.complete"), viewingMain)
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "reasoning-complete",
+      content: "",
+    })
+  })
+
+  it("renders seed memories before model output for a remote active-thread stream", () => {
+    const data = {
+      memories: [{ pairID: "memory-1", preview: "Relevant memory" }],
+      retrieval: { predictedIntent: "recall" },
+    }
+    expect(
+      planStreamEvent(mainStream("seed.memories", { data }), viewingMain)
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "seed-memories",
+      data,
+    })
+  })
+
+  it("delivers validated token usage to a remote active-thread stream", () => {
+    const usage = {
+      pairID: "pair-1",
+      model: "openai/gpt-4.1-nano",
+      agentTurns: 1,
+      inputTokens: 17,
+      outputTokens: 4,
+      costCredits: 23,
+      billed: true,
+      costAvailable: true,
+    }
+    expect(
+      planStreamEvent(mainStream("chat.usage", { data: usage }), viewingMain)
+    ).toEqual({
+      kind: "stream",
+      sessionId: MAIN_SESSION_ID,
+      phase: "usage",
+      usage,
+    })
+  })
+
+  it("ignores malformed token usage instead of fabricating a cost", () => {
+    expect(
+      planStreamEvent(
+        mainStream("chat.usage", {
+          data: { inputTokens: 17, outputTokens: 4, costCredits: 0 },
+        }),
+        viewingMain
+      )
+    ).toEqual({ kind: "ignore" })
+  })
+
   it("does NOT suppress content frames once a REMOTE slot exists (P1 self-suppression regression)", () => {
     // startRemoteStream sets a `remote-*` pendingMessageId; isLocalEcho excludes
-    // remote slots (returns false) so stream.content keeps flowing instead of
+    // remote slots (returns false) so chat.content keeps flowing instead of
     // being dropped.
     const remoteSlotActive = {
       isLocalEcho: () => false,
@@ -679,7 +795,7 @@ describe("planStreamEvent", () => {
     }
     expect(
       planStreamEvent(
-        mainStream("stream.content", { content: "tok2" }),
+        mainStream("chat.content", { content: "tok2" }),
         remoteSlotActive
       )
     ).toEqual({
@@ -694,7 +810,7 @@ describe("planStreamEvent", () => {
     expect(
       planStreamEvent(
         event({
-          type: "stream.content",
+          type: "chat.content",
           topic: threadTopic(OWNER, "t-7"),
           content: "hi",
         }),
@@ -712,7 +828,7 @@ describe("planStreamEvent", () => {
     expect(planStreamEvent(mainStream("stream.start"), idle)).toEqual({
       kind: "ignore",
     })
-    expect(planStreamEvent(mainStream("stream.content"), idle)).toEqual({
+    expect(planStreamEvent(mainStream("chat.content"), idle)).toEqual({
       kind: "ignore",
     })
   })

@@ -118,7 +118,7 @@ type PasswordInputProps = {
   id: string
   label: string
   value: string
-  onChange: (e: Event & { currentTarget: HTMLInputElement }) => void
+  onInput: (e: InputEvent & { currentTarget: HTMLInputElement }) => void
   placeholder: string
   showPassword: boolean
   togglePasswordVisibility: () => void
@@ -138,7 +138,7 @@ const PasswordInput = (props: PasswordInputProps) => (
         type={props.showPassword ? "text" : "password"}
         placeholder={props.placeholder}
         value={props.value}
-        onChange={props.onChange}
+        onInput={props.onInput}
         autocomplete={props.autoComplete}
         disabled={props.disabled}
         class="h-11 rounded-md bg-input px-3 pr-10 shadow-none"
@@ -150,6 +150,8 @@ const PasswordInput = (props: PasswordInputProps) => (
         disabled={props.disabled}
         class="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
         aria-label={props.showPassword ? "Hide password" : "Show password"}
+        aria-controls={props.id}
+        aria-pressed={props.showPassword}
       >
         <Show when={props.showPassword} fallback={<Eye class="h-4 w-4" />}>
           <EyeOff class="h-4 w-4" />
@@ -1062,7 +1064,7 @@ const Login = () => {
                     type="email"
                     placeholder="you@example.com"
                     value={email()}
-                    onChange={(e) => setEmail(e.currentTarget.value)}
+                    onInput={(e) => setEmail(e.currentTarget.value)}
                     autocomplete="email"
                     disabled={isSubmitting()}
                     class="h-11 rounded-md bg-input px-3 shadow-none"
@@ -1111,7 +1113,7 @@ const Login = () => {
                         type="text"
                         placeholder="Jane"
                         value={firstName()}
-                        onChange={(e) => setFirstName(e.currentTarget.value)}
+                        onInput={(e) => setFirstName(e.currentTarget.value)}
                         autocomplete="given-name"
                         disabled={isSubmitting()}
                         class="h-11 rounded-md bg-input px-3 shadow-none"
@@ -1130,7 +1132,7 @@ const Login = () => {
                         type="text"
                         placeholder="Doe"
                         value={lastName()}
-                        onChange={(e) => setLastName(e.currentTarget.value)}
+                        onInput={(e) => setLastName(e.currentTarget.value)}
                         autocomplete="family-name"
                         disabled={isSubmitting()}
                         class="h-11 rounded-md bg-input px-3 shadow-none"
@@ -1153,7 +1155,7 @@ const Login = () => {
                       type="email"
                       placeholder="you@example.com"
                       value={email()}
-                      onChange={(e) => setEmail(e.currentTarget.value)}
+                      onInput={(e) => setEmail(e.currentTarget.value)}
                       autocomplete="email"
                       disabled={isSubmitting()}
                       class="h-11 rounded-md bg-input px-3 shadow-none"
@@ -1166,7 +1168,7 @@ const Login = () => {
                     label="Password"
                     placeholder="Password"
                     value={password()}
-                    onChange={(e) => setPassword(e.currentTarget.value)}
+                    onInput={(e) => setPassword(e.currentTarget.value)}
                     showPassword={showPassword()}
                     togglePasswordVisibility={togglePasswordVisibility}
                     autoComplete={
@@ -1182,7 +1184,7 @@ const Login = () => {
                       label="Confirm password"
                       placeholder="Confirm password"
                       value={retypePassword()}
-                      onChange={(e) => setRetypePassword(e.currentTarget.value)}
+                      onInput={(e) => setRetypePassword(e.currentTarget.value)}
                       showPassword={showRetypePassword()}
                       togglePasswordVisibility={() =>
                         setShowRetypePassword(!showRetypePassword())

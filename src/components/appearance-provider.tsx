@@ -182,7 +182,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
   // instant-paint cache; remote profile data wins unless a local write is still
   // pending confirmation.
   createEffect(() => {
-    if (user.isLoading) return
+    if (user.isLoading || user.isPending || user.status !== "success") return
     const prefs = user.data?.preferences
     const remote = prefs?.appearance
     const remoteUpdatedAt = timestampISO(prefs?.appearanceUpdatedAt)

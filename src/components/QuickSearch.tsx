@@ -39,8 +39,6 @@ import {
   parseCapabilityDeepLink,
   searchCapabilities,
 } from "@/capabilities"
-import { isOmniauraEmail } from "@/components/modals/Settings/AdminReviewTabContent"
-import { useUser } from "@/hooks/useUser"
 import { useThreads } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
@@ -198,16 +196,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   let panelRef: HTMLDivElement | undefined
   let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
-  const user = useUser()
   const sections = createMemo(() => props.sections ?? ALL_SECTIONS)
   const hasSection = (s: QuickSearchSection) => sections().includes(s)
   // Memory/subject search only runs when those sections are enabled.
   const memorySearchEnabled = createMemo(
     () => hasSection("subjects") || hasSection("memories")
-  )
-  const isStaff = createMemo(
-    () =>
-      !user.isLoading && !user.isPending && isOmniauraEmail(user.data?.email)
   )
 
   const threadResults = createMemo(() => {
@@ -264,9 +257,6 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     if (!term) return [] // settings only surface once you type
 
     return settingsNavItems().filter((item) => {
-      // Staff-only tabs (e.g. Admin) must never surface to non-staff — mirror
-      // Settings.tsx's visibleNavItems gate so the picker can't leak them.
-      if (item.omniauraOnly && !isStaff()) return false
       const searchableText = [
         item.label,
         item.pageTitle,

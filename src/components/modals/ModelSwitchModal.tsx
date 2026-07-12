@@ -2,7 +2,6 @@ import {
   Check,
   CircleAlert,
   Info,
-  KeyRound,
   Layers,
   Loader2,
   Lock,
@@ -171,7 +170,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("all")
 
-  const userProfile = () => (userQuery.isLoading ? undefined : userQuery.data)
+  const userProfile = () => (userQuery.isPending ? undefined : userQuery.data)
   const accessTier = () => effectivePlanTier(userProfile())
   const currentModelName = () => modelPrefs.preferences?.mainModel
   const pickerModels = createMemo(() => {
@@ -259,13 +258,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   })
 
   const starredModelIds = createMemo(() =>
-    modelCuration.isLoading ? [] : (modelCuration.data?.starredModelIds ?? [])
+    modelCuration.isPending ? [] : (modelCuration.data?.starredModelIds ?? [])
   )
 
   const starredModelIdSet = createMemo(() => new Set(starredModelIds()))
 
   const dittoPickModelIds = createMemo(() => {
-    const picks = modelCuration.isLoading
+    const picks = modelCuration.isPending
       ? []
       : (modelCuration.data?.dittoPicks ?? [])
     if (picks.length === 0) return DEFAULT_DITTO_PICK_IDS
@@ -872,7 +871,9 @@ function pricePerMillionLabel(value: number) {
 function modelBadges(model: LLMModel) {
   const badges = [sourceLabelForModel(model)]
   if (model.catalogProvider && model.catalogProvider !== "openrouter") {
-    badges.push("BYOK")
+    // Native provider route: Ditto's key billed in Ditto tokens, or the
+    // user's own key (BYOK) when they've added one.
+    badges.push("Direct")
   }
   if (model.catalogProvider === "chutes") {
     badges.push("TEE")
@@ -1133,8 +1134,8 @@ function FamilyRow(props: FamilyRowProps) {
               when={!hasFlavors() && !props.isModelAccessible(displayModel())}
             >
               <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                <KeyRound class="h-3 w-3" />
-                API key required
+                <Lock class="h-3 w-3" />
+                Add credits to unlock
               </div>
             </Show>
           </div>

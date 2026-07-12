@@ -29,6 +29,7 @@ import {
   useUpsertUserKeys,
   useUserKeyStorage,
 } from "@/hooks/useKeyStorage"
+import { validateProviderAPIKeyDraft } from "@/lib/provider-key-validation"
 import { cn } from "@/lib/utils"
 import { getModelIcon, VENDOR_COLORS } from "@/lib/vendor-utils"
 
@@ -151,6 +152,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     upsertMutation.isPending ||
     updateMutation.isPending ||
     deleteMutation.isPending
+  const keyDraftValidationError = createMemo(() => {
+    const provider = selectedProvider()
+    if (!provider || !keyDraft().trim()) return null
+    return validateProviderAPIKeyDraft(provider.id, keyDraft())
+  })
 
   createEffect(() => {
     const first = visibleProviders()[0]
@@ -187,6 +193,11 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
     const key = keyDraft().trim()
     try {
       if (key) {
+        const validationError = validateProviderAPIKeyDraft(provider.id, key)
+        if (validationError) {
+          toast.error(validationError)
+          return
+        }
         await upsertMutation.mutateAsync([
           {
             provider: provider.id,
@@ -255,7 +266,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
               {activeCategory() === "search"
                 ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
-                : "Store encrypted provider keys for BYOK model routing. Enabled model keys add their catalog to Settings → Models."}
+                : "Every provider is available out of the box, billed in Ditto tokens. Add your own encrypted provider key to route through your account instead — BYOK requests are free of Ditto token billing."}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -354,9 +365,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       </Show>
                       <Show when={provider().category === "llm"}>
                         <p class="mt-2 max-w-xl text-sm text-muted-foreground">
-                          Enabled keys make this provider's native model list
-                          visible in Settings → Models. OpenRouter is always
-                          shown first.
+                          This provider's models are already available and
+                          billed in Ditto tokens. Enable your own key to route
+                          through your account instead — no Ditto token billing
+                          on those requests.
                         </p>
                       </Show>
                     </div>
@@ -384,7 +396,18 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                         spellcheck={false}
                         data-1p-ignore="true"
                         data-lpignore="true"
-                        class={keyDraft() ? "[-webkit-text-security:disc]" : ""}
+                        aria-invalid={!!keyDraftValidationError()}
+                        aria-describedby={
+                          keyDraftValidationError()
+                            ? "api-key-validation-error"
+                            : undefined
+                        }
+                        class={cn(
+                          keyDraft() ? "[-webkit-text-security:disc]" : "",
+                          keyDraftValidationError()
+                            ? "border-destructive focus-visible:ring-destructive/30"
+                            : ""
+                        )}
                         value={keyDraft()}
                         placeholder={
                           selectedStatus()?.configured
@@ -395,6 +418,16 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           setKeyDraft(event.currentTarget.value)
                         }
                       />
+                      <Show when={keyDraftValidationError()}>
+                        {(errorMessage) => (
+                          <p
+                            id="api-key-validation-error"
+                            class="mt-2 text-xs text-destructive"
+                          >
+                            {errorMessage()}
+                          </p>
+                        )}
+                      </Show>
                     </div>
 
                     <div class="flex flex-col gap-3 rounded-md border bg-background/60 p-3 sm:flex-row sm:items-center sm:justify-between">
@@ -427,7 +460,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                           type="button"
                           size="sm"
                           onClick={saveSelectedProvider}
-                          disabled={isBusy()}
+                          disabled={isBusy() || !!keyDraftValidationError()}
                         >
                           <Show
                             when={!isBusy()}

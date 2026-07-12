@@ -10,47 +10,29 @@ const baseKeys: KeyStorageStatus[] = [
   { provider: "openai", configured: true, enabled: true },
   { provider: "claude", configured: true, enabled: true },
   { provider: "chutes", configured: true, enabled: true },
+  { provider: "google-ai", configured: true, enabled: true },
 ]
 
 describe("provider catalog visibility", () => {
-  it("always shows OpenRouter, even before user keys are loaded", () => {
+  it("shows every provider catalog to every user, with or without keys", () => {
     expect(providerCatalogEnabled(undefined, "openrouter")).toBe(true)
-  })
-
-  it("hides direct provider catalogs until their key is configured and enabled", () => {
-    expect(providerCatalogEnabled(undefined, "gm")).toBe(false)
-    expect(
-      providerCatalogEnabled(
-        [{ provider: "gm", configured: true, enabled: false }],
-        "gm"
-      )
-    ).toBe(false)
-    expect(
-      providerCatalogEnabled(
-        [{ provider: "gm", configured: false, enabled: true }],
-        "gm"
-      )
-    ).toBe(false)
+    expect(providerCatalogEnabled(undefined, "gm")).toBe(true)
+    expect(providerCatalogEnabled(undefined, "openai")).toBe(true)
+    expect(providerCatalogEnabled(undefined, "anthropic")).toBe(true)
+    expect(providerCatalogEnabled(undefined, "chutes")).toBe(true)
     expect(providerCatalogEnabled(baseKeys, "gm")).toBe(true)
   })
 
-  it("maps the stored Claude key to the Anthropic catalog", () => {
-    expect(providerCatalogEnabled(baseKeys, "anthropic")).toBe(true)
-  })
-
-  it("maps enabled keys to provider catalogs in OpenRouter-first order", () => {
-    const catalogs = userEnabledProviderCatalogs(
-      baseKeys.map((key) =>
-        key.provider === "claude" ? { ...key, enabled: false } : key
-      )
-    )
+  it("lists all provider catalogs enabled in OpenRouter-first order", () => {
+    const catalogs = userEnabledProviderCatalogs(undefined)
 
     expect(catalogs).toEqual([
       { id: "openrouter", label: "OpenRouter", enabled: true },
       { id: "gm", label: "GM", enabled: true },
       { id: "openai", label: "OpenAI", enabled: true },
-      { id: "anthropic", label: "Anthropic", enabled: false },
+      { id: "anthropic", label: "Anthropic", enabled: true },
       { id: "chutes", label: "Chutes", enabled: true },
+      { id: "google-ai", label: "Google AI Studio", enabled: true },
     ])
   })
 })

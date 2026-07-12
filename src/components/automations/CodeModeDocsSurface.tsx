@@ -13,8 +13,8 @@ import { CodeModeReference } from "./CodeModeReference"
  */
 export const CodeModeDocsSurface: Component = () => {
   const toolsQuery = useAutomationTools()
-  const catalog = createMemo<AutomationTool[]>(
-    () => toolsQuery.data?.tools ?? []
+  const catalog = createMemo<AutomationTool[]>(() =>
+    toolsQuery.isPending ? [] : (toolsQuery.data?.tools ?? [])
   )
 
   return (

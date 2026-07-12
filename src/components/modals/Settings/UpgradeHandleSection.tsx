@@ -10,26 +10,32 @@ import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
 import { getErrorMessage } from "@/types/errors"
+import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 
 // UpgradeHandleSection lets a user turn their personal handle (@minos) into a
-// company (@minos the company). Hero-gated. Their handle is freed for the company
-// and they pick a new personal handle; they choose whether the company adopts
-// their existing main KG (keeps all current subscribers) or starts an empty graph.
+// company (@minos the company). Normally Hero-gated, with a temporary per-user
+// whitelist. Their handle is freed for the company and they pick a new personal
+// handle; they choose whether the company adopts their existing main KG (keeps
+// all current subscribers) or starts an empty graph.
 export default function UpgradeHandleSection() {
   const user = useUser()
   const companies = useCompanies()
   const upgrade = useUpgradeHandleToCompany()
   const tierName = useCompanyTierName()
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
 
   const oldHandle = createMemo(() => {
-    if (user.isLoading || user.isPending) return ""
+    if (user.isPending) return ""
     const u = user.data
     return (u?.handle?.trim() || u?.username?.trim() || "").replace(/^@/, "")
   })
   // Don't pitch "turn @x into a company" when @x is ALREADY a company you own
   // (e.g. a backfilled dev org whose slug equals your handle) — that's redundant.
   const handleAlreadyCompany = createMemo(() => {
-    if (companies.isLoading || companies.isPending) return false
+    if (companies.isPending) return false
     const h = oldHandle().toLowerCase()
     return (companies.data?.companies ?? []).some(
       (c) => c.slug.toLowerCase() === h
@@ -37,30 +43,26 @@ export default function UpgradeHandleSection() {
   })
   // Only wait-then-decide once company data has resolved (avoids a flash of the
   // pitch before we know whether the user already owns a company).
-  const companiesReady = createMemo(
-    () => !companies.isLoading && !companies.isPending
-  )
+  const companiesReady = createMemo(() => !companies.isPending)
   // The pitch is only for users who DON'T already manage a company. Once you own
   // or admin one — including the auto 'personal' dev-org shell (e.g. @omniaura) —
   // the in-place "Upgrade to invite teammates" path on that company's panel is the
   // canonical way to a team, so this standalone "turn @x into a company" CTA is
   // redundant noise. (A backfilled personal company whose slug ≠ your handle would
   // otherwise slip past the old kind==='company'-only check.)
-  const hasCompany = createMemo(() =>
-    companiesReady()
-      ? (companies.data?.companies ?? []).some(
-          (c) => c.role === "owner" || c.role === "admin"
-        )
-      : false
-  )
-  const isHero = createMemo(
+  const hasCompany = createMemo(() => {
+    if (companies.isPending) return false
+    return (companies.data?.companies ?? []).some(
+      (c) => c.role === "owner" || c.role === "admin"
+    )
+  })
+  const hasCompanyCreationAccess = createMemo(
     () =>
-      !user.isLoading &&
-      !user.isPending &&
-      effectivePlanTier(user.data) >= COMPANY_TIER
+      hasCompanyCreationWhitelist() ||
+      (!user.isPending && effectivePlanTier(user.data) >= COMPANY_TIER)
   )
   const suggestedHandle = createMemo(() => {
-    if (user.isLoading || user.isPending) return ""
+    if (user.isPending) return ""
     const first = (user.data?.firstName || "")
       .toLowerCase()
       .replace(/[^a-z0-9_]/g, "")
@@ -118,7 +120,7 @@ export default function UpgradeHandleSection() {
             </p>
 
             <Show
-              when={isHero()}
+              when={hasCompanyCreationAccess()}
               fallback={
                 <button
                   type="button"

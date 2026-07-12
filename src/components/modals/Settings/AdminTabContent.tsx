@@ -531,10 +531,12 @@ const AdminAccountHeader: Component<{
     return isNaN(d.getTime()) ? "" : d.toLocaleDateString()
   })
 
-  // Guard the .data read with isLoading so a pending query doesn't suspend the
-  // whole app (see AGENTS.md "Solid Query").
+  // Guard the .data read with isLoading||isPending so a pending-idle query
+  // doesn't suspend the Settings surface and reset the reader's scroll.
   const companyList = createMemo<Company[]>(() =>
-    companies.isLoading ? [] : (companies.data?.companies ?? [])
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? [])
   )
 
   // The placard represents the dev-org, but a user can own multiple companies —
@@ -665,10 +667,17 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
     })
   }
 
-  // Guard .data reads with isLoading so a pending query doesn't suspend the
-  // whole app (see AGENTS.md "Solid Query").
+  // Guard .data reads with isLoading||isPending so a pending-idle query doesn't
+  // suspend the Settings surface and reset scroll/focus.
   const catalog = createMemo<AdminScope[]>(() =>
-    scopeCatalog.isLoading ? [] : (scopeCatalog.data?.scopes ?? [])
+    scopeCatalog.isLoading || scopeCatalog.isPending
+      ? []
+      : (scopeCatalog.data?.scopes ?? [])
+  )
+  const keys = createMemo<AdminKey[]>(() =>
+    keysQuery.isLoading || keysQuery.isPending
+      ? []
+      : (keysQuery.data?.keys ?? [])
   )
 
   const [newName, setNewName] = createSignal("")
@@ -770,15 +779,15 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
       <div class="space-y-3">
         <h3 class="text-sm font-medium">Your keys</h3>
         <Show
-          when={!keysQuery.isLoading}
+          when={!keysQuery.isLoading && !keysQuery.isPending}
           fallback={<p class="text-sm text-muted-foreground">Loading keys…</p>}
         >
           <Show
-            when={(keysQuery.data?.keys.length ?? 0) > 0}
+            when={keys().length > 0}
             fallback={<p class="text-sm text-muted-foreground">No keys yet.</p>}
           >
             <div class="space-y-3">
-              <For each={keysQuery.data?.keys}>
+              <For each={keys()}>
                 {(key) => (
                   <KeyRow
                     apiKey={key}
@@ -839,7 +848,9 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
   const [copied, setCopied] = createSignal(false)
 
   const link = createMemo(() =>
-    linkQuery.isLoading ? undefined : linkQuery.data?.tryoutLink
+    linkQuery.isLoading || linkQuery.isPending
+      ? undefined
+      : linkQuery.data?.tryoutLink
   )
   const exists = createMemo(() => !!link()?.token)
   const enabled = createMemo(() => !!link()?.enabled)
@@ -1050,7 +1061,9 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
   const submit = useSubmitPublishRequest()
   const uploadIcon = useUploadAppIcon()
 
-  const current = createMemo(() => (req.isLoading ? undefined : req.data))
+  const current = createMemo(() =>
+    req.isLoading || req.isPending ? undefined : req.data
+  )
   // The store listing always uses the app's own name (props.appName) — there's
   // a single editable name, at the app level. Only the listing extras live here.
   const [tagline, setTagline] = createSignal("")
@@ -1182,7 +1195,7 @@ const MyAppsSection: Component = () => {
   const deleteApp = useDeleteApp()
   const { showConfirmationDialog } = useConfirmationDialog()
   const list = createMemo<AppResponse[]>(() =>
-    apps.isLoading ? [] : (apps.data?.apps ?? [])
+    apps.isLoading || apps.isPending ? [] : (apps.data?.apps ?? [])
   )
 
   // App entitlement (DB-configured tier limit). Used to show "X of Y" and
@@ -1409,13 +1422,16 @@ const MyAppsSection: Component = () => {
 
 const AdminTabContent: Component = () => {
   const account = useAdminAccount()
+  const accountData = createMemo(() =>
+    account.isLoading || account.isPending ? undefined : account.data
+  )
 
   return (
     <Show
-      when={!account.isLoading}
+      when={!account.isLoading && !account.isPending}
       fallback={<div class="p-6 text-sm text-muted-foreground">Loading…</div>}
     >
-      <Show when={account.data?.enabled} fallback={<EnableAdmin />}>
+      <Show when={accountData()?.enabled} fallback={<EnableAdmin />}>
         <div class="mx-auto max-w-3xl space-y-6 p-1">
           <div>
             <h2 class="flex items-center gap-2 text-lg font-semibold">
@@ -1426,10 +1442,10 @@ const AdminTabContent: Component = () => {
             </p>
           </div>
           <AdminAccountHeader
-            adminID={account.data?.adminID ?? ""}
-            companyID={account.data?.companyID ?? ""}
-            name={account.data?.name ?? ""}
-            freeUntil={account.data?.freeUntil}
+            adminID={accountData()?.adminID ?? ""}
+            companyID={accountData()?.companyID ?? ""}
+            name={accountData()?.name ?? ""}
+            freeUntil={accountData()?.freeUntil}
           />
           <MyAppsSection />
         </div>

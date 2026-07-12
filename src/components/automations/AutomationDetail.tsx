@@ -46,6 +46,7 @@ export const AutomationDetail: Component<{
   const modelLabel = () => {
     const x = a()
     if (x.model) return x.model
+    if (tools.isPending) return "default"
     const def = tools.data?.defaultModel
     return def ? `${def} (default)` : "default"
   }

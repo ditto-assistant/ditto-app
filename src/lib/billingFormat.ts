@@ -31,6 +31,29 @@ export function formatTokenBalance(balance?: number) {
   return `${formatted}${suffix?.suffix ?? ""} tokens`
 }
 
+/**
+ * Format a single message's cost (same unit as user.balance: 1e9 credits =
+ * $1). Per-message costs are usually sub-cent, so unlike formatDollarBalance
+ * this keeps enough precision to be meaningful: >= $0.01 uses 2 decimals,
+ * smaller amounts show 4, and dust rounds to "<$0.0001".
+ */
+export function formatMessageCost(costCredits?: number) {
+  const usd = (costCredits ?? 0) / INFERENCE_TOKENS_PER_DOLLAR
+  if (usd === 0) return "$0.00"
+  if (usd < 0.0001) return "<$0.0001"
+  const digits = usd >= 0.01 ? 2 : 4
+  return `$${usd.toFixed(digits)}`
+}
+
+/** Compact token count for inline badges: 950, 12.4K, 1.2M. */
+export function formatCompactTokens(count?: number) {
+  const n = count ?? 0
+  const abs = Math.abs(n)
+  if (abs >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`
+  if (abs >= 1_000) return `${(n / 1_000).toFixed(1)}K`
+  return `${n}`
+}
+
 export function formatSubscriptionStatus(status?: string) {
   if (!status) return "Free"
   return status

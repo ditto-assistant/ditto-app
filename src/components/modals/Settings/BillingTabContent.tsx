@@ -45,9 +45,11 @@ import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
   hasActiveTestFlightSubscription,
+  hasVisibleTestFlightBalance,
   testFlightPlanTierNumber,
 } from "@/lib/testFlightBilling"
 import { cn } from "@/lib/utils"
+import CreditTopUpCard from "./CreditTopUpCard"
 import NativeBillingLink from "./NativeBillingLink"
 import NativeRevenueCatBillingCard from "./NativeRevenueCatBillingCard"
 
@@ -89,14 +91,22 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     getInitialBillingStoreEnvironment()
   )
 
-  const user = () => (userQuery.isPending ? undefined : userQuery.data)
+  const user = () =>
+    userQuery.isLoading || userQuery.isPending || userQuery.status !== "success"
+      ? undefined
+      : userQuery.data
 
   onMount(() => {
     void loadBillingStoreEnvironment().then(setBillingEnvironment)
   })
 
   const paidTiers = createMemo(() => {
-    if (tiersQuery.isPending) return []
+    if (
+      tiersQuery.isLoading ||
+      tiersQuery.isPending ||
+      tiersQuery.status !== "success"
+    )
+      return []
     return (tiersQuery.data?.tiers ?? []).filter((tier) =>
       monthlyPriceForTier(tier)
     )
@@ -131,13 +141,18 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
     fallbackTier()
   const showTestFlightFields = () =>
     canShowTestFlightBillingFields(user(), billingEnvironment())
+  const showTestFlightBalance = () =>
+    hasVisibleTestFlightBalance(user(), billingEnvironment())
   const hasTestFlightSubscription = () =>
     hasActiveTestFlightSubscription(user(), billingEnvironment())
   const testFlightTierNumber = () => testFlightPlanTierNumber(user())
   const testFlightTier = () =>
-    (tiersQuery.isPending ? [] : (tiersQuery.data?.tiers ?? [])).find(
-      (tier) => tier.planTier === (testFlightTierNumber() ?? 0)
-    )
+    (tiersQuery.isLoading ||
+    tiersQuery.isPending ||
+    tiersQuery.status !== "success"
+      ? []
+      : (tiersQuery.data?.tiers ?? [])
+    ).find((tier) => tier.planTier === (testFlightTierNumber() ?? 0))
   const testFlightStatusLabel = () =>
     formatTestFlightSubscriptionStatus(
       testFlightTier()?.name,
@@ -202,6 +217,7 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
           : "mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6"
       }
     >
+      <CreditTopUpCard embedded={props.embedded} />
       <Card class="rounded-lg border bg-card/80 shadow-sm">
         <CardHeader class="pb-3">
           <CardTitle class="flex items-center gap-2 text-base">
@@ -240,6 +256,8 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
                   {testFlightStatusLabel()}
                 </div>
               </div>
+            </Show>
+            <Show when={showTestFlightBalance()}>
               <div class="rounded-md border border-amber-500/30 bg-amber-500/10 p-3">
                 <div class="text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-300">
                   Test Balance
@@ -395,11 +413,29 @@ const WebBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
   )
 }
 
-const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => (
-  <Show when={isNativeIOSPlatform()} fallback={<NativeBillingLink />}>
-    <NativeRevenueCatBillingCard embedded={props.embedded} />
-  </Show>
-)
+const NativeBillingTabContent: Component<{ embedded?: boolean }> = (props) => {
+  const content = (
+    <Show
+      when={isNativeIOSPlatform()}
+      fallback={
+        <>
+          <CreditTopUpCard embedded />
+          <NativeBillingLink />
+        </>
+      }
+    >
+      <NativeRevenueCatBillingCard embedded />
+    </Show>
+  )
+
+  if (props.embedded) return content
+
+  return (
+    <div class="mx-auto flex w-full max-w-5xl flex-col gap-4 p-4 md:p-6">
+      {content}
+    </div>
+  )
+}
 
 const BillingTabContent: Component<{ embedded?: boolean }> = (props) => (
   <Show

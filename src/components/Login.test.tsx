@@ -118,7 +118,7 @@ vi.mock("@/components/ui/TermsOfServiceDialog", () => ({
 }))
 
 function fillInput(label: string, value: string) {
-  fireEvent.change(screen.getByLabelText(new RegExp(`^${label}$`, "i")), {
+  fireEvent.input(screen.getByLabelText(new RegExp(`^${label}$`, "i")), {
     target: { value },
   })
 }
@@ -164,6 +164,64 @@ describe("Login", () => {
     cleanup()
   })
 
+  it("submits input event values with the sign-in button without requiring blur", () => {
+    render(() => <Login />)
+
+    fillInput("Email", "person@example.com")
+    fillInput("Password", "secret123")
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }))
+
+    expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
+      expect.anything(),
+      "person@example.com",
+      "secret123"
+    )
+  })
+
+  it("submits input event values through the native form path used by Enter", () => {
+    render(() => <Login />)
+
+    fillInput("Email", "keyboard@example.com")
+    const passwordInput = screen.getByLabelText<HTMLInputElement>(/^Password$/i)
+    fireEvent.input(passwordInput, { target: { value: "keyboard-secret" } })
+
+    const form = passwordInput.closest("form")
+    expect(form).not.toBeNull()
+    fireEvent.submit(form!)
+
+    expect(mocks.signInWithEmailAndPassword).toHaveBeenCalledWith(
+      expect.anything(),
+      "keyboard@example.com",
+      "keyboard-secret"
+    )
+  })
+
+  it("preserves password value and exposes visibility state accessibly", () => {
+    render(() => <Login />)
+
+    const passwordInput = screen.getByLabelText<HTMLInputElement>(/^Password$/i)
+    const showPasswordButton = screen.getByRole("button", {
+      name: "Show password",
+    })
+
+    expect(passwordInput).toHaveAttribute("type", "password")
+    expect(passwordInput).toHaveAttribute("autocomplete", "current-password")
+    expect(showPasswordButton).toHaveAttribute(
+      "aria-controls",
+      "login-password"
+    )
+    expect(showPasswordButton).toHaveAttribute("aria-pressed", "false")
+
+    fireEvent.input(passwordInput, { target: { value: "still-secret" } })
+    fireEvent.click(showPasswordButton)
+
+    expect(passwordInput).toHaveAttribute("type", "text")
+    expect(passwordInput).toHaveValue("still-secret")
+    expect(
+      screen.getByRole("button", { name: "Hide password" })
+    ).toHaveAttribute("aria-pressed", "true")
+  })
+
   it("shows a verification screen after email signup instead of opening terms", async () => {
     render(() => <Login />)
 
@@ -198,6 +256,11 @@ describe("Login", () => {
       url: `${window.location.origin}/login`,
       handleCodeInApp: false,
     })
+    expect(mocks.createUserWithEmailAndPassword).toHaveBeenCalledWith(
+      expect.anything(),
+      "new@example.com",
+      "secret123"
+    )
     expect(mocks.createUser).toHaveBeenCalledWith({
       userID: "new-user-1",
       email: "new@example.com",

@@ -26,7 +26,7 @@ const DedicatedGraphsSection: Component = () => {
   const [name, setName] = createSignal("")
 
   const graphs = createMemo<AppResponse[]>(() =>
-    graphsQuery.isLoading ? [] : (graphsQuery.data?.graphs ?? [])
+    graphsQuery.isPending ? [] : (graphsQuery.data?.graphs ?? [])
   )
   // Apps own graphs. Order the flat list so standalone graphs come first, then
   // each app immediately followed by the graphs it owns — so the grouping reads
@@ -57,11 +57,11 @@ const DedicatedGraphsSection: Component = () => {
   // Personal dedicated-graph entitlement (DB-configured tier limit). Used to show
   // "X of Y" and pre-disable Create at the cap; the backend still enforces (402).
   const entitlements = useEntitlements()
-  // Guard the .data read with isLoading||isPending: an unguarded read while the
+  // Guard the .data read with isPending: an unguarded read while the
   // query is pending suspends the nearest boundary (app-wide AppSkeleton) — the
   // documented #1 regression class. Returns undefined until resolved (badge hides).
   const graphUsage = createMemo(() =>
-    entitlements.isLoading || entitlements.isPending
+    entitlements.isPending
       ? undefined
       : usageFor(entitlements.data, RESOURCE_DEDICATED_GRAPH)
   )

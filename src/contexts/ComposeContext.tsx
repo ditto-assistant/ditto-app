@@ -10,6 +10,21 @@ import {
 import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
 
+type CallbackDisposer = () => void
+
+export interface MessageEditDraft {
+  pairID: string
+  originalText: string
+  agentID: string
+}
+
+interface ComposerSnapshot {
+  message: string
+  images: Array<string | File>
+  documents: File[]
+  audios: File[]
+}
+
 interface ComposeContextType {
   message: Accessor<string>
   setMessage: (message: string) => void
@@ -24,6 +39,10 @@ interface ComposeContextType {
   setDocuments: Setter<File[]>
   audios: Accessor<File[]>
   setAudios: Setter<File[]>
+  editingMessage: Accessor<MessageEditDraft | null>
+  beginMessageEdit: (pairID: string, originalText: string) => void
+  cancelMessageEdit: () => void
+  finishMessageEdit: () => void
   handleSubmit: () => void
   /**
    * Back-compat single "is the active composer waiting" flag. Left as a global
@@ -41,16 +60,16 @@ interface ComposeContextType {
    */
   setThreadWaiting: (id: string, waiting: boolean) => void
   isThreadWaiting: (id: string) => boolean
-  registerSubmitCallback: (callback: () => void) => void
+  registerSubmitCallback: (callback: () => void) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
-  ) => void
+  ) => CallbackDisposer
   beforeSubmit: () => string | null | undefined
   isOpen: Accessor<boolean>
   setIsOpen: (isOpen: boolean) => void
   openComposeModal: () => void
   closeComposeModal: () => void
-  registerReturnFocusCallback: (callback: () => void) => void
+  registerReturnFocusCallback: (callback: () => void) => CallbackDisposer
   focusMainInput: () => void
 }
 
@@ -79,6 +98,9 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [images, setImages] = createSignal<Array<string | File>>([])
   const [documents, setDocuments] = createSignal<File[]>([])
   const [audios, setAudios] = createSignal<File[]>([])
+  const [editingMessage, setEditingMessage] =
+    createSignal<MessageEditDraft | null>(null)
+  let composerBeforeEdit: ComposerSnapshot | null = null
 
   // Drafts are per-agent (see usePromptStorage). When the active agent changes
   // we RESET the "initialized" gate + typed guard and clear the composer so the
@@ -89,6 +111,17 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   createEffect(() => {
     const agentId = promptStorage.agentId()
     if (prevAgentId !== null && prevAgentId !== agentId) {
+      // An edit belongs to the thread where it started. Do not carry the edit
+      // text or its cancel snapshot into another thread. Restore any attachment
+      // draft kept in the snapshot; attachments are intentionally global today
+      // and already survive ordinary thread switches.
+      if (composerBeforeEdit) {
+        setImages(composerBeforeEdit.images)
+        setDocuments(composerBeforeEdit.documents)
+        setAudios(composerBeforeEdit.audios)
+      }
+      setEditingMessage(null)
+      composerBeforeEdit = null
       setLocalMessage("")
       setUserHasTyped(false)
       setIsInitialized(false)
@@ -122,7 +155,12 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setUserHasTyped(true)
     }
     setLocalMessage(msg)
-    promptStorage.savePrompt(msg)
+    // Edit text is transactional UI state, not the thread's ordinary draft.
+    // Keeping it out of draft storage lets Cancel restore the previous draft
+    // and prevents an abandoned edit from resurfacing after a thread switch.
+    if (!editingMessage()) {
+      promptStorage.savePrompt(msg)
+    }
   }
 
   // Function to append text to existing message
@@ -133,26 +171,94 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setUserHasTyped(true)
     }
     setLocalMessage(newMessage)
-    promptStorage.savePrompt(newMessage)
+    if (!editingMessage()) {
+      promptStorage.savePrompt(newMessage)
+    }
+  }
+
+  const beginMessageEdit = (pairID: string, originalText: string) => {
+    if (editingMessage() || !pairID || !originalText.trim()) return
+
+    composerBeforeEdit = {
+      message: localMessage(),
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    setEditingMessage({
+      pairID,
+      originalText,
+      agentID: promptStorage.agentId(),
+    })
+    setLocalMessage(originalText)
+    setImages([])
+    setDocuments([])
+    setAudios([])
+    setUserHasTyped(true)
+  }
+
+  const cancelMessageEdit = () => {
+    const snapshot = composerBeforeEdit
+    setEditingMessage(null)
+    composerBeforeEdit = null
+    if (!snapshot) return
+
+    setLocalMessage(snapshot.message)
+    setImages(snapshot.images)
+    setDocuments(snapshot.documents)
+    setAudios(snapshot.audios)
+    promptStorage.savePrompt(snapshot.message)
+  }
+
+  const finishMessageEdit = () => {
+    setEditingMessage(null)
+    composerBeforeEdit = null
   }
 
   // Store submit callback
   let submitCallback: (() => void) | null = null
+  let submitCallbackToken = 0
   let beforeSubmitCallback: (() => string | null | undefined) | null = null
+  let beforeSubmitCallbackToken = 0
   let returnFocusCallback: (() => void) | null = null
+  let returnFocusCallbackToken = 0
 
   const registerSubmitCallback = (callback: () => void) => {
+    const token = ++submitCallbackToken
     submitCallback = callback
+    return () => {
+      if (submitCallbackToken !== token) return
+      submitCallback = null
+      submitCallbackToken += 1
+    }
   }
 
   const registerBeforeSubmitCallback = (
     callback: (() => string | null | undefined) | null
   ) => {
+    if (callback === null) {
+      beforeSubmitCallback = null
+      beforeSubmitCallbackToken += 1
+      return () => {}
+    }
+
+    const token = ++beforeSubmitCallbackToken
     beforeSubmitCallback = callback
+    return () => {
+      if (beforeSubmitCallbackToken !== token) return
+      beforeSubmitCallback = null
+      beforeSubmitCallbackToken += 1
+    }
   }
 
   const registerReturnFocusCallback = (callback: () => void) => {
+    const token = ++returnFocusCallbackToken
     returnFocusCallback = callback
+    return () => {
+      if (returnFocusCallbackToken !== token) return
+      returnFocusCallback = null
+      returnFocusCallbackToken += 1
+    }
   }
 
   const handleSubmit = () => {
@@ -179,6 +285,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
         setDocuments,
         audios,
         setAudios,
+        editingMessage,
+        beginMessageEdit,
+        cancelMessageEdit,
+        finishMessageEdit,
         handleSubmit,
         isWaitingForResponse,
         setIsWaitingForResponse,

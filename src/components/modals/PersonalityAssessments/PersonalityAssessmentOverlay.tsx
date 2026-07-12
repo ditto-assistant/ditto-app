@@ -89,20 +89,20 @@ export default function PersonalityAssessmentOverlay() {
 
   // Derive sync state from API data (JobStatus has nested status object)
   const isSyncing = createMemo(() => {
-    if (jobStatusQuery.isLoading) return false
+    if (jobStatusQuery.isPending) return false
     return (
       jobStatusQuery.data?.status?.status === "processing" ||
       jobStatusQuery.data?.status?.status === "pending"
     )
   })
   const syncStatus = createMemo(() => {
-    if (jobStatusQuery.isLoading) return null
+    if (jobStatusQuery.isPending) return null
     return jobStatusQuery.data?.status?.errorMessage || null
   })
 
   // Combine rate limit data with job status for full sync status
   const lastSyncStatus = createMemo((): LastSyncStatus | null => {
-    if (lastSyncQuery.isLoading || jobStatusQuery.isLoading) return null
+    if (lastSyncQuery.isPending || jobStatusQuery.isPending) return null
     const lastSyncData = lastSyncQuery.data?.rateLimit
     const jobStatusData = jobStatusQuery.data
     const jobStatus = jobStatusData?.status
@@ -131,11 +131,12 @@ export default function PersonalityAssessmentOverlay() {
     () =>
       personalityAssessments.loading ||
       memoryCountLoading ||
-      lastSyncQuery.isLoading
+      lastSyncQuery.isPending
   )
 
   // Handle sync completion
   createEffect(() => {
+    if (jobStatusQuery.isPending) return
     const jobData = jobStatusQuery.data?.status
     if (!jobData) return
 
