@@ -426,6 +426,43 @@ export async function prompt(opts: {
       return text
     }
 
+    if (inputText.toLowerCase().includes("usage footer race")) {
+      const pairId = `sim-usage-footer-${Date.now()}`
+      const text =
+        "Hey Nick — good to hear from you again. Want another story tonight?"
+      const usage: TokenUsage = {
+        pairID: pairId,
+        model: "simulator/usage-footer-race",
+        agentTurns: 1,
+        inputTokens: 17,
+        outputTokens: 14,
+        costCredits: 23,
+        billed: true,
+        costAvailable: true,
+      }
+
+      // End the first chunk at "goo", emit terminal usage, then complete the
+      // word with the late "d..." delta. This deterministically exercises the
+      // same ordering race as Android's delayed moderation-safe reveal queue.
+      opts.textCallback?.(text.slice(0, 14))
+      opts.onUsage?.(usage)
+      await new Promise((resolve) => setTimeout(resolve, 90))
+      opts.textCallback?.(text.slice(14))
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        { type: "text", content: text },
+        { type: "token_usage", content: JSON.stringify(usage) },
+      ]
+      opts.onPairID?.(memory.id)
+      return text
+    }
+
     const simulatorStreamConfig =
       typeof window === "undefined"
         ? undefined

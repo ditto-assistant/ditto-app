@@ -287,18 +287,27 @@ const ANDROID_MODERATION_REVEAL_INTERVAL_MS = 45
 const appendTextOutput = (output: ContentV2[], text: string) => {
   if (!text) return
 
-  if (output.length === 0) {
-    output.push({ type: "text" as const, content: text })
+  // token_usage is terminal message metadata and must remain the footer. On
+  // Android, usage can arrive while moderation-approved text is still being
+  // revealed locally; socket streams can also deliver a late text delta. In
+  // either case, append immediately before the footer so the response remains
+  // one continuous Markdown block instead of text → usage → text.
+  const tokenUsageIndex = output.findIndex(
+    (item) => item.type === "token_usage"
+  )
+  const textInsertionIndex =
+    tokenUsageIndex === -1 ? output.length : tokenUsageIndex
+  const previousItem = output[textInsertionIndex - 1]
+
+  if (previousItem?.type === "text") {
+    previousItem.content += text
     return
   }
 
-  const lastItem = output[output.length - 1]
-  if (lastItem?.type === "text") {
-    lastItem.content += text
-    return
-  }
-
-  output.push({ type: "text" as const, content: text })
+  output.splice(textInsertionIndex, 0, {
+    type: "text" as const,
+    content: text,
+  })
 }
 
 const appendReasoningOutput = (output: ContentV2[], content: string) => {
