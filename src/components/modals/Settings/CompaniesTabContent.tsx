@@ -1,4 +1,5 @@
 import {
+  AlertTriangle,
   Building2,
   Check,
   ChevronDown,
@@ -27,6 +28,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   useAddCompanyDomain,
   useAddCompanyMember,
   useCompanies,
@@ -34,10 +43,12 @@ import {
   useCompanyInviteLinks,
   useCompanyInvites,
   useCompanyJoinOptions,
+  useCompanyLifecycle,
   useCompanyMembers,
   useCompanyMetrics,
   useCreateCompany,
   useCreateCompanyInviteLink,
+  useDeleteCompany,
   useDeleteCompanyDomain,
   useJoinCompanyByDomain,
   useMyCompanyInvitations,
@@ -95,6 +106,25 @@ function CompanyPanel(props: { company: Company }) {
   const provisionGraph = useProvisionCompanyGraph()
   const isManager = () =>
     props.company.role === "owner" || props.company.role === "admin"
+  const isOwner = () => props.company.role === "owner"
+  const lifecycle = useCompanyLifecycle(companyId, isOwner)
+  const deleteCompanyMutation = useDeleteCompany(companyId)
+  const [deleteOpen, setDeleteOpen] = createSignal(false)
+  const [deleteConfirmation, setDeleteConfirmation] = createSignal("")
+  const deleteToken = () => `@${props.company.slug}`
+  const lifecycleSummary = () =>
+    lifecycle.isLoading || lifecycle.isPending ? undefined : lifecycle.data
+  const confirmDeleteCompany = async () => {
+    if (deleteConfirmation().trim() !== deleteToken()) return
+    try {
+      await deleteCompanyMutation.mutateAsync()
+      setDeleteOpen(false)
+      setDeleteConfirmation("")
+      toast.success(`${props.company.name} deleted`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
   // A team company (kind='company') has the full team surface — members, invites,
   // domains. A 'personal' company is the single-user dev-org shell: those actions
   // 402 server-side (requireTeamCompany), so the UI hides them and offers in-place
@@ -1019,6 +1049,104 @@ function CompanyPanel(props: { company: Company }) {
             </Button>
           </div>
         </div>
+      </Show>
+
+      <Show when={isOwner()}>
+        <div class="space-y-3 border-t border-border pt-4">
+          <div>
+            <h4 class="text-sm font-medium">Delete company</h4>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Permanently remove this company and its company-owned resources.
+              Merge it into another company first if anything needs to be kept.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            class="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => {
+              setDeleteConfirmation("")
+              setDeleteOpen(true)
+            }}
+          >
+            <Trash2 class="h-4 w-4" />
+            Delete company
+          </Button>
+        </div>
+
+        <Dialog
+          open={deleteOpen()}
+          onOpenChange={(open) => {
+            setDeleteOpen(open)
+            if (!open) setDeleteConfirmation("")
+          }}
+        >
+          <DialogContent class="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete {props.company.name}?</DialogTitle>
+              <DialogDescription>
+                This cannot be undone. Company-owned graphs and their contents,
+                apps, API keys, memberships, domains, and invitations will be
+                permanently removed.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div class="space-y-4">
+              <div class="flex gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3">
+                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div class="min-w-0 text-sm">
+                  <p class="font-medium">Resources that will be deleted</p>
+                  <Show
+                    when={lifecycleSummary()}
+                    fallback={
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        Loading impact summary…
+                      </p>
+                    }
+                  >
+                    {(summary) => (
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {summary().graphs} graphs · {summary().apps} apps ·{" "}
+                        {summary().keys} API keys · {summary().members} members
+                        · {summary().domains} domains
+                      </p>
+                    )}
+                  </Show>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <Label for={`delete-company-${companyId()}`}>
+                  Type <span class="font-mono">{deleteToken()}</span> to confirm
+                </Label>
+                <Input
+                  id={`delete-company-${companyId()}`}
+                  autocomplete="off"
+                  value={deleteConfirmation()}
+                  onInput={(e) => setDeleteConfirmation(e.currentTarget.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter class="gap-2">
+              <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={
+                  deleteConfirmation().trim() !== deleteToken() ||
+                  deleteCompanyMutation.isPending
+                }
+                onClick={confirmDeleteCompany}
+              >
+                {deleteCompanyMutation.isPending
+                  ? "Deleting…"
+                  : "Delete permanently"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </Show>
     </div>
   )

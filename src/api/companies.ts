@@ -23,6 +23,17 @@ export const CompaniesListSchema = z.object({
   companies: z.array(CompanySchema).default([]),
 })
 
+export const CompanyLifecycleSummarySchema = z.object({
+  apps: z.number().default(0),
+  graphs: z.number().default(0),
+  keys: z.number().default(0),
+  members: z.number().default(0),
+  domains: z.number().default(0),
+})
+export type CompanyLifecycleSummary = z.infer<
+  typeof CompanyLifecycleSummarySchema
+>
+
 export const CompanyMemberSchema = z.object({
   id: z.string(),
   userUid: z.string(),
@@ -214,6 +225,12 @@ export function promoteCompanyToTeam(companyId: string) {
     CompanySchema,
     { method: "POST" }
   )
+}
+
+export function deleteCompany(companyId: string) {
+  return fetchDittoAPI(`/api/v5/companies/${enc(companyId)}`, z.unknown(), {
+    method: "DELETE",
+  })
 }
 
 // upgradeHandleToCompany converts the user's personal handle (@minos the user)

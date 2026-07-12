@@ -16,6 +16,8 @@ import {
   CompanyInvitesListSchema,
   type CompanyJoinOption,
   CompanyJoinOptionsListSchema,
+  type CompanyLifecycleSummary,
+  CompanyLifecycleSummarySchema,
   type CompanyMember,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
@@ -23,6 +25,7 @@ import {
   createCompany,
   createCompanyInviteLink,
   declineCompanyMembership,
+  deleteCompany,
   deleteCompanyDomain,
   joinCompanyByDomain,
   promoteCompanyToTeam,
@@ -43,6 +46,26 @@ export function useCompanies() {
     url: "/api/v5/companies",
     schema: CompaniesListSchema,
     fallback: { companies: [] as Company[] },
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useCompanyLifecycle(
+  companyId: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["companyLifecycle", companyId()],
+    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/lifecycle`,
+    schema: CompanyLifecycleSummarySchema,
+    enabled: () => enabled() && companyId().length > 0,
+    fallback: {
+      apps: 0,
+      graphs: 0,
+      keys: 0,
+      members: 0,
+      domains: 0,
+    } as CompanyLifecycleSummary,
     staleTime: 30 * 1000,
   })
 }
@@ -153,6 +176,24 @@ export function useCreateCompany() {
       // Refresh entitlements usage so the "X of Y companies" hint + disabled
       // state update right after a create (prefix-matches the userId key).
       queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+    },
+  }))
+}
+
+export function useDeleteCompany(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async () => {
+      const r = await deleteCompany(companyId())
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+      queryClient.invalidateQueries({ queryKey: ["writableGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
     },
   }))
 }
