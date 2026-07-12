@@ -2,7 +2,6 @@ import {
   Check,
   CircleAlert,
   Info,
-  KeyRound,
   Layers,
   Loader2,
   Lock,
@@ -872,7 +871,9 @@ function pricePerMillionLabel(value: number) {
 function modelBadges(model: LLMModel) {
   const badges = [sourceLabelForModel(model)]
   if (model.catalogProvider && model.catalogProvider !== "openrouter") {
-    badges.push("BYOK")
+    // Native provider route: Ditto's key billed in Ditto tokens, or the
+    // user's own key (BYOK) when they've added one.
+    badges.push("Direct")
   }
   if (model.catalogProvider === "chutes") {
     badges.push("TEE")
@@ -1133,8 +1134,8 @@ function FamilyRow(props: FamilyRowProps) {
               when={!hasFlavors() && !props.isModelAccessible(displayModel())}
             >
               <div class="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground">
-                <KeyRound class="h-3 w-3" />
-                API key required
+                <Lock class="h-3 w-3" />
+                Add credits to unlock
               </div>
             </Show>
           </div>

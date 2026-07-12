@@ -44,22 +44,12 @@ export function userEnabledProviderCatalogs(
   }))
 }
 
+// Every provider catalog is available to every user: without a user key the
+// backend routes through Ditto-owned provider keys and bills in Ditto tokens;
+// a configured + enabled user key switches that provider to BYOK routing.
 export function providerCatalogEnabled(
-  keys: KeyStorageStatus[] | undefined,
-  id: ProviderCatalogID
+  _keys: KeyStorageStatus[] | undefined,
+  _id: ProviderCatalogID
 ) {
-  if (id === "openrouter") return true
-  return (
-    keys?.some(
-      (key) =>
-        key.provider === catalogKeyProvider(id) &&
-        key.configured === true &&
-        key.enabled === true
-    ) ?? false
-  )
-}
-
-function catalogKeyProvider(id: ProviderCatalogID) {
-  if (id === "anthropic") return "claude"
-  return id
+  return true
 }
