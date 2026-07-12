@@ -1,6 +1,7 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
 import { stripProviderNamePrefix } from "@/lib/model-display-names"
+import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
@@ -46,7 +47,12 @@ export function providerModelToLLMModel(
       model.pricing.completion
     ),
     hasCatalogPricing: hasProviderPricing(model.pricing),
-    maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
+    maxReasoningLevel:
+      normalizeCatalogReasoningEfforts(model.reasoning?.supportedEfforts)
+        ?.length ?? (supportsReasoning(model) ? 3 : 0),
+    reasoningEfforts: normalizeCatalogReasoningEfforts(
+      model.reasoning?.supportedEfforts
+    ),
     zeroDataRetentionSupported:
       provider === "chutes" ? true : model.zeroDataRetentionSupported,
     recommended: model.recommended,

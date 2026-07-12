@@ -18,6 +18,7 @@ import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { triggerHaptic, VibrationPatterns } from "@/lib/haptics"
 import { groupIntoFamilies } from "@/lib/model-families"
+import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { FamilyCard } from "./FamilyCard"
 import {
@@ -128,7 +129,13 @@ export const ModelList = (props: ModelListProps) => {
     })
     triggerHaptic(VibrationPatterns.Success)
     maybeWarnBeforeModelSelect(model, () => {
-      modelPrefs.updatePreferences({ mainModel: model.name })
+      modelPrefs.updatePreferences({
+        mainModel: model.name,
+        reasoningEffort: normalizeReasoningEffortForModel(
+          model,
+          modelPrefs.preferences?.reasoningEffort ?? ""
+        ),
+      })
       setJustSelected(model.name)
       setTimeout(() => setJustSelected(null), 600)
     })
