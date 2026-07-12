@@ -20,6 +20,7 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip"
+import { useFusionModels } from "@/hooks/useFusionModels"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import type { FilterValues } from "@/hooks/useAllServices"
 import { useAllServices } from "@/hooks/useAllServices"
@@ -31,6 +32,7 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
+import { FusionModeControl } from "./FusionModeControl"
 import { ModelFilters } from "./ModelFilters"
 import { ModelList } from "./ModelList"
 import { ProviderCatalogTabs } from "./ProviderCatalogTabs"
@@ -40,6 +42,7 @@ import { SelectedModel } from "./SelectedModel"
 export const ModelPreferencesModal: Component = () => {
   const [viewMode, setViewMode] = createSignal<"grid" | "list">("list")
   const region = useRegionStatus()
+  const fusion = useFusionModels()
 
   const {
     promptModels,
@@ -106,6 +109,13 @@ export const ModelPreferencesModal: Component = () => {
   createEffect(() => {
     const active = filters().catalogProvider || "openrouter"
     if (catalogOptions().some((option) => option.id === active)) return
+    setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
+  })
+
+  createEffect(() => {
+    if (!fusion.enabled()) return
+    if (viewMode() !== "list") setViewMode("list")
+    if (filters().catalogProvider === "openrouter") return
     setFilters({ ...filters(), catalogProvider: "openrouter", vendor: null })
   })
 
@@ -195,12 +205,17 @@ export const ModelPreferencesModal: Component = () => {
                         )}
                         aria-label="Card view"
                         aria-pressed={viewMode() === "grid"}
+                        disabled={fusion.enabled()}
                         onClick={() => setViewMode("grid")}
                       >
                         <LayoutGrid class="h-4 w-4" />
                       </Button>
                     </TooltipTrigger>
-                    <TooltipContent>Cards</TooltipContent>
+                    <TooltipContent>
+                      {fusion.enabled()
+                        ? "Cards are unavailable in Fusion"
+                        : "Cards"}
+                    </TooltipContent>
                   </Tooltip>
                 </div>
               </div>
@@ -210,6 +225,17 @@ export const ModelPreferencesModal: Component = () => {
                   activeCatalog={filters().catalogProvider || "openrouter"}
                   onSelect={selectCatalog}
                   defaultCatalog="openrouter"
+                />
+              </Show>
+              <Show
+                when={
+                  (filters().catalogProvider || "openrouter") === "openrouter"
+                }
+              >
+                <FusionModeControl
+                  enabled={fusion.enabled()}
+                  count={fusion.count()}
+                  onToggle={() => fusion.setEnabled(!fusion.enabled())}
                 />
               </Show>
             </div>
@@ -270,6 +296,13 @@ export const ModelPreferencesModal: Component = () => {
                 hasMore={hasNextPromptModels()}
                 isFetchingMore={isFetchingNextPromptModels()}
                 onLoadMore={fetchNextPromptModels}
+                fusionEnabled={fusion.enabled()}
+                isInFusion={(model) =>
+                  fusion.isModelInFusion(model.openrouterName || model.name)
+                }
+                onToggleFusionModel={(model) =>
+                  fusion.toggleModel(model.openrouterName || model.name)
+                }
                 onResetFilters={() =>
                   setFilters({
                     search: "",
