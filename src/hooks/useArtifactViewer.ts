@@ -72,6 +72,7 @@ export function useArtifactViewer() {
         requestArtifactWorkspaceMode("artifacts")
       }
       withScrollPreservationSync(() => {
+        setRightPaneTab("files")
         setRightSidebarOpen(true)
       })
       return
