@@ -16,6 +16,7 @@ import {
   modelFamilyFlavorForProMode,
   modelFamilyFlavorLabel,
 } from "@/lib/model-families"
+import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { getPlatformInfo } from "@/lib/platform"
 import {
   ProviderCatalogID,
@@ -121,6 +122,8 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
       props.userTier,
       props.isModelAccessible
     )
+
+  const reasoningLevels = () => reasoningLevelsForModel(displayModel())
 
   const toggleProMode = () => {
     const layout = proVariantLayout()
@@ -447,7 +450,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
         when={
           !props.fusionEnabled &&
           isActiveFamily() &&
-          displayModel().maxReasoningLevel > 0
+          reasoningLevels().length > 0
         }
       >
         <div class="-mt-0.5 flex items-center gap-2 px-3 pb-2.5">
@@ -465,15 +468,13 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 </button>
               </TooltipTrigger>
               <TooltipContent class="max-w-[220px]">
-                More effort = slower but more thorough answers. Higher levels
-                cost more.
+                Available levels match this model's routing provider. More
+                effort is slower, more thorough, and costs more.
               </TooltipContent>
             </Tooltip>
           </span>
           <div class="flex gap-1.5 sm:gap-0.5">
-            <For
-              each={REASONING_LEVELS.slice(0, displayModel().maxReasoningLevel)}
-            >
+            <For each={reasoningLevels()}>
               {(level) => (
                 <button
                   type="button"
@@ -518,7 +519,7 @@ function modelBadges(model: LLMModel) {
   } else if (model.zeroDataRetentionSupported === true) {
     badges.push("ZDR")
   }
-  if ((model.maxReasoningLevel ?? 0) > 0) badges.push("Reasoning")
+  if (reasoningLevelsForModel(model).length > 0) badges.push("Reasoning")
   return badges
 }
 
@@ -540,11 +541,3 @@ function pricePerMillionLabel(value: number) {
   if (value < 1) return `$${value.toFixed(2)}`
   return `$${value.toFixed(value % 1 === 0 ? 0 : 2)}`
 }
-
-const REASONING_LEVELS = [
-  { value: "minimal", label: "Min" },
-  { value: "low", label: "Low" },
-  { value: "medium", label: "Med" },
-  { value: "high", label: "High" },
-  { value: "xhigh", label: "Max" },
-] as const

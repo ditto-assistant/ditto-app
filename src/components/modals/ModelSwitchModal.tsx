@@ -41,6 +41,7 @@ import {
   groupIntoFamiliesNewestFirst,
   ModelFamily,
 } from "@/lib/model-families"
+import { normalizeReasoningEffortForModel } from "@/lib/model-reasoning"
 import { isOpenRouterRoutedModel } from "@/lib/openrouter-models"
 import { getPlatformInfo } from "@/lib/platform"
 import {
@@ -358,7 +359,13 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     if (model.name === currentModelName()) return
     track("settings", { action: "update", context: "model" })
     triggerHaptic(VibrationPatterns.Success)
-    modelPrefs.updatePreferences({ mainModel: model.name })
+    modelPrefs.updatePreferences({
+      mainModel: model.name,
+      reasoningEffort: normalizeReasoningEffortForModel(
+        model,
+        modelPrefs.preferences?.reasoningEffort ?? ""
+      ),
+    })
 
     // Brief highlight animation
     setJustSelected(model.name)

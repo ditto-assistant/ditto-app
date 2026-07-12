@@ -84,6 +84,24 @@ describe("OpenRouter model helpers", () => {
     expect(model.hasCatalogPricing).toBe(true)
   })
 
+  it("uses OpenRouter's per-model supported reasoning efforts", () => {
+    const model = openRouterModelToLLMModel({
+      id: "anthropic/claude-opus-4.8",
+      name: "Claude Opus 4.8",
+      pricing: {},
+      supportedParameters: ["tools", "reasoning"],
+      reasoning: {
+        supportedEfforts: ["max", "xhigh", "high", "medium", "low"],
+      },
+      free: false,
+      recommended: false,
+      zeroDataRetentionSupported: false,
+    })
+
+    expect(model.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"])
+    expect(model.maxReasoningLevel).toBe(4)
+  })
+
   it("treats DB models with OpenRouter names as OpenRouter-routed", () => {
     expect(
       isOpenRouterRoutedModel({

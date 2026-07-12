@@ -10,6 +10,9 @@ describe("provider model helpers", () => {
         name: "Claude Sonnet 4.6",
         inputModalities: ["text", "image", "file"],
         supportedParameters: ["tools", "reasoning"],
+        reasoning: {
+          supportedEfforts: ["low", "medium", "high", "max"],
+        },
         pricing: {},
         free: false,
         recommended: false,
@@ -27,7 +30,8 @@ describe("provider model helpers", () => {
     expect(model.supportsTools).toBe(true)
     expect(model.attachableImageCount).toBe(5)
     expect(model.attachableFileCount).toBe(5)
-    expect(model.maxReasoningLevel).toBe(3)
+    expect(model.maxReasoningLevel).toBe(4)
+    expect(model.reasoningEfforts).toEqual(["low", "medium", "high", "xhigh"])
     expect(model.hasCatalogPricing).toBe(false)
   })
 
