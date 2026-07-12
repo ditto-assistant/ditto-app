@@ -747,6 +747,62 @@ async function main() {
         },
       },
       {
+        id: "agents-sidebar-fast-scroll-keeps-rows-filled",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "persistent agents sidebar is desktop-only" }
+          }
+
+          const sidebar = page.getByTestId("agent-sidebar-scroll")
+          await page.waitForFunction(
+            () => {
+              const element = document.querySelector<HTMLElement>(
+                '[data-testid="agent-sidebar-scroll"]'
+              )
+              return !!element && element.scrollHeight > 5_000
+            },
+            undefined,
+            { timeout: 45_000 }
+          )
+
+          await sidebar.evaluate((element) => {
+            element.scrollTop = element.scrollHeight
+          })
+          await page.waitForTimeout(100)
+
+          const reading = await sidebar.evaluate((element) => {
+            element.scrollTop = 0
+            const viewportRect = element.getBoundingClientRect()
+            const visibleNamedRows = Array.from(
+              element.querySelectorAll<HTMLElement>(
+                'div[role="button"][aria-label]'
+              )
+            ).filter((row) => {
+              if (row.getAttribute("aria-label") === "Main Agent") return false
+              const rect = row.getBoundingClientRect()
+              return (
+                rect.bottom > viewportRect.top && rect.top < viewportRect.bottom
+              )
+            })
+
+            return {
+              scrollTop: element.scrollTop,
+              visibleNamedRows: visibleNamedRows.map((row) =>
+                row.getAttribute("aria-label")
+              ),
+            }
+          })
+
+          if (reading.visibleNamedRows.length < 4) {
+            throw new Error(
+              `agents sidebar exposed a blank viewport after a fast scroll: ${JSON.stringify(reading)}`
+            )
+          }
+
+          return reading
+        },
+      },
+      {
         id: "sidebar-open-while-streaming",
         run: async () => {
           await sendMessage(page, `sidebar-stream ${viewport.id}`)

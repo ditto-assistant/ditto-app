@@ -80,6 +80,19 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
+  ...Array.from(
+    { length: 96 },
+    (_, index): Session => ({
+      id: `sim-sidebar-agent-${index + 1}`,
+      type: "chat",
+      title: `Sidebar Agent ${String(index + 1).padStart(2, "0")}`,
+      status: "active",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:${String(index % 60).padStart(2, "0")}:00.000Z`,
+    })
+  ),
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
