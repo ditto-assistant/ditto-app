@@ -1937,6 +1937,48 @@ const handleSimulatorRequest = (
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
   }
+  if (method === "GET" && path === "/api/v5/app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: [], pending: [], apps: [] },
+    }
+  }
+  if (
+    method === "POST" &&
+    /^\/api\/v5\/app-grants\/(?:approve|decline|revoke)$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "GET" && path === "/api/v5/cross-app-grants") {
+    return { handled: true, status: 200, body: { grants: [] } }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+      scope?: string
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        grant: {
+          id: 1,
+          granteeAppID: body.granteeAppID ?? "",
+          granterAppID: body.granterAppID ?? "",
+          allowAll: !body.granterAppID,
+          scope: body.scope ?? "memories:read:app",
+          status: "active",
+          grantedAt: simulatorTimestamp,
+          revokedAt: null,
+        },
+      },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants/revoke") {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
   if (method === "GET" && path === "/api/v5/features") {
     return {
       handled: true,

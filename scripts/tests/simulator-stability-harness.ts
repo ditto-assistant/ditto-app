@@ -46,6 +46,7 @@ declare global {
 const { version: APP_VERSION } = await import("../../package.json")
 
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
+const SIMULATOR_TIMESTAMP = "2026-01-01T00:00:00.000Z"
 const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
   knowledgeGraphs: [
     {
@@ -64,6 +65,45 @@ const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
       name: "Omni Aura graph",
       canRead: true,
       canWrite: true,
+    },
+  ],
+}
+const SETTINGS_APPS_GOOGLE_STATUS_RESPONSE = {
+  isConnected: true,
+  gmailEnabled: true,
+  calendarEnabled: true,
+  docsEnabled: false,
+  sheetsEnabled: false,
+  gcpProjectId: null,
+  accounts: [
+    {
+      id: "sim-google-work",
+      email: "maya@omniaura.ai",
+      givenName: "Maya",
+      familyName: "Rivera",
+      nickname: "Work",
+      isPrimary: true,
+      connectedAt: SIMULATOR_TIMESTAMP,
+    },
+  ],
+}
+const SETTINGS_APPS_STORE_RESPONSE = {
+  apps: [
+    {
+      appId: "launch-notes",
+      name: "Launch Notes",
+      tagline: "Keep launch decisions close",
+      description: "A simulator app for Apps-tab stability checks.",
+      iconUrl: "",
+      approvedAt: SIMULATOR_TIMESTAMP,
+    },
+    {
+      appId: "research-briefs",
+      name: "Research Briefs",
+      tagline: "Summarize customer research",
+      description: "A second simulator app for cross-app controls.",
+      iconUrl: "",
+      approvedAt: SIMULATOR_TIMESTAMP,
     },
   ],
 }
@@ -402,6 +442,212 @@ async function runSettingsAdminStability(page: Page) {
   }
 }
 
+async function runSettingsAppsStability(page: Page) {
+  await page.evaluate(
+    ({ googleStatus, storeApps }) => {
+      window.__dittoSimulator!.setEndpointOverride("/google/status", {
+        status: 200,
+        method: "GET",
+        body: googleStatus,
+        delayMs: 600,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v5/apps", {
+        status: 200,
+        method: "GET",
+        body: storeApps,
+        delayMs: 600,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v5/app-grants", {
+        status: 200,
+        method: "GET",
+        body: { grants: [], pending: [], apps: [] },
+        delayMs: 600,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v5/cross-app-grants", {
+        status: 200,
+        method: "GET",
+        body: { grants: [] },
+        delayMs: 600,
+      })
+    },
+    {
+      googleStatus: SETTINGS_APPS_GOOGLE_STATUS_RESPONSE,
+      storeApps: SETTINGS_APPS_STORE_RESPONSE,
+    }
+  )
+
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
+  await page.getByText("App data sharing").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const panel = page.locator(".settings-surface-scroll")
+  const nicknameInput = page.getByLabel("Nickname for maya@omniaura.ai")
+  await nicknameInput.waitFor({ state: "visible", timeout: 30_000 })
+  await nicknameInput.scrollIntoViewIfNeeded()
+  await panel.evaluate((element) => {
+    element.dispatchEvent(new Event("scroll", { bubbles: true }))
+  })
+  await nicknameInput.fill("Work notes")
+  await nicknameInput.focus()
+  await page.evaluate(() => {
+    const events: Array<Record<string, unknown>> = []
+    let nicknameInputRemovals = 0
+    const describe = (target: EventTarget | null) =>
+      target instanceof HTMLElement
+        ? {
+            tag: target.tagName,
+            id: target.id,
+            className: target.className,
+            ariaLabel: target.getAttribute("aria-label"),
+            isConnected: target.isConnected,
+          }
+        : null
+    const record = (event: FocusEvent) => {
+      events.push({
+        type: event.type,
+        target: describe(event.target),
+        relatedTarget: describe(event.relatedTarget),
+        activeElement: describe(document.activeElement),
+      })
+    }
+    document.addEventListener("focusin", record, true)
+    document.addEventListener("focusout", record, true)
+    new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.removedNodes) {
+          if (
+            node.nodeType === Node.ELEMENT_NODE &&
+            ((node as Element).getAttribute?.("aria-label") ===
+              "Nickname for maya@omniaura.ai" ||
+              !!(node as Element).querySelector?.(
+                'input[aria-label="Nickname for maya@omniaura.ai"]'
+              ))
+          ) {
+            nicknameInputRemovals += 1
+          }
+        }
+      }
+    }).observe(document.getElementById("root")!, {
+      childList: true,
+      subtree: true,
+    })
+    ;(
+      window as typeof window & { __settingsAppsFocusEvents?: unknown }
+    ).__settingsAppsFocusEvents = events
+    ;(
+      window as typeof window & {
+        __settingsAppsNicknameInputRemovals?: () => number
+      }
+    ).__settingsAppsNicknameInputRemovals = () => nicknameInputRemovals
+  })
+  await page.evaluate(() => {
+    window.__dittoStabilityProbe!.resetFocusCount()
+    window.__dittoStabilityProbe!.resetComposerMutationCount()
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  })
+
+  const beforeTop = await panel.evaluate((element) => element.scrollTop)
+
+  await page.evaluate(
+    ({ googleStatus, storeApps }) => {
+      window.__dittoSimulator!.setEndpointOverride("/google/status", {
+        status: 200,
+        method: "GET",
+        body: googleStatus,
+        delayMs: 700,
+        times: 1,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v5/apps", {
+        status: 200,
+        method: "GET",
+        body: storeApps,
+        delayMs: 700,
+        times: 1,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v5/app-grants", {
+        status: 200,
+        method: "GET",
+        body: { grants: [], pending: [], apps: [] },
+        delayMs: 700,
+        times: 1,
+      })
+      window.__dittoSimulator!.setEndpointOverride("/api/v5/cross-app-grants", {
+        status: 200,
+        method: "GET",
+        body: { grants: [] },
+        delayMs: 700,
+        times: 1,
+      })
+    },
+    {
+      googleStatus: SETTINGS_APPS_GOOGLE_STATUS_RESPONSE,
+      storeApps: SETTINGS_APPS_STORE_RESPONSE,
+    }
+  )
+  await page.evaluate(() => window.__dittoSimulator!.refetchSettingsApps())
+  await page.waitForTimeout(900)
+
+  const afterTop = await panel.evaluate((element) => element.scrollTop)
+  const value = await nicknameInput.inputValue()
+  const activeElementStable = await nicknameInput.evaluate(
+    (element) => document.activeElement === element
+  )
+  const activeElement = await page.evaluate(() =>
+    document.activeElement instanceof HTMLElement
+      ? {
+          tag: document.activeElement.tagName,
+          id: document.activeElement.id,
+          className: document.activeElement.className,
+          ariaLabel: document.activeElement.getAttribute("aria-label"),
+          text: document.activeElement.textContent?.slice(0, 80) ?? "",
+        }
+      : null
+  )
+  const focusEvents = await page.evaluate(
+    () =>
+      (window as typeof window & { __settingsAppsFocusEvents?: unknown })
+        .__settingsAppsFocusEvents ?? []
+  )
+  const nicknameInputRemovals = await page.evaluate(
+    () =>
+      (
+        window as typeof window & {
+          __settingsAppsNicknameInputRemovals?: () => number
+        }
+      ).__settingsAppsNicknameInputRemovals?.() ?? 0
+  )
+  const snapshot = await stabilitySnapshot(page)
+  const delta = Math.abs(afterTop - beforeTop)
+
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+  if (delta > 120) {
+    throw new Error(
+      `settings apps scroll moved ${delta.toFixed(1)}px (${beforeTop.toFixed(1)} -> ${afterTop.toFixed(1)})`
+    )
+  }
+  if (!activeElementStable) {
+    throw new Error(
+      `focused Google account nickname input lost focus; activeElement=${JSON.stringify(activeElement)}; value=${JSON.stringify(value)}; nicknameInputRemovals=${nicknameInputRemovals}; focusEvents=${JSON.stringify(focusEvents)}`
+    )
+  }
+  if (value !== "Work notes") {
+    throw new Error(`Google account nickname draft changed to ${value}`)
+  }
+
+  return {
+    beforeTop,
+    afterTop,
+    scrollDelta: delta,
+    mainContentRemovals: snapshot.mainContentRemovals,
+  }
+}
+
 async function runComposerRefocusStability(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openThread("sim-history-long")
@@ -657,6 +903,10 @@ async function main() {
     {
       id: "settings-admin-refetch-preserves-shell-scroll-focus",
       run: () => runSettingsAdminStability(page),
+    },
+    {
+      id: "settings-apps-refetch-preserves-shell-scroll-focus",
+      run: () => runSettingsAppsStability(page),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",

@@ -10,6 +10,12 @@ import {
 } from "@/hooks/useCrossAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useStoreApps } from "@/hooks/useAppStore"
+import { QueryBoundaryGate } from "@/components/QueryBoundaryGate"
+
+type CrossAppGrantsData = NonNullable<
+  ReturnType<typeof useCrossAppGrants>["data"]
+>
+type StoreAppsData = NonNullable<ReturnType<typeof useStoreApps>["data"]>
 
 // Sentinel value for the granter <select> meaning "all of my third-party app
 // graphs" (allow-all). Empty string is the API contract for allow-all, but a
@@ -22,8 +28,37 @@ const ALLOW_ALL = "__all__"
 // (the granter). Read-only first; select-some (a specific granter) is the
 // default and allow-all is de-emphasized.
 const CrossAppInterop: Component = () => {
-  const grantsQuery = useCrossAppGrants()
-  const storeApps = useStoreApps()
+  const grantsQuery = useCrossAppGrants({ throwOnError: true })
+  const storeApps = useStoreApps({ throwOnError: true })
+
+  return (
+    <QueryBoundaryGate
+      error={grantsQuery.error}
+      isError={grantsQuery.isError}
+      isPending={grantsQuery.isPending}
+      pendingFallback={<p class="text-sm text-muted-foreground">Loading…</p>}
+    >
+      <QueryBoundaryGate
+        error={storeApps.error}
+        isError={storeApps.isError}
+        isPending={storeApps.isPending}
+        pendingFallback={
+          <p class="text-sm text-muted-foreground">Loading apps…</p>
+        }
+      >
+        <CrossAppInteropLoaded
+          grantsData={grantsQuery.data!}
+          storeAppsData={storeApps.data!}
+        />
+      </QueryBoundaryGate>
+    </QueryBoundaryGate>
+  )
+}
+
+const CrossAppInteropLoaded: Component<{
+  grantsData: CrossAppGrantsData
+  storeAppsData: StoreAppsData
+}> = (props) => {
   const grant = useGrantCrossApp()
   const revoke = useRevokeCrossApp()
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -33,19 +68,13 @@ const CrossAppInterop: Component = () => {
 
   // Approved, listed apps — the only apps eligible for cross-app interop on
   // either end. Used both as the picker options and to resolve display names.
-  const approvedApps = createMemo(() =>
-    storeApps.isLoading || storeApps.isPending
-      ? []
-      : (storeApps.data?.apps ?? [])
-  )
+  const approvedApps = createMemo(() => props.storeAppsData.apps)
 
   const appName = (appID: string): string =>
     approvedApps().find((a) => a.appId === appID)?.name || appID
 
   const activeGrants = createMemo(() =>
-    grantsQuery.isLoading || grantsQuery.isPending
-      ? []
-      : (grantsQuery.data?.grants ?? []).filter((g) => g.status === "active")
+    props.grantsData.grants.filter((g) => g.status === "active")
   )
 
   // Granter options exclude the chosen grantee — an app can't be granted access
@@ -149,57 +178,50 @@ const CrossAppInterop: Component = () => {
           Active access
         </h4>
         <Show
-          when={!grantsQuery.isLoading && !grantsQuery.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
+          when={activeGrants().length > 0}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              No apps can read your other apps' graphs.
+            </p>
+          }
         >
-          <Show
-            when={activeGrants().length > 0}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                No apps can read your other apps' graphs.
-              </p>
-            }
-          >
-            <For each={activeGrants()}>
-              {(g) => (
-                <div class="flex items-center justify-between gap-2 rounded-lg border border-border/60 p-3">
-                  <div class="flex min-w-0 items-center gap-2">
-                    <ShieldCheck class="h-4 w-4 shrink-0 text-green-500" />
-                    <span class="min-w-0 text-sm">
-                      <span class="font-medium">{appName(g.granteeAppID)}</span>{" "}
-                      can read{" "}
-                      <Show
-                        when={!g.allowAll}
-                        fallback={
-                          <Badge
-                            variant="outline"
-                            class="ml-0.5 gap-1 text-amber-500"
-                          >
-                            <Globe class="h-3 w-3" />
-                            all your apps
-                          </Badge>
-                        }
-                      >
-                        <span class="font-medium">
-                          {appName(g.granterAppID)}
-                        </span>
-                      </Show>
-                    </span>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    class="h-7 shrink-0 text-destructive"
-                    disabled={revoke.isPending}
-                    onClick={() => confirmRevoke(g)}
-                    aria-label={`Revoke ${appName(g.granteeAppID)} access`}
-                  >
-                    <Trash2 class="h-4 w-4" />
-                  </Button>
+          <For each={activeGrants()}>
+            {(g) => (
+              <div class="flex items-center justify-between gap-2 rounded-lg border border-border/60 p-3">
+                <div class="flex min-w-0 items-center gap-2">
+                  <ShieldCheck class="h-4 w-4 shrink-0 text-green-500" />
+                  <span class="min-w-0 text-sm">
+                    <span class="font-medium">{appName(g.granteeAppID)}</span>{" "}
+                    can read{" "}
+                    <Show
+                      when={!g.allowAll}
+                      fallback={
+                        <Badge
+                          variant="outline"
+                          class="ml-0.5 gap-1 text-amber-500"
+                        >
+                          <Globe class="h-3 w-3" />
+                          all your apps
+                        </Badge>
+                      }
+                    >
+                      <span class="font-medium">{appName(g.granterAppID)}</span>
+                    </Show>
+                  </span>
                 </div>
-              )}
-            </For>
-          </Show>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  class="h-7 shrink-0 text-destructive"
+                  disabled={revoke.isPending}
+                  onClick={() => confirmRevoke(g)}
+                  aria-label={`Revoke ${appName(g.granteeAppID)} access`}
+                >
+                  <Trash2 class="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </For>
         </Show>
       </div>
 
@@ -209,64 +231,57 @@ const CrossAppInterop: Component = () => {
           Grant access
         </h4>
         <Show
-          when={!storeApps.isLoading && !storeApps.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading apps…</p>}
+          when={approvedApps().length >= 2}
+          fallback={
+            <p class="text-sm text-muted-foreground">
+              You need at least two approved apps before you can share graphs
+              between them.
+            </p>
+          }
         >
-          <Show
-            when={approvedApps().length >= 2}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                You need at least two approved apps before you can share graphs
-                between them.
-              </p>
-            }
-          >
-            <div class="space-y-3">
-              <label class="block space-y-1">
-                <span class="text-sm font-medium">App to grant</span>
-                <select
-                  value={granteeAppID()}
-                  onChange={(e) => setGranteeAppID(e.currentTarget.value)}
-                  class="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm"
-                  aria-label="App to grant access to"
-                >
-                  <option value="">Select an app…</option>
-                  <For each={approvedApps()}>
-                    {(a) => (
-                      <Show when={a.appId}>
-                        <option value={a.appId}>{a.name || a.appId}</option>
-                      </Show>
-                    )}
-                  </For>
-                </select>
-              </label>
-
-              <label class="block space-y-1">
-                <span class="text-sm font-medium">Graph it can read</span>
-                <select
-                  value={granterAppID()}
-                  onChange={(e) => setGranterAppID(e.currentTarget.value)}
-                  disabled={!granteeAppID()}
-                  class="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm disabled:opacity-50"
-                  aria-label="Graph the app can read"
-                >
-                  <option value="">Select an app's graph…</option>
-                  <For each={granterOptions()}>
-                    {(a) => (
+          <div class="space-y-3">
+            <label class="block space-y-1">
+              <span class="text-sm font-medium">App to grant</span>
+              <select
+                value={granteeAppID()}
+                onChange={(e) => setGranteeAppID(e.currentTarget.value)}
+                class="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm"
+                aria-label="App to grant access to"
+              >
+                <option value="">Select an app…</option>
+                <For each={approvedApps()}>
+                  {(a) => (
+                    <Show when={a.appId}>
                       <option value={a.appId}>{a.name || a.appId}</option>
-                    )}
-                  </For>
-                  {/* Allow-all is de-emphasized: listed last and labeled broad. */}
-                  <option value={ALLOW_ALL}>All my apps (broad)</option>
-                </select>
-              </label>
+                    </Show>
+                  )}
+                </For>
+              </select>
+            </label>
 
-              <Button size="sm" disabled={!canGrant()} onClick={submitGrant}>
-                <Plus class="mr-1.5 h-4 w-4" />
-                Grant access
-              </Button>
-            </div>
-          </Show>
+            <label class="block space-y-1">
+              <span class="text-sm font-medium">Graph it can read</span>
+              <select
+                value={granterAppID()}
+                onChange={(e) => setGranterAppID(e.currentTarget.value)}
+                disabled={!granteeAppID()}
+                class="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm disabled:opacity-50"
+                aria-label="Graph the app can read"
+              >
+                <option value="">Select an app's graph…</option>
+                <For each={granterOptions()}>
+                  {(a) => <option value={a.appId}>{a.name || a.appId}</option>}
+                </For>
+                {/* Allow-all is de-emphasized: listed last and labeled broad. */}
+                <option value={ALLOW_ALL}>All my apps (broad)</option>
+              </select>
+            </label>
+
+            <Button size="sm" disabled={!canGrant()} onClick={submitGrant}>
+              <Plus class="mr-1.5 h-4 w-4" />
+              Grant access
+            </Button>
+          </div>
         </Show>
       </div>
     </div>

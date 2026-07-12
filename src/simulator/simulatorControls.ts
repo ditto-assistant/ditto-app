@@ -49,6 +49,7 @@ declare global {
       resetConversations: () => Promise<void>
       refetchConversations: () => Promise<void>
       refetchAdminFeatureFlags: () => Promise<void>
+      refetchSettingsApps: () => Promise<void>
       resetAdminFeatureFlags: () => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
@@ -156,6 +157,16 @@ export function installSimulatorControls(
     },
     refetchAdminFeatureFlags: async () => {
       await queryClient.refetchQueries({ queryKey: ["adminFeatureFlags"] })
+    },
+    refetchSettingsApps: async () => {
+      await Promise.all([
+        queryClient.refetchQueries({ queryKey: ["appGrants"] }),
+        queryClient.refetchQueries({ queryKey: ["crossAppGrants"] }),
+        queryClient.refetchQueries({ queryKey: ["storeApps"] }),
+        queryClient.refetchQueries({ queryKey: ["myAppInvites"] }),
+        queryClient.refetchQueries({ queryKey: ["google-status"] }),
+        queryClient.refetchQueries({ queryKey: ["github-status"] }),
+      ])
     },
     resetAdminFeatureFlags: async () => {
       await queryClient.resetQueries({ queryKey: ["adminFeatureFlags"] })

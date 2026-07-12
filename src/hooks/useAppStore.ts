@@ -50,23 +50,29 @@ import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
+type BoundaryQueryOptions = {
+  throwOnError?: boolean
+}
+
 // The public app-store catalog (approved, listed apps).
-export function useStoreApps() {
+export function useStoreApps(options: BoundaryQueryOptions = {}) {
   return useDittoQuery({
     queryKey: "storeApps",
     url: "/api/v5/apps",
     schema: StoreAppsResponseSchema,
     staleTime: 60 * 1000,
+    throwOnError: options.throwOnError,
   })
 }
 
 // Tryout invites addressed to the current user (with requesting admin email).
-export function useMyAppInvites() {
+export function useMyAppInvites(options: BoundaryQueryOptions = {}) {
   return useDittoQuery({
     queryKey: "myAppInvites",
     url: "/api/v5/app-invites",
     schema: MyAppInvitesResponseSchema,
     staleTime: 30 * 1000,
+    throwOnError: options.throwOnError,
   })
 }
 
