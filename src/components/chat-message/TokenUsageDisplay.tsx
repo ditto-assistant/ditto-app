@@ -15,7 +15,7 @@ const exactCountFormatter = new Intl.NumberFormat("en-US", {
 
 /**
  * Per-message token + cost transparency footer, fed by the terminal
- * `chat.usage` SSE event. Collapsed: one muted line (turns · tokens · cost).
+ * `chat.usage` stream event. Collapsed: one muted line (turns · tokens · cost).
  * Expanded: exact input/cached/output/reasoning token counts, billable
  * embedding characters, and, when available, the estimated input composition.
  * Token counts are exact provider totals accumulated across every agent turn.

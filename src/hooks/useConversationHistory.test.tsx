@@ -115,10 +115,27 @@ describe("remote stream ingestion", () => {
     // Content deltas append into a single text block (mirrors the local turn).
     get().appendRemoteStream("main", "Hello")
     get().appendRemoteStream("main", " world")
+    const usage = {
+      pairID: "pair-1",
+      model: "openai/gpt-4.1-nano",
+      agentTurns: 1,
+      inputTokens: 17,
+      outputTokens: 4,
+      costCredits: 23,
+      billed: true,
+      costAvailable: true,
+    }
+    get().setRemoteTokenUsage("main", usage)
+    // A replayed frame replaces the existing part instead of duplicating it.
+    get().setRemoteTokenUsage("main", { ...usage, costCredits: 24 })
     expect(get().streamingAssistant()!.output).toEqual([
       { type: "seed_memories", content: JSON.stringify(seedMemories) },
       { type: "reasoning", content: "Thinking aloud", isStreaming: false },
       { type: "text", content: "Hello world" },
+      {
+        type: "token_usage",
+        content: JSON.stringify({ ...usage, costCredits: 24 }),
+      },
     ])
 
     // The synthetic feed row renders the queued prompt immediately. An

@@ -226,6 +226,8 @@ interface ConversationContextType {
   appendRemoteReasoning: (sessionId: string, delta: string) => void
   /** Add retrieved seed memories to a session's remote streaming slot. */
   addRemoteSeedMemories: (sessionId: string, seedMemories: unknown) => void
+  /** Attach terminal token/cost usage to a remote streaming slot. */
+  setRemoteTokenUsage: (sessionId: string, usage: TokenUsage) => void
   /** Mark the current reasoning block complete for a remote stream. */
   completeRemoteReasoning: (sessionId: string) => void
   /** Drop a session's remote streaming slot (on its terminal frame). */
@@ -1674,6 +1676,19 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  const setRemoteTokenUsage = (sessionId: string, usage: TokenUsage) => {
+    const content = JSON.stringify(usage)
+    mutateStream(sessionId, (state) => {
+      if (!state.pendingMessageId) return
+      const existing = state.output.find((part) => part.type === "token_usage")
+      if (existing) {
+        existing.content = content
+      } else {
+        state.output.push({ type: "token_usage", content })
+      }
+    })
+  }
+
   const completeRemoteReasoning = (sessionId: string) => {
     mutateStream(sessionId, (state) => {
       if (!state.pendingMessageId) return
@@ -1739,6 +1754,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     appendRemoteStream,
     appendRemoteReasoning,
     addRemoteSeedMemories,
+    setRemoteTokenUsage,
     completeRemoteReasoning,
     clearRemoteStream,
     invalidateConversation,
