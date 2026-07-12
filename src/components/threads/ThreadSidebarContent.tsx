@@ -1,14 +1,6 @@
 import { useQuery } from "@tanstack/solid-query"
 import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
-import {
-  type Accessor,
-  createMemo,
-  createSignal,
-  For,
-  onCleanup,
-  onMount,
-  Show,
-} from "solid-js"
+import { type Accessor, createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {
   chatSocketRoutesAvailable,
@@ -68,10 +60,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   // read-only banner in HomeScreen — defaults to writable while loading.
   const isGraphWritable = useSelectedKgWritable()
   const chatSurfaceIsSelected = createMemo(() => mainSurface() === "chat")
-  // Scroll metrics that drive the windowed VirtualizedThreadList below.
-  const [listScrollTop, setListScrollTop] = createSignal(0)
-  const [listViewportHeight, setListViewportHeight] = createSignal(0)
-  let listScrollContainer: HTMLDivElement | undefined
 
   // Background-stream indicator for the Main Agent (session id "main").
   const mainIndicator = useAgentStreamIndicator(() => MAIN_SESSION_ID)
@@ -97,31 +85,6 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   const externalSessions = createMemo(() =>
     filteredSessions().filter((s) => s.type === "external")
   )
-
-  const syncScrollMetrics = () => {
-    const el = listScrollContainer
-    if (!el) return
-    setListScrollTop(el.scrollTop)
-    setListViewportHeight(el.clientHeight)
-  }
-
-  onMount(() => {
-    syncScrollMetrics()
-    const el = listScrollContainer
-    if (!el) return
-    el.addEventListener("scroll", syncScrollMetrics, { passive: true })
-    const observer =
-      typeof ResizeObserver === "undefined"
-        ? null
-        : new ResizeObserver(syncScrollMetrics)
-    observer?.observe(el)
-    window.addEventListener("resize", syncScrollMetrics)
-    onCleanup(() => {
-      el.removeEventListener("scroll", syncScrollMetrics)
-      observer?.disconnect()
-      window.removeEventListener("resize", syncScrollMetrics)
-    })
-  })
 
   const focusMenuTrigger = () => {
     document
@@ -232,9 +195,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
 
       {/* Agent list - scrollable */}
       <div
-        ref={(el) => {
-          listScrollContainer = el
-        }}
+        data-testid="agent-sidebar-scroll"
         class={cn(
           "flex-1 overflow-y-auto",
           props.compact ? "w-full px-0 py-2" : "w-full py-1"
@@ -306,11 +267,9 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         </Show>
 
         {/* Named agents (type=chat) */}
-        <VirtualizedThreadList
+        <ThreadList
           sessions={chatSessions()}
           compact={props.compact}
-          scrollTop={listScrollTop}
-          viewportHeight={listViewportHeight}
           activeThreadId={activeThreadId()}
           chatSurfaceIsSelected={chatSurfaceIsSelected()}
           readOnly={!isGraphWritable()}
@@ -340,12 +299,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
               </div>
             </Show>
           </div>
-          <VirtualizedThreadList
+          <ThreadList
             sessions={externalSessions()}
             variant="external"
             compact={props.compact}
-            scrollTop={listScrollTop}
-            viewportHeight={listViewportHeight}
             activeThreadId={activeThreadId()}
             chatSurfaceIsSelected={chatSurfaceIsSelected()}
             readOnly={!isGraphWritable()}
@@ -359,12 +316,10 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
   )
 }
 
-function VirtualizedThreadList(props: {
+function ThreadList(props: {
   sessions: Session[]
   variant?: "chat" | "external"
   compact?: boolean
-  scrollTop: Accessor<number>
-  viewportHeight: Accessor<number>
   activeThreadId: string | null
   chatSurfaceIsSelected: boolean
   readOnly: boolean
@@ -372,58 +327,39 @@ function VirtualizedThreadList(props: {
   onTogglePinned: (session: Session) => void
   onArchive: (session: Session) => void
 }) {
-  let listRef: HTMLDivElement | undefined
   const rowHeight = () => (props.compact ? 44 : 58)
-  const overscanRows = 8
-
-  const visibleRange = createMemo(() => {
-    const count = props.sessions.length
-    if (count === 0) return { start: 0, end: 0 }
-    const listTop = listRef?.offsetTop ?? 0
-    const row = rowHeight()
-    const viewportTop = Math.max(0, props.scrollTop() - listTop)
-    const viewportBottom = props.scrollTop() - listTop + props.viewportHeight()
-    const start = Math.max(0, Math.floor(viewportTop / row) - overscanRows)
-    const end = Math.min(count, Math.ceil(viewportBottom / row) + overscanRows)
-    return { start, end }
-  })
-
-  const visibleSessions = createMemo(() => {
-    const range = visibleRange()
-    return props.sessions.slice(range.start, range.end)
-  })
+  const sessionIds = createMemo(() =>
+    props.sessions.map((session) => session.id)
+  )
+  const sessionsById = createMemo(
+    () => new Map(props.sessions.map((session) => [session.id, session]))
+  )
 
   return (
-    <div
-      ref={(el) => {
-        listRef = el
-      }}
-      class={cn("relative", !props.compact && "px-1")}
-      style={{ height: `${props.sessions.length * rowHeight()}px` }}
-    >
-      <For each={visibleSessions()}>
-        {(session, index) => {
-          const absoluteIndex = () => visibleRange().start + index()
+    <div class={cn(!props.compact && "px-1")}>
+      <For each={sessionIds()}>
+        {(sessionId) => {
+          const session = () => sessionsById().get(sessionId)!
           return (
             <div
-              class="absolute left-0 right-0"
               style={{
-                top: `${absoluteIndex() * rowHeight()}px`,
                 height: `${rowHeight()}px`,
+                "content-visibility": "auto",
+                "contain-intrinsic-size": `${rowHeight()}px`,
               }}
             >
               <AgentThreadRow
-                session={session}
+                session={session()}
                 isActive={
                   props.chatSurfaceIsSelected &&
-                  props.activeThreadId === session.id
+                  props.activeThreadId === sessionId
                 }
                 variant={props.variant}
                 compact={props.compact}
                 readOnly={props.readOnly}
-                onSwitch={() => props.onSwitch(session.id)}
-                onTogglePinned={() => props.onTogglePinned(session)}
-                onArchive={() => props.onArchive(session)}
+                onSwitch={() => props.onSwitch(sessionId)}
+                onTogglePinned={() => props.onTogglePinned(session())}
+                onArchive={() => props.onArchive(session())}
               />
             </div>
           )
