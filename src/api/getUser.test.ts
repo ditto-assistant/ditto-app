@@ -82,6 +82,7 @@ describe("UserSchema", () => {
       expect(result.cancelAtPeriodEnd).toBe(false)
       expect(result.planTier).toBe(2)
       expect(result.stripeCustomerID).toBe("cus_abc123")
+      expect(result.preferences.reasoningEffort).toBe("medium")
     })
 
     it("should coerce currentPeriodEnd string to Date", () => {

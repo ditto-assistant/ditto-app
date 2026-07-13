@@ -137,6 +137,8 @@ describe("useModelPreferences", () => {
     expect(preferences().preferences.mainModel).toBe(
       DEFAULT_PREFERENCES.mainModel
     )
+    expect(preferences().preferences.mainModel).toBe("openai/gpt-5.6-luna")
+    expect(preferences().preferences.reasoningEffort).toBe("medium")
     expect(preferences().isLoading).toBe(true)
   })
 
@@ -146,6 +148,8 @@ describe("useModelPreferences", () => {
     const preferences = renderPreferences()
 
     expect(preferences().preferences).toBe(DEFAULT_PREFERENCES)
+    expect(preferences().preferences.mainModel).toBe("openai/gpt-5.6-luna")
+    expect(preferences().preferences.reasoningEffort).toBe("medium")
   })
 
   it("keeps cached profile preferences while the user query refetches", () => {
