@@ -17,6 +17,11 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   // True for graphs the user created themselves (their own dedicated graphs);
   // false for app KGs another app provisioned for them.
   owned: z.boolean().optional().default(false),
+  // Product ownership for company graphs. This intentionally differs from the
+  // immutable origin uid embedded in kgID after a graph transfer.
+  companyID: z.string().optional(),
+  companySlug: z.string().optional(),
+  companyName: z.string().optional(),
 })
 
 export type AccessibleKnowledgeGraph = z.infer<
