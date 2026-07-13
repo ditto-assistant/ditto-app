@@ -112,6 +112,7 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.1",
+    "@faircopy/config": "1.11.0",
     "@faircopy/rules-nlp": "1.11.0",
     "@faircopy/solid": "1.11.0",
     "@solidjs/testing-library": "^0.8.10",
