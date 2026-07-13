@@ -37,7 +37,7 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByText(/incl\. 700 reasoning/)).toBeTruthy()
     expect(screen.getByText("Embedding billable characters")).toBeTruthy()
     expect(screen.getByText("anthropic/claude-sonnet-5")).toBeTruthy()
-    expect(screen.getByText(/3 model calls — input re-sent/)).toBeTruthy()
+    expect(screen.getByText(/3 model calls, with input re-sent/)).toBeTruthy()
   })
 
   it("labels BYOK messages instead of showing a platform cost", () => {

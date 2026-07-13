@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@5/schema.json",
-  "entry": ["src/App.tsx"],
+  "entry": ["src/App.tsx", "faircopy.config.ts"],
   "project": ["src/**/*.{ts,tsx,js,jsx}"],
   "ignore": [
     ".bun-cache/**",
@@ -10,7 +10,12 @@
     "src/lib/fetch-event-source/**",
     "src/simulator/**"
   ],
-  "ignoreDependencies": ["tw-animate-css", "vite-env", "@capacitor/ios"],
+  "ignoreDependencies": [
+    "tw-animate-css",
+    "vite-env",
+    "@capacitor/ios",
+    "@faircopy/rules-nlp"
+  ],
   "rules": {
     "files": "error",
     "dependencies": "error",
