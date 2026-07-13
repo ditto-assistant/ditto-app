@@ -4,7 +4,6 @@ import {
   Braces,
   ChevronDown,
   LayoutGrid,
-  Link2,
   List,
   Loader2,
   Plus,
@@ -1078,20 +1077,6 @@ export const RecipeForm: Component<{
   const removeEdge = (from: string, to: string) =>
     set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
 
-  // Keyboard/no-pointer path to create a connection: adds a seq edge from the
-  // selected step (or the first) to the next one and opens the edge inspector to
-  // configure it (branch/loop/parallel + guard). Replaces the old edge-row panel.
-  const addConnection = () => {
-    if (f.steps.length < 2) return
-    const fromIdx = selectedIndex() >= 0 ? selectedIndex() : 0
-    const from = f.steps[fromIdx]?.key ?? f.steps[0].key
-    const to =
-      f.steps[fromIdx + 1]?.key ?? f.steps.find((s) => s.key !== from)?.key
-    if (!to) return
-    connectEdge(from, to, "seq", null, 0)
-    selectEdge(from, to)
-  }
-
   // Drag-reorder a step to a new position index (linear recipes).
   const reorderStep = (key: string, toIndex: number) =>
     set(
@@ -1502,20 +1487,10 @@ export const RecipeForm: Component<{
           >
             <Plus size={15} /> Add step
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={f.steps.length < 2}
-            title="Connect two steps (branch, loop, or run in parallel)"
-            onClick={addConnection}
-          >
-            <Link2 size={15} /> Add connection
-          </Button>
           <span class="text-xs text-muted-foreground">
             {f.edges.length > 0
-              ? "Graph — steps run along the wired connections. Click a connection to edit it."
-              : "Linear — steps run top to bottom. Drag a step's port onto another to branch or loop."}
+              ? "Click a connection to edit it, or drag a step's port to add one."
+              : "Steps run top to bottom. Drag a step's bottom dot onto another step to branch, loop, or run in parallel."}
           </span>
         </div>
 

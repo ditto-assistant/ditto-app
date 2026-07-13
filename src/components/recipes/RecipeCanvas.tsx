@@ -61,6 +61,9 @@ export interface CanvasEdgeVM {
   kind: EdgeKind
   guardLabel?: string
   maxIterations?: number
+  // Synthesized spine connector for a linear recipe (not a stored edge, so not
+  // selectable/deletable — it just visualizes the implicit top-to-bottom flow).
+  implicit?: boolean
 }
 
 // Executed-path overlay (run monitor). Matches RecipeGraphView's shape so the
@@ -171,6 +174,22 @@ export const RecipeCanvas: Component<{
   })
 
   const vmByKey = createMemo(() => new Map(props.nodes.map((n) => [n.key, n])))
+
+  // Edges to draw: the explicit typed edges, or — for a linear recipe with none
+  // — synthesized seq connectors along the spine so the flow reads as connected.
+  const renderEdges = createMemo<CanvasEdgeVM[]>(() => {
+    if (props.edges.length) return props.edges
+    const spine = model().spine
+    const out: CanvasEdgeVM[] = []
+    for (let i = 0; i < spine.length - 1; i++)
+      out.push({
+        from: spine[i],
+        to: spine[i + 1],
+        kind: "seq",
+        implicit: true,
+      })
+    return out
+  })
 
   // --- drag-to-connect state ---
   let canvasRef: HTMLDivElement | undefined
@@ -490,17 +509,22 @@ export const RecipeCanvas: Component<{
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
               </marker>
             </defs>
-            <For each={props.edges}>
+            <For each={renderEdges()}>
               {(e) => {
                 const selected = () =>
-                  props.selectedEdge === `${e.from}>${e.to}`
+                  !e.implicit && props.selectedEdge === `${e.from}>${e.to}`
                 return (
                   <g
                     opacity={hasHighlight() && !edgeTaken(e) ? 0.25 : 1}
                     style={{ transition: "opacity .3s" }}
                   >
-                    {/* Wide transparent hit area — click to select/edit the edge. */}
-                    <Show when={!props.readOnly && props.onSelectEdge}>
+                    {/* Wide transparent hit area — click to select/edit a real
+                        edge (implicit spine connectors aren't editable). */}
+                    <Show
+                      when={
+                        !e.implicit && !props.readOnly && props.onSelectEdge
+                      }
+                    >
                       <path
                         d={edgePath(e)}
                         fill="none"
