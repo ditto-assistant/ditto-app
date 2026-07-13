@@ -8,10 +8,11 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createEffect, createMemo, For, on, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useDraftFormRoute } from "@/hooks/useDraftFormRoute"
 import {
@@ -41,6 +42,7 @@ const AutomationsSurface: Component = () => {
   const runNow = useRunAutomationNow()
   const del = useDeleteAutomation()
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
 
   // Hide write affordances (New, run-now, pause, delete) on a read-only
   // workspace — the backend rejects the write anyway, but the affordance
@@ -78,6 +80,7 @@ const AutomationsSurface: Component = () => {
     setParams({ a: id ?? undefined, run: undefined }, { replace: true })
   const setSelectedRunId = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
+  let lastSelected: Automation | null = null
   // The open form lives in the URL too (?aedit=new | <automationId>) so autosaved
   // draft progress survives a refresh. As autosave creates the draft row, the
   // form reflects its new id here without remounting (see useDraftFormRoute).
@@ -87,7 +90,9 @@ const AutomationsSurface: Component = () => {
     find: (id) =>
       query.isPending
         ? undefined
-        : query.data?.automations.find((x) => x.id === id),
+        : query.data?.automations.find(
+            (x) => x.id === id && isOwn(x) && isWritable()
+          ),
     listReady: () => !query.isPending,
   })
   const openNew = () => form.openNew()
@@ -96,6 +101,28 @@ const AutomationsSurface: Component = () => {
     const t = form.target()
     return t && t !== "new" ? t : undefined
   }
+
+  createEffect(() => {
+    if (!isWritable()) form.close()
+  })
+
+  // Route selections belong to one workspace. Clear detail, run, edit, and the
+  // retained refetch value together as soon as the URL switches aliases so a
+  // row from the previous workspace can never remain visible while the new
+  // workspace resolves or loads.
+  createEffect(
+    on(
+      () => activeGraph().alias,
+      (alias, previousAlias) => {
+        if (previousAlias === undefined || alias === previousAlias) return
+        lastSelected = null
+        setParams(
+          { a: undefined, run: undefined, aedit: undefined },
+          { replace: true }
+        )
+      }
+    )
+  )
 
   // The blank-slate empty state carries its own "New automation" button, so the
   // header "New" is redundant there — hide it while the list is empty.
@@ -108,7 +135,6 @@ const AutomationsSurface: Component = () => {
   // value across refetch blips so the open detail/edit view never unmounts (and
   // loses in-progress edits) just because a background list refetch briefly has
   // no matching row.
-  let lastSelected: Automation | null = null
   const selected = createMemo(() => {
     const id = selectedId()
     if (!id) {
@@ -191,6 +217,7 @@ const AutomationsSurface: Component = () => {
                       onBack={() => setSelectedId(null)}
                       onSelectRun={setSelectedRunId}
                       onDeleted={() => setSelectedId(null)}
+                      writable={isWritable()}
                     />
                   }
                 >
@@ -206,7 +233,8 @@ const AutomationsSurface: Component = () => {
                         </p>
                         <Show when={cap() > 0 && count() > 0}>
                           <p class="mt-1 text-xs text-muted-foreground/70">
-                            {count()} of {cap()} automations used
+                            {count()} active in this workspace · {cap()} max
+                            overall
                           </p>
                         </Show>
                       </div>
@@ -233,7 +261,7 @@ const AutomationsSurface: Component = () => {
                       }
                     >
                       <Show
-                        when={!query.isLoading}
+                        when={!query.isPending}
                         fallback={
                           <p class="text-sm text-muted-foreground">Loading…</p>
                         }
@@ -268,6 +296,9 @@ const AutomationsSurface: Component = () => {
                             <For each={query.data?.automations ?? []}>
                               {(a) => {
                                 const own = () => isOwn(a)
+                                const canOpen = () =>
+                                  own() &&
+                                  (a.status !== "draft" || isWritable())
                                 // Row body shared by the interactive (own) and
                                 // read-only (another member's) variants.
                                 const body = () => (
@@ -294,7 +325,7 @@ const AutomationsSurface: Component = () => {
                                           paused
                                         </span>
                                       </Show>
-                                      <Show when={own()}>
+                                      <Show when={canOpen()}>
                                         <ChevronRight
                                           size={14}
                                           class="text-muted-foreground"
@@ -345,6 +376,11 @@ const AutomationsSurface: Component = () => {
                                         Managed by another workspace member
                                       </p>
                                     </Show>
+                                    <Show when={own() && !isWritable()}>
+                                      <p class="mt-0.5 text-xs text-muted-foreground/70">
+                                        Read-only in this workspace
+                                      </p>
+                                    </Show>
                                   </>
                                 )
                                 return (
@@ -354,7 +390,7 @@ const AutomationsSurface: Component = () => {
                                         endpoints are creator-scoped, so the row
                                         doesn't navigate and offers no actions. */}
                                     <Show
-                                      when={own()}
+                                      when={canOpen()}
                                       fallback={
                                         <div class="min-w-0 flex-1 text-left">
                                           {body()}
@@ -373,7 +409,7 @@ const AutomationsSurface: Component = () => {
                                         {body()}
                                       </button>
                                     </Show>
-                                    <Show when={own()}>
+                                    <Show when={own() && isWritable()}>
                                       <div class="flex shrink-0 gap-1">
                                         {/* Drafts aren't scheduled — only offer Delete
                                         (resume/promote happens by opening it). */}

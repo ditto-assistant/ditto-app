@@ -550,7 +550,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </form>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
-            Its own KG with its own scoped keys, owned by this app.
+            Its own workspace with its own scoped keys, owned by this app.
           </p>
         </div>
       </Show>

@@ -1113,7 +1113,7 @@ const SlackInstallRow: Component<{
             <div class="text-sm font-medium">Save channel memories</div>
             <p class="text-xs text-muted-foreground">
               Let Ditto remember channel conversations in this workspace, saved
-              to one shared graph the whole team can search. Off by default.
+              to one shared workspace the whole team can search. Off by default.
               Your DMs always save to your personal memory, regardless of this
               setting.
             </p>
@@ -1133,7 +1133,7 @@ const SlackInstallRow: Component<{
               for={`slack-graph-${props.install.id}`}
               class="text-xs font-medium"
             >
-              Shared memory graph
+              Shared memory workspace
             </label>
             <select
               id={`slack-graph-${props.install.id}`}
@@ -1142,7 +1142,7 @@ const SlackInstallRow: Component<{
               disabled={updateInstall.isPending}
               class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
             >
-              <option value="">Select a graph…</option>
+              <option value="">Select a workspace…</option>
               {/* Keep the current value visible even if it isn't in the writable
                   list (e.g. a company graph not returned here) so opening
                   settings never silently drops the target. */}
@@ -1161,8 +1161,8 @@ const SlackInstallRow: Component<{
                 <div class="flex items-start gap-1.5 text-xs text-amber-500">
                   <AlertTriangle class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
                   <span>
-                    Pick a shared graph so channel memories have a home — until
-                    then nothing is saved from channels.
+                    Pick a shared workspace so channel memories have a home —
+                    until then nothing is saved from channels.
                   </span>
                 </div>
               }
@@ -1170,7 +1170,7 @@ const SlackInstallRow: Component<{
               <p class="text-xs text-muted-foreground">
                 Channel memories save to{" "}
                 <span class="font-medium">
-                  {selectedGraphLabel() || "the selected graph"}
+                  {selectedGraphLabel() || "the selected workspace"}
                 </span>
                 , visible to anyone with access to it.
               </p>
@@ -1283,9 +1283,9 @@ const SlackInstallRow: Component<{
             <div class="space-y-0.5">
               <div class="text-sm font-medium">Memory Ditto can read</div>
               <p class="text-xs text-muted-foreground">
-                By default Ditto reads from every shared graph you can access.
-                Check specific graphs to limit reads to just those. Your
-                personal DM memory is always available regardless.
+                By default Ditto reads from every shared workspace you can
+                access. Check specific workspaces to limit reads to just those.
+                Your personal DM memory is always available regardless.
               </p>
             </div>
             <div class="space-y-1">
@@ -1308,8 +1308,8 @@ const SlackInstallRow: Component<{
             </div>
             <p class="text-xs text-muted-foreground">
               {readGraphIds().length === 0
-                ? "Reading from all accessible graphs."
-                : `Reading from ${readGraphIds().length} selected graph${
+                ? "Reading from all accessible workspaces."
+                : `Reading from ${readGraphIds().length} selected workspace${
                     readGraphIds().length === 1 ? "" : "s"
                   } only.`}
             </p>
@@ -1421,7 +1421,8 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
           <span class="font-medium">DMs</span> use and save your personal
           memory. In channels, Ditto draws on the shared and company knowledge
           you're authorized to read, but never anyone's private notes. It can
-          save channel memories to a shared team graph once you enable it below.
+          save channel memories to a shared team workspace once you enable it
+          below.
         </p>
       </div>
     </Show>

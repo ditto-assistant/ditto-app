@@ -1041,10 +1041,10 @@ export default function KnowledgeGraphsTabContent() {
           >
             {(company) => (
               <section class="space-y-1">
-                <h3 class="text-sm font-semibold">Graph address</h3>
+                <h3 class="text-sm font-semibold">Workspace address</h3>
                 <p class="text-sm text-muted-foreground">
-                  This company graph uses the company handle: @{company().slug}.
-                  Change it in Settings → Companies.
+                  This company workspace uses the company handle: @
+                  {company().slug}. Change it in Settings → Companies.
                 </p>
               </section>
             )}

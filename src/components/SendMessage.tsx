@@ -1380,7 +1380,7 @@ export default function SendMessage(props: SendMessageProps) {
       const ackPromise = waitForEnqueueAck(client, clientMessageID)
       const topic = activeThreadTopic()
       if (!topic) {
-        toast.info("Loading your graph — try again in a moment.")
+        toast.info("Loading your workspace — try again in a moment.")
         return
       }
       const enqueued = client.enqueue(topic, {

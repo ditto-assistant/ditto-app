@@ -1084,9 +1084,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               <div>
                 <h4 class="text-sm font-medium">Merge company</h4>
                 <p class="mt-1 text-xs text-muted-foreground">
-                  Move this company's graphs, apps, keys, members, domains, and
-                  access grants into another company you own. This company is
-                  removed after the move succeeds.
+                  Move this company's workspaces, apps, keys, members, domains,
+                  and access grants into another company you own. This company
+                  is removed after the move succeeds.
                 </p>
               </div>
               <Button
@@ -1137,7 +1137,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               <DialogTitle>Merge {props.company.name}</DialogTitle>
               <DialogDescription>
                 Choose the company that should keep these resources. The
-                destination's name, handle, and main graph stay unchanged.
+                destination's name, handle, and Main workspace stay unchanged.
               </DialogDescription>
             </DialogHeader>
 
@@ -1175,7 +1175,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                 >
                   {(summary) => (
                     <p class="mt-1 text-xs text-muted-foreground">
-                      {summary().graphs} graphs · {summary().apps} apps ·{" "}
+                      {summary().graphs} workspaces · {summary().apps} apps ·{" "}
                       {summary().keys} API keys · {summary().members} members ·{" "}
                       {summary().domains} domains
                     </p>
@@ -1228,9 +1228,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             <DialogHeader>
               <DialogTitle>Delete {props.company.name}?</DialogTitle>
               <DialogDescription>
-                This cannot be undone. Company-owned graphs and their contents,
-                apps, API keys, memberships, domains, and invitations will be
-                permanently removed.
+                This cannot be undone. Company-owned workspaces and their
+                contents, apps, API keys, memberships, domains, and invitations
+                will be permanently removed.
               </DialogDescription>
             </DialogHeader>
 
@@ -1249,7 +1249,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                   >
                     {(summary) => (
                       <p class="mt-1 text-xs text-muted-foreground">
-                        {summary().graphs} graphs · {summary().apps} apps ·{" "}
+                        {summary().graphs} workspaces · {summary().apps} apps ·{" "}
                         {summary().keys} API keys · {summary().members} members
                         · {summary().domains} domains
                       </p>

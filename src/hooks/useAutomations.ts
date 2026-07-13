@@ -3,7 +3,6 @@ import { toast } from "sonner-solid"
 import {
   applyAutomationAction,
   type Automation,
-  AutomationListResponseSchema,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
   AutomationToolsResponseSchema,
@@ -11,6 +10,7 @@ import {
   createAutomation,
   deleteAutomation,
   getAutomationByKey,
+  listAutomations,
   pauseAutomation,
   rejectAutomationAction,
   resumeAutomation,
@@ -18,7 +18,7 @@ import {
   updateAutomation,
 } from "@/api/automations"
 import { track } from "@/lib/analytics"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -35,29 +35,34 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
 }
 
 /**
- * List automations for the active workspace. On the main workspace ("") this is
- * all of the caller's own automations (every workspace), unchanged. On a
- * non-main workspace `?kg=` scopes the list to THAT workspace across all
- * creators — a company workspace shows every member's automations (read-gated
- * server-side). Mirrors the useAgentJobsList kg pattern; mutations invalidate
- * the ["automations"] prefix, which covers every workspace variant of this key.
+ * List automations for the active workspace. Main uses the historical endpoint
+ * without a `?kg=` parameter; a non-main workspace is scoped to its resolved
+ * kg_id across all creators (read-gated server-side). An unresolved non-main
+ * alias must never fall back to the main endpoint, so the query stays disabled
+ * behind a distinct pending key until resolution completes. Mutations
+ * invalidate the ["automations"] prefix, covering every workspace variant.
  */
 export function useAutomationsList() {
-  // The active workspace ("" = main). Resolved kg_id, not the alias — a read
-  // key re-keys when the alias resolves (see useActiveGraph.ts).
-  const activeKgID = useActiveGraphKgID()
-  return useDittoQuery({
-    queryKey: () => ["automations", activeKgID()],
-    url: (userId) => {
-      const kg = activeKgID()
-      const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
-      return `/api/v2/users/${userId}/automations${suffix}`
-    },
-    schema: AutomationListResponseSchema,
-    // Serve cached data instantly on (re)navigation; refresh in the background.
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: false,
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  return useQuery(() => {
+    // Capture one reactive snapshot for both the cache key and request. Reading
+    // activeGraph again inside queryFn would let an alias switch during auth
+    // token resolution cache workspace B's rows under workspace A's key.
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    return {
+      queryKey: ["automations", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(await listAutomations(userId as string, kgID)),
+      enabled: graph.ready && !!userId,
+      // Serve cached data instantly on (re)navigation; refresh in the background.
+      staleTime: 15_000,
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: false,
+    }
   })
 }
 

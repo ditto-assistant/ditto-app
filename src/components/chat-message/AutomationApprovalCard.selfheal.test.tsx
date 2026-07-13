@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
+  formSpec: undefined as unknown,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -29,7 +30,10 @@ vi.mock("@/hooks/useAutomations", () => ({
 }))
 // The Edit path pulls in the heavy form; stub it since these tests don't edit.
 vi.mock("@/components/automations/AutomationForm", () => ({
-  AutomationForm: () => null,
+  AutomationForm: (props: { initialSpec: unknown }) => {
+    mocks.formSpec = props.initialSpec
+    return null
+  },
 }))
 
 import {
@@ -65,6 +69,7 @@ describe("AutomationApprovalCard self-heal", () => {
     mocks.mutateAsync.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
+    mocks.formSpec = undefined
   })
 
   it("renders the Apply button when the automation has not been created yet", () => {
@@ -134,5 +139,15 @@ describe("AutomationApprovalCard self-heal", () => {
     })
     expect(parsed.success).toBe(true)
     expect(parsed.success && parsed.data.spec.kgId).toBe("app_myapp_u1")
+  })
+
+  it("keeps a legacy proposal Main-scoped when Edit is opened after reload", () => {
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }))
+    expect(mocks.formSpec).toMatchObject({ kgId: "" })
   })
 })

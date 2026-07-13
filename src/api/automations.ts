@@ -249,9 +249,9 @@ const userBase = (userId: string) =>
   `/api/v2/users/${encodeURIComponent(userId)}`
 const base = (userId: string) => `${userBase(userId)}/automations`
 
-// listAutomations lists automations. Without `kg` it returns all of the
-// caller's own automations (every workspace). With a non-main `kg` it returns
-// THAT workspace's automations across all creators (read-gated server-side).
+// listAutomations lists one workspace's automations. Without `kg` it returns
+// only the caller's Main-workspace rows. With a non-main `kg` it returns THAT
+// workspace's automations across all creators (read-gated server-side).
 export function listAutomations(
   userId: string,
   kg?: string

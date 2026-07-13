@@ -412,6 +412,8 @@ export const AutomationForm: Component<{
   // in useActiveGraph.ts; mirrors the SendMessage send gate.)
   const bindingReady = () =>
     !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
+  const recipeUnavailable = () =>
+    boundKgId() !== "" || (!bindingReady() && graph().alias !== "main")
   // Saved recipes, for scheduling one (execution_mode='recipe').
   const recipesList = useRecipesList()
   // Autosave is on unless a card embedding this form opts out.
@@ -447,6 +449,7 @@ export const AutomationForm: Component<{
         () => [toSpec(f), bindingReady()] as const,
         ([spec, ready]) => {
           if (!ready) return
+          if (spec.executionMode === "recipe" && boundKgId() !== "") return
           draft.autosave({ ...spec, kgId: boundKgId() })
         },
         { defer: true }
@@ -618,6 +621,8 @@ export const AutomationForm: Component<{
       return "A goal is required for agentic automations."
     if (f.executionMode === "script" && !f.script.trim())
       return "A script is required for script automations."
+    if (f.executionMode === "recipe" && recipeUnavailable())
+      return "Recipes can only be scheduled from your Main workspace."
     if (f.executionMode === "recipe" && !f.recipeId)
       return "Choose a recipe to schedule."
     return null
@@ -901,12 +906,24 @@ export const AutomationForm: Component<{
               <option class={optionClass} value="script">
                 Script (Code Mode)
               </option>
-              <option class={optionClass} value="recipe">
-                Recipe (saved multi-step flow)
+              <option
+                class={optionClass}
+                value="recipe"
+                disabled={recipeUnavailable()}
+              >
+                {recipeUnavailable()
+                  ? "Recipe (Main workspace only)"
+                  : "Recipe (saved multi-step flow)"}
               </option>
             </select>
           )}
         </Field>
+
+        <Show when={recipeUnavailable()}>
+          <p class="text-xs text-muted-foreground">
+            Saved recipes can only be scheduled from your Main workspace.
+          </p>
+        </Show>
 
         {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
         <p class="text-xs text-muted-foreground">

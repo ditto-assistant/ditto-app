@@ -191,7 +191,15 @@ export const AutomationApprovalCard: Component<{
       fallback={
         <div class="my-2 rounded-lg border border-border bg-card p-4">
           <AutomationForm
-            initialSpec={spec() as AutomationWriteSpec}
+            initialSpec={
+              {
+                ...spec(),
+                // Persisted proposals from before workspace binding omitted
+                // kgId and were Main-scoped. Editing one must not silently
+                // rebind it to whichever workspace is active after reload.
+                kgId: spec().kgId ?? "",
+              } as AutomationWriteSpec
+            }
             autosave={false}
             onCreated={() => setState("applied")}
             onDone={() => setEditing(false)}
