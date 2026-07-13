@@ -38,7 +38,7 @@ const simulatorProfileUploadResponse = () => ({
   planTier: 2,
   preferences: {
     preferredModels: {
-      mainModel: "gpt-5.4-mini",
+      mainModel: "openai/gpt-5.6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",
@@ -57,7 +57,7 @@ const simulatorProfileUploadResponse = () => ({
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
     },
-    reasoningEffort: "",
+    reasoningEffort: "medium",
   },
 })
 
