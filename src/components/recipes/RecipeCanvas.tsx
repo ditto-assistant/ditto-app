@@ -73,6 +73,22 @@ export interface CanvasHighlight {
   iterations?: Record<string, number>
 }
 
+// Static data-flow model for the Context lens: what each node can read entering
+// it, which of those keys it references, and the key it produces.
+export interface NodeContext {
+  available: string[]
+  reads: string[]
+  produces?: string
+}
+export interface CanvasContext {
+  inputs: { name: string; type: string }[]
+  nodes: Record<string, NodeContext>
+  // outputKey -> the node key that produces it (for provenance links).
+  producerOf: Record<string, string>
+}
+
+const CONTEXT_FOOTER_H = 30 // extra card height when the Context lens is on
+
 // Kind accents mirror RecipeGraphView so the editor and the detail graph read
 // identically. Fixed hues (theme-neutral); node fill/border come from theme.
 const KIND_ACCENT: Record<NodeKind, string> = {
@@ -131,8 +147,17 @@ export const RecipeCanvas: Component<{
   onSelectEdge?: (from: string, to: string) => void
   // Context keys available for the connect popover's guard (inputs.* + outputs).
   contextKeys?: string[]
+  // Context lens: annotate nodes with their data-flow (reads/produces) and draw
+  // provenance links for the selected node.
+  context?: CanvasContext
+  showContext?: boolean
 }> = (props) => {
-  const dims = () => (props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS)
+  const dims = () => {
+    const base = props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS
+    return props.showContext
+      ? { ...base, nodeH: base.nodeH + CONTEXT_FOOTER_H }
+      : base
+  }
 
   const model = createMemo(() => {
     const nodes: CanvasNode[] = props.nodes.map((n) => ({
@@ -393,6 +418,34 @@ export const RecipeCanvas: Component<{
     return prev ? prev.y + prev.h + dims().gapY / 2 : null
   }
 
+  // Provenance links (Context lens): where the selected node's read keys come
+  // from. Only for keys produced by another node (inputs.* show as chips).
+  const provenanceLinks = createMemo(() => {
+    const sel = props.selectedKey
+    if (!props.showContext || !sel || !props.context) return []
+    const nc = props.context.nodes[sel]
+    if (!nc) return []
+    const out: { from: string; to: string; key: string }[] = []
+    for (const key of nc.reads) {
+      const producer = props.context.producerOf[key]
+      if (producer && producer !== sel)
+        out.push({ from: producer, to: sel, key })
+    }
+    return out
+  })
+  // A gentle curve for a data-provenance link between two node cards.
+  const dataPath = (fromKey: string, toKey: string): string => {
+    const a = model().placed.get(fromKey)
+    const b = model().placed.get(toKey)
+    if (!a || !b) return ""
+    const x1 = a.x + a.w - 10
+    const y1 = a.y + a.h / 2
+    const x2 = b.x + 10
+    const y2 = b.y + b.h / 2
+    const mx = (x1 + x2) / 2
+    return `M ${x1} ${y1} C ${mx} ${y1}, ${mx} ${y2}, ${x2} ${y2}`
+  }
+
   return (
     <div
       class="group/canvas relative overflow-auto rounded-lg border border-border bg-muted/20"
@@ -414,7 +467,7 @@ export const RecipeCanvas: Component<{
           style={{
             width: `${model().width}px`,
             height: `${model().height}px`,
-            "min-height": "180px",
+            "min-height": "340px",
           }}
         >
           {/* Edge layer */}
@@ -504,16 +557,22 @@ export const RecipeCanvas: Component<{
                 )
               }}
             </For>
-            {/* live drag line */}
-            <Show when={dragPath()}>
-              <path
-                d={dragPath()}
-                fill="none"
-                stroke="hsl(var(--primary))"
-                stroke-width="2"
-                stroke-dasharray="5 4"
-              />
-            </Show>
+            {/* Provenance links (Context lens) — where the selected node's
+                inputs come from. Drawn under the nodes, subtle and dotted. */}
+            <For each={provenanceLinks()}>
+              {(l) => (
+                <path
+                  d={dataPath(l.from, l.to)}
+                  fill="none"
+                  stroke="hsl(199 89% 55%)"
+                  stroke-width="1.5"
+                  stroke-dasharray="1 4"
+                  stroke-linecap="round"
+                  opacity="0.8"
+                  marker-end="url(#rc-arrow)"
+                />
+              )}
+            </For>
           </svg>
 
           {/* Edge delete handles (editor only) */}
@@ -664,6 +723,64 @@ export const RecipeCanvas: Component<{
                             </Show>
                           </div>
                         </Show>
+
+                        {/* Context lens footer: what this step reads (incoming)
+                            and the key it adds (context modification). */}
+                        <Show when={props.showContext && props.context}>
+                          {(() => {
+                            const nc = () => props.context!.nodes[p.key]
+                            const reads = () => new Set(nc()?.reads ?? [])
+                            const avail = () => nc()?.available ?? []
+                            const shown = () => avail().slice(0, 4)
+                            const extra = () => avail().length - shown().length
+                            return (
+                              <div class="mt-1 flex flex-wrap items-center gap-1 border-t border-border/50 pt-1">
+                                <Show
+                                  when={avail().length > 0}
+                                  fallback={
+                                    <span class="text-[9.5px] italic text-muted-foreground">
+                                      no inputs
+                                    </span>
+                                  }
+                                >
+                                  <For each={shown()}>
+                                    {(k) => (
+                                      <span
+                                        class="rounded px-1 font-mono text-[9.5px]"
+                                        classList={{
+                                          "bg-sky-500/20 text-sky-700 dark:text-sky-300":
+                                            reads().has(k),
+                                          "bg-muted/70 text-muted-foreground":
+                                            !reads().has(k),
+                                        }}
+                                        title={
+                                          reads().has(k)
+                                            ? `reads ${k}`
+                                            : `available: ${k}`
+                                        }
+                                      >
+                                        {k}
+                                      </span>
+                                    )}
+                                  </For>
+                                  <Show when={extra() > 0}>
+                                    <span class="text-[9.5px] text-muted-foreground">
+                                      +{extra()}
+                                    </span>
+                                  </Show>
+                                </Show>
+                                <Show when={nc()?.produces}>
+                                  <span class="text-[9.5px] text-muted-foreground">
+                                    →
+                                  </span>
+                                  <span class="rounded bg-emerald-500/20 px-1 font-mono text-[9.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                                    +{nc()!.produces}
+                                  </span>
+                                </Show>
+                              </div>
+                            )
+                          })()}
+                        </Show>
                       </div>
                     </button>
                   )}
@@ -720,6 +837,26 @@ export const RecipeCanvas: Component<{
                 )
               }}
             </For>
+          </Show>
+
+          {/* Live connect preview — drawn ABOVE the node cards (z-40) so the
+              edge you're pulling stays visible even as it crosses over nodes. */}
+          <Show when={dragPath()}>
+            <svg
+              class="pointer-events-none absolute inset-0 z-40 overflow-visible"
+              width={model().width}
+              height={model().height}
+              aria-hidden="true"
+            >
+              <path
+                d={dragPath()}
+                fill="none"
+                stroke="hsl(var(--primary))"
+                stroke-width="2.5"
+                stroke-dasharray="5 4"
+                marker-end="url(#rc-arrow)"
+              />
+            </svg>
           </Show>
 
           {/* Connect popover — rendered inside the canvas so its absolute

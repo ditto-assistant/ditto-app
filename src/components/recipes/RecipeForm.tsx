@@ -1,8 +1,10 @@
 import {
   ArrowLeft,
   BookOpen,
+  Braces,
   ChevronDown,
   LayoutGrid,
+  Link2,
   List,
   Loader2,
   Plus,
@@ -27,7 +29,6 @@ import {
   CONDITION_OPS,
   type ConditionOp,
   createRecipe,
-  EDGE_KINDS,
   type EdgeKind,
   INPUT_TYPES,
   type InputParam,
@@ -79,10 +80,11 @@ import {
   RECIPE_TIPS,
   type RecipeTemplate,
 } from "./recipeTemplates"
-import { RecipeGraphView } from "./RecipeGraphView"
 import {
+  type CanvasContext,
   type CanvasEdgeVM,
   type CanvasNodeVM,
+  type NodeContext,
   RecipeCanvas,
 } from "./RecipeCanvas"
 import { ContextKeyPicker } from "./ContextKeyPicker"
@@ -498,6 +500,95 @@ function conditionLabel(c: ConditionForm): string {
     : `${c.key} ${c.op} ${c.value}`.trim()
 }
 
+// stepReads: which of `keys` a step structurally references — its condition,
+// input mapping, fan-out source, sub-recipe input map, and explicit
+// context.<k>/inputs.<n> uses in a script. Heuristic but precise (no fuzzy prose
+// matching), so a highlighted key is one the step genuinely consumes.
+function stepReads(s: StepForm, keys: string[]): string[] {
+  const refs = new Set<string>()
+  const headOf = (k: string) => k.split(".")[0]
+  const addByRef = (ref: string) => {
+    const h = headOf(ref.trim())
+    if (!h) return
+    for (const k of keys) if (k === ref.trim() || headOf(k) === h) refs.add(k)
+  }
+  if (s.condition.enabled && s.condition.key.trim()) addByRef(s.condition.key)
+  if (s.inputMapping.trim()) {
+    try {
+      const m = JSON.parse(s.inputMapping)
+      if (m && typeof m === "object")
+        for (const v of Object.values(m)) if (typeof v === "string") addByRef(v)
+    } catch {
+      // invalid JSON — surfaced by validation elsewhere
+    }
+  }
+  if (s.control?.sourceKey) addByRef(s.control.sourceKey)
+  if (s.control?.inputMap)
+    for (const v of Object.values(s.control.inputMap))
+      if (typeof v === "string") addByRef(v)
+  const text = `${s.goal}\n${s.script}`
+  if (text.trim())
+    for (const k of keys) {
+      const h = headOf(k)
+      if (
+        text.includes(`context.${h}`) ||
+        text.includes(`context["${h}"]`) ||
+        text.includes(`context['${h}']`) ||
+        (k.startsWith("inputs.") && text.includes(k))
+      )
+        refs.add(k)
+    }
+  return [...refs]
+}
+
+// availableContext: keys visible ENTERING each node — declared inputs plus the
+// output keys of its ancestors (forward-edge reachability; position order when
+// the recipe is linear).
+function availableContext(
+  steps: StepForm[],
+  edges: EdgeForm[],
+  inputKeys: string[]
+): Record<string, string[]> {
+  const out: Record<string, string[]> = {}
+  if (edges.length === 0) {
+    const acc = [...inputKeys]
+    for (const s of steps) {
+      out[s.key] = [...acc]
+      const ok = s.outputKey.trim()
+      if (ok) acc.push(ok)
+    }
+    return out
+  }
+  const outputOf = new Map(steps.map((s) => [s.key, s.outputKey.trim()]))
+  const preds = new Map<string, string[]>()
+  for (const e of edges) {
+    if (e.kind === "loop_back") continue
+    if (!preds.has(e.to)) preds.set(e.to, [])
+    preds.get(e.to)!.push(e.from)
+  }
+  const cache = new Map<string, Set<string>>()
+  const ancestors = (key: string): Set<string> => {
+    const hit = cache.get(key)
+    if (hit) return hit
+    const res = new Set<string>()
+    cache.set(key, res) // seed early to guard against unexpected cycles
+    for (const p of preds.get(key) ?? []) {
+      res.add(p)
+      for (const a of ancestors(p)) res.add(a)
+    }
+    return res
+  }
+  for (const s of steps) {
+    const avail = [...inputKeys]
+    for (const a of ancestors(s.key)) {
+      const ok = outputOf.get(a)
+      if (ok) avail.push(ok)
+    }
+    out[s.key] = avail
+  }
+  return out
+}
+
 const selectClass =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
@@ -816,7 +907,7 @@ export const RecipeForm: Component<{
     f.steps[0]?.key ?? null
   )
   const [density, setDensity] = createSignal<"canvas" | "compact">("canvas")
-  const [showAdvancedEdges, setShowAdvancedEdges] = createSignal(false)
+  const [showContext, setShowContext] = createSignal(false)
   const selectedIndex = createMemo(() =>
     f.steps.findIndex((s) => s.key === selectedKey())
   )
@@ -903,6 +994,31 @@ export const RecipeForm: Component<{
       }))
   )
 
+  // Data-flow model for the Context lens: declared inputs seed context, each
+  // node's available/read keys, and who produces each key.
+  const contextModel = createMemo<CanvasContext>(() => {
+    const inputs = f.inputSchema
+      .filter((p) => p.name.trim())
+      .map((p) => ({ name: p.name.trim(), type: p.type }))
+    const iKeys = inputs.map((i) => `inputs.${i.name}`)
+    const available = availableContext(f.steps, f.edges, iKeys)
+    const producerOf: Record<string, string> = {}
+    for (const s of f.steps) {
+      const ok = s.outputKey.trim()
+      if (ok) producerOf[ok] = s.key
+    }
+    const nodes: Record<string, NodeContext> = {}
+    for (const s of f.steps) {
+      const avail = available[s.key] ?? iKeys
+      nodes[s.key] = {
+        available: avail,
+        reads: stepReads(s, avail),
+        produces: s.outputKey.trim() || undefined,
+      }
+    }
+    return { inputs, nodes, producerOf }
+  })
+
   // Insert a step after `afterKey` (or append when null), then select it.
   const addStepAfter = (afterKey: string | null) => {
     const created = blankStep(f.steps.length)
@@ -961,6 +1077,20 @@ export const RecipeForm: Component<{
 
   const removeEdge = (from: string, to: string) =>
     set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
+
+  // Keyboard/no-pointer path to create a connection: adds a seq edge from the
+  // selected step (or the first) to the next one and opens the edge inspector to
+  // configure it (branch/loop/parallel + guard). Replaces the old edge-row panel.
+  const addConnection = () => {
+    if (f.steps.length < 2) return
+    const fromIdx = selectedIndex() >= 0 ? selectedIndex() : 0
+    const from = f.steps[fromIdx]?.key ?? f.steps[0].key
+    const to =
+      f.steps[fromIdx + 1]?.key ?? f.steps.find((s) => s.key !== from)?.key
+    if (!to) return
+    connectEdge(from, to, "seq", null, 0)
+    selectEdge(from, to)
+  }
 
   // Drag-reorder a step to a new position index (linear recipes).
   const reorderStep = (key: string, toIndex: number) =>
@@ -1290,6 +1420,22 @@ export const RecipeForm: Component<{
                 / run
               </span>
             </Show>
+            {/* Context lens: show each step's incoming context + the key it
+                adds, and provenance links for the selected step. */}
+            <button
+              type="button"
+              aria-label="Toggle context flow"
+              aria-pressed={showContext()}
+              title="Show how context flows through the recipe"
+              class={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${
+                showContext()
+                  ? "border-primary bg-primary/10 text-primary"
+                  : "border-input text-muted-foreground"
+              }`}
+              onClick={() => setShowContext((v) => !v)}
+            >
+              <Braces size={13} /> Context
+            </button>
             <div class="inline-flex rounded-md border border-input p-0.5">
               <button
                 type="button"
@@ -1313,6 +1459,23 @@ export const RecipeForm: Component<{
           </div>
         </div>
 
+        {/* Inputs banner — the declared inputs that seed the recipe's context
+            (shown with the Context lens). */}
+        <Show when={showContext() && contextModel().inputs.length > 0}>
+          <div class="flex flex-wrap items-center gap-1.5 rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs">
+            <span class="font-medium text-primary">Inputs</span>
+            <span class="text-muted-foreground">seed the context →</span>
+            <For each={contextModel().inputs}>
+              {(inp) => (
+                <span class="rounded bg-primary/10 px-1.5 py-0.5 font-mono text-primary">
+                  inputs.{inp.name}
+                  <span class="text-primary/60"> :{inp.type}</span>
+                </span>
+              )}
+            </For>
+          </div>
+        </Show>
+
         <RecipeCanvas
           nodes={nodeVMs()}
           edges={edgeVMs()}
@@ -1320,6 +1483,8 @@ export const RecipeForm: Component<{
           selectedEdge={selectedEdgeKey()}
           density={density()}
           contextKeys={allContextKeys()}
+          context={contextModel()}
+          showContext={showContext()}
           onSelect={selectNode}
           onSelectEdge={selectEdge}
           onAddAfter={addStepAfter}
@@ -1337,10 +1502,20 @@ export const RecipeForm: Component<{
           >
             <Plus size={15} /> Add step
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={f.steps.length < 2}
+            title="Connect two steps (branch, loop, or run in parallel)"
+            onClick={addConnection}
+          >
+            <Link2 size={15} /> Add connection
+          </Button>
           <span class="text-xs text-muted-foreground">
             {f.edges.length > 0
-              ? "Graph — steps run along the wired connections."
-              : "Linear — steps run top to bottom."}
+              ? "Graph — steps run along the wired connections. Click a connection to edit it."
+              : "Linear — steps run top to bottom. Drag a step's port onto another to branch or loop."}
           </span>
         </div>
 
@@ -1409,34 +1584,6 @@ export const RecipeForm: Component<{
               </div>
             </>
           )}
-        </Show>
-
-        {/* Advanced: every connection as an editable row — the keyboard-
-            accessible way to wire steps and fine-tune guards. */}
-        <Show when={f.edges.length > 0 || showAdvancedEdges()}>
-          <Collapsible
-            title={`Connections (${f.edges.length}) — advanced`}
-            open={showAdvancedEdges()}
-            onToggle={() => setShowAdvancedEdges((v) => !v)}
-          >
-            <FlowEditor
-              steps={f.steps}
-              edges={f.edges}
-              onAdd={(e) => set("edges", (arr) => [...arr, e])}
-              onUpdate={(idx, patch) =>
-                set(
-                  "edges",
-                  (arr) =>
-                    arr.map((e, j) =>
-                      j === idx ? { ...e, ...patch } : e
-                    ) as EdgeForm[]
-                )
-              }
-              onRemove={(idx) =>
-                set("edges", (arr) => arr.filter((_, j) => j !== idx))
-              }
-            />
-          </Collapsible>
         </Show>
       </Section>
 
@@ -2426,198 +2573,6 @@ const EdgeInspector: Component<{
           </Field>
         </Show>
       </div>
-    </div>
-  )
-}
-
-// FlowEditor is a compact panel-based graph editor: a live graph preview plus a
-// list of typed edges (from/to by step, kind, optional guard + loop cap). This is
-// the "option A" auto-layout editor — no free-form canvas dragging.
-const FlowEditor: Component<{
-  steps: StepForm[]
-  edges: EdgeForm[]
-  onAdd: (e: EdgeForm) => void
-  onUpdate: (idx: number, patch: Partial<EdgeForm>) => void
-  onRemove: (idx: number) => void
-}> = (props) => {
-  const nodes = () =>
-    props.steps.map((s) => ({
-      id: s.key,
-      name: s.name.trim() || "Step",
-      kind: s.kind,
-    }))
-  const graphEdges = () =>
-    props.edges
-      .filter((e) => e.from && e.to)
-      .map((e, i) => ({
-        id: `e${i}`,
-        fromStepId: e.from,
-        toStepId: e.to,
-        kind: e.kind,
-        guard: conditionToSpec(e.guard) ?? null,
-        maxIterations: e.maxIterations,
-      }))
-  const stepLabel = (key: string) => {
-    const idx = props.steps.findIndex((s) => s.key === key)
-    const s = props.steps[idx]
-    return s ? `${idx + 1}. ${s.name.trim() || "Step"}` : "?"
-  }
-  return (
-    <div class="flex flex-col gap-3">
-      <Show when={props.steps.length > 0}>
-        <RecipeGraphView nodes={nodes()} edges={graphEdges()} />
-      </Show>
-      <For each={props.edges}>
-        {(e, i) => (
-          <div class="flex flex-wrap items-center gap-2 rounded-md border border-border p-2 text-xs">
-            <select
-              class={selectClass}
-              value={e.from}
-              onChange={(ev) =>
-                props.onUpdate(i(), { from: ev.currentTarget.value })
-              }
-            >
-              <option value="">from…</option>
-              <For each={props.steps}>
-                {(s) => (
-                  <option class={optionClass} value={s.key}>
-                    {stepLabel(s.key)}
-                  </option>
-                )}
-              </For>
-            </select>
-            <span class="text-muted-foreground">→</span>
-            <select
-              class={selectClass}
-              value={e.to}
-              onChange={(ev) =>
-                props.onUpdate(i(), { to: ev.currentTarget.value })
-              }
-            >
-              <option value="">to…</option>
-              <For each={props.steps}>
-                {(s) => (
-                  <option class={optionClass} value={s.key}>
-                    {stepLabel(s.key)}
-                  </option>
-                )}
-              </For>
-            </select>
-            <select
-              class={selectClass}
-              value={e.kind}
-              onChange={(ev) =>
-                props.onUpdate(i(), {
-                  kind: ev.currentTarget.value as EdgeKind,
-                })
-              }
-            >
-              <For each={EDGE_KINDS}>
-                {(k) => (
-                  <option class={optionClass} value={k}>
-                    {k}
-                  </option>
-                )}
-              </For>
-            </select>
-            <Show when={e.kind === "loop_back"}>
-              <label class="flex items-center gap-1">
-                max
-                <input
-                  type="number"
-                  class={selectClass + " w-16"}
-                  value={e.maxIterations || 1}
-                  onInput={(ev) =>
-                    props.onUpdate(i(), {
-                      maxIterations: Number(ev.currentTarget.value),
-                    })
-                  }
-                />
-              </label>
-            </Show>
-            <Show when={e.kind === "branch" || e.kind === "loop_back"}>
-              <input
-                class={selectClass + " w-24"}
-                placeholder="guard key"
-                value={e.guard.key}
-                onInput={(ev) =>
-                  props.onUpdate(i(), {
-                    guard: {
-                      ...e.guard,
-                      enabled: true,
-                      key: ev.currentTarget.value,
-                    },
-                  })
-                }
-              />
-              <select
-                class={selectClass}
-                value={e.guard.op}
-                onChange={(ev) =>
-                  props.onUpdate(i(), {
-                    guard: {
-                      ...e.guard,
-                      enabled: true,
-                      op: ev.currentTarget.value as ConditionOp,
-                    },
-                  })
-                }
-              >
-                <For each={CONDITION_OPS}>
-                  {(op) => (
-                    <option class={optionClass} value={op}>
-                      {op}
-                    </option>
-                  )}
-                </For>
-              </select>
-              <Show when={!VALUELESS_CONDITION_OPS.has(e.guard.op)}>
-                <input
-                  class={selectClass + " w-20"}
-                  placeholder="value"
-                  value={e.guard.value}
-                  onInput={(ev) =>
-                    props.onUpdate(i(), {
-                      guard: {
-                        ...e.guard,
-                        enabled: true,
-                        value: ev.currentTarget.value,
-                      },
-                    })
-                  }
-                />
-              </Show>
-            </Show>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              aria-label="Remove edge"
-              onClick={() => props.onRemove(i())}
-            >
-              <Trash2 size={14} class="text-destructive" />
-            </Button>
-          </div>
-        )}
-      </For>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        class="w-fit"
-        onClick={() =>
-          props.onAdd({
-            from: props.steps[0]?.key ?? "",
-            to: props.steps[1]?.key ?? props.steps[0]?.key ?? "",
-            kind: "seq",
-            guard: blankCondition(),
-            maxIterations: 1,
-          })
-        }
-        disabled={props.steps.length < 1}
-      >
-        <Plus size={15} /> Add edge
-      </Button>
     </div>
   )
 }
