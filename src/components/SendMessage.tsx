@@ -56,9 +56,7 @@ import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import InlineVoiceRecorder, {
-  type VoiceRecordingMode,
-} from "@/components/InlineVoiceRecorder"
+import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -438,8 +436,6 @@ export default function SendMessage(props: SendMessageProps) {
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
-  const [voiceRecordingMode, setVoiceRecordingMode] =
-    createSignal<VoiceRecordingMode>("transcribe")
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
@@ -2456,13 +2452,12 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("audio-upload")?.click()
   }
 
-  const startVoiceRecording = (mode: VoiceRecordingMode) => {
+  const startVoiceRecording = () => {
     if (isSimulator) return gate()
     track("media", {
       action: "view",
-      context: mode === "transcribe" ? "voice_transcription" : "audio_message",
+      context: "audio_message",
     })
-    setVoiceRecordingMode(mode)
     setIsVoiceRecording(true)
   }
 
@@ -3140,7 +3135,7 @@ export default function SendMessage(props: SendMessageProps) {
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
-                      mode={voiceRecordingMode()}
+                      audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
                       onCancel={() => setIsVoiceRecording(false)}
@@ -3404,17 +3399,8 @@ export default function SendMessage(props: SendMessageProps) {
                               <span>Live Mode</span>
                             </DropdownMenuItem>
                             <DropdownMenuItem
-                              onClick={() => startVoiceRecording("transcribe")}
+                              onClick={startVoiceRecording}
                               disabled={isUploading()}
-                              onPointerDown={vibrateLight}
-                              class="h-12"
-                            >
-                              <Mic class="mr-2 h-4 w-4" />
-                              <span>Text to speech</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => startVoiceRecording("audio")}
-                              disabled={!!audioInputDisabledReason()}
                               onPointerDown={vibrateLight}
                               class="h-12"
                             >
