@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Company } from "@/api/companies"
-import { withCompanyMainGraphs } from "./graphSwitcherGraphs"
+import {
+  groupGraphSwitcherGraphs,
+  withCompanyMainGraphs,
+} from "./graphSwitcherGraphs"
 
 const main: AccessibleKnowledgeGraph = {
   alias: "main",
@@ -38,6 +41,9 @@ describe("withCompanyMainGraphs", () => {
         canWrite: true,
         name: "Omni Aura",
         owned: false,
+        companyID: "company-id",
+        companySlug: "omniaura",
+        companyName: "Omni Aura",
       },
     ])
   })
@@ -52,7 +58,16 @@ describe("withCompanyMainGraphs", () => {
       owned: false,
     }
     expect(withCompanyMainGraphs([main, existing], [company("owner")])).toEqual(
-      [main, { ...existing, alias: "omniaura" }]
+      [
+        main,
+        {
+          ...existing,
+          alias: "omniaura",
+          companyID: "company-id",
+          companySlug: "omniaura",
+          companyName: "Omni Aura",
+        },
+      ]
     )
   })
 
@@ -60,5 +75,57 @@ describe("withCompanyMainGraphs", () => {
     const recovered = withCompanyMainGraphs([main], [company("viewer")])[1]
     expect(recovered.canRead).toBe(true)
     expect(recovered.canWrite).toBe(false)
+  })
+})
+
+describe("groupGraphSwitcherGraphs", () => {
+  it("groups native and transferred company graphs together", () => {
+    const personal = {
+      ...main,
+      alias: "personal",
+      kgID: "personal",
+      isMain: false,
+      owned: true,
+    }
+    const companyMain = {
+      ...main,
+      alias: "omniaura",
+      kgID: "company-main",
+      isMain: false,
+      owned: false,
+      companyID: "company-id",
+      companySlug: "omniaura",
+      companyName: "Omni Aura",
+    }
+    const transferred = {
+      ...companyMain,
+      alias: "omniaura/feedback-triager",
+      kgID: "transferred-owner-namespace",
+      name: "feedback-triager",
+    }
+    const subscribed = {
+      ...main,
+      alias: "@minos",
+      kgID: "minos",
+      isMain: false,
+      owned: false,
+      canWrite: false,
+    }
+
+    const groups = groupGraphSwitcherGraphs([
+      main,
+      personal,
+      transferred,
+      companyMain,
+      subscribed,
+    ])
+    expect(
+      groups.map((group) => [group.label, group.items.map((g) => g.kgID)])
+    ).toEqual([
+      ["", [main.kgID]],
+      ["Your graphs", ["personal"]],
+      ["Omni Aura", ["transferred-owner-namespace", "company-main"]],
+      ["Subscribed", ["minos"]],
+    ])
   })
 })

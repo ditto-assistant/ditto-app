@@ -40,7 +40,10 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { cn } from "@/lib/utils"
-import { withCompanyMainGraphs } from "@/components/graphSwitcherGraphs"
+import {
+  groupGraphSwitcherGraphs,
+  withCompanyMainGraphs,
+} from "@/components/graphSwitcherGraphs"
 
 const HERO_TIER = 3
 
@@ -130,20 +133,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     )
   }
 
-  // Groups in priority order. Main leads; "Your graphs" = ones you own; "Shared"
-  // = writable but not owned (company/team graphs); "Read-only" = subscriptions.
+  // Product ownership drives the hierarchy. A transferred graph keeps its
+  // origin uid in storage, but belongs under its company in the switcher.
   const groups = createMemo(() => {
     const all = list().filter(matches)
-    const main = all.filter((g) => g.isMain)
-    const own = all.filter((g) => !g.isMain && g.owned)
-    const shared = all.filter((g) => !g.isMain && !g.owned && g.canWrite)
-    const readonly = all.filter((g) => !g.isMain && !g.canWrite && g.canRead)
-    return [
-      { label: "", items: main },
-      { label: "Your graphs", items: own },
-      { label: "Shared", items: shared },
-      { label: "Read-only", items: readonly },
-    ].filter((grp) => grp.items.length > 0)
+    return groupGraphSwitcherGraphs(all)
   })
 
   // Flat, keyboard-navigable list: every visible graph, then the create actions.
@@ -512,7 +506,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                                           ? "bg-amber-500/15 text-amber-500"
                                           : g.owned
                                             ? "bg-primary/15 text-primary"
-                                            : "bg-sky-500/15 text-sky-500"
+                                            : "bg-primary/15 text-primary"
                                     )}
                                   >
                                     <Show
