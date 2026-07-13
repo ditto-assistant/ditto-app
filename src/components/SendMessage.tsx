@@ -16,6 +16,7 @@ import {
   Mic,
   Paperclip,
   Pencil,
+  PhoneCall,
   SendHorizonal,
   Sparkles,
   Square,
@@ -3429,7 +3430,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
-                                    <AudioLines class="h-5 w-5" />
+                                    <PhoneCall class="h-5 w-5" />
                                   </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
@@ -3490,7 +3491,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 onPointerDown={vibrateLight}
                                 class="h-12"
                               >
-                                <AudioLines class="mr-2 h-4 w-4" />
+                                <PhoneCall class="mr-2 h-4 w-4" />
                                 <span>Live Mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem

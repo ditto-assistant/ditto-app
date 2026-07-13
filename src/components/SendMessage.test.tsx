@@ -823,6 +823,7 @@ vi.mock("lucide-solid", () => ({
   Mic: () => <span data-testid="icon-mic" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
+  PhoneCall: () => <span data-testid="icon-phone-call" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
@@ -1785,7 +1786,7 @@ describe("SendMessage", () => {
 
       expect(liveMode.firstElementChild).toHaveAttribute(
         "data-testid",
-        "icon-audio"
+        "icon-phone-call"
       )
       expect(audioMessage.firstElementChild).toHaveAttribute(
         "data-testid",
