@@ -85,6 +85,7 @@ import {
   type CanvasNodeVM,
   RecipeCanvas,
 } from "./RecipeCanvas"
+import { ContextKeyPicker } from "./ContextKeyPicker"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
 // tokens in, a focused result out — used only to PROJECT cost. Actual usage
@@ -781,6 +782,32 @@ export const RecipeForm: Component<{
       .map((s) => s.outputKey.trim())
       .filter(Boolean)
 
+  // Declared inputs, exposed as `inputs.<name>` context keys.
+  const inputKeys = createMemo(() =>
+    f.inputSchema
+      .map((p) => p.name.trim())
+      .filter(Boolean)
+      .map((n) => `inputs.${n}`)
+  )
+  // Context keys visible to the step at `index`: declared inputs + the output
+  // keys of earlier steps. Feeds the context-key dropdowns.
+  const availableContextKeys = (index: number): string[] => [
+    ...inputKeys(),
+    ...priorOutputKeys(index),
+  ]
+  // The full context surface (inputs + every step's output key), for edge guards
+  // where position order doesn't bound what a branch/loop can read.
+  const allContextKeys = createMemo(() => [
+    ...inputKeys(),
+    ...f.steps.map((s) => s.outputKey.trim()).filter(Boolean),
+  ])
+  // "3. Rank importance" label for a step key (for the edge inspector).
+  const stepLabelByKey = (key: string): string => {
+    const idx = f.steps.findIndex((s) => s.key === key)
+    const s = f.steps[idx]
+    return s ? `${idx + 1}. ${s.name.trim() || "Step"}` : key
+  }
+
   // --- unified canvas state ---
   // The canvas is the single edit surface: click a node to open its inspector,
   // "+" adds a step, dragging a port draws an edge. Selection auto-lands on the
@@ -796,6 +823,43 @@ export const RecipeForm: Component<{
   const selectedStep = createMemo(() =>
     f.steps.find((s) => s.key === selectedKey())
   )
+  // Edge selection is mutually exclusive with node selection; the key is
+  // "from>to". Clicking a node clears it and vice versa.
+  const [selectedEdgeKey, setSelectedEdgeKey] = createSignal<string | null>(
+    null
+  )
+  const selectedEdge = createMemo(() => {
+    const k = selectedEdgeKey()
+    if (!k) return undefined
+    const [from, to] = k.split(">")
+    return f.edges.find((e) => e.from === from && e.to === to)
+  })
+  const selectNode = (key: string | null) => {
+    setSelectedKey(key)
+    setSelectedEdgeKey(null)
+  }
+  const selectEdge = (from: string, to: string) => {
+    setSelectedEdgeKey(`${from}>${to}`)
+    setSelectedKey(null)
+  }
+  // Patch the currently selected edge in place.
+  const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
+    const cur = selectedEdge()
+    if (!cur) return
+    set(
+      "edges",
+      (arr) =>
+        arr.map((e) =>
+          e.from === cur.from && e.to === cur.to ? { ...e, ...patch } : e
+        ) as EdgeForm[]
+    )
+  }
+  const removeSelectedEdge = () => {
+    const cur = selectedEdge()
+    if (!cur) return
+    removeEdge(cur.from, cur.to)
+    setSelectedEdgeKey(null)
+  }
 
   // Keep a valid selection as steps are added/removed.
   createEffect(() => {
@@ -860,7 +924,7 @@ export const RecipeForm: Component<{
       if (src)
         set("edges", (arr) => [...arr, blankEdge(src, created.key, "seq")])
     }
-    setSelectedKey(created.key)
+    selectNode(created.key)
   }
 
   // Draw an edge. A linear recipe is promoted to explicit edges first — the
@@ -1253,8 +1317,11 @@ export const RecipeForm: Component<{
           nodes={nodeVMs()}
           edges={edgeVMs()}
           selectedKey={selectedKey()}
+          selectedEdge={selectedEdgeKey()}
           density={density()}
-          onSelect={setSelectedKey}
+          contextKeys={allContextKeys()}
+          onSelect={selectNode}
+          onSelectEdge={selectEdge}
           onAddAfter={addStepAfter}
           onConnect={connectEdge}
           onRemoveEdge={removeEdge}
@@ -1301,7 +1368,7 @@ export const RecipeForm: Component<{
                   catalog={toolCatalog()}
                   toolsLoading={toolsQuery.isLoading}
                   toolsError={toolsQuery.isError}
-                  priorKeys={priorOutputKeys(Math.max(0, selectedIndex()))}
+                  priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
                   models={models.allModels()}
                   defaultModelId={defaultModelId()}
                   onField={(k, v) =>
@@ -1311,6 +1378,33 @@ export const RecipeForm: Component<{
                   onMove={(dir) => moveStep(selectedIndex(), dir)}
                   onClose={() => setSelectedKey(null)}
                   onCompleteScript={requestStepCompletion}
+                />
+              </div>
+            </>
+          )}
+        </Show>
+
+        {/* Edge inspector: edit a selected connection's type, guard, loop cap. */}
+        <Show when={selectedEdge()} keyed>
+          {(edge) => (
+            <>
+              <div
+                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
+                aria-hidden="true"
+                onClick={() => setSelectedEdgeKey(null)}
+              />
+              <div class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none">
+                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
+                  <span class="h-1 w-9 rounded-full bg-border" />
+                </div>
+                <EdgeInspector
+                  edge={edge}
+                  fromLabel={stepLabelByKey(edge.from)}
+                  toLabel={stepLabelByKey(edge.to)}
+                  contextKeys={allContextKeys()}
+                  onChange={patchSelectedEdge}
+                  onRemove={removeSelectedEdge}
+                  onClose={() => setSelectedEdgeKey(null)}
                 />
               </div>
             </>
@@ -1698,7 +1792,6 @@ const StepConditionEditor: Component<{
   const c = () => props.condition
   const set = (patch: Partial<ConditionForm>) =>
     props.onChange({ ...c(), ...patch })
-  const listId = createUniqueId()
   return (
     <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
       <label class="flex cursor-pointer items-center gap-2 text-sm">
@@ -1716,27 +1809,16 @@ const StepConditionEditor: Component<{
         <Grid>
           <Field
             label="Context key"
-            hint={
-              props.priorKeys.length > 0
-                ? `Prior keys: ${props.priorKeys.join(", ")}. Dotted paths reach into objects (e.g. gathered.count).`
-                : "A prior step's output key. Dotted paths reach into objects (e.g. gathered.count)."
-            }
+            hint="Pick a prior step's output or an input; dotted paths reach into objects (e.g. gathered.count)."
           >
             {(id) => (
-              <>
-                <Input
-                  id={id}
-                  list={listId}
-                  value={c().key}
-                  onInput={(e) => set({ key: e.currentTarget.value })}
-                  placeholder={props.priorKeys[0] ?? "e.g. spec"}
-                />
-                <datalist id={listId}>
-                  <For each={props.priorKeys}>
-                    {(k) => <option value={k} />}
-                  </For>
-                </datalist>
-              </>
+              <ContextKeyPicker
+                id={id}
+                value={c().key}
+                keys={props.priorKeys}
+                onChange={(v) => set({ key: v })}
+                placeholder={props.priorKeys[0] ?? "e.g. spec"}
+              />
             )}
           </Field>
           <Field label="Operator">
@@ -2046,18 +2128,14 @@ const FanoutControlFields: Component<{
         hint="A prior step's output that is an array — the fan-out maps over it."
       >
         {(id) => (
-          <input
+          <ContextKeyPicker
             id={id}
-            class={selectClass}
-            list={`${id}-keys`}
             value={c().sourceKey ?? ""}
-            onInput={(e) =>
-              props.onChange(
-                mergeControl(props.control, {
-                  sourceKey: e.currentTarget.value,
-                })
-              )
+            keys={props.priorKeys}
+            onChange={(v) =>
+              props.onChange(mergeControl(props.control, { sourceKey: v }))
             }
+            placeholder="e.g. projects"
           />
         )}
       </Field>
@@ -2165,6 +2243,189 @@ const SubrecipeControlFields: Component<{
           />
         )}
       </Field>
+    </div>
+  )
+}
+
+const EDGE_KIND_OPTS: { value: EdgeKind; label: string; hint: string }[] = [
+  {
+    value: "seq",
+    label: "Next step",
+    hint: "Runs right after — the default chain.",
+  },
+  {
+    value: "branch",
+    label: "Branch (guarded)",
+    hint: "Taken only when its guard holds; the other paths handle the rest.",
+  },
+  {
+    value: "loop_back",
+    label: "Loop back",
+    hint: "Repeats the target while the guard holds, up to the iteration cap.",
+  },
+  {
+    value: "parallel",
+    label: "Parallel",
+    hint: "Runs alongside the node's other parallel targets, then joins.",
+  },
+]
+
+// EdgeInspector edits one selected connection: its type (seq/branch/loop_back/
+// parallel), a guard (branch = take-if, loop = repeat-while — a stop condition
+// when negated), and a loop iteration cap. This makes the full DAG — branching,
+// parallelism, bounded loops — editable directly on the canvas.
+const EdgeInspector: Component<{
+  edge: EdgeForm
+  fromLabel: string
+  toLabel: string
+  contextKeys: string[]
+  onChange: (patch: Partial<EdgeForm>) => void
+  onRemove: () => void
+  onClose: () => void
+}> = (props) => {
+  const e = () => props.edge
+  const needsGuard = () => e().kind === "branch" || e().kind === "loop_back"
+  const setGuard = (patch: Partial<ConditionForm>) =>
+    props.onChange({ guard: { ...e().guard, enabled: true, ...patch } })
+  return (
+    <div class="rounded-lg border border-primary/40 bg-card shadow-sm">
+      <div class="flex items-center gap-2 border-b border-border px-3 py-2">
+        <span class="shrink-0 text-sm font-semibold">Connection</span>
+        <span class="min-w-0 truncate font-mono text-xs text-muted-foreground">
+          {props.fromLabel} → {props.toLabel}
+        </span>
+        <div class="ml-auto flex shrink-0 gap-0.5">
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Remove connection"
+            aria-label="Remove connection"
+            onClick={props.onRemove}
+          >
+            <Trash2 size={14} class="text-destructive" />
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Close editor"
+            aria-label="Close editor"
+            onClick={props.onClose}
+          >
+            <X size={14} />
+          </Button>
+        </div>
+      </div>
+      <div class="flex flex-col gap-3 p-3">
+        <Field label="Connection type">
+          {(id) => (
+            <select
+              id={id}
+              class={selectClass}
+              value={e().kind}
+              onChange={(ev) => {
+                const kind = ev.currentTarget.value as EdgeKind
+                props.onChange({
+                  kind,
+                  maxIterations:
+                    kind === "loop_back" ? e().maxIterations || 3 : 0,
+                })
+              }}
+            >
+              <For each={EDGE_KIND_OPTS}>
+                {(o) => (
+                  <option class={optionClass} value={o.value}>
+                    {o.label}
+                  </option>
+                )}
+              </For>
+            </select>
+          )}
+        </Field>
+        <p class="text-xs text-muted-foreground">
+          {EDGE_KIND_OPTS.find((o) => o.value === e().kind)?.hint}
+        </p>
+
+        <Show when={needsGuard()}>
+          <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+            <span class="text-sm font-medium">
+              {e().kind === "loop_back"
+                ? "Repeat while…"
+                : "Take this branch if…"}
+            </span>
+            <Grid>
+              <Field label="Context key">
+                {(id) => (
+                  <ContextKeyPicker
+                    id={id}
+                    value={e().guard.key}
+                    keys={props.contextKeys}
+                    onChange={(v) => setGuard({ key: v })}
+                    placeholder="e.g. review.score"
+                  />
+                )}
+              </Field>
+              <Field label="Operator">
+                {(id) => (
+                  <select
+                    id={id}
+                    class={selectClass}
+                    value={e().guard.op}
+                    onChange={(ev) =>
+                      setGuard({ op: ev.currentTarget.value as ConditionOp })
+                    }
+                  >
+                    <For each={CONDITION_OPS}>
+                      {(op) => (
+                        <option class={optionClass} value={op}>
+                          {CONDITION_OP_LABELS[op]}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                )}
+              </Field>
+            </Grid>
+            <Show when={!VALUELESS_CONDITION_OPS.has(e().guard.op)}>
+              <Field label="Value">
+                {(id) => (
+                  <Input
+                    id={id}
+                    value={e().guard.value}
+                    onInput={(ev) =>
+                      setGuard({ value: ev.currentTarget.value })
+                    }
+                    placeholder="e.g. 7"
+                  />
+                )}
+              </Field>
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={e().kind === "loop_back"}>
+          <Field
+            label="Max iterations"
+            hint="A hard cap so the loop can't run away."
+          >
+            {(id) => (
+              <input
+                id={id}
+                type="number"
+                min="1"
+                class={selectClass + " w-24"}
+                value={e().maxIterations || 3}
+                onInput={(ev) =>
+                  props.onChange({
+                    maxIterations: Number(ev.currentTarget.value) || 1,
+                  })
+                }
+              />
+            )}
+          </Field>
+        </Show>
+      </div>
     </div>
   )
 }

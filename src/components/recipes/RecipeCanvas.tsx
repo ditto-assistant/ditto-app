@@ -26,6 +26,7 @@ import {
   layoutRecipe,
   type PlacedNode,
 } from "./recipeCanvasLayout"
+import { ContextKeyPicker } from "./ContextKeyPicker"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -125,6 +126,11 @@ export const RecipeCanvas: Component<{
   onRemoveEdge?: (from: string, to: string) => void
   // Reorder a node to a new position index (linear spine only).
   onReorder?: (key: string, toIndex: number) => void
+  // Edge selection (click an edge to edit it in the parent's inspector).
+  selectedEdge?: string | null // "from>to"
+  onSelectEdge?: (from: string, to: string) => void
+  // Context keys available for the connect popover's guard (inputs.* + outputs).
+  contextKeys?: string[]
 }> = (props) => {
   const dims = () => (props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS)
 
@@ -157,6 +163,8 @@ export const RecipeCanvas: Component<{
   // --- drag-to-reorder state (linear spine only) ---
   const [reorderKey, setReorderKey] = createSignal<string | null>(null)
   const [dropIndex, setDropIndex] = createSignal<number | null>(null)
+  // Live ghost card following the pointer during a reorder or connect drag.
+  const [ghost, setGhost] = createSignal<{ x: number; y: number } | null>(null)
   // A drag just fired, so the trailing click on the node must not select it.
   let clickSuppressed = false
 
@@ -298,6 +306,7 @@ export const RecipeCanvas: Component<{
       if (!dragging && Math.abs(e.clientY - startY) < 5) return
       dragging = true
       setReorderKey(key)
+      setGhost({ x: e.clientX, y: e.clientY })
       const rect = canvasRef?.getBoundingClientRect()
       if (!rect) return
       const y = e.clientY - rect.top
@@ -325,6 +334,7 @@ export const RecipeCanvas: Component<{
       }
       setReorderKey(null)
       setDropIndex(null)
+      setGhost(null)
     }
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
@@ -428,46 +438,71 @@ export const RecipeCanvas: Component<{
               </marker>
             </defs>
             <For each={props.edges}>
-              {(e) => (
-                <g
-                  opacity={hasHighlight() && !edgeTaken(e) ? 0.25 : 1}
-                  style={{ transition: "opacity .3s" }}
-                >
-                  <path
-                    d={edgePath(e)}
-                    fill="none"
-                    stroke={edgeColor(e)}
-                    stroke-width={edgeTaken(e) ? 3 : 1.75}
-                    stroke-dasharray={
-                      e.kind === "branch" || e.kind === "loop_back"
-                        ? "6 5"
-                        : undefined
-                    }
-                    marker-end="url(#rc-arrow)"
-                  />
-                  <Show when={e.guardLabel || e.kind === "loop_back"}>
-                    {(() => {
-                      const m = edgeMid(e)
-                      const txt =
-                        (e.kind === "loop_back"
-                          ? `↺≤${e.maxIterations || 1} `
-                          : "") + (e.guardLabel ?? "")
-                      return (
-                        <text
-                          x={m.x}
-                          y={m.y - 5}
-                          font-size="10.5"
-                          fill={edgeColor(e)}
-                          text-anchor="middle"
-                          font-weight="600"
-                        >
-                          {txt.trim()}
-                        </text>
-                      )
-                    })()}
-                  </Show>
-                </g>
-              )}
+              {(e) => {
+                const selected = () =>
+                  props.selectedEdge === `${e.from}>${e.to}`
+                return (
+                  <g
+                    opacity={hasHighlight() && !edgeTaken(e) ? 0.25 : 1}
+                    style={{ transition: "opacity .3s" }}
+                  >
+                    {/* Wide transparent hit area — click to select/edit the edge. */}
+                    <Show when={!props.readOnly && props.onSelectEdge}>
+                      <path
+                        d={edgePath(e)}
+                        fill="none"
+                        stroke="transparent"
+                        stroke-width="16"
+                        style={{
+                          "pointer-events": "stroke",
+                          cursor: "pointer",
+                        }}
+                        onClick={(ev) => {
+                          ev.stopPropagation()
+                          props.onSelectEdge?.(e.from, e.to)
+                        }}
+                      />
+                    </Show>
+                    <path
+                      d={edgePath(e)}
+                      fill="none"
+                      stroke={selected() ? "hsl(var(--primary))" : edgeColor(e)}
+                      stroke-width={edgeTaken(e) || selected() ? 3 : 1.75}
+                      stroke-dasharray={
+                        e.kind === "branch" || e.kind === "loop_back"
+                          ? "6 5"
+                          : undefined
+                      }
+                      marker-end="url(#rc-arrow)"
+                      style={{ "pointer-events": "none" }}
+                    />
+                    <Show when={e.guardLabel || e.kind === "loop_back"}>
+                      {(() => {
+                        const m = edgeMid(e)
+                        const txt =
+                          (e.kind === "loop_back"
+                            ? `↺≤${e.maxIterations || 1} `
+                            : "") + (e.guardLabel ?? "")
+                        return (
+                          <text
+                            x={m.x}
+                            y={m.y - 5}
+                            font-size="10.5"
+                            fill={
+                              selected() ? "hsl(var(--primary))" : edgeColor(e)
+                            }
+                            text-anchor="middle"
+                            font-weight="600"
+                            style={{ "pointer-events": "none" }}
+                          >
+                            {txt.trim()}
+                          </text>
+                        )
+                      })()}
+                    </Show>
+                  </g>
+                )
+              }}
             </For>
             {/* live drag line */}
             <Show when={dragPath()}>
@@ -489,7 +524,7 @@ export const RecipeCanvas: Component<{
                 return (
                   <button
                     type="button"
-                    class="absolute z-10 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:border-destructive hover:text-destructive focus-visible:opacity-100 group-hover/canvas:opacity-70"
+                    class="absolute z-10 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:border-destructive hover:text-destructive focus-visible:opacity-100 group-hover/canvas:opacity-70 pointer-coarse:opacity-70"
                     style={{
                       left: `${m().x - 10}px`,
                       top: `${m().y - 10}px`,
@@ -642,8 +677,11 @@ export const RecipeCanvas: Component<{
             <For each={model().order}>
               {(p) => (
                 <div
-                  class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 cursor-grab touch-none rounded-full border-2 border-primary bg-background opacity-0 transition-opacity group-hover/canvas:opacity-100"
-                  classList={{ "!opacity-100": dragFrom() === p.key }}
+                  class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 cursor-grab touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-opacity group-hover/canvas:opacity-100 pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100"
+                  classList={{
+                    "!opacity-100":
+                      dragFrom() === p.key || props.selectedKey === p.key,
+                  }}
                   style={{
                     left: `${p.x + p.w / 2}px`,
                     top: `${p.y + p.h - 7}px`,
@@ -665,7 +703,7 @@ export const RecipeCanvas: Component<{
                     {(pa) => (
                       <button
                         type="button"
-                        class="absolute z-10 flex -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-border bg-background text-muted-foreground opacity-0 transition-all group-hover/canvas:opacity-80 hover:!border-solid hover:!border-primary hover:!bg-primary hover:!text-primary-foreground hover:!opacity-100 focus-visible:opacity-100"
+                        class="absolute z-10 flex -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-border bg-background text-muted-foreground opacity-0 transition-all group-hover/canvas:opacity-80 pointer-coarse:opacity-80 hover:!border-solid hover:!border-primary hover:!bg-primary hover:!text-primary-foreground hover:!opacity-100 focus-visible:opacity-100"
                         style={{
                           left: `${pa().x + pa().w / 2}px`,
                           top: `${pa().y + pa().h + dims().gapY / 2 - 11}px`,
@@ -692,12 +730,50 @@ export const RecipeCanvas: Component<{
               <ConnectPopover
                 x={p().x}
                 y={p().y}
+                contextKeys={props.contextKeys ?? []}
                 onCancel={() => setPending(null)}
                 onConfirm={confirmConnect}
               />
             )}
           </Show>
         </div>
+      </Show>
+
+      {/* Live drag ghost — the actual card following the pointer while
+          reordering, so the drag reads as moving the real element. */}
+      <Show when={ghost() && reorderKey()}>
+        {(_) => {
+          const vm = () => vmByKey().get(reorderKey()!)
+          return (
+            <Show when={vm()}>
+              {(node) => (
+                <div
+                  class="pointer-events-none fixed z-[60] flex flex-col gap-0.5 overflow-hidden rounded-xl border border-primary bg-background py-2 pl-3.5 pr-3 shadow-2xl"
+                  style={{
+                    left: `${ghost()!.x - 24}px`,
+                    top: `${ghost()!.y - 16}px`,
+                    width: `${dims().nodeW}px`,
+                    transform: "rotate(-1.5deg)",
+                  }}
+                >
+                  <span
+                    class="absolute inset-y-0 left-0 w-1"
+                    style={{ background: KIND_ACCENT[node().kind] }}
+                  />
+                  <span
+                    class="font-mono text-[9.5px] font-bold uppercase tracking-wide"
+                    style={{ color: KIND_ACCENT[node().kind] }}
+                  >
+                    {KIND_LABEL[node().kind]}
+                  </span>
+                  <span class="truncate text-[13.5px] font-semibold leading-tight">
+                    {node().name}
+                  </span>
+                </div>
+              )}
+            </Show>
+          )
+        }}
       </Show>
     </div>
   )
@@ -773,6 +849,7 @@ const selectClass =
 const ConnectPopover: Component<{
   x: number
   y: number
+  contextKeys: string[]
   onCancel: () => void
   onConfirm: (
     kind: EdgeKind,
@@ -824,11 +901,12 @@ const ConnectPopover: Component<{
                 ? "Loop back while…"
                 : "Take this branch if…"}
             </p>
-            <input
-              class={selectClass}
-              placeholder="context key (e.g. review.score)"
+            <ContextKeyPicker
               value={key()}
-              onInput={(e) => setKey(e.currentTarget.value)}
+              keys={props.contextKeys}
+              onChange={setKey}
+              placeholder="context key (e.g. review.score)"
+              class={selectClass + " w-full"}
             />
             <div class="flex gap-1">
               <select
