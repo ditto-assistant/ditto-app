@@ -469,12 +469,28 @@ export function listRecipeTools(
 // Agentic recipe synthesis (POST .../recipes/synthesize): compile a plain-
 // language description into a full ordered recipe draft (steps synthesized +
 // script steps validated). Mirrors automationexec.RecipeSynthesis.
+// One synthesized edge; from/to reference step draft keys (mirrors
+// automationexec.RecipeEdgeDraft).
+export const RecipeEdgeDraftSchema = z.object({
+  from: z.string().default(""),
+  to: z.string().default(""),
+  kind: z.enum(EDGE_KINDS).default("seq"),
+  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
+  maxIterations: z.number().default(0),
+})
+export type RecipeEdgeDraft = z.infer<typeof RecipeEdgeDraftSchema>
+
 export const RecipeStepDraftSchema = z.object({
   name: z.string().default(""),
-  kind: z.enum(["agentic", "script"]).default("agentic"),
+  // key correlates a draft step to synthesized edges before persisted ids exist.
+  key: z.string().default(""),
+  // Synthesis can emit control nodes too (router/fanout); subrecipe is excluded.
+  kind: z.enum(["agentic", "script", "router", "fanout"]).default("agentic"),
   goal: z.string().default(""),
   script: z.string().default(""),
   outputKey: z.string().default(""),
+  // Kind-specific config (fanout: sourceKey/subGoal/maxItems/concurrency).
+  control: NodeControlSchema.nullish().transform((v) => v ?? null),
   allowedTools: z
     .array(z.string())
     .nullable()
@@ -492,6 +508,15 @@ export const RecipeSynthesisSchema = z.object({
   steps: z
     .array(RecipeStepDraftSchema)
     .nullable()
+    .transform((v) => v ?? []),
+  // Typed edges + declared inputs; empty = a linear recipe.
+  edges: z
+    .array(RecipeEdgeDraftSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  inputSchema: z
+    .array(InputParamSchema)
+    .nullish()
     .transform((v) => v ?? []),
   issues: z
     .array(

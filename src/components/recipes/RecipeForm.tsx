@@ -279,13 +279,21 @@ function specToForm(spec: RecipeWriteSpec): FormState {
 }
 
 // draftToForm turns a synthesized recipe draft (agentic generation) into form
-// state so the user can review/edit before saving.
+// state so the user can review/edit before saving. A graph draft carries step
+// keys, typed edges (from/to reference those keys), control nodes, and declared
+// inputs — all preserved so the synthesized workflow renders on the canvas
+// exactly as designed. A linear draft (no edges) has no keys, so each step gets a
+// fresh one.
 function draftToForm(d: RecipeSynthesis): FormState {
+  const rawSteps = d.steps.length > 0 ? d.steps : [blankStepSpec()]
+  // Preserve a draft's own key (graph drafts set one so edges resolve); fall back
+  // to a fresh key for keyless (linear) drafts.
+  const keyOf = rawSteps.map((s) => s.key || nodeKey())
   return {
     name: d.name,
     description: d.description,
-    steps: (d.steps.length > 0 ? d.steps : [blankStepSpec()]).map((s, i) => ({
-      key: nodeKey(),
+    steps: rawSteps.map((s, i) => ({
+      key: keyOf[i],
       name: s.name || `Step ${i + 1}`,
       kind: s.kind,
       goal: s.goal,
@@ -295,23 +303,31 @@ function draftToForm(d: RecipeSynthesis): FormState {
       autoApproveTools: "",
       inputMapping: s.inputMapping ? JSON.stringify(s.inputMapping) : "",
       outputKey: s.outputKey,
-      control: null,
+      control: s.control ?? null,
       condition: conditionToForm(s.condition),
       onError: s.onError,
       open: i === 0,
     })),
-    edges: [],
-    inputSchema: [],
+    edges: d.edges.map((e) => ({
+      from: e.from,
+      to: e.to,
+      kind: e.kind,
+      guard: conditionToForm(e.guard),
+      maxIterations: e.maxIterations || 0,
+    })),
+    inputSchema: d.inputSchema.map(inputParamToForm),
   }
 }
 
 function blankStepSpec(): RecipeStepDraft {
   return {
     name: "",
+    key: "",
     kind: "agentic",
     goal: "",
     script: "",
     outputKey: "",
+    control: null,
     allowedTools: [],
     onError: "stop",
     condition: null,
@@ -379,7 +395,14 @@ function inputParamToForm(p: InputParam): InputParamForm {
     name: p.name,
     type: p.type,
     required: p.required,
-    defaultText: p.default === undefined ? "" : JSON.stringify(p.default),
+    // A string default shows raw (no JSON quotes) so it round-trips through
+    // coerceDefault, which reads a string field verbatim.
+    defaultText:
+      p.default === undefined
+        ? ""
+        : typeof p.default === "string"
+          ? p.default
+          : JSON.stringify(p.default),
     description: p.description ?? "",
   }
 }
