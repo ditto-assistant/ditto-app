@@ -660,6 +660,7 @@ vi.mock("@/components/ui/button", () => ({
     onClick?: (e: MouseEvent) => void
     disabled?: boolean
     "aria-label"?: string
+    "aria-pressed"?: boolean
     class?: string
     style?: JSX.CSSProperties
     variant?: string
@@ -672,6 +673,7 @@ vi.mock("@/components/ui/button", () => ({
       onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      aria-pressed={props["aria-pressed"]}
       class={props.class}
       style={props.style}
       data-variant={props.variant}
@@ -761,8 +763,10 @@ vi.mock("@/components/ui/textarea", () => ({
 
 vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: (props: { children: JSX.Element }) => <>{props.children}</>,
-  TooltipContent: (props: { children: JSX.Element }) => (
-    <span data-testid="tooltip-content">{props.children}</span>
+  TooltipContent: (props: { children: JSX.Element; class?: string }) => (
+    <span data-testid="tooltip-content" class={props.class}>
+      {props.children}
+    </span>
   ),
   TooltipTrigger: (props: { children: JSX.Element; asChild?: boolean }) => (
     <>{props.children}</>
@@ -773,6 +777,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
   AudioLines: () => <span data-testid="icon-audio" />,
+  Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
   Coins: () => <span data-testid="icon-coins" />,
@@ -873,6 +878,7 @@ function renderSendMessage() {
 beforeEach(() => {
   vi.clearAllMocks()
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  localStorage.removeItem("ditto-memory-recall")
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -2749,12 +2755,32 @@ describe("SendMessage", () => {
       expect(input.metadata.input).toEqual([
         { type: "text", content: "queued follow-up" },
       ])
+      expect(input.metadata).not.toHaveProperty("skipMemories")
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
       // The SUCCESS toast waits for the server ack (the enqueue `message` echo).
       await vi.waitFor(() => {
         expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
       })
+    })
+
+    it("includes skipMemories when queuing with automatic recall off", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      localStorage.setItem("ditto-memory-recall", "off")
+      mockMessage[1]("queued without automatic recall")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      const [, input] = mockSocketEnqueue.mock.calls[0] as [
+        unknown,
+        { metadata: { input: unknown[]; skipMemories?: boolean } },
+      ]
+      expect(input.metadata.skipMemories).toBe(true)
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("toasts the error and does NOT claim success when enqueue is rejected", async () => {
@@ -4036,6 +4062,55 @@ describe("SendMessage", () => {
           action: "created",
         })
       })
+    })
+
+    it("omits skipMemories by default and sends it after toggling recall off", async () => {
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockPrompt.mock.calls[0][0].skipMemories).toBeUndefined()
+
+      // Toggle recall off — persisted, and the next send skips retrieval.
+      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
+      mockMessage[1]("hello again")
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(2)
+      })
+      expect(mockPrompt.mock.calls[1][0].skipMemories).toBe(true)
+    })
+
+    it("hydrates the per-device recall preference after a reload", () => {
+      const firstRender = renderSendMessage()
+      const toggle = screen.getByRole("button", { name: "Memory recall on" })
+
+      expect(toggle).toHaveAttribute("aria-pressed", "true")
+      expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
+      expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
+      fireEvent.click(toggle)
+      expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
+      expect(toggle).toHaveAttribute("aria-pressed", "false")
+      const recallOffTooltip = screen.getByText(
+        "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+      )
+      expect(recallOffTooltip).toBeVisible()
+      expect(recallOffTooltip).toHaveClass(
+        "max-w-[calc(100vw-1rem)]",
+        "whitespace-normal"
+      )
+
+      firstRender.unmount()
+      renderSendMessage()
+
+      expect(
+        screen.getByRole("button", { name: "Memory recall off" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(screen.getAllByTestId("icon-brain")).toHaveLength(1)
     })
 
     it("does not dispatch memory event on error", async () => {

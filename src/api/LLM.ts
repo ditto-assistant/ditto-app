@@ -405,6 +405,9 @@ export async function prompt(opts: {
   kgID?: string
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
+  // When true the backend skips automatic long-term memory retrieval for this
+  // message. Explicit memory tools remain available to the model.
+  skipMemories?: boolean
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -537,6 +540,9 @@ export async function prompt(opts: {
     }
     if (opts.source) {
       body.source = opts.source
+    }
+    if (opts.skipMemories) {
+      body.skipMemories = true
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
