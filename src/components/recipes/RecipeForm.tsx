@@ -466,7 +466,12 @@ function toSpec(f: FormState): RecipeWriteSpec {
       from: e.from,
       to: e.to,
       kind: e.kind,
-      guard: conditionToSpec(e.guard) ?? null,
+      // Only branch/loop_back edges carry a guard; a retyped seq/parallel edge
+      // must not ship a stale guard from when it was a branch.
+      guard:
+        e.kind === "branch" || e.kind === "loop_back"
+          ? (conditionToSpec(e.guard) ?? null)
+          : null,
       ordinal: i,
       maxIterations: e.kind === "loop_back" ? e.maxIterations : 0,
     }))
@@ -1114,6 +1119,35 @@ export const RecipeForm: Component<{
   const removeEdge = (from: string, to: string) =>
     set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
 
+  // Patch one edge in place (identified by its from→to pair). Used by the router
+  // panel to retype a branch or edit its guard/loop cap without leaving the step.
+  const updateEdge = (from: string, to: string, patch: Partial<EdgeForm>) =>
+    set(
+      "edges",
+      produce((edges) => {
+        const idx = edges.findIndex((e) => e.from === from && e.to === to)
+        if (idx >= 0) edges[idx] = { ...edges[idx], ...patch }
+      })
+    )
+
+  // Re-point an edge to a new target, deduping if an edge to newTo already
+  // exists (so retargeting a branch onto an existing one collapses, not clones).
+  const retargetEdge = (from: string, oldTo: string, newTo: string) => {
+    if (oldTo === newTo) return
+    set(
+      "edges",
+      produce((edges) => {
+        const idx = edges.findIndex((e) => e.from === from && e.to === oldTo)
+        if (idx < 0) return
+        const dup = edges.some(
+          (e, i) => i !== idx && e.from === from && e.to === newTo
+        )
+        if (dup) edges.splice(idx, 1)
+        else edges[idx] = { ...edges[idx], to: newTo }
+      })
+    )
+  }
+
   // Drag-reorder a step to a new position index (linear recipes).
   const reorderStep = (key: string, toIndex: number) =>
     set(
@@ -1558,6 +1592,22 @@ export const RecipeForm: Component<{
                   priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
                   models={models.allModels()}
                   defaultModelId={defaultModelId()}
+                  outgoing={f.edges.filter((e) => e.from === sel.key)}
+                  stepChoices={f.steps
+                    .filter((st) => st.key !== sel.key)
+                    .map((st) => ({
+                      key: st.key,
+                      label: stepLabelByKey(st.key),
+                    }))}
+                  contextKeys={allContextKeys()}
+                  onAddBranch={(to) =>
+                    connectEdge(sel.key, to, "branch", null, 0)
+                  }
+                  onUpdateBranch={(to, patch) => updateEdge(sel.key, to, patch)}
+                  onRetargetBranch={(oldTo, newTo) =>
+                    retargetEdge(sel.key, oldTo, newTo)
+                  }
+                  onRemoveBranch={(to) => removeEdge(sel.key, to)}
                   onField={(k, v) =>
                     set("steps", selectedIndex(), k, v as never)
                   }
@@ -1629,6 +1679,15 @@ const StepInspector: Component<{
   priorKeys: string[]
   models: LLMModel[]
   defaultModelId: string
+  // Router routing controls: this node's outgoing edges + the candidate targets
+  // and mutators to edit them without leaving the step (router kind only).
+  outgoing: EdgeForm[]
+  stepChoices: { key: string; label: string }[]
+  contextKeys: string[]
+  onAddBranch: (to: string) => void
+  onUpdateBranch: (to: string, patch: Partial<EdgeForm>) => void
+  onRetargetBranch: (oldTo: string, newTo: string) => void
+  onRemoveBranch: (to: string) => void
   onField<K extends keyof StepForm>(key: K, value: StepForm[K]): void
   onRemove: () => void
   onMove: (dir: -1 | 1) => void
@@ -1743,12 +1802,15 @@ const StepInspector: Component<{
         </Grid>
 
         <Show when={s().kind === "router"}>
-          <p class="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
-            A router branches to different steps based on conditions. On the
-            canvas above, drag from this step's bottom port to each target step,
-            then set that connection to a <code>branch</code> with a guard.
-            Click any connection to edit its condition.
-          </p>
+          <RouterBranchesEditor
+            branches={props.outgoing}
+            stepChoices={props.stepChoices}
+            contextKeys={props.contextKeys}
+            onAdd={props.onAddBranch}
+            onUpdate={props.onUpdateBranch}
+            onRetarget={props.onRetargetBranch}
+            onRemove={props.onRemoveBranch}
+          />
         </Show>
 
         <Show when={s().kind === "fanout"}>
@@ -2403,6 +2465,216 @@ const SubrecipeControlFields: Component<{
           />
         )}
       </Field>
+    </div>
+  )
+}
+
+// RouterBranchesEditor edits a router's outgoing connections inline in the step
+// panel, so its routing logic is editable without hunting for each edge on the
+// canvas. Each row is one out-edge: its type (next/branch/loop-back/parallel), a
+// guard (branch = take-if, loop = repeat-while), a loop cap, and the target step.
+const RouterBranchesEditor: Component<{
+  branches: EdgeForm[]
+  stepChoices: { key: string; label: string }[]
+  contextKeys: string[]
+  onAdd: (to: string) => void
+  onUpdate: (to: string, patch: Partial<EdgeForm>) => void
+  onRetarget: (oldTo: string, newTo: string) => void
+  onRemove: (to: string) => void
+}> = (props) => {
+  // First target not already wired from this router — so "Add branch" never
+  // silently collapses onto an existing edge.
+  const nextTarget = () => {
+    const used = new Set(props.branches.map((b) => b.to))
+    return props.stepChoices.find((c) => !used.has(c.key))?.key
+  }
+  return (
+    <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
+      <div class="flex items-baseline justify-between gap-2">
+        <span class="text-sm font-medium">Branches</span>
+        <span class="text-xs text-muted-foreground">
+          Guarded branches are tried in order; add an unguarded “Next step” as
+          the fallback.
+        </span>
+      </div>
+      <Show
+        when={props.branches.length > 0}
+        fallback={
+          <p class="text-xs text-muted-foreground">
+            No outgoing connections yet. Add a branch to route to a step when a
+            condition holds.
+          </p>
+        }
+      >
+        <For each={props.branches}>
+          {(b) => {
+            const needsGuard = () =>
+              b.kind === "branch" || b.kind === "loop_back"
+            const setGuard = (patch: Partial<ConditionForm>) =>
+              props.onUpdate(b.to, {
+                guard: { ...b.guard, enabled: true, ...patch },
+              })
+            return (
+              <div class="flex flex-col gap-2 rounded-md border border-border/50 bg-card px-2.5 py-2">
+                <div class="flex items-center gap-2">
+                  <select
+                    class={selectClass + " h-8 flex-1"}
+                    value={b.kind}
+                    onChange={(e) => {
+                      const kind = e.currentTarget.value as EdgeKind
+                      props.onUpdate(b.to, {
+                        kind,
+                        maxIterations:
+                          kind === "loop_back" ? b.maxIterations || 3 : 0,
+                      })
+                    }}
+                  >
+                    <For each={EDGE_KIND_OPTS}>
+                      {(o) => (
+                        <option class={optionClass} value={o.value}>
+                          {o.label}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    title="Remove connection"
+                    aria-label="Remove connection"
+                    onClick={() => props.onRemove(b.to)}
+                  >
+                    <Trash2 size={13} class="text-destructive" />
+                  </Button>
+                </div>
+
+                <Show when={needsGuard()}>
+                  <div class="flex flex-col gap-2 rounded-md border border-border/50 bg-muted/20 px-2.5 py-2">
+                    <span class="text-xs font-medium">
+                      {b.kind === "loop_back"
+                        ? "Repeat while…"
+                        : "Take this branch if…"}
+                    </span>
+                    <Grid>
+                      <Field label="Context key">
+                        {(id) => (
+                          <ContextKeyPicker
+                            id={id}
+                            value={b.guard.key}
+                            keys={props.contextKeys}
+                            onChange={(v) => setGuard({ key: v })}
+                            placeholder="e.g. inputs.depth"
+                          />
+                        )}
+                      </Field>
+                      <Field label="Operator">
+                        {(id) => (
+                          <select
+                            id={id}
+                            class={selectClass}
+                            value={b.guard.op}
+                            onChange={(e) =>
+                              setGuard({
+                                op: e.currentTarget.value as ConditionOp,
+                              })
+                            }
+                          >
+                            <For each={CONDITION_OPS}>
+                              {(op) => (
+                                <option class={optionClass} value={op}>
+                                  {CONDITION_OP_LABELS[op]}
+                                </option>
+                              )}
+                            </For>
+                          </select>
+                        )}
+                      </Field>
+                    </Grid>
+                    <Show when={!VALUELESS_CONDITION_OPS.has(b.guard.op)}>
+                      <Field label="Value">
+                        {(id) => (
+                          <Input
+                            id={id}
+                            value={b.guard.value}
+                            onInput={(e) =>
+                              setGuard({ value: e.currentTarget.value })
+                            }
+                            placeholder="e.g. deep"
+                          />
+                        )}
+                      </Field>
+                    </Show>
+                  </div>
+                </Show>
+
+                <Show when={b.kind === "loop_back"}>
+                  <Field
+                    label="Max iterations"
+                    hint="A hard cap so the loop can't run away."
+                  >
+                    {(id) => (
+                      <input
+                        id={id}
+                        type="number"
+                        min="1"
+                        class={selectClass + " w-24"}
+                        value={b.maxIterations || 3}
+                        onInput={(e) =>
+                          props.onUpdate(b.to, {
+                            maxIterations: Number(e.currentTarget.value) || 1,
+                          })
+                        }
+                      />
+                    )}
+                  </Field>
+                </Show>
+
+                <Field label="Go to step">
+                  {(id) => (
+                    <select
+                      id={id}
+                      class={selectClass}
+                      value={b.to}
+                      onChange={(e) =>
+                        props.onRetarget(b.to, e.currentTarget.value)
+                      }
+                    >
+                      <For each={props.stepChoices}>
+                        {(c) => (
+                          <option class={optionClass} value={c.key}>
+                            {c.label}
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  )}
+                </Field>
+              </div>
+            )
+          }}
+        </For>
+      </Show>
+      <Show
+        when={nextTarget()}
+        fallback={
+          <p class="text-[11px] text-muted-foreground">
+            Add more steps to route to.
+          </p>
+        }
+      >
+        {(target) => (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            class="w-fit"
+            onClick={() => props.onAdd(target())}
+          >
+            <Plus size={14} /> Add branch
+          </Button>
+        )}
+      </Show>
     </div>
   )
 }
