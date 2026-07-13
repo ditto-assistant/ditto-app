@@ -2,11 +2,13 @@ import {
   ArrowLeft,
   BookOpen,
   ChevronDown,
-  GripVertical,
+  LayoutGrid,
+  List,
   Loader2,
   Plus,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-solid"
 import {
   Component,
@@ -78,6 +80,11 @@ import {
   type RecipeTemplate,
 } from "./recipeTemplates"
 import { RecipeGraphView } from "./RecipeGraphView"
+import {
+  type CanvasEdgeVM,
+  type CanvasNodeVM,
+  RecipeCanvas,
+} from "./RecipeCanvas"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
 // tokens in, a focused result out — used only to PROJECT cost. Actual usage
@@ -451,6 +458,45 @@ function toSpec(f: FormState): RecipeWriteSpec {
   }
 }
 
+// blankEdge builds a default EdgeForm between two step keys.
+function blankEdge(from: string, to: string, kind: EdgeKind): EdgeForm {
+  return {
+    from,
+    to,
+    kind,
+    guard: blankCondition(),
+    maxIterations: kind === "loop_back" ? 1 : 0,
+  }
+}
+
+// nodeSummary is the one-line description shown on a canvas node card.
+function nodeSummary(s: StepForm): string {
+  switch (s.kind) {
+    case "agentic":
+      return s.goal
+    case "script":
+      return s.script.split("\n").find((l) => l.trim()) ?? s.script
+    case "router":
+      return "Routes to the branches wired below"
+    case "fanout":
+      return s.control?.subGoal || "Runs a sub-goal over each item"
+    case "subrecipe":
+      return s.control?.recipeId
+        ? `Calls recipe ${s.control.recipeId}`
+        : "Calls another recipe"
+    default:
+      return ""
+  }
+}
+
+// conditionLabel summarizes a condition/guard for a chip.
+function conditionLabel(c: ConditionForm): string {
+  if (!c.enabled || !c.key.trim()) return ""
+  return VALUELESS_CONDITION_OPS.has(c.op)
+    ? `${c.key} ${c.op}`
+    : `${c.key} ${c.op} ${c.value}`.trim()
+}
+
 const selectClass =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
@@ -624,9 +670,6 @@ export const RecipeForm: Component<{
     )
   }
 
-  const addStep = () =>
-    set("steps", (steps) => [...steps, blankStep(steps.length)])
-
   const removeStep = (i: number) =>
     set("steps", (steps) => steps.filter((_, idx) => idx !== i))
 
@@ -737,6 +780,123 @@ export const RecipeForm: Component<{
       .slice(0, index)
       .map((s) => s.outputKey.trim())
       .filter(Boolean)
+
+  // --- unified canvas state ---
+  // The canvas is the single edit surface: click a node to open its inspector,
+  // "+" adds a step, dragging a port draws an edge. Selection auto-lands on the
+  // first step so opening a recipe shows an editor immediately.
+  const [selectedKey, setSelectedKey] = createSignal<string | null>(
+    f.steps[0]?.key ?? null
+  )
+  const [density, setDensity] = createSignal<"canvas" | "compact">("canvas")
+  const [showAdvancedEdges, setShowAdvancedEdges] = createSignal(false)
+  const selectedIndex = createMemo(() =>
+    f.steps.findIndex((s) => s.key === selectedKey())
+  )
+  const selectedStep = createMemo(() =>
+    f.steps.find((s) => s.key === selectedKey())
+  )
+
+  // Keep a valid selection as steps are added/removed.
+  createEffect(() => {
+    const keys = f.steps.map((s) => s.key)
+    const cur = selectedKey()
+    if (cur && !keys.includes(cur)) setSelectedKey(keys[0] ?? null)
+    else if (!cur && keys.length) setSelectedKey(keys[0])
+  })
+
+  // Node/edge display models the canvas renders (presentation-only).
+  const nodeVMs = createMemo<CanvasNodeVM[]>(() =>
+    f.steps.map((s) => {
+      const cost =
+        s.kind === "agentic"
+          ? stepCostLabel(s, models.allModels(), defaultModelId()).replace(
+              " / run (est.)",
+              ""
+            )
+          : undefined
+      return {
+        key: s.key,
+        kind: s.kind,
+        name: s.name.trim() || "Untitled step",
+        summary: nodeSummary(s),
+        outputKey: s.outputKey.trim() || undefined,
+        ifLabel: conditionLabel(s.condition) || undefined,
+        costLabel: cost && cost !== "No model cost" ? cost : undefined,
+        perItem: s.kind === "fanout",
+      }
+    })
+  )
+  const edgeVMs = createMemo<CanvasEdgeVM[]>(() =>
+    f.edges
+      .filter((e) => e.from && e.to)
+      .map((e) => ({
+        from: e.from,
+        to: e.to,
+        kind: e.kind,
+        guardLabel: conditionLabel(e.guard) || undefined,
+        maxIterations: e.maxIterations || undefined,
+      }))
+  )
+
+  // Insert a step after `afterKey` (or append when null), then select it.
+  const addStepAfter = (afterKey: string | null) => {
+    const created = blankStep(f.steps.length)
+    const graph = f.edges.length > 0
+    const lastKey = f.steps[f.steps.length - 1]?.key
+    set(
+      "steps",
+      produce((steps) => {
+        const at = afterKey
+          ? steps.findIndex((s) => s.key === afterKey)
+          : steps.length - 1
+        steps.splice((at < 0 ? steps.length - 1 : at) + 1, 0, created)
+      })
+    )
+    // In an explicit graph a fresh node would be unreachable — chain it from the
+    // node it followed (or the last node) with a seq edge.
+    if (graph) {
+      const src = afterKey ?? lastKey
+      if (src)
+        set("edges", (arr) => [...arr, blankEdge(src, created.key, "seq")])
+    }
+    setSelectedKey(created.key)
+  }
+
+  // Draw an edge. A linear recipe is promoted to explicit edges first — the
+  // implicit seq chain is materialized so the graph stays fully connected —
+  // then the new typed edge is added (or an existing from→to edge is retyped).
+  const connectEdge = (
+    from: string,
+    to: string,
+    kind: EdgeKind,
+    guard: StepCondition | null,
+    maxIterations: number
+  ) => {
+    set(
+      "edges",
+      produce((edges) => {
+        if (edges.length === 0) {
+          for (let i = 0; i < f.steps.length - 1; i++) {
+            edges.push(blankEdge(f.steps[i].key, f.steps[i + 1].key, "seq"))
+          }
+        }
+        const next: EdgeForm = {
+          from,
+          to,
+          kind,
+          guard: conditionToForm(guard),
+          maxIterations: kind === "loop_back" ? maxIterations || 1 : 0,
+        }
+        const idx = edges.findIndex((e) => e.from === from && e.to === to)
+        if (idx >= 0) edges[idx] = next
+        else edges.push(next)
+      })
+    )
+  }
+
+  const removeEdge = (from: string, to: string) =>
+    set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
 
   return (
     <form
@@ -1032,82 +1192,127 @@ export const RecipeForm: Component<{
         </Button>
       </Section>
 
-      <Section title={`Steps (${f.steps.length})`}>
+      <Section
+        title={`Flow (${f.steps.length} step${f.steps.length === 1 ? "" : "s"})`}
+      >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="text-xs text-muted-foreground">
-            Steps run top to bottom, and each step's output can feed later
-            steps. Give a result an output key to reference it downstream. Use
-            script steps for mechanical work (cheap, no model cost) and agentic
-            steps for reasoning.
+            Click a step to edit it below. Hover the spine for the{" "}
+            <strong>+</strong> to add a step; drag a step's port onto another to
+            branch, loop, or fan out.
           </p>
-          <Show when={projectedRunCost().agentic > 0}>
-            <span
-              class="shrink-0 rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-              title="Estimated model spend per run. Script steps are free, while agentic step costs are projected from their model."
-            >
-              Projected{" "}
-              <span class="font-medium text-foreground">
+          <div class="flex shrink-0 items-center gap-2">
+            <Show when={projectedRunCost().agentic > 0}>
+              <span
+                class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
+                title="Estimated model spend per run — script steps are free; agentic steps are projected from their model."
+              >
                 {projectedRunCost().unknown ? "≥ " : "~"}
-                {formatCostPerPrompt(projectedRunCost().total)}
-              </span>{" "}
-              / run · {projectedRunCost().agentic} agentic step
-              {projectedRunCost().agentic === 1 ? "" : "s"}
-            </span>
-          </Show>
+                <span class="font-medium text-foreground">
+                  {formatCostPerPrompt(projectedRunCost().total)}
+                </span>{" "}
+                / run
+              </span>
+            </Show>
+            <div class="inline-flex rounded-md border border-input p-0.5">
+              <button
+                type="button"
+                aria-label="Canvas view"
+                aria-pressed={density() === "canvas"}
+                class={`rounded p-1 ${density() === "canvas" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                onClick={() => setDensity("canvas")}
+              >
+                <LayoutGrid size={14} />
+              </button>
+              <button
+                type="button"
+                aria-label="Compact list view"
+                aria-pressed={density() === "compact"}
+                class={`rounded p-1 ${density() === "compact" ? "bg-muted text-foreground" : "text-muted-foreground"}`}
+                onClick={() => setDensity("compact")}
+              >
+                <List size={14} />
+              </button>
+            </div>
+          </div>
         </div>
-        <For each={f.steps}>
-          {(s, i) => (
-            <StepCard
-              step={s}
-              index={i()}
+
+        <RecipeCanvas
+          nodes={nodeVMs()}
+          edges={edgeVMs()}
+          selectedKey={selectedKey()}
+          density={density()}
+          onSelect={setSelectedKey}
+          onAddAfter={addStepAfter}
+          onConnect={connectEdge}
+          onRemoveEdge={removeEdge}
+        />
+
+        <div class="flex flex-wrap items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => addStepAfter(null)}
+          >
+            <Plus size={15} /> Add step
+          </Button>
+          <span class="text-xs text-muted-foreground">
+            {f.edges.length > 0
+              ? "Graph — steps run along the wired connections."
+              : "Linear — steps run top to bottom."}
+          </span>
+        </div>
+
+        {/* Inspector: the full editor for the selected step. */}
+        <Show when={selectedStep()} keyed>
+          {(sel) => (
+            <StepInspector
+              step={sel}
+              index={selectedIndex()}
               total={f.steps.length}
               catalog={toolCatalog()}
               toolsLoading={toolsQuery.isLoading}
               toolsError={toolsQuery.isError}
-              priorKeys={priorOutputKeys(i())}
+              priorKeys={priorOutputKeys(Math.max(0, selectedIndex()))}
               models={models.allModels()}
               defaultModelId={defaultModelId()}
-              onField={(k, v) => set("steps", i(), k, v as never)}
-              onRemove={() => removeStep(i())}
-              onMove={(dir) => moveStep(i(), dir)}
-              onToggle={() => set("steps", i(), "open", (o) => !o)}
+              onField={(k, v) => set("steps", selectedIndex(), k, v as never)}
+              onRemove={() => removeStep(selectedIndex())}
+              onMove={(dir) => moveStep(selectedIndex(), dir)}
+              onClose={() => setSelectedKey(null)}
               onCompleteScript={requestStepCompletion}
             />
           )}
-        </For>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          class="w-fit"
-          onClick={addStep}
-        >
-          <Plus size={15} /> Add step
-        </Button>
-      </Section>
+        </Show>
 
-      <Section title="Flow">
-        <p class="text-xs text-muted-foreground">
-          Leave this empty for a simple top-to-bottom flow. Add edges to branch
-          (router), loop, fan out, or wire steps into a graph.
-        </p>
-        <FlowEditor
-          steps={f.steps}
-          edges={f.edges}
-          onAdd={(e) => set("edges", (arr) => [...arr, e])}
-          onUpdate={(idx, patch) =>
-            set(
-              "edges",
-              (arr) =>
-                arr.map((e, j) =>
-                  j === idx ? { ...e, ...patch } : e
-                ) as EdgeForm[]
-            )
-          }
-          onRemove={(idx) =>
-            set("edges", (arr) => arr.filter((_, j) => j !== idx))
-          }
-        />
+        {/* Advanced: every connection as an editable row — the keyboard-
+            accessible way to wire steps and fine-tune guards. */}
+        <Show when={f.edges.length > 0 || showAdvancedEdges()}>
+          <Collapsible
+            title={`Connections (${f.edges.length}) — advanced`}
+            open={showAdvancedEdges()}
+            onToggle={() => setShowAdvancedEdges((v) => !v)}
+          >
+            <FlowEditor
+              steps={f.steps}
+              edges={f.edges}
+              onAdd={(e) => set("edges", (arr) => [...arr, e])}
+              onUpdate={(idx, patch) =>
+                set(
+                  "edges",
+                  (arr) =>
+                    arr.map((e, j) =>
+                      j === idx ? { ...e, ...patch } : e
+                    ) as EdgeForm[]
+                )
+              }
+              onRemove={(idx) =>
+                set("edges", (arr) => arr.filter((_, j) => j !== idx))
+              }
+            />
+          </Collapsible>
+        </Show>
       </Section>
 
       <Show when={validationError()}>
@@ -1126,7 +1331,11 @@ export const RecipeForm: Component<{
   )
 }
 
-const StepCard: Component<{
+// StepInspector is the full editor for the selected canvas node: a header
+// (kind, reorder, remove, close) plus the step's fields (goal/script, model,
+// tools, output key, run-only-if condition, control config). It is the old
+// StepCard body, now opened on selection instead of inline in a list.
+const StepInspector: Component<{
   step: StepForm
   index: number
   total: number
@@ -1139,7 +1348,7 @@ const StepCard: Component<{
   onField<K extends keyof StepForm>(key: K, value: StepForm[K]): void
   onRemove: () => void
   onMove: (dir: -1 | 1) => void
-  onToggle: () => void
+  onClose: () => void
   onCompleteScript: (
     prefix: string,
     suffix: string,
@@ -1150,48 +1359,25 @@ const StepCard: Component<{
   const s = () => props.step
   const [docsOpen, setDocsOpen] = createSignal(false)
   return (
-    <div class="rounded-lg border border-border">
-      <div class="flex items-center gap-2 px-3 py-2">
-        <GripVertical size={15} class="shrink-0 text-muted-foreground" />
-        <button
-          type="button"
-          class="flex min-w-0 flex-1 items-center gap-2 text-left"
-          onClick={props.onToggle}
-          aria-expanded={s().open}
-        >
-          <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
-            {props.index + 1}
-          </span>
-          <span class="truncate text-sm font-medium">
-            {s().name.trim() || `Step ${props.index + 1}`}
-          </span>
-          <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
-            {s().kind}
-          </span>
-          <Show when={s().condition.enabled}>
-            <span
-              class="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 font-mono text-[10px] text-amber-600 dark:text-amber-400"
-              title={`Runs only if ${s().condition.key || "…"} ${s().condition.op}${s().condition.value ? ` "${s().condition.value}"` : ""}`}
-            >
-              if
-            </span>
-          </Show>
-          <span class="hidden shrink-0 text-[10px] text-muted-foreground sm:inline">
-            {stepCostLabel(s(), props.models, props.defaultModelId)}
-          </span>
-          <ChevronDown
-            size={15}
-            class={`ml-auto shrink-0 text-muted-foreground transition-transform ${s().open ? "rotate-180" : ""}`}
-          />
-        </button>
-        <div class="flex shrink-0 gap-0.5">
+    <div class="rounded-lg border border-primary/40 bg-card shadow-sm">
+      <div class="flex items-center gap-2 border-b border-border px-3 py-2">
+        <span class="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums text-muted-foreground">
+          {props.index + 1}
+        </span>
+        <span class="min-w-0 truncate text-sm font-semibold">
+          {s().name.trim() || `Step ${props.index + 1}`}
+        </span>
+        <span class="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-[10px] uppercase text-primary">
+          {s().kind}
+        </span>
+        <div class="ml-auto flex shrink-0 gap-0.5">
           <Button
             type="button"
             size="sm"
             variant="ghost"
             title="Move up"
             aria-label="Move step up"
-            disabled={props.index === 0}
+            disabled={props.index <= 0}
             onClick={() => props.onMove(-1)}
           >
             ↑
@@ -1218,230 +1404,235 @@ const StepCard: Component<{
           >
             <Trash2 size={14} class="text-destructive" />
           </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            title="Close editor"
+            aria-label="Close editor"
+            onClick={props.onClose}
+          >
+            <X size={14} />
+          </Button>
         </div>
       </div>
 
-      <Show when={s().open}>
-        <div class="flex flex-col gap-3 border-t border-border p-3">
-          <Grid>
-            <Field label="Name">
-              {(id) => (
-                <Input
-                  id={id}
-                  value={s().name}
-                  onInput={(e) => props.onField("name", e.currentTarget.value)}
-                />
-              )}
-            </Field>
-            <Field label="Type">
-              {(id) => (
-                <select
-                  id={id}
-                  class={selectClass}
-                  value={s().kind}
-                  onChange={(e) =>
-                    props.onField("kind", e.currentTarget.value as NodeKind)
-                  }
-                >
-                  <option class={optionClass} value="agentic">
-                    Agentic (natural-language goal)
-                  </option>
-                  <option class={optionClass} value="script">
-                    Script (Code Mode)
-                  </option>
-                  <option class={optionClass} value="router">
-                    Router (branch on a condition)
-                  </option>
-                  <option class={optionClass} value="fanout">
-                    Fan out (run a sub-goal over a list, in parallel)
-                  </option>
-                  <option class={optionClass} value="subrecipe">
-                    Sub-recipe (call another recipe)
-                  </option>
-                </select>
-              )}
-            </Field>
-          </Grid>
+      <div class="flex flex-col gap-3 p-3">
+        <Grid>
+          <Field label="Name">
+            {(id) => (
+              <Input
+                id={id}
+                value={s().name}
+                onInput={(e) => props.onField("name", e.currentTarget.value)}
+              />
+            )}
+          </Field>
+          <Field label="Type">
+            {(id) => (
+              <select
+                id={id}
+                class={selectClass}
+                value={s().kind}
+                onChange={(e) =>
+                  props.onField("kind", e.currentTarget.value as NodeKind)
+                }
+              >
+                <option class={optionClass} value="agentic">
+                  Agentic (natural-language goal)
+                </option>
+                <option class={optionClass} value="script">
+                  Script (Code Mode)
+                </option>
+                <option class={optionClass} value="router">
+                  Router (branch on a condition)
+                </option>
+                <option class={optionClass} value="fanout">
+                  Fan out (run a sub-goal over a list, in parallel)
+                </option>
+                <option class={optionClass} value="subrecipe">
+                  Sub-recipe (call another recipe)
+                </option>
+              </select>
+            )}
+          </Field>
+        </Grid>
 
-          <Show when={s().kind === "router"}>
-            <p class="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
-              A router branches to different steps based on conditions. Wire its
-              outgoing branches in the <span class="font-medium">Flow</span>{" "}
-              section below (add <code>branch</code> edges with guards).
-            </p>
-          </Show>
+        <Show when={s().kind === "router"}>
+          <p class="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
+            A router branches to different steps based on conditions. Wire its
+            outgoing branches in the <span class="font-medium">Flow</span>{" "}
+            section below (add <code>branch</code> edges with guards).
+          </p>
+        </Show>
 
-          <Show when={s().kind === "fanout"}>
-            <FanoutControlFields
-              control={s().control}
-              priorKeys={props.priorKeys}
-              onChange={(c) => props.onField("control", c)}
-            />
-          </Show>
-
-          <Show when={s().kind === "subrecipe"}>
-            <SubrecipeControlFields
-              control={s().control}
-              onChange={(c) => props.onField("control", c)}
-            />
-          </Show>
-
-          <Show when={s().kind === "agentic"}>
-            <Field
-              label="Goal"
-              hint="Prior steps' outputs are appended to the goal as JSON."
-            >
-              {(id) => (
-                <Textarea
-                  id={id}
-                  rows={3}
-                  placeholder="e.g. Summarize the weather data into a friendly 2-sentence note."
-                  value={s().goal}
-                  onInput={(e) => props.onField("goal", e.currentTarget.value)}
-                />
-              )}
-            </Field>
-          </Show>
-          <Show when={s().kind === "script"}>
-            <Field
-              label="Script (Code Mode)"
-              hint="Prior outputs are available on context under each step's output key (e.g. context.weather). Call tools as tools.toolName(args); end with return."
-            >
-              <div class="flex flex-col gap-2">
-                {/* Recipes reuse the same Code Mode runtime + tool catalog as
-                    automations, so the reference/docs panel is shared. */}
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  class="self-start"
-                  aria-expanded={docsOpen()}
-                  onClick={() => setDocsOpen((o) => !o)}
-                >
-                  <BookOpen size={13} />{" "}
-                  {docsOpen() ? "Hide docs" : "Docs & tool reference"}
-                </Button>
-                <CodeModeDocsPanel
-                  open={docsOpen()}
-                  onClose={() => setDocsOpen(false)}
-                  catalog={props.catalog}
-                  loading={props.toolsLoading}
-                  error={props.toolsError}
-                />
-                <CodeModeEditor
-                  value={s().script}
-                  onChange={(v) => props.onField("script", v)}
-                  catalog={props.catalog}
-                  onRequestCompletion={(prefix, suffix, signal) =>
-                    props.onCompleteScript(prefix, suffix, signal, s().name)
-                  }
-                  placeholder={`const w = context.weather\nreturn "It is " + w.temp + "°"`}
-                />
-                <CodeModeValidator
-                  script={s().script}
-                  catalog={props.catalog}
-                />
-              </div>
-            </Field>
-          </Show>
-
-          <Grid>
-            <Field
-              label="Output key"
-              hint="Name this step's result for later steps."
-            >
-              {(id) => (
-                <Input
-                  id={id}
-                  value={s().outputKey}
-                  onInput={(e) =>
-                    props.onField("outputKey", e.currentTarget.value)
-                  }
-                  placeholder="e.g. weather"
-                />
-              )}
-            </Field>
-            <Field label="On error">
-              {(id) => (
-                <select
-                  id={id}
-                  class={selectClass}
-                  value={s().onError}
-                  onChange={(e) =>
-                    props.onField(
-                      "onError",
-                      e.currentTarget.value as "stop" | "continue"
-                    )
-                  }
-                >
-                  <option class={optionClass} value="stop">
-                    Stop the run
-                  </option>
-                  <option class={optionClass} value="continue">
-                    Continue to next step
-                  </option>
-                </select>
-              )}
-            </Field>
-          </Grid>
-
-          <StepConditionEditor
-            condition={s().condition}
+        <Show when={s().kind === "fanout"}>
+          <FanoutControlFields
+            control={s().control}
             priorKeys={props.priorKeys}
-            onChange={(c) => props.onField("condition", c)}
+            onChange={(c) => props.onField("control", c)}
           />
+        </Show>
 
-          <Show when={props.priorKeys.length > 0}>
-            <Field
-              label="Input mapping (optional)"
-              hint={`JSON {localName: priorOutputKey}. Available keys: ${props.priorKeys.join(", ")}. Omit to pass all prior outputs.`}
-            >
-              {(id) => (
-                <Input
-                  id={id}
-                  value={s().inputMapping}
-                  onInput={(e) =>
-                    props.onField("inputMapping", e.currentTarget.value)
-                  }
-                  placeholder={`{"weather":"${props.priorKeys[0]}"}`}
-                />
-              )}
-            </Field>
-          </Show>
+        <Show when={s().kind === "subrecipe"}>
+          <SubrecipeControlFields
+            control={s().control}
+            onChange={(c) => props.onField("control", c)}
+          />
+        </Show>
 
-          <Show
-            when={s().kind === "agentic"}
-            fallback={
-              <p class="text-xs text-muted-foreground">
-                Script step — deterministic, runs with no model cost.
-              </p>
-            }
+        <Show when={s().kind === "agentic"}>
+          <Field
+            label="Goal"
+            hint="Prior steps' outputs are appended to the goal as JSON."
           >
-            <StepModelField
-              value={s().model}
-              models={props.models}
-              defaultModelId={props.defaultModelId}
-              onSelect={(m) => props.onField("model", m)}
-            />
-            <p class="text-xs text-muted-foreground">
-              Projected cost:{" "}
-              <span class="text-foreground">
-                {stepCostLabel(s(), props.models, props.defaultModelId)}
-              </span>
-            </p>
-          </Show>
+            {(id) => (
+              <Textarea
+                id={id}
+                rows={3}
+                placeholder="e.g. Summarize the weather data into a friendly 2-sentence note."
+                value={s().goal}
+                onInput={(e) => props.onField("goal", e.currentTarget.value)}
+              />
+            )}
+          </Field>
+        </Show>
+        <Show when={s().kind === "script"}>
+          <Field
+            label="Script (Code Mode)"
+            hint="Prior outputs are available on context under each step's output key (e.g. context.weather). Call tools as tools.toolName(args); end with return."
+          >
+            <div class="flex flex-col gap-2">
+              {/* Recipes reuse the same Code Mode runtime + tool catalog as
+                    automations, so the reference/docs panel is shared. */}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="self-start"
+                aria-expanded={docsOpen()}
+                onClick={() => setDocsOpen((o) => !o)}
+              >
+                <BookOpen size={13} />{" "}
+                {docsOpen() ? "Hide docs" : "Docs & tool reference"}
+              </Button>
+              <CodeModeDocsPanel
+                open={docsOpen()}
+                onClose={() => setDocsOpen(false)}
+                catalog={props.catalog}
+                loading={props.toolsLoading}
+                error={props.toolsError}
+              />
+              <CodeModeEditor
+                value={s().script}
+                onChange={(v) => props.onField("script", v)}
+                catalog={props.catalog}
+                onRequestCompletion={(prefix, suffix, signal) =>
+                  props.onCompleteScript(prefix, suffix, signal, s().name)
+                }
+                placeholder={`const w = context.weather\nreturn "It is " + w.temp + "°"`}
+              />
+              <CodeModeValidator script={s().script} catalog={props.catalog} />
+            </div>
+          </Field>
+        </Show>
 
-          <StepTools
-            allowed={s().allowedTools}
-            autoApprove={s().autoApproveTools}
-            catalog={props.catalog}
-            loading={props.toolsLoading}
-            error={props.toolsError}
-            onAllowedChange={(v) => props.onField("allowedTools", v)}
-            onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
+        <Grid>
+          <Field
+            label="Output key"
+            hint="Name this step's result for later steps."
+          >
+            {(id) => (
+              <Input
+                id={id}
+                value={s().outputKey}
+                onInput={(e) =>
+                  props.onField("outputKey", e.currentTarget.value)
+                }
+                placeholder="e.g. weather"
+              />
+            )}
+          </Field>
+          <Field label="On error">
+            {(id) => (
+              <select
+                id={id}
+                class={selectClass}
+                value={s().onError}
+                onChange={(e) =>
+                  props.onField(
+                    "onError",
+                    e.currentTarget.value as "stop" | "continue"
+                  )
+                }
+              >
+                <option class={optionClass} value="stop">
+                  Stop the run
+                </option>
+                <option class={optionClass} value="continue">
+                  Continue to next step
+                </option>
+              </select>
+            )}
+          </Field>
+        </Grid>
+
+        <StepConditionEditor
+          condition={s().condition}
+          priorKeys={props.priorKeys}
+          onChange={(c) => props.onField("condition", c)}
+        />
+
+        <Show when={props.priorKeys.length > 0}>
+          <Field
+            label="Input mapping (optional)"
+            hint={`JSON {localName: priorOutputKey}. Available keys: ${props.priorKeys.join(", ")}. Omit to pass all prior outputs.`}
+          >
+            {(id) => (
+              <Input
+                id={id}
+                value={s().inputMapping}
+                onInput={(e) =>
+                  props.onField("inputMapping", e.currentTarget.value)
+                }
+                placeholder={`{"weather":"${props.priorKeys[0]}"}`}
+              />
+            )}
+          </Field>
+        </Show>
+
+        <Show
+          when={s().kind === "agentic"}
+          fallback={
+            <p class="text-xs text-muted-foreground">
+              Script step — deterministic, runs with no model cost.
+            </p>
+          }
+        >
+          <StepModelField
+            value={s().model}
+            models={props.models}
+            defaultModelId={props.defaultModelId}
+            onSelect={(m) => props.onField("model", m)}
           />
-        </div>
-      </Show>
+          <p class="text-xs text-muted-foreground">
+            Projected cost:{" "}
+            <span class="text-foreground">
+              {stepCostLabel(s(), props.models, props.defaultModelId)}
+            </span>
+          </p>
+        </Show>
+
+        <StepTools
+          allowed={s().allowedTools}
+          autoApprove={s().autoApproveTools}
+          catalog={props.catalog}
+          loading={props.toolsLoading}
+          error={props.toolsError}
+          onAllowedChange={(v) => props.onField("allowedTools", v)}
+          onAutoApproveChange={(v) => props.onField("autoApproveTools", v)}
+        />
+      </div>
     </div>
   )
 }
