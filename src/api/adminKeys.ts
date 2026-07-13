@@ -2,27 +2,6 @@ import { z } from "zod"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { Result } from "@/types/common"
 
-// --- Account schemas ---
-
-/** Status of a user's Ditto Admin account, from GET /api/v5/admin/account. */
-export const AdminAccountSchema = z.object({
-  enabled: z.boolean().default(false),
-  /** Stable slug for the admin org, immutable once enabled. */
-  adminID: z.string().optional().default(""),
-  /**
-   * The company UUID the org maps to (the dev-org is a kind='personal' company).
-   * Bridges the Developer placard to the canonical editor at
-   * Settings → Companies (deep-linked via ?company=<companyID>).
-   */
-  companyID: z.string().optional().default(""),
-  /** Renameable display/org name (distinct from the user's Ditto handle). */
-  name: z.string().optional().default(""),
-  enabledAt: z.coerce.date().optional().nullable(),
-  freeUntil: z.coerce.date().optional().nullable(),
-})
-
-export type AdminAccount = z.infer<typeof AdminAccountSchema>
-
 // --- Key schemas ---
 
 /** One grantable scope, from GET /api/v5/admin/scopes. */
@@ -73,51 +52,6 @@ export type AdminKeyListResponse = z.infer<typeof AdminKeyListResponseSchema>
 export type CreateAdminKeyResponse = z.infer<
   typeof CreateAdminKeyResponseSchema
 >
-
-// --- Account API functions ---
-
-export function getAdminAccount(): Promise<Result<AdminAccount>> {
-  return fetchDittoAPI("/api/v5/admin/account", AdminAccountSchema)
-}
-
-export function enableAdminAccount(input: {
-  name: string
-}): Promise<Result<AdminAccount>> {
-  return fetchDittoAPI("/api/v5/admin/account/enable", AdminAccountSchema, {
-    method: "POST",
-    body: input,
-  })
-}
-
-export function renameAdminAccount(input: {
-  name: string
-}): Promise<Result<AdminAccount>> {
-  return fetchDittoAPI("/api/v5/admin/account", AdminAccountSchema, {
-    method: "PATCH",
-    body: input,
-  })
-}
-
-export function disableAdminAccount(): Promise<Result<AdminAccount>> {
-  return fetchDittoAPI("/api/v5/admin/account/disable", AdminAccountSchema, {
-    method: "POST",
-  })
-}
-
-/**
- * Renames the org's stable slug (its org ID) in place. The slug used to be
- * immutable; this lets the user change it without a delete+recreate. Because it's
- * the same org row, the free-trial window is preserved. Server normalizes to
- * [a-z0-9-] and 409s if another account already holds the slug.
- */
-export function renameAdminSlug(input: {
-  slug: string
-}): Promise<Result<AdminAccount>> {
-  return fetchDittoAPI("/api/v5/admin/account/slug", AdminAccountSchema, {
-    method: "PATCH",
-    body: input,
-  })
-}
 
 // --- Key API functions ---
 

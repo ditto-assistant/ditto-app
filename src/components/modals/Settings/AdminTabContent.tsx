@@ -1,5 +1,4 @@
 import {
-  AlertTriangle,
   Archive,
   Building2,
   Check,
@@ -36,12 +35,9 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
   adminKeyDisplayName,
-  useAdminAccount,
   useAdminKeysList,
   useAdminScopeCatalog,
   useCreateAdminKey,
-  useDisableAdmin,
-  useEnableAdmin,
   useRevokeAdminKey,
   useUpdateAdminKey,
 } from "@/hooks/useAdminKeys"
@@ -63,7 +59,6 @@ import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import { atLimit, RESOURCE_APP, usageLabel } from "@/api/entitlements"
-import { useUser } from "@/hooks/useUser"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { cn } from "@/lib/utils"
@@ -419,227 +414,7 @@ const KeyRow: Component<{
   )
 }
 
-// ===== enable (not-yet-enabled) view =====
-
-const EnableAdmin: Component = () => {
-  const user = useUser()
-  const enableAdmin = useEnableAdmin()
-
-  const dittoHandle = createMemo(() =>
-    user.isLoading
-      ? ""
-      : (user.data?.handle || user.data?.username || "").trim()
-  )
-
-  const [orgName, setOrgName] = createSignal("")
-
-  const useMyHandle = () => setOrgName(dittoHandle())
-
-  const submit = async () => {
-    const name = orgName().trim()
-    if (!name) return
-    await enableAdmin.mutateAsync({ name })
-  }
-
-  return (
-    <div class="mx-auto max-w-2xl space-y-6 p-1">
-      <div>
-        <h2 class="flex items-center gap-2 text-lg font-semibold">
-          <KeyRound class="h-5 w-5" /> Ditto Admin
-        </h2>
-        <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-          Ditto Admin lets your product provision and manage Ditto user accounts
-          programmatically and link agent accounts on their behalf through
-          scoped API keys.
-        </p>
-      </div>
-
-      <div class="flex items-start gap-3 rounded-lg border border-amber-500/30 bg-amber-500/10 p-4">
-        <AlertTriangle class="mt-0.5 h-5 w-5 shrink-0 text-amber-500" />
-        <div class="space-y-1 text-sm">
-          <p class="font-medium">Before you enable</p>
-          <p class="text-muted-foreground">
-            Admin keys can create and modify real Ditto user accounts on your
-            behalf. Treat them like production credentials. Enabling is free for
-            one year; we'll reach out before any billing starts.
-          </p>
-        </div>
-      </div>
-
-      <div class="space-y-4 rounded-lg border border-border/60 p-4">
-        <div class="space-y-2">
-          <Label for="admin-org-name">Organization name</Label>
-          <p class="text-xs text-muted-foreground">
-            This is your admin org's display name. It's separate from your
-            personal Ditto handle. You can rename it later.
-          </p>
-          <div class="flex flex-col gap-2 sm:flex-row">
-            <Input
-              id="admin-org-name"
-              placeholder="e.g. Katana"
-              value={orgName()}
-              onInput={(e) => setOrgName(e.currentTarget.value)}
-              class="flex-1"
-            />
-            <Show when={dittoHandle()}>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={useMyHandle}
-                class="shrink-0"
-              >
-                Use my Ditto handle
-              </Button>
-            </Show>
-          </div>
-        </div>
-        <Button
-          onClick={submit}
-          disabled={!orgName().trim() || enableAdmin.isPending}
-        >
-          {enableAdmin.isPending ? "Enabling…" : "Enable Ditto Admin"}
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-// ===== account header (enabled): slug + rename + disable =====
-
-// AdminAccountHeader is the Developer-tab "company placard". Your dev-org IS a
-// company (a kind='personal' company row), so editing its name/handle is now
-// done in ONE canonical place — Settings → Companies. Here we show a read-only
-// summary plus a picker + deep-link out, instead of duplicating the editors.
-const AdminAccountHeader: Component<{
-  adminID: string
-  // The dev-org's company UUID — the deep-link target into the Companies editor.
-  companyID: string
-  name: string
-  // Date on a fresh fetch, but the persisted query cache rehydrates it from JSON
-  // as a string — accept both and coerce defensively before formatting.
-  freeUntil?: Date | string | null
-}> = (props) => {
-  const disableAdmin = useDisableAdmin()
-  const companies = useCompanies()
-  const { showConfirmationDialog } = useConfirmationDialog()
-  const [, setSearchParams] = useSearchParams()
-
-  const freeUntilLabel = createMemo(() => {
-    const v = props.freeUntil
-    if (!v) return ""
-    const d = v instanceof Date ? v : new Date(v)
-    return isNaN(d.getTime()) ? "" : d.toLocaleDateString()
-  })
-
-  // Guard the .data read with isLoading||isPending so a pending-idle query
-  // doesn't suspend the Settings surface and reset the reader's scroll.
-  const companyList = createMemo<Company[]>(() =>
-    companies.isLoading || companies.isPending
-      ? []
-      : (companies.data?.companies ?? [])
-  )
-
-  // The placard represents the dev-org, but a user can own multiple companies —
-  // let them pick which one to open in the editor. Default to the dev-org.
-  const [selectedId, setSelectedId] = createSignal(props.companyID)
-  createEffect(() => {
-    if (selectedId()) return
-    const fallback = props.companyID || companyList()[0]?.id || ""
-    if (fallback) setSelectedId(fallback)
-  })
-
-  // Editing lives in ONE place now: Settings → Companies. Deep-link there with
-  // the company UUID so the editor auto-expands/scrolls to this company.
-  const editCompany = () => {
-    const id = selectedId() || props.companyID
-    requestSettings()
-    setSettingsSurfaceTab("companies")
-    if (id) setSearchParams({ company: id })
-  }
-
-  const confirmDisable = () => {
-    showConfirmationDialog({
-      title: "Disable Ditto Admin?",
-      content: (
-        <span>
-          Your API keys will stop working immediately. Your org ID{" "}
-          <span class="font-mono font-medium">{props.adminID}</span> and keys
-          are kept, so you can re-enable later.
-        </span>
-      ),
-      confirmLabel: "Disable",
-      cancelLabel: "Cancel",
-      variant: "destructive",
-      onConfirm: () => disableAdmin.mutate(),
-    })
-  }
-
-  return (
-    <div class="space-y-3 rounded-lg border border-border/60 p-4">
-      {/* Read-only org identity. The org ID is the company handle (@slug) used
-          in the API. Rename it (and the display name) in Settings → Companies. */}
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-base font-semibold">{props.name}</span>
-          <Badge variant="secondary" class="font-mono text-[11px]">
-            {props.adminID}
-          </Badge>
-        </div>
-        <p class="mt-1 text-xs text-muted-foreground">
-          Your org ID is your company handle used in the API. Edit the name,
-          handle, members, and domains in Settings → Companies.
-          <Show when={freeUntilLabel()}> Free until {freeUntilLabel()}.</Show>
-        </p>
-      </div>
-
-      {/* Company picker (when more than one) + deep-link to the canonical editor. */}
-      <div class="flex flex-wrap items-end gap-2">
-        <Show when={companyList().length > 1}>
-          <div class="space-y-1">
-            <Label for="dev-company-select">Company</Label>
-            <select
-              id="dev-company-select"
-              class="h-9 w-full max-w-xs rounded-md border border-input bg-background px-2 text-sm"
-              value={selectedId()}
-              onChange={(e) => setSelectedId(e.currentTarget.value)}
-            >
-              <For each={companyList()}>
-                {(c) => (
-                  <option value={c.id}>
-                    {c.name} (@{c.slug})
-                  </option>
-                )}
-              </For>
-            </select>
-          </div>
-        </Show>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={editCompany}
-          aria-label="Edit company in Companies settings"
-        >
-          <Building2 class="mr-1.5 h-4 w-4" />
-          Edit company
-        </Button>
-      </div>
-
-      <div class="flex flex-wrap gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          class="text-destructive"
-          disabled={disableAdmin.isPending}
-          onClick={confirmDisable}
-        >
-          Disable Ditto Admin
-        </Button>
-      </div>
-    </div>
-  )
-}
-
-// ===== keys management (enabled) =====
+// ===== keys management =====
 
 const AdminKeysManager: Component<{ appId: string }> = (props) => {
   const scopeCatalog = useAdminScopeCatalog()
@@ -1188,8 +963,8 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
 }
 
 // ===== my apps: list + create + per-app expand into publish + keys =====
-const MyAppsSection: Component = () => {
-  const apps = useApps()
+const MyAppsSection: Component<{ companyId: string }> = (props) => {
+  const apps = useApps(() => props.companyId)
   const createApp = useCreateApp()
   const updateApp = useUpdateApp()
   const deleteApp = useDeleteApp()
@@ -1219,7 +994,7 @@ const MyAppsSection: Component = () => {
   const onCreateApp = async () => {
     const name = newAppName().trim()
     if (!name) return
-    const r = await createApp.mutateAsync(name)
+    const r = await createApp.mutateAsync({ name, companyId: props.companyId })
     setNewAppName("")
     if (r?.appID) setExpandedAppId(r.appID)
   }
@@ -1421,35 +1196,109 @@ const MyAppsSection: Component = () => {
 }
 
 const AdminTabContent: Component = () => {
-  const account = useAdminAccount()
-  const accountData = createMemo(() =>
-    account.isLoading || account.isPending ? undefined : account.data
+  const companies = useCompanies()
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const developerCompanies = createMemo<Company[]>(() =>
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? []).filter(
+          (company) =>
+            company.kind === "personal" ||
+            company.role === "owner" ||
+            company.role === "admin"
+        )
   )
+
+  const selectedCompany = createMemo(() => {
+    const list = developerCompanies()
+    return (
+      list.find((company) => company.id === searchParams.company) ?? list[0]
+    )
+  })
+
+  createEffect(() => {
+    const selected = selectedCompany()
+    if (selected && searchParams.company !== selected.id) {
+      setSearchParams({ company: selected.id })
+    }
+  })
+
+  const openCompanies = () => {
+    requestSettings()
+    setSettingsSurfaceTab("companies")
+  }
 
   return (
     <Show
-      when={!account.isLoading && !account.isPending}
+      when={!companies.isLoading && !companies.isPending}
       fallback={<div class="p-6 text-sm text-muted-foreground">Loading…</div>}
     >
-      <Show when={accountData()?.enabled} fallback={<EnableAdmin />}>
-        <div class="mx-auto max-w-3xl space-y-6 p-1">
-          <div>
-            <h2 class="flex items-center gap-2 text-lg font-semibold">
-              <KeyRound class="h-5 w-5" /> Ditto Admin
-            </h2>
-            <p class="mt-1 max-w-prose text-sm text-muted-foreground">
-              Provision and manage Ditto user accounts programmatically.
-            </p>
-          </div>
-          <AdminAccountHeader
-            adminID={accountData()?.adminID ?? ""}
-            companyID={accountData()?.companyID ?? ""}
-            name={accountData()?.name ?? ""}
-            freeUntil={accountData()?.freeUntil}
-          />
-          <MyAppsSection />
+      <div class="mx-auto max-w-3xl space-y-6 p-1">
+        <div>
+          <h2 class="flex items-center gap-2 text-lg font-semibold">
+            <KeyRound class="h-5 w-5" /> Ditto Admin
+          </h2>
+          <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+            Provision and manage Ditto user accounts programmatically.
+          </p>
         </div>
-      </Show>
+
+        <Show
+          when={selectedCompany()}
+          fallback={
+            <div class="space-y-3 rounded-lg border border-border/60 p-4">
+              <div>
+                <h3 class="text-sm font-medium">Choose a company first</h3>
+                <p class="mt-1 max-w-prose text-sm text-muted-foreground">
+                  Developer apps and API keys belong to an existing personal or
+                  team company. Developer never creates one automatically.
+                </p>
+              </div>
+              <Button onClick={openCompanies}>
+                <Building2 class="mr-1.5 h-4 w-4" />
+                Create a company
+              </Button>
+            </div>
+          }
+        >
+          {(company) => (
+            <>
+              <section class="space-y-2">
+                <Label for="developer-company">Company</Label>
+                <div class="flex flex-col gap-2 sm:flex-row">
+                  <select
+                    id="developer-company"
+                    class="h-10 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-sm"
+                    value={company().id}
+                    onChange={(e) =>
+                      setSearchParams({ company: e.currentTarget.value })
+                    }
+                  >
+                    <For each={developerCompanies()}>
+                      {(option) => (
+                        <option value={option.id}>
+                          {option.name} (@{option.slug})
+                          {option.kind === "personal" ? " · Personal" : ""}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                  <Button variant="outline" onClick={openCompanies}>
+                    <Building2 class="mr-1.5 h-4 w-4" />
+                    Create a company
+                  </Button>
+                </div>
+                <p class="text-xs text-muted-foreground">
+                  Apps and API keys below belong to @{company().slug}. Manage
+                  names, handles, members, and domains in Companies.
+                </p>
+              </section>
+              <MyAppsSection companyId={company().id} />
+            </>
+          )}
+        </Show>
+      </div>
     </Show>
   )
 }

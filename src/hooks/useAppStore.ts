@@ -72,11 +72,12 @@ export function useMyAppInvites() {
 
 // The admin account's apps. One Ditto Admin account owns N apps; each app has
 // its own keys, publish request, invites, and icon.
-export function useApps() {
+export function useApps(companyId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: "adminApps",
-    url: "/api/v5/admin/apps",
+    queryKey: () => ["adminApps", companyId()],
+    url: () => `/api/v5/admin/apps?company=${encodeURIComponent(companyId())}`,
     schema: AppsListResponseSchema,
+    enabled: () => companyId().length > 0,
     staleTime: 30 * 1000,
     fallback: { apps: [] as AppResponse[] },
   })
@@ -86,9 +87,9 @@ export function useCreateApp() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (name: string) => {
+    mutationFn: async (input: { name: string; companyId: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await createApp(name)
+      const result = await createApp(input.name, input.companyId)
       if (result.err) throw result.err
       return result.ok
     },
@@ -236,23 +237,21 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
   }))
 }
 
-// Promote a dedicated graph into a full developer app (enables the org + flips
-// kind in place). Invalidates graphs (it leaves the graph list), apps + admin
-// account (it joins My apps / enables the org).
+// Promote a dedicated graph into a full developer app inside an existing
+// company. Invalidates graphs and the selected company's app list.
 export function usePromoteGraph() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (input: { appId: string; orgName?: string }) => {
+    mutationFn: async (input: { appId: string; companyId: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await promoteGraphToApp(input.appId, input.orgName)
+      const result = await promoteGraphToApp(input.appId, input.companyId)
       if (result.err) throw result.err
       return result.ok
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
       // A company-owned graph can also be promoted by a company manager.
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success("Graph promoted to an app")
