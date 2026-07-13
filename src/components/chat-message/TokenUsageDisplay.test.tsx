@@ -108,4 +108,56 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByText("tools 6.0K")).toBeTruthy()
     expect(screen.getByText("history 30.0K")).toBeTruthy()
   })
+
+  it("explains a multi-attempt model mismatch in order", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          execution: {
+            requestedModel: "openai/gpt-5.6-luna",
+            finalModel: "openai/gpt-5.4-mini",
+            finalProvider: "openrouter",
+            totalAttempts: 2,
+            attempts: [
+              {
+                ordinal: 1,
+                routeKind: "native_provider",
+                requestedModel: "openai/gpt-5.6-luna",
+                canonicalModel: "openai/gpt-5.6-luna",
+                provider: "openai",
+                apiSurface: "chat_completions",
+                outcome: "failed_pre_output",
+                durationMs: 120,
+                errorSummary: "Provider rejected the request",
+              },
+              {
+                ordinal: 2,
+                routeKind: "stable_cross_model",
+                requestedModel: "openai/gpt-5.6-luna",
+                canonicalModel: "openai/gpt-5.4-mini",
+                provider: "openrouter",
+                apiSurface: "chat_completions",
+                outcome: "succeeded",
+                durationMs: 850,
+                finalBilled: true,
+              },
+            ],
+          },
+        }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toContain("2 tries")
+    fireEvent.click(screen.getByRole("button"))
+    expect(
+      screen.getByText(
+        /Requested openai\/gpt-5.6-luna; completed with openai\/gpt-5.4-mini/
+      )
+    ).toBeTruthy()
+    expect(screen.getByText(/Try 1/)).toBeTruthy()
+    expect(screen.getByText(/Try 2 · Final billed attempt/)).toBeTruthy()
+    expect(
+      screen.getByRole("region", { name: "Model execution attempts" })
+    ).toBeTruthy()
+  })
 })
