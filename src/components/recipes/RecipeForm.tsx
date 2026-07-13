@@ -781,6 +781,10 @@ export const RecipeForm: Component<{
     set("name", draft.name)
     set("description", draft.description)
     set("steps", draft.steps)
+    // A synthesized workflow can be a graph — carry its edges + declared inputs
+    // so branches/loops/parallel/fan-out render on the canvas as designed.
+    set("edges", draft.edges)
+    set("inputSchema", draft.inputSchema)
     const errs = data.issues.filter((i) => i.severity === "error").length
     setGenNote(
       data.ok
@@ -865,6 +869,11 @@ export const RecipeForm: Component<{
     set("name", form.name)
     set("description", form.description)
     set("steps", form.steps)
+    // Carry the template's graph shape — edges (branch/loop/parallel) and
+    // declared inputs — onto the canvas; without these a workflow template would
+    // load as a flat linear list.
+    set("edges", form.edges)
+    set("inputSchema", form.inputSchema)
     setShowTemplates(false)
     setGenNote(`Loaded the "${t.label}" template — customize the steps below.`)
   }
@@ -1735,9 +1744,10 @@ const StepInspector: Component<{
 
         <Show when={s().kind === "router"}>
           <p class="rounded-md border border-border bg-muted/30 p-2 text-xs text-muted-foreground">
-            A router branches to different steps based on conditions. Wire its
-            outgoing branches in the <span class="font-medium">Flow</span>{" "}
-            section below (add <code>branch</code> edges with guards).
+            A router branches to different steps based on conditions. On the
+            canvas above, drag from this step's bottom port to each target step,
+            then set that connection to a <code>branch</code> with a guard.
+            Click any connection to edit its condition.
           </p>
         </Show>
 
