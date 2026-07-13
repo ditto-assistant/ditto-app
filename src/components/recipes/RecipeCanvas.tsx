@@ -123,6 +123,8 @@ export const RecipeCanvas: Component<{
     maxIterations: number
   ) => void
   onRemoveEdge?: (from: string, to: string) => void
+  // Reorder a node to a new position index (linear spine only).
+  onReorder?: (key: string, toIndex: number) => void
 }> = (props) => {
   const dims = () => (props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS)
 
@@ -151,6 +153,12 @@ export const RecipeCanvas: Component<{
     x: number
     y: number
   } | null>(null)
+
+  // --- drag-to-reorder state (linear spine only) ---
+  const [reorderKey, setReorderKey] = createSignal<string | null>(null)
+  const [dropIndex, setDropIndex] = createSignal<number | null>(null)
+  // A drag just fired, so the trailing click on the node must not select it.
+  let clickSuppressed = false
 
   const seqPath = (a: PlacedNode, b: PlacedNode) => {
     const x1 = a.x + a.w / 2
@@ -276,6 +284,105 @@ export const RecipeCanvas: Component<{
     setPending(null)
   }
 
+  // --- drag-to-reorder (linear spine) ---
+  // Dragging a node vertically past the 5px threshold reorders its position; a
+  // drop indicator shows where it will land. Below the threshold it's a click
+  // (select). Only meaningful when the recipe is a linear chain.
+  const startReorder = (ev: PointerEvent, key: string) => {
+    if (props.readOnly || !props.onReorder) return
+    const spine = model().spine
+    if (spine.length < 2) return
+    const startY = ev.clientY
+    let dragging = false
+    const move = (e: PointerEvent) => {
+      if (!dragging && Math.abs(e.clientY - startY) < 5) return
+      dragging = true
+      setReorderKey(key)
+      const rect = canvasRef?.getBoundingClientRect()
+      if (!rect) return
+      const y = e.clientY - rect.top
+      let idx = spine.length
+      for (let i = 0; i < spine.length; i++) {
+        const p = model().placed.get(spine[i])
+        if (p && y < p.y + p.h / 2) {
+          idx = i
+          break
+        }
+      }
+      setDropIndex(idx)
+    }
+    const up = () => {
+      window.removeEventListener("pointermove", move)
+      window.removeEventListener("pointerup", up)
+      if (dragging) {
+        clickSuppressed = true
+        const di = dropIndex()
+        const from = spine.indexOf(key)
+        if (di != null && di !== from && di !== from + 1) {
+          // Removing the item shifts later indices left by one.
+          props.onReorder?.(key, di > from ? di - 1 : di)
+        }
+      }
+      setReorderKey(null)
+      setDropIndex(null)
+    }
+    window.addEventListener("pointermove", move)
+    window.addEventListener("pointerup", up)
+  }
+
+  // --- keyboard navigation ---
+  // Arrow keys move selection to the spatially nearest node in that direction
+  // (Enter/Space select via the button's native click). Non-pointer connect is
+  // handled by the advanced Connections editor.
+  const DIRS: Record<string, [number, number]> = {
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+  }
+  const arrowNav = (e: KeyboardEvent, key: string) => {
+    const d = DIRS[e.key]
+    if (!d) return
+    e.preventDefault()
+    const cur = model().placed.get(key)
+    if (!cur) return
+    let best: string | null = null
+    let bestScore = Infinity
+    for (const p of model().order) {
+      if (p.key === key) continue
+      const dx = p.x - cur.x
+      const dy = p.y - cur.y
+      const along = dx * d[0] + dy * d[1]
+      if (along <= 0) continue // not in the requested direction
+      const perp = Math.abs(dx * d[1] - dy * d[0])
+      const score = along + perp * 2
+      if (score < bestScore) {
+        bestScore = score
+        best = p.key
+      }
+    }
+    if (best) {
+      props.onSelect?.(best)
+      const el = canvasRef?.querySelector<HTMLElement>(
+        `[data-node-key="${best}"]`
+      )
+      el?.focus()
+    }
+  }
+
+  // Y of the drop indicator line for the current dropIndex (between spine nodes).
+  const dropLineY = (): number | null => {
+    const di = dropIndex()
+    const spine = model().spine
+    if (di == null) return null
+    if (di === 0) {
+      const first = model().placed.get(spine[0])
+      return first ? first.y - dims().gapY / 2 : null
+    }
+    const prev = model().placed.get(spine[di - 1])
+    return prev ? prev.y + prev.h + dims().gapY / 2 : null
+  }
+
   return (
     <div
       class="group/canvas relative overflow-auto rounded-lg border border-border bg-muted/20"
@@ -397,6 +504,18 @@ export const RecipeCanvas: Component<{
             </For>
           </Show>
 
+          {/* Drop indicator while dragging a node to reorder */}
+          <Show when={dropLineY() != null}>
+            <div
+              class="pointer-events-none absolute z-20 h-0.5 rounded-full bg-primary"
+              style={{
+                left: `${(model().placed.get(model().spine[0])?.x ?? 0) - 4}px`,
+                top: `${dropLineY()!}px`,
+                width: `${dims().nodeW + 8}px`,
+              }}
+            />
+          </Show>
+
           {/* Nodes */}
           <For each={model().order}>
             {(p) => {
@@ -419,14 +538,28 @@ export const RecipeCanvas: Component<{
                         "!border-destructive": st() === "failed",
                         "!border-primary shadow-lg": st() === "active",
                         "opacity-60": st() === "pending",
+                        "z-30 opacity-50 shadow-xl": reorderKey() === p.key,
+                        "cursor-grab":
+                          !props.readOnly &&
+                          !!props.onReorder &&
+                          model().spine.length > 1,
                       }}
                       style={{
                         left: `${p.x}px`,
                         top: `${p.y}px`,
                         width: `${p.w}px`,
                         "min-height": `${p.h}px`,
+                        "touch-action": "none",
                       }}
-                      onClick={() => props.onSelect?.(p.key)}
+                      onPointerDown={(ev) => startReorder(ev, p.key)}
+                      onKeyDown={(ev) => arrowNav(ev, p.key)}
+                      onClick={() => {
+                        if (clickSuppressed) {
+                          clickSuppressed = false
+                          return
+                        }
+                        props.onSelect?.(p.key)
+                      }}
                     >
                       {/* kind accent stripe */}
                       <span

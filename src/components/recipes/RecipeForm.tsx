@@ -898,6 +898,18 @@ export const RecipeForm: Component<{
   const removeEdge = (from: string, to: string) =>
     set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
 
+  // Drag-reorder a step to a new position index (linear recipes).
+  const reorderStep = (key: string, toIndex: number) =>
+    set(
+      "steps",
+      produce((steps) => {
+        const from = steps.findIndex((s) => s.key === key)
+        if (from < 0) return
+        const [moved] = steps.splice(from, 1)
+        steps.splice(toIndex, 0, moved)
+      })
+    )
+
   return (
     <form
       class="flex flex-col gap-6"
@@ -1246,6 +1258,7 @@ export const RecipeForm: Component<{
           onAddAfter={addStepAfter}
           onConnect={connectEdge}
           onRemoveEdge={removeEdge}
+          onReorder={reorderStep}
         />
 
         <div class="flex flex-wrap items-center gap-2">
@@ -1264,25 +1277,43 @@ export const RecipeForm: Component<{
           </span>
         </div>
 
-        {/* Inspector: the full editor for the selected step. */}
+        {/* Inspector: the full editor for the selected step. On phones it opens
+            as a bottom sheet over the canvas; on larger screens it docks below
+            the canvas as a panel. */}
         <Show when={selectedStep()} keyed>
           {(sel) => (
-            <StepInspector
-              step={sel}
-              index={selectedIndex()}
-              total={f.steps.length}
-              catalog={toolCatalog()}
-              toolsLoading={toolsQuery.isLoading}
-              toolsError={toolsQuery.isError}
-              priorKeys={priorOutputKeys(Math.max(0, selectedIndex()))}
-              models={models.allModels()}
-              defaultModelId={defaultModelId()}
-              onField={(k, v) => set("steps", selectedIndex(), k, v as never)}
-              onRemove={() => removeStep(selectedIndex())}
-              onMove={(dir) => moveStep(selectedIndex(), dir)}
-              onClose={() => setSelectedKey(null)}
-              onCompleteScript={requestStepCompletion}
-            />
+            <>
+              {/* Mobile scrim — tap to dismiss the sheet. */}
+              <div
+                class="fixed inset-0 z-30 bg-black/40 sm:hidden"
+                aria-hidden="true"
+                onClick={() => setSelectedKey(null)}
+              />
+              <div class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none">
+                {/* Grabber (mobile affordance). */}
+                <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
+                  <span class="h-1 w-9 rounded-full bg-border" />
+                </div>
+                <StepInspector
+                  step={sel}
+                  index={selectedIndex()}
+                  total={f.steps.length}
+                  catalog={toolCatalog()}
+                  toolsLoading={toolsQuery.isLoading}
+                  toolsError={toolsQuery.isError}
+                  priorKeys={priorOutputKeys(Math.max(0, selectedIndex()))}
+                  models={models.allModels()}
+                  defaultModelId={defaultModelId()}
+                  onField={(k, v) =>
+                    set("steps", selectedIndex(), k, v as never)
+                  }
+                  onRemove={() => removeStep(selectedIndex())}
+                  onMove={(dir) => moveStep(selectedIndex(), dir)}
+                  onClose={() => setSelectedKey(null)}
+                  onCompleteScript={requestStepCompletion}
+                />
+              </div>
+            </>
           )}
         </Show>
 
