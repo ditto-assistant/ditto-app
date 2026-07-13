@@ -1,5 +1,6 @@
 import {
   AlertTriangle,
+  ArrowRightLeft,
   Building2,
   Check,
   ChevronDown,
@@ -51,6 +52,7 @@ import {
   useDeleteCompany,
   useDeleteCompanyDomain,
   useJoinCompanyByDomain,
+  useMergeCompany,
   useMyCompanyInvitations,
   usePromoteCompanyToTeam,
   useRemoveCompanyMember,
@@ -86,7 +88,7 @@ function goToUsage() {
 }
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
-function CompanyPanel(props: { company: Company }) {
+function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const companyId = () => props.company.id
   const members = useCompanyMembers(companyId)
   const domains = useCompanyDomains(companyId)
@@ -109,9 +111,19 @@ function CompanyPanel(props: { company: Company }) {
   const isOwner = () => props.company.role === "owner"
   const lifecycle = useCompanyLifecycle(companyId, isOwner)
   const deleteCompanyMutation = useDeleteCompany(companyId)
+  const mergeCompanyMutation = useMergeCompany(companyId)
   const [deleteOpen, setDeleteOpen] = createSignal(false)
   const [deleteConfirmation, setDeleteConfirmation] = createSignal("")
+  const [mergeOpen, setMergeOpen] = createSignal(false)
+  const [mergeTargetID, setMergeTargetID] = createSignal("")
+  const [mergeConfirmation, setMergeConfirmation] = createSignal("")
   const deleteToken = () => `@${props.company.slug}`
+  const mergeTarget = () =>
+    props.mergeTargets.find((company) => company.id === mergeTargetID())
+  const mergeToken = () => {
+    const target = mergeTarget()
+    return target ? `merge @${props.company.slug} into @${target.slug}` : ""
+  }
   const lifecycleSummary = () =>
     lifecycle.isLoading || lifecycle.isPending ? undefined : lifecycle.data
   const confirmDeleteCompany = async () => {
@@ -121,6 +133,20 @@ function CompanyPanel(props: { company: Company }) {
       setDeleteOpen(false)
       setDeleteConfirmation("")
       toast.success(`${props.company.name} deleted`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  const confirmMergeCompany = async () => {
+    const target = mergeTarget()
+    if (!target || mergeConfirmation().trim() !== mergeToken()) return
+    try {
+      const result = await mergeCompanyMutation.mutateAsync(target.id)
+      setMergeOpen(false)
+      setMergeConfirmation("")
+      toast.success(
+        `${props.company.name} merged into ${result?.target.name || target.name}`
+      )
     } catch (err) {
       toast.error(getErrorMessage(err))
     }
@@ -1053,6 +1079,31 @@ function CompanyPanel(props: { company: Company }) {
 
       <Show when={isOwner()}>
         <div class="space-y-3 border-t border-border pt-4">
+          <Show when={props.mergeTargets.length > 0}>
+            <div class="space-y-3">
+              <div>
+                <h4 class="text-sm font-medium">Merge company</h4>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Move this company's graphs, apps, keys, members, domains, and
+                  access grants into another company you own. This company is
+                  removed after the move succeeds.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setMergeTargetID(props.mergeTargets[0]?.id ?? "")
+                  setMergeConfirmation("")
+                  setMergeOpen(true)
+                }}
+              >
+                <ArrowRightLeft class="h-4 w-4" />
+                Merge into another company
+              </Button>
+            </div>
+          </Show>
+
           <div>
             <h4 class="text-sm font-medium">Delete company</h4>
             <p class="mt-1 text-xs text-muted-foreground">
@@ -1073,6 +1124,98 @@ function CompanyPanel(props: { company: Company }) {
             Delete company
           </Button>
         </div>
+
+        <Dialog
+          open={mergeOpen()}
+          onOpenChange={(open) => {
+            setMergeOpen(open)
+            if (!open) setMergeConfirmation("")
+          }}
+        >
+          <DialogContent class="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Merge {props.company.name}</DialogTitle>
+              <DialogDescription>
+                Choose the company that should keep these resources. The
+                destination's name, handle, and main graph stay unchanged.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div class="space-y-4">
+              <div class="space-y-2">
+                <Label for={`merge-target-${companyId()}`}>Destination</Label>
+                <select
+                  id={`merge-target-${companyId()}`}
+                  class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={mergeTargetID()}
+                  onChange={(e) => {
+                    setMergeTargetID(e.currentTarget.value)
+                    setMergeConfirmation("")
+                  }}
+                >
+                  <For each={props.mergeTargets}>
+                    {(company) => (
+                      <option value={company.id}>
+                        {company.name} (@{company.slug})
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </div>
+
+              <div class="rounded-md border border-border bg-muted/30 p-3 text-sm">
+                <p class="font-medium">Resources that will move</p>
+                <Show
+                  when={lifecycleSummary()}
+                  fallback={
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      Loading impact summary…
+                    </p>
+                  }
+                >
+                  {(summary) => (
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      {summary().graphs} graphs · {summary().apps} apps ·{" "}
+                      {summary().keys} API keys · {summary().members} members ·{" "}
+                      {summary().domains} domains
+                    </p>
+                  )}
+                </Show>
+              </div>
+
+              <div class="space-y-2">
+                <Label for={`merge-company-${companyId()}`}>
+                  Type <span class="font-mono">{mergeToken()}</span> to confirm
+                </Label>
+                <Input
+                  id={`merge-company-${companyId()}`}
+                  autocomplete="off"
+                  value={mergeConfirmation()}
+                  onInput={(e) => setMergeConfirmation(e.currentTarget.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter class="gap-2">
+              <Button variant="outline" onClick={() => setMergeOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={
+                  !mergeTarget() ||
+                  mergeConfirmation().trim() !== mergeToken() ||
+                  mergeCompanyMutation.isPending
+                }
+                onClick={confirmMergeCompany}
+              >
+                <ArrowRightLeft class="h-4 w-4" />
+                {mergeCompanyMutation.isPending
+                  ? "Merging…"
+                  : "Move resources and merge"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <Dialog
           open={deleteOpen()}
@@ -1333,7 +1476,15 @@ export default function CompaniesTabContent() {
         </Show>
       </button>
       <Show when={expandedId() === c.id}>
-        <CompanyPanel company={c} />
+        <CompanyPanel
+          company={c}
+          mergeTargets={managedCompanies().filter(
+            (target) =>
+              target.id !== c.id &&
+              target.role === "owner" &&
+              target.kind === "company"
+          )}
+        />
       </Show>
     </div>
   )
