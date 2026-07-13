@@ -356,3 +356,31 @@ export function deleteAgentArtifact(
     }
   )
 }
+
+export const DeleteAgentProjectResponseSchema = z.object({
+  deleted: z.number().optional().default(0),
+})
+
+export const agentProjectDeletePath = (
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) => `${projectsPath(agentId)}/${encodeURIComponent(projectDir)}${kgQuery(kg)}`
+
+// deleteAgentProject removes an entire DittoCode project in one request, keyed
+// on its durable projectDir (not a path prefix) so it works even when a file's
+// path has drifted off its projectDir (foldermerge orphan case). Fast — the
+// backend soft-deletes every file in a single query.
+export function deleteAgentProject(
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentProjectDeletePath(agentId, projectDir, kg),
+    DeleteAgentProjectResponseSchema,
+    {
+      method: "DELETE",
+    }
+  )
+}
