@@ -239,11 +239,11 @@ export const RecipeCanvas: Component<{
     !!(e.id && props.highlight?.takenEdgeIds?.has(e.id))
   const hasHighlight = () => !!props.highlight
   const edgeColor = (e: CanvasEdgeVM) => {
-    if (edgeTaken(e)) return "hsl(var(--primary))"
+    if (edgeTaken(e)) return "var(--primary)"
     if (e.kind === "loop_back") return "hsl(38 92% 55%)"
     if (e.kind === "branch") return "hsl(271 70% 62%)"
     if (e.kind === "parallel") return "hsl(160 60% 45%)"
-    return "hsl(var(--muted-foreground))"
+    return "var(--muted-foreground)"
   }
 
   const nodeState = (key: string) => {
@@ -470,7 +470,7 @@ export const RecipeCanvas: Component<{
       class="group/canvas relative overflow-auto rounded-lg border border-border bg-muted/20"
       style={{
         "background-image":
-          "radial-gradient(circle at 1px 1px, hsl(var(--muted-foreground) / 0.12) 1px, transparent 0)",
+          "radial-gradient(circle at 1px 1px, color-mix(in oklch, var(--muted-foreground) 12%, transparent) 1px, transparent 0)",
         "background-size": "22px 22px",
       }}
     >
@@ -543,7 +543,7 @@ export const RecipeCanvas: Component<{
                     <path
                       d={edgePath(e)}
                       fill="none"
-                      stroke={selected() ? "hsl(var(--primary))" : edgeColor(e)}
+                      stroke={selected() ? "var(--primary)" : edgeColor(e)}
                       stroke-width={edgeTaken(e) || selected() ? 3 : 1.75}
                       stroke-dasharray={
                         e.kind === "branch" || e.kind === "loop_back"
@@ -565,9 +565,7 @@ export const RecipeCanvas: Component<{
                             x={m.x}
                             y={m.y - 5}
                             font-size="10.5"
-                            fill={
-                              selected() ? "hsl(var(--primary))" : edgeColor(e)
-                            }
+                            fill={selected() ? "var(--primary)" : edgeColor(e)}
                             text-anchor="middle"
                             font-weight="600"
                             style={{ "pointer-events": "none" }}
@@ -875,7 +873,7 @@ export const RecipeCanvas: Component<{
               <path
                 d={dragPath()}
                 fill="none"
-                stroke="hsl(var(--primary))"
+                stroke="var(--primary)"
                 stroke-width="2.5"
                 stroke-dasharray="5 4"
                 marker-end="url(#rc-arrow)"
@@ -1137,7 +1135,7 @@ const ConnectPopover: Component<{
                       ? "hsl(38 92% 55% / 0.2)"
                       : k === "parallel"
                         ? "hsl(160 60% 45% / 0.2)"
-                        : "hsl(var(--muted-foreground) / 0.18)",
+                        : "color-mix(in oklch, var(--muted-foreground) 18%, transparent)",
                 }}
               >
                 {k === "seq"

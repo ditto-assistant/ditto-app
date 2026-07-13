@@ -948,7 +948,9 @@ export const RecipeForm: Component<{
     f.steps[0]?.key ?? null
   )
   const [density, setDensity] = createSignal<"canvas" | "compact">("canvas")
-  const [showContext, setShowContext] = createSignal(false)
+  // Context lens on by default so the data flow (inputs → reads → produces) is
+  // visible immediately; the toolbar toggle can hide it.
+  const [showContext, setShowContext] = createSignal(true)
   const selectedIndex = createMemo(() =>
     f.steps.findIndex((s) => s.key === selectedKey())
   )
