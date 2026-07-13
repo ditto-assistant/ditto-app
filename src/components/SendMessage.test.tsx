@@ -164,6 +164,7 @@ const mockSetActiveThreadId = vi.fn((id: string | null) =>
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
+const mockStartLiveMode = vi.fn()
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
@@ -290,7 +291,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     transcripts: () => [],
     activeToolCall: () => null,
     amplitude: () => 0,
-    startLiveMode: vi.fn(),
+    startLiveMode: mockStartLiveMode,
     stopLiveMode: vi.fn(),
     sendText: vi.fn(),
     isMuted: () => false,
@@ -595,13 +596,19 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
 
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
+    mode: "transcribe" | "audio"
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
     onCancel: () => void
   }) => (
     <div
       data-testid="inline-voice-recorder"
+      data-mode={props.mode}
       onClick={() => {
+        if (props.mode === "transcribe") {
+          props.onTranscribe("Transcribed voice message")
+          return
+        }
         const audioFile = new File(["audio"], "recording.wav", {
           type: "audio/wav",
         })
@@ -726,7 +733,23 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
-  }) => <>{props.children}</>,
+    disabled?: boolean
+    "aria-label"?: string
+    class?: string
+    onPointerDown?: () => void
+  }) =>
+    props.asChild ? (
+      <>{props.children}</>
+    ) : (
+      <button
+        disabled={props.disabled}
+        aria-label={props["aria-label"]}
+        class={props.class}
+        onPointerDown={props.onPointerDown}
+      >
+        {props.children}
+      </button>
+    ),
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
@@ -1373,10 +1396,12 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders the voice input button", () => {
+    it("renders one voice options button", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice input")
+      const voiceBtn = screen.getByLabelText("Voice options")
       expect(voiceBtn).toBeInTheDocument()
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice input")).not.toBeInTheDocument()
     })
 
     it("hides audio controls when no audio input device is available", () => {
@@ -1384,8 +1409,10 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Voice input")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Live Mode" })
+      ).not.toBeInTheDocument()
     })
 
     it("renders the add media button", () => {
@@ -1418,9 +1445,7 @@ describe("SendMessage", () => {
       expect(actionRow).toHaveClass("justify-between", "w-full")
       expect(leadingActions).toHaveClass("flex-1")
       expect(trailingActions).toHaveClass("shrink-0", "justify-end")
-      expect(leadingActions).toContainElement(
-        screen.getByLabelText("Open camera")
-      )
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Add media")
       )
@@ -1428,10 +1453,7 @@ describe("SendMessage", () => {
         screen.getByLabelText("Switch model: Claude Sonnet 4")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Live mode")
-      )
-      expect(trailingActions).toContainElement(
-        screen.getByLabelText("Voice input")
+        screen.getByLabelText("Voice options")
       )
       expect(trailingActions).toContainElement(
         screen.getByLabelText("Send message")
@@ -1695,6 +1717,22 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Add media"))
 
       expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+    })
+
+    it("keeps camera under attachments on mobile web", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
     })
 
     it("calls onCameraOpen and tracks event when camera option is clicked", () => {
@@ -1732,36 +1770,98 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Voice Input
+  // Voice Options
   // --------------------------------------------------------------------------
-  describe("voice input", () => {
-    it("tracks event when voice button is clicked", () => {
+  describe("voice options", () => {
+    it("shows live, transcription, and audio-message choices with their icons", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice input")
-      fireEvent.click(voiceBtn)
 
+      const liveMode = screen.getByRole("button", { name: "Live Mode" })
+      const transcribe = screen.getByRole("button", { name: "Text to speech" })
+      const audioMessage = screen.getByRole("button", {
+        name: "Audio message",
+      })
+
+      expect(liveMode.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-audio"
+      )
+      expect(transcribe.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-mic"
+      )
+      expect(audioMessage.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-mic"
+      )
+    })
+
+    it("starts live mode from the voice menu", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByRole("button", { name: "Live Mode" }))
+
+      expect(mockStartLiveMode).toHaveBeenCalledOnce()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+    })
+
+    it("starts a transcription recording from the voice menu", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByRole("button", { name: "Text to speech" }))
+
+      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
+      expect(voiceRecorder).toHaveAttribute("data-mode", "transcribe")
+      fireEvent.click(voiceRecorder)
+
+      expect(mockAppendToMessage).toHaveBeenCalledWith(
+        "Transcribed voice message"
+      )
       expect(mockTrack).toHaveBeenCalledWith("media", {
         action: "view",
-        context: "voice",
+        context: "voice_transcription",
       })
     })
 
-    it("adds audio file on voice recording complete", () => {
+    it("adds an audio message from the voice menu", () => {
       renderSendMessage()
-      // Click mic button to enter recording mode, which shows the InlineVoiceRecorder
-      const voiceBtn = screen.getByLabelText("Voice input")
-      fireEvent.click(voiceBtn)
-      // The mock InlineVoiceRecorder triggers onAttachAudio on click
+
+      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+
       const voiceRecorder = screen.getByTestId("inline-voice-recorder")
+      expect(voiceRecorder).toHaveAttribute("data-mode", "audio")
       fireEvent.click(voiceRecorder)
 
-      // Should track the recording
       expect(mockTrack).toHaveBeenCalledWith("compose", {
         action: "attach",
         context: "voice_recording",
       })
-      // Should show success toast
+      expect(mockTrack).toHaveBeenCalledWith("media", {
+        action: "view",
+        context: "audio_message",
+      })
       expect(toast.success).toHaveBeenCalledWith("Voice recording added")
+    })
+
+    it("disables audio messages when the selected model cannot accept audio", () => {
+      mockModelDetailsData = {
+        displayName: "Text-only model",
+        provider: "openai",
+        attachableImageCount: 1,
+        attachableFileCount: 1,
+        attachableAudioFiles: 0,
+      }
+
+      renderSendMessage()
+
+      expect(
+        screen.getByRole("button", { name: "Audio message" })
+      ).toBeDisabled()
+      expect(
+        screen.getByRole("button", { name: "Text to speech" })
+      ).toBeEnabled()
     })
   })
 

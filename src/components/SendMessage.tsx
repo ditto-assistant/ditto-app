@@ -56,7 +56,9 @@ import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
-import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import InlineVoiceRecorder, {
+  type VoiceRecordingMode,
+} from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -436,6 +438,8 @@ export default function SendMessage(props: SendMessageProps) {
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
+  const [voiceRecordingMode, setVoiceRecordingMode] =
+    createSignal<VoiceRecordingMode>("transcribe")
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let textAreaRef!: HTMLTextAreaElement
   let blobUrlsRef: Map<File, string> = new Map()
@@ -2452,6 +2456,16 @@ export default function SendMessage(props: SendMessageProps) {
     document.getElementById("audio-upload")?.click()
   }
 
+  const startVoiceRecording = (mode: VoiceRecordingMode) => {
+    if (isSimulator) return gate()
+    track("media", {
+      action: "view",
+      context: mode === "transcribe" ? "voice_transcription" : "audio_message",
+    })
+    setVoiceRecordingMode(mode)
+    setIsVoiceRecording(true)
+  }
+
   const handleVoiceAttachAudio = (audioFile: File) => {
     setIsVoiceRecording(false)
     if (rejectUnsupportedAudioInput()) return
@@ -3126,6 +3140,7 @@ export default function SendMessage(props: SendMessageProps) {
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
+                      mode={voiceRecordingMode()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
                       onCancel={() => setIsVoiceRecording(false)}
@@ -3140,36 +3155,6 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
-                      {/* Dedicated camera button on mobile */}
-                      <Show when={isMobile && hasCamera()}>
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                if (isSimulator) return gate()
-                                if (rejectUnsupportedImageInput()) return
-                                track("media", {
-                                  action: "view",
-                                  context: "camera",
-                                })
-                                props.onCameraOpen()
-                              }}
-                              disabled={!!imageInputDisabledReason()}
-                              aria-label="Open camera"
-                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                              onPointerDown={vibrateLight}
-                            >
-                              <Camera class="h-5 w-5" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {imageInputDisabledReason() || "Camera"}
-                          </TooltipContent>
-                        </Tooltip>
-                      </Show>
-
                       {/* Media dropdown menu */}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -3185,11 +3170,7 @@ export default function SendMessage(props: SendMessageProps) {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                          {/* Native apps retain camera access in the attachment
-                              menu even when mobile also shows the quick action. */}
-                          <Show
-                            when={(!isMobile || isNativeApp) && hasCamera()}
-                          >
+                          <Show when={hasCamera()}>
                             <DropdownMenuItem
                               onClick={() => {
                                 if (isSimulator) return gate()
@@ -3391,61 +3372,57 @@ export default function SendMessage(props: SendMessageProps) {
                       </Tooltip>
 
                       <Show when={hasAudioInput()}>
-                        {/* Live mode button */}
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
+                        <DropdownMenu>
+                          <Tooltip>
+                            <TooltipTrigger asChild>
+                              <DropdownMenuTrigger
+                                disabled={isUploading()}
+                                aria-label="Voice options"
+                                class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                onPointerDown={vibrateLight}
+                              >
+                                <Mic class="h-5 w-5" />
+                              </DropdownMenuTrigger>
+                            </TooltipTrigger>
+                            <TooltipContent>
+                              {isUploading()
+                                ? "Uploading files..."
+                                : "Voice options"}
+                            </TooltipContent>
+                          </Tooltip>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem
                               onClick={() => {
                                 if (isSimulator) return gate()
                                 liveMode.startLiveMode()
                               }}
                               disabled={isUploading() || isWaitingForResponse()}
-                              aria-label="Live mode"
-                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
+                              class="h-12"
                             >
-                              <AudioLines class="h-5 w-5" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {isUploading()
-                              ? "Uploading files..."
-                              : isWaitingForResponse()
-                                ? "Waiting for response..."
-                                : "Live mode"}
-                          </TooltipContent>
-                        </Tooltip>
-
-                        {/* Voice input button */}
-                        <Tooltip>
-                          <TooltipTrigger asChild>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              onClick={() => {
-                                if (isSimulator) return gate()
-                                track("media", {
-                                  action: "view",
-                                  context: "voice",
-                                })
-                                setIsVoiceRecording(true)
-                              }}
+                              <AudioLines class="mr-2 h-4 w-4" />
+                              <span>Live Mode</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => startVoiceRecording("transcribe")}
                               disabled={isUploading()}
-                              aria-label="Voice input"
-                              class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                               onPointerDown={vibrateLight}
+                              class="h-12"
                             >
-                              <Mic class="h-5 w-5" />
-                            </Button>
-                          </TooltipTrigger>
-                          <TooltipContent>
-                            {isUploading()
-                              ? "Uploading files..."
-                              : "Voice input"}
-                          </TooltipContent>
-                        </Tooltip>
+                              <Mic class="mr-2 h-4 w-4" />
+                              <span>Text to speech</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => startVoiceRecording("audio")}
+                              disabled={!!audioInputDisabledReason()}
+                              onPointerDown={vibrateLight}
+                              class="h-12"
+                            >
+                              <Mic class="mr-2 h-4 w-4" />
+                              <span>Audio message</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       </Show>
 
                       {/* Send / Stop / Queue button. Stop only shows while the

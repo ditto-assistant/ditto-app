@@ -8,11 +8,12 @@ const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockEnsureAIDataConsent = vi.fn(async () => true)
 const mockAudioFile = new File(["audio"], "voice.webm", { type: "audio/webm" })
+let mockRecorderError: string | null =
+  "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead."
 
 const mockRecorder = {
   phase: () => ({ state: "post-recording" as const, audioFile: mockAudioFile }),
-  error: () =>
-    "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead.",
+  error: () => mockRecorderError,
   recordingTime: () => 0,
   frequencyData: () => new Uint8Array(0),
   startRecording: vi.fn(async () => {}),
@@ -71,6 +72,8 @@ describe("InlineVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockEnsureAIDataConsent.mockResolvedValue(true)
+    mockRecorderError =
+      "Transcription failed. Your audio has been saved. Audio is too long to transcribe. You can attach and send it instead."
   })
 
   it("keeps attach/transcribe actions visible when transcription fails", () => {
@@ -80,6 +83,7 @@ describe("InlineVoiceRecorder", () => {
 
     render(() => (
       <InlineVoiceRecorder
+        mode="transcribe"
         onAttachAudio={onAttachAudio}
         onTranscribe={onTranscribe}
         onCancel={onCancel}
@@ -110,6 +114,7 @@ describe("InlineVoiceRecorder", () => {
 
     render(() => (
       <InlineVoiceRecorder
+        mode="transcribe"
         onAttachAudio={onAttachAudio}
         onTranscribe={onTranscribe}
         onCancel={onCancel}
@@ -126,5 +131,41 @@ describe("InlineVoiceRecorder", () => {
     expect(mockEnsureAIDataConsent).toHaveBeenCalledWith("voice_transcription")
     expect(mockRecorder.transcribe).not.toHaveBeenCalled()
     expect(onTranscribe).not.toHaveBeenCalled()
+  })
+
+  it("only offers transcription after a successful text recording", () => {
+    mockRecorderError = null
+
+    render(() => (
+      <InlineVoiceRecorder
+        mode="transcribe"
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByLabelText("Transcribe to text")).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Attach audio recording")
+    ).not.toBeInTheDocument()
+  })
+
+  it("only offers attachment after a successful audio-message recording", () => {
+    mockRecorderError = null
+
+    render(() => (
+      <InlineVoiceRecorder
+        mode="audio"
+        onAttachAudio={vi.fn()}
+        onTranscribe={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(screen.getByLabelText("Attach audio recording")).toBeInTheDocument()
+    expect(
+      screen.queryByLabelText("Transcribe to text")
+    ).not.toBeInTheDocument()
   })
 })

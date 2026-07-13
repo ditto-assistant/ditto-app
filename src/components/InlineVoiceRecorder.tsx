@@ -25,7 +25,10 @@ const BAR_COUNT = 24
 const NOISE_FLOOR = 0.06
 const VISUAL_GAIN = 2.4
 
+export type VoiceRecordingMode = "transcribe" | "audio"
+
 interface InlineVoiceRecorderProps {
+  mode: VoiceRecordingMode
   onAttachAudio: (file: File) => void
   onTranscribe: (text: string) => void
   onCancel: () => void
@@ -228,39 +231,43 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
             </Show>
 
             <div class="flex items-center justify-center gap-2 w-full">
-              {/* Keep as audio */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
-                    onClick={handleAttach}
-                    aria-label="Attach audio recording"
-                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                  >
-                    <AudioWaveform class="h-4 w-4" />
-                    <span class="text-sm font-medium">Audio</span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Attach audio</TooltipContent>
-              </Tooltip>
+              <Show when={props.mode === "audio" || recorder.error()}>
+                {/* Keep as audio */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                      onClick={handleAttach}
+                      aria-label="Attach audio recording"
+                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                    >
+                      <AudioWaveform class="h-4 w-4" />
+                      <span class="text-sm font-medium">Audio</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Attach audio</TooltipContent>
+                </Tooltip>
+              </Show>
 
-              {/* Convert to text */}
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
-                    onClick={handleTranscribe}
-                    aria-label="Transcribe to text"
-                    onPointerDown={() => triggerHaptic(HapticPattern.Light)}
-                  >
-                    <PenLine class="h-4 w-4" />
-                    <span class="text-sm font-medium">Text</span>
-                  </Button>
-                </TooltipTrigger>
-                <TooltipContent>Transcribe to text</TooltipContent>
-              </Tooltip>
+              <Show when={props.mode === "transcribe" || recorder.error()}>
+                {/* Convert to text */}
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
+                      onClick={handleTranscribe}
+                      aria-label="Transcribe to text"
+                      onPointerDown={() => triggerHaptic(HapticPattern.Light)}
+                    >
+                      <PenLine class="h-4 w-4" />
+                      <span class="text-sm font-medium">Text</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Transcribe to text</TooltipContent>
+                </Tooltip>
+              </Show>
 
               {/* Cancel */}
               <Tooltip>
