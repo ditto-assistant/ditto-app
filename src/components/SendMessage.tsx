@@ -332,6 +332,9 @@ function buildUploadFailureToast(failures: UploadFailure[]): string {
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 
 const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+const MEMORY_RECALL_ON_MESSAGE = "Automatic memory recall is on"
+const MEMORY_RECALL_OFF_MESSAGE =
+  "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
 
 function readMemoryRecallPreference(): boolean {
   try {
@@ -418,6 +421,7 @@ export default function SendMessage(props: SendMessageProps) {
     const next = !memoryRecallEnabled()
     setMemoryRecallEnabled(next)
     writeMemoryRecallPreference(next)
+    toast.info(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE)
   }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
@@ -526,8 +530,8 @@ export default function SendMessage(props: SendMessageProps) {
       !selectedModelIsTEE() &&
       (currentModelDetails()?.attachableImageCount ?? 0) > 0
   )
-  // Older model payloads omit these optional counts. Only an explicit zero
-  // means unsupported; absence preserves the legacy attachment behavior.
+  // Older model payloads omit this optional count. Only an explicit zero means
+  // unsupported; absence preserves the legacy document attachment behavior.
   const supportsFileInput = createMemo(() => {
     const model = currentModelDetails()
     return (
@@ -538,12 +542,9 @@ export default function SendMessage(props: SendMessageProps) {
   })
   const supportsAudioInput = createMemo(() => {
     const model = currentModelDetails()
-    return (
-      !!model &&
-      !selectedModelIsTEE() &&
-      (model.attachableAudioFiles === undefined ||
-        model.attachableAudioFiles > 0)
-    )
+    // Audio attachments use Ditto's upload pipeline. The catalog field records
+    // native model audio modality and must not disable uploaded audio files.
+    return !!model && !selectedModelIsTEE()
   })
   const teeAttachmentDisabledReason = createMemo(() =>
     selectedModelIsTEE()
@@ -3185,8 +3186,11 @@ export default function SendMessage(props: SendMessageProps) {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                          {/* Camera stays in dropdown on desktop only */}
-                          <Show when={!isMobile && hasCamera()}>
+                          {/* Native apps retain camera access in the attachment
+                              menu even when mobile also shows the quick action. */}
+                          <Show
+                            when={(!isMobile || isNativeApp) && hasCamera()}
+                          >
                             <DropdownMenuItem
                               onClick={() => {
                                 if (isSimulator) return gate()
@@ -3382,8 +3386,8 @@ export default function SendMessage(props: SendMessageProps) {
                         </TooltipTrigger>
                         <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
                           {memoryRecallEnabled()
-                            ? "Automatic memory recall is on"
-                            : "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"}
+                            ? MEMORY_RECALL_ON_MESSAGE
+                            : MEMORY_RECALL_OFF_MESSAGE}
                         </TooltipContent>
                       </Tooltip>
 

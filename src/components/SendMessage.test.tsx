@@ -1594,7 +1594,7 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("disables document and audio uploads when the model explicitly reports zero", () => {
+    it("keeps audio enabled while honoring an explicit document limit", () => {
       mockModelDetailsData = {
         displayName: "Text and image model",
         provider: "openai",
@@ -1608,13 +1608,13 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Add media")).toBeEnabled()
       fireEvent.click(screen.getByLabelText("Add media"))
       expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
-      ).toBeDisabled()
+      ).toBeEnabled()
     })
   })
 
@@ -1661,6 +1661,21 @@ describe("SendMessage", () => {
       const mediaBtn = screen.getByLabelText("Add media")
       fireEvent.click(mediaBtn)
       expect(screen.getByText("Camera")).toBeInTheDocument()
+    })
+
+    it("shows camera under attachments in native mobile apps", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
     })
 
     it("calls onCameraOpen and tracks event when camera option is clicked", () => {
@@ -4142,6 +4157,18 @@ describe("SendMessage", () => {
         screen.getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
       expect(screen.getAllByTestId("icon-brain")).toHaveLength(1)
+    })
+
+    it("explains automatic recall changes with the desktop hint copy", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      expect(toast.info).toHaveBeenCalledWith(
+        "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+      )
+
+      fireEvent.click(screen.getByLabelText("Memory recall off"))
+      expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 
     it("does not dispatch memory event on error", async () => {
