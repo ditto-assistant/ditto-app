@@ -13,7 +13,12 @@ import {
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
-import { type GraphHighlight, RecipeGraphView } from "./RecipeGraphView"
+import {
+  type CanvasHighlight,
+  RecipeCanvas,
+  recipeToCanvasEdges,
+  recipeToCanvasNodes,
+} from "./RecipeCanvas"
 
 /**
  * RecipeRunDetail makes one recipe run observable: overall status, usage, the
@@ -36,7 +41,7 @@ export const RecipeRunDetail: Component<{
 
   // Executed-path highlight over the recipe graph: which nodes ran (and how many
   // times, for loops), which failed, and which edges the executor followed.
-  const highlight = createMemo<GraphHighlight>(() => {
+  const highlight = createMemo<CanvasHighlight>(() => {
     const done = new Set<string>()
     const failed = new Set<string>()
     const takenEdgeIds = new Set<string>()
@@ -55,12 +60,11 @@ export const RecipeRunDetail: Component<{
       iterations,
     }
   })
-  const graphNodes = createMemo(() =>
-    (recipe.data?.steps ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      kind: s.kind,
-    }))
+  const canvasNodes = createMemo(() =>
+    recipe.data ? recipeToCanvasNodes(recipe.data) : []
+  )
+  const canvasEdges = createMemo(() =>
+    recipe.data ? recipeToCanvasEdges(recipe.data) : []
   )
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
@@ -185,14 +189,15 @@ export const RecipeRunDetail: Component<{
           </section>
         </Show>
 
-        {/* Graph with the executed path highlighted */}
-        <Show when={graphNodes().length > 0}>
+        {/* Flow — the same canvas as the editor, with the executed path lit up */}
+        <Show when={canvasNodes().length > 0}>
           <section>
             <h4 class="mb-1 text-sm font-medium">Flow</h4>
-            <RecipeGraphView
-              nodes={graphNodes()}
-              edges={recipe.data?.edges ?? []}
+            <RecipeCanvas
+              nodes={canvasNodes()}
+              edges={canvasEdges()}
               highlight={highlight()}
+              readOnly
             />
           </section>
         </Show>

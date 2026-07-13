@@ -14,7 +14,11 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { RecipeForm } from "./RecipeForm"
-import { RecipeGraphView } from "./RecipeGraphView"
+import {
+  RecipeCanvas,
+  recipeToCanvasEdges,
+  recipeToCanvasNodes,
+} from "./RecipeCanvas"
 
 /**
  * RecipeDetail shows one recipe's steps and run history, with Run now / Edit /
@@ -52,19 +56,14 @@ export const RecipeDetail: Component<{
   // The list omits steps/edges/inputSchema (json omitempty), so fetch the full
   // recipe for the flow graph, steps, and inputs — falling back to the list row.
   const detail = useRecipe(() => props.recipe.id)
-  const recipe = () => detail.data ?? props.recipe
+  const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
 
   const inputParams = () => recipe().inputSchema ?? []
-  const graphNodes = createMemo(() =>
-    (recipe().steps ?? []).map((s) => ({
-      id: s.id,
-      name: s.name,
-      kind: s.kind,
-    }))
-  )
+  const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe()))
+  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
 
   const startRun = (inputs?: Record<string, unknown>) => {
     runNow.mutate({ id: props.recipe.id, inputs })
@@ -142,10 +141,11 @@ export const RecipeDetail: Component<{
           />
         </Show>
 
-        {/* Graph view — the recipe's flow (linear draws as a simple chain) */}
+        {/* Flow — the same canvas as the editor, read-only (linear draws as a
+            simple vertical spine). */}
         <section>
           <h4 class="mb-1 text-sm font-medium">Flow</h4>
-          <RecipeGraphView nodes={graphNodes()} edges={recipe().edges ?? []} />
+          <RecipeCanvas nodes={canvasNodes()} edges={canvasEdges()} readOnly />
         </section>
 
         {/* Steps overview */}

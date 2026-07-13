@@ -13,6 +13,8 @@ import {
   type ConditionOp,
   type EdgeKind,
   type NodeKind,
+  type Recipe,
+  type RecipeStep,
   type StepCondition,
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
@@ -566,6 +568,60 @@ export const RecipeCanvas: Component<{
       </Show>
     </div>
   )
+}
+
+// stepConditionLabel summarizes a step/guard condition for a chip or edge label.
+function stepConditionLabel(c: StepCondition | null | undefined): string {
+  if (!c || !c.key) return ""
+  return VALUELESS_CONDITION_OPS.has(c.op)
+    ? `${c.key} ${c.op}`
+    : `${c.key} ${c.op} ${c.value}`.trim()
+}
+
+// recipeStepSummary is the one-line description shown on a node card.
+function recipeStepSummary(s: RecipeStep): string {
+  switch (s.kind) {
+    case "agentic":
+      return s.goal
+    case "script":
+      return s.script.split("\n").find((l) => l.trim()) ?? s.script
+    case "router":
+      return "Routes to the branches below"
+    case "fanout":
+      return s.control?.subGoal || "Runs a sub-goal over each item"
+    case "subrecipe":
+      return s.control?.recipeId
+        ? `Calls recipe ${s.control.recipeId}`
+        : "Calls another recipe"
+    default:
+      return ""
+  }
+}
+
+// recipeToCanvasNodes / recipeToCanvasEdges build the read-only canvas VMs from a
+// persisted recipe, so the detail + run views render the exact same canvas the
+// editor does (edge ids are carried through so a run's taken-path highlights).
+export function recipeToCanvasNodes(recipe: Recipe): CanvasNodeVM[] {
+  return (recipe.steps ?? []).map((s) => ({
+    key: s.id,
+    kind: s.kind,
+    name: s.name || "Untitled step",
+    summary: recipeStepSummary(s),
+    outputKey: s.outputKey || undefined,
+    ifLabel: stepConditionLabel(s.condition) || undefined,
+    perItem: s.kind === "fanout",
+  }))
+}
+
+export function recipeToCanvasEdges(recipe: Recipe): CanvasEdgeVM[] {
+  return (recipe.edges ?? []).map((e) => ({
+    id: e.id || undefined,
+    from: e.fromStepId,
+    to: e.toStepId,
+    kind: e.kind,
+    guardLabel: stepConditionLabel(e.guard) || undefined,
+    maxIterations: e.maxIterations || undefined,
+  }))
 }
 
 // spinePairs returns consecutive [a, b] key pairs of the linear spine so an "+"
