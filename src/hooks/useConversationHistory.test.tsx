@@ -85,6 +85,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  vi.useRealTimers()
 })
 
 describe("remote stream ingestion", () => {
@@ -114,7 +115,7 @@ describe("remote stream ingestion", () => {
 
     // Content deltas append into a single text block (mirrors the local turn).
     get().appendRemoteStream("main", "Hello")
-    get().appendRemoteStream("main", " world")
+    get().appendRemoteStream("main", " wor")
     const usage = {
       pairID: "pair-1",
       model: "openai/gpt-4.1-nano",
@@ -128,10 +129,13 @@ describe("remote stream ingestion", () => {
     get().setRemoteTokenUsage("main", usage)
     // A replayed frame replaces the existing part instead of duplicating it.
     get().setRemoteTokenUsage("main", { ...usage, costCredits: 24 })
+    // A late delta that completes a word still belongs to the response body,
+    // before terminal usage, rather than becoming a second Markdown block.
+    get().appendRemoteStream("main", "ld!")
     expect(get().streamingAssistant()!.output).toEqual([
       { type: "seed_memories", content: JSON.stringify(seedMemories) },
       { type: "reasoning", content: "Thinking aloud", isStreaming: false },
-      { type: "text", content: "Hello world" },
+      { type: "text", content: "Hello world!" },
       {
         type: "token_usage",
         content: JSON.stringify({ ...usage, costCredits: 24 }),
@@ -174,6 +178,44 @@ describe("remote stream ingestion", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
     expect(get().streamingAssistant()).toBeNull()
+  })
+})
+
+describe("Android moderation reveal", () => {
+  it("keeps terminal token usage after text that is still being revealed", () => {
+    vi.useFakeTimers()
+    const get = renderProvider()
+    const response =
+      "Hey Nick — good to hear from you again. Want another story tonight?"
+    const usage = {
+      pairID: "pair-1",
+      model: "openai/gpt-4.1-nano",
+      agentTurns: 1,
+      inputTokens: 17,
+      outputTokens: 14,
+      costCredits: 23,
+      billed: true,
+      costAvailable: true,
+    }
+
+    get().addOptimisticMessage(
+      [{ type: "text", content: "Just checking in" }],
+      "main"
+    )
+    get().addPendingModerationResponse(response)
+    get().approvePendingModerationResponse(response)
+
+    // Let the first moderation-safe chunk render, then deliver the terminal
+    // usage event while the rest of the response is still queued for reveal.
+    vi.advanceTimersByTime(45)
+    expect(get().streamingAssistant()!.output[0]?.content).not.toBe(response)
+    get().setTokenUsage(usage)
+    vi.advanceTimersByTime(1_000)
+
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: response },
+      { type: "token_usage", content: JSON.stringify(usage) },
+    ])
   })
 })
 
