@@ -540,12 +540,11 @@ export default function SendMessage(props: SendMessageProps) {
       (model.attachableFileCount === undefined || model.attachableFileCount > 0)
     )
   })
-  const supportsAudioInput = createMemo(() => {
-    const model = currentModelDetails()
-    // Audio attachments use Ditto's upload pipeline. The catalog field records
-    // native model audio modality and must not disable uploaded audio files.
-    return !!model && !selectedModelIsTEE()
-  })
+  const supportsAudioInput = createMemo(
+    () =>
+      !selectedModelIsTEE() &&
+      (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
+  )
   const teeAttachmentDisabledReason = createMemo(() =>
     selectedModelIsTEE()
       ? `${currentModelLabel()} runs in a TEE and only supports text input`

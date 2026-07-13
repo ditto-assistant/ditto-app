@@ -1546,7 +1546,7 @@ describe("SendMessage", () => {
       ).toBeInTheDocument()
     })
 
-    it("keeps document and audio options enabled when optional capability metadata is missing", () => {
+    it("keeps legacy documents enabled but gates audio when capability metadata is missing", () => {
       mockModelDetailsData = {
         displayName: "Legacy model",
         provider: "openai",
@@ -1557,13 +1557,13 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Add media"))
 
       expect(screen.getByRole("button", { name: "Document" })).toBeEnabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeEnabled()
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
-      ).toBeEnabled()
+      ).toBeDisabled()
     })
 
     it("disables all media entry points for TEE models", () => {
@@ -1594,7 +1594,7 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("keeps audio enabled while honoring an explicit document limit", () => {
+    it("disables document and audio uploads when the model reports no support", () => {
       mockModelDetailsData = {
         displayName: "Text and image model",
         provider: "openai",
@@ -1608,10 +1608,29 @@ describe("SendMessage", () => {
       expect(screen.getByLabelText("Add media")).toBeEnabled()
       fireEvent.click(screen.getByLabelText("Add media"))
       expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
-      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
+    it("enables audio uploads when the model reports audio support", () => {
+      mockModelDetailsData = {
+        displayName: "Audio-capable model",
+        provider: "openai",
+        attachableImageCount: 0,
+        attachableFileCount: 0,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add media"))
+      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeEnabled()
