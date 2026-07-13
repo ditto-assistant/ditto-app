@@ -526,16 +526,25 @@ export default function SendMessage(props: SendMessageProps) {
       !selectedModelIsTEE() &&
       (currentModelDetails()?.attachableImageCount ?? 0) > 0
   )
-  const supportsFileInput = createMemo(
-    () =>
+  // Older model payloads omit these optional counts. Only an explicit zero
+  // means unsupported; absence preserves the legacy attachment behavior.
+  const supportsFileInput = createMemo(() => {
+    const model = currentModelDetails()
+    return (
+      !!model &&
       !selectedModelIsTEE() &&
-      (currentModelDetails()?.attachableFileCount ?? 0) > 0
-  )
-  const supportsAudioInput = createMemo(
-    () =>
+      (model.attachableFileCount === undefined || model.attachableFileCount > 0)
+    )
+  })
+  const supportsAudioInput = createMemo(() => {
+    const model = currentModelDetails()
+    return (
+      !!model &&
       !selectedModelIsTEE() &&
-      (currentModelDetails()?.attachableAudioFiles ?? 0) > 0
-  )
+      (model.attachableAudioFiles === undefined ||
+        model.attachableAudioFiles > 0)
+    )
+  })
   const teeAttachmentDisabledReason = createMemo(() =>
     selectedModelIsTEE()
       ? `${currentModelLabel()} runs in a TEE and only supports text input`

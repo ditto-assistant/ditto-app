@@ -712,9 +712,14 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     children: JSX.Element
     onClick?: () => void
     onPointerDown?: () => void
+    disabled?: boolean
     class?: string
   }) => (
-    <button data-testid="dropdown-item" onClick={props.onClick}>
+    <button
+      data-testid="dropdown-item"
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       {props.children}
     </button>
   ),
@@ -1541,6 +1546,26 @@ describe("SendMessage", () => {
       ).toBeInTheDocument()
     })
 
+    it("keeps document and audio options enabled when optional capability metadata is missing", () => {
+      mockModelDetailsData = {
+        displayName: "Legacy model",
+        provider: "openai",
+        attachableImageCount: 5,
+      }
+
+      const { container } = renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Document" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeEnabled()
+    })
+
     it("disables all media entry points for TEE models", () => {
       mockCameraHasCamera[1](true)
       mockModelDetailsData = {
@@ -1569,7 +1594,7 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("disables document uploads when the selected model lacks file input", () => {
+    it("disables document and audio uploads when the model explicitly reports zero", () => {
       mockModelDetailsData = {
         displayName: "Text and image model",
         provider: "openai",
@@ -1581,8 +1606,14 @@ describe("SendMessage", () => {
       const { container } = renderSendMessage()
 
       expect(screen.getByLabelText("Add media")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add media"))
+      expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
+      ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
       ).toBeDisabled()
     })
   })
