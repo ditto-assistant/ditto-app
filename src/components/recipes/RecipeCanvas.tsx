@@ -191,6 +191,29 @@ export const RecipeCanvas: Component<{
     return out
   })
 
+  // For each edge, its index + count among the edges leaving the same node — so
+  // a router with several branches can stagger its labels vertically instead of
+  // stacking them all at one point.
+  const siblingOut = createMemo(() => {
+    const groups = new Map<string, string[]>()
+    for (const e of renderEdges()) {
+      const arr = groups.get(e.from) ?? []
+      arr.push(`${e.from}>${e.to}`)
+      groups.set(e.from, arr)
+    }
+    const info = new Map<string, { index: number; count: number }>()
+    for (const arr of groups.values())
+      arr.forEach((k, i) => info.set(k, { index: i, count: arr.length }))
+    return info
+  })
+  // Vertical nudge for an edge's label, centered around its group so N sibling
+  // branches spread evenly (0 when a node has a single outgoing edge).
+  const labelDY = (e: CanvasEdgeVM) => {
+    const s = siblingOut().get(`${e.from}>${e.to}`)
+    if (!s || s.count < 2) return 0
+    return (s.index - (s.count - 1) / 2) * 16
+  }
+
   // --- drag-to-connect state ---
   let canvasRef: HTMLDivElement | undefined
   const [dragFrom, setDragFrom] = createSignal<string | null>(null)
@@ -553,28 +576,6 @@ export const RecipeCanvas: Component<{
                       marker-end="url(#rc-arrow)"
                       style={{ "pointer-events": "none" }}
                     />
-                    <Show when={e.guardLabel || e.kind === "loop_back"}>
-                      {(() => {
-                        const m = edgeMid(e)
-                        const txt =
-                          (e.kind === "loop_back"
-                            ? `↺≤${e.maxIterations || 1} `
-                            : "") + (e.guardLabel ?? "")
-                        return (
-                          <text
-                            x={m.x}
-                            y={m.y - 5}
-                            font-size="10.5"
-                            fill={selected() ? "var(--primary)" : edgeColor(e)}
-                            text-anchor="middle"
-                            font-weight="600"
-                            style={{ "pointer-events": "none" }}
-                          >
-                            {txt.trim()}
-                          </text>
-                        )
-                      })()}
-                    </Show>
                   </g>
                 )
               }}
@@ -596,6 +597,44 @@ export const RecipeCanvas: Component<{
               )}
             </For>
           </svg>
+
+          {/* Edge guard / loop labels — wrapping pills placed in the gap so a
+              long condition stays readable and never bleeds sideways into a
+              node (SVG <text> couldn't wrap or mask the line behind it). */}
+          <For each={renderEdges()}>
+            {(e) => (
+              <Show when={e.guardLabel || e.kind === "loop_back"}>
+                {(() => {
+                  const m = edgeMid(e)
+                  const isSel = () =>
+                    !e.implicit && props.selectedEdge === `${e.from}>${e.to}`
+                  const col = () => (isSel() ? "var(--primary)" : edgeColor(e))
+                  const text =
+                    (e.kind === "loop_back"
+                      ? `↺ ≤${e.maxIterations || 1} `
+                      : "") + (e.guardLabel ?? "")
+                  return (
+                    <div
+                      class="pointer-events-none absolute z-[8] max-w-[9.5rem] -translate-x-1/2 -translate-y-1/2 break-words rounded-md border px-1.5 py-0.5 text-center text-[10px] font-semibold leading-tight shadow-sm"
+                      style={{
+                        left: `${m.x}px`,
+                        top: `${m.y + labelDY(e)}px`,
+                        color: col(),
+                        "border-color": col(),
+                        background:
+                          "color-mix(in oklch, var(--card) 92%, transparent)",
+                        opacity: hasHighlight() && !edgeTaken(e) ? "0.3" : "1",
+                        transition: "opacity .3s",
+                      }}
+                      title={text.trim()}
+                    >
+                      {text.trim()}
+                    </div>
+                  )
+                })()}
+              </Show>
+            )}
+          </For>
 
           {/* Edge delete handles (editor only) */}
           <Show when={!props.readOnly && props.onRemoveEdge}>
@@ -816,16 +855,17 @@ export const RecipeCanvas: Component<{
             <For each={model().order}>
               {(p) => (
                 <div
-                  class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 cursor-grab touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-opacity group-hover/canvas:opacity-100 pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100"
+                  class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-all duration-150 group-hover/canvas:opacity-100 hover:scale-150 hover:!bg-primary hover:shadow-md pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100"
                   classList={{
                     "!opacity-100":
                       dragFrom() === p.key || props.selectedKey === p.key,
                   }}
                   style={{
+                    // Centered exactly on the midpoint of the node's bottom edge.
                     left: `${p.x + p.w / 2}px`,
-                    top: `${p.y + p.h - 7}px`,
+                    top: `${p.y + p.h}px`,
                   }}
-                  title="Drag to connect"
+                  title="Drag to another step to connect (branch, loop, or run in parallel)"
                   onPointerDown={(ev) => startConnect(ev, p.key)}
                 />
               )}
