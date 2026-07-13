@@ -351,7 +351,12 @@ function recipeToForm(r: Recipe): FormState {
       name: p.name,
       type: p.type,
       required: p.required,
-      defaultText: p.default === undefined ? "" : JSON.stringify(p.default),
+      defaultText:
+        p.default === undefined
+          ? ""
+          : typeof p.default === "string"
+            ? p.default
+            : JSON.stringify(p.default),
       description: p.description ?? "",
     })),
   }
