@@ -1398,12 +1398,12 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders one voice options button", () => {
+    it("renders separate voice controls on desktop web", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice options")
-      expect(voiceBtn).toBeInTheDocument()
-      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Voice input")).not.toBeInTheDocument()
+
+      expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
 
     it("hides audio controls when no audio input device is available", () => {
@@ -1698,12 +1698,14 @@ describe("SendMessage", () => {
       expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera option in dropdown when camera is available", () => {
+    it("shows a standalone camera button on desktop web", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.getByText("Camera")).toBeInTheDocument()
+
+      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Camera" })
+      ).not.toBeInTheDocument()
     })
 
     it("shows camera under attachments in native mobile apps", () => {
@@ -1737,14 +1739,11 @@ describe("SendMessage", () => {
       expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
+    it("calls onCameraOpen and tracks the desktop camera button", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      const cameraItem = screen.getByText("Camera")
-      fireEvent.click(cameraItem)
+      fireEvent.click(screen.getByLabelText("Open camera"))
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
@@ -1775,13 +1774,11 @@ describe("SendMessage", () => {
   // Voice Options
   // --------------------------------------------------------------------------
   describe("voice options", () => {
-    it("shows only live mode and audio message with their icons", () => {
+    it("shows separate live mode and audio message buttons on desktop web", () => {
       renderSendMessage()
 
-      const liveMode = screen.getByRole("button", { name: "Live Mode" })
-      const audioMessage = screen.getByRole("button", {
-        name: "Audio message",
-      })
+      const liveMode = screen.getByLabelText("Live mode")
+      const audioMessage = screen.getByLabelText("Audio message")
 
       expect(liveMode.firstElementChild).toHaveAttribute(
         "data-testid",
@@ -1791,15 +1788,31 @@ describe("SendMessage", () => {
         "data-testid",
         "icon-mic"
       )
-      expect(
-        screen.queryByRole("button", { name: "Text to speech" })
-      ).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
 
-    it("starts live mode from the voice menu", () => {
+    it("keeps the compact voice menu on native mobile", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+
       renderSendMessage()
 
-      fireEvent.click(screen.getByRole("button", { name: "Live Mode" }))
+      expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Audio message" })
+      ).toBeEnabled()
+    })
+
+    it("starts live mode from the desktop button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Live mode"))
 
       expect(mockStartLiveMode).toHaveBeenCalledOnce()
       expect(
@@ -1807,7 +1820,7 @@ describe("SendMessage", () => {
       ).not.toBeInTheDocument()
     })
 
-    it("can transcribe after choosing audio message", () => {
+    it("can transcribe after choosing the desktop audio-message button", () => {
       renderSendMessage()
 
       fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
@@ -1833,7 +1846,7 @@ describe("SendMessage", () => {
       })
     })
 
-    it("adds an audio message from the voice menu", () => {
+    it("adds audio from the desktop audio-message button", () => {
       renderSendMessage()
 
       fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
