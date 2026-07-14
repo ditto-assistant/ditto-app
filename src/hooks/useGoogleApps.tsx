@@ -25,6 +25,7 @@ export function useGoogleStatus() {
       calendarEnabled: false,
       docsEnabled: false,
       sheetsEnabled: false,
+      driveEnabled: false,
       gcpProjectId: null,
       accounts: [],
     },

@@ -23,6 +23,23 @@ export const CompaniesListSchema = z.object({
   companies: z.array(CompanySchema).default([]),
 })
 
+export const CompanyLifecycleSummarySchema = z.object({
+  apps: z.number().default(0),
+  graphs: z.number().default(0),
+  keys: z.number().default(0),
+  members: z.number().default(0),
+  domains: z.number().default(0),
+})
+export type CompanyLifecycleSummary = z.infer<
+  typeof CompanyLifecycleSummarySchema
+>
+
+export const CompanyMergeResultSchema = z.object({
+  target: CompanySchema,
+  moved: CompanyLifecycleSummarySchema,
+})
+export type CompanyMergeResult = z.infer<typeof CompanyMergeResultSchema>
+
 export const CompanyMemberSchema = z.object({
   id: z.string(),
   userUid: z.string(),
@@ -213,6 +230,20 @@ export function promoteCompanyToTeam(companyId: string) {
     `/api/v5/companies/${enc(companyId)}/promote-to-team`,
     CompanySchema,
     { method: "POST" }
+  )
+}
+
+export function deleteCompany(companyId: string) {
+  return fetchDittoAPI(`/api/v5/companies/${enc(companyId)}`, z.unknown(), {
+    method: "DELETE",
+  })
+}
+
+export function mergeCompany(companyId: string, targetCompanyId: string) {
+  return fetchDittoAPI(
+    `/api/v5/companies/${enc(companyId)}/merge`,
+    CompanyMergeResultSchema,
+    { method: "POST", body: { targetCompanyId } }
   )
 }
 

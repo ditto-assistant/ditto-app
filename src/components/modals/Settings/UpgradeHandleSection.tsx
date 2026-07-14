@@ -10,16 +10,22 @@ import { useUser } from "@/hooks/useUser"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
 import { getErrorMessage } from "@/types/errors"
+import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 
 // UpgradeHandleSection lets a user turn their personal handle (@minos) into a
-// company (@minos the company). Hero-gated. Their handle is freed for the company
-// and they pick a new personal handle; they choose whether the company adopts
-// their existing main KG (keeps all current subscribers) or starts an empty graph.
+// company (@minos the company). Normally Hero-gated, with a temporary per-user
+// whitelist. Their handle is freed for the company and they pick a new personal
+// handle; they choose whether the company adopts their existing main KG (keeps
+// all current subscribers) or starts an empty graph.
 export default function UpgradeHandleSection() {
   const user = useUser()
   const companies = useCompanies()
   const upgrade = useUpgradeHandleToCompany()
   const tierName = useCompanyTierName()
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
 
   const oldHandle = createMemo(() => {
     if (user.isPending) return ""
@@ -50,8 +56,10 @@ export default function UpgradeHandleSection() {
       (c) => c.role === "owner" || c.role === "admin"
     )
   })
-  const isHero = createMemo(
-    () => !user.isPending && effectivePlanTier(user.data) >= COMPANY_TIER
+  const hasCompanyCreationAccess = createMemo(
+    () =>
+      hasCompanyCreationWhitelist() ||
+      (!user.isPending && effectivePlanTier(user.data) >= COMPANY_TIER)
   )
   const suggestedHandle = createMemo(() => {
     if (user.isPending) return ""
@@ -112,7 +120,7 @@ export default function UpgradeHandleSection() {
             </p>
 
             <Show
-              when={isHero()}
+              when={hasCompanyCreationAccess()}
               fallback={
                 <button
                   type="button"
@@ -168,7 +176,7 @@ export default function UpgradeHandleSection() {
                         <span class="font-medium">Adopt my current graph</span>
                         <span class="block text-xs text-muted-foreground">
                           @{oldHandle()}'s graph becomes the official company
-                          graph — everyone already subscribed stays subscribed.
+                          graph. Everyone already subscribed stays subscribed.
                         </span>
                       </span>
                     </label>

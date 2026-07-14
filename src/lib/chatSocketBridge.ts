@@ -16,6 +16,7 @@
  */
 
 import type { QueryKey } from "@tanstack/solid-query"
+import type { TokenUsage } from "@/api/LLM"
 import {
   type ChatQueueSummary,
   ChatQueueSummarySchema,
@@ -302,6 +303,7 @@ export function promptStatusThreadWaiting(
 const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "stream.start",
   "chat.content",
+  "chat.usage",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -368,6 +370,13 @@ export type StreamEventPlan =
         | "prompt-moderation"
       data: unknown
     }
+  | {
+      kind: "stream"
+      graphId: string
+      sessionId: string
+      phase: "usage"
+      usage: TokenUsage
+    }
   | { kind: "rehydrate"; graphId: string; sessionId: string }
 
 export interface StreamPlanScope {
@@ -429,6 +438,23 @@ function eventPayloadText(
   return ""
 }
 
+function tokenUsageFromData(data: unknown): TokenUsage | null {
+  if (!data || typeof data !== "object") return null
+  const usage = data as Record<string, unknown>
+  if (
+    typeof usage.model !== "string" ||
+    typeof usage.agentTurns !== "number" ||
+    typeof usage.inputTokens !== "number" ||
+    typeof usage.outputTokens !== "number" ||
+    typeof usage.costCredits !== "number" ||
+    typeof usage.billed !== "boolean" ||
+    typeof usage.costAvailable !== "boolean"
+  ) {
+    return null
+  }
+  return usage as unknown as TokenUsage
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
@@ -445,6 +471,12 @@ export function planStreamEvent(
   // Keep every session's in-flight slot current. Only the active session is
   // rendered, but retaining background frames avoids an empty typing bubble if
   // the user switches threads after stream.start already arrived.
+  if (event.type === "chat.usage") {
+    const usage = tokenUsageFromData(event.data)
+    return usage
+      ? { kind: "stream", graphId, sessionId, phase: "usage", usage }
+      : { kind: "ignore" }
+  }
   const dataPhase =
     event.type === "seed.memories"
       ? "seed-memories"

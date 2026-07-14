@@ -22,6 +22,7 @@ import {
 } from "./mockProfileState"
 import { SIMULATOR_EMAIL, SIMULATOR_USER_ID } from "./simulatorConfig"
 import {
+  deleteSimulatorConversation,
   listSimulatorConversations,
   listSimulatorSessions,
   makeSimulatorMemory,
@@ -382,7 +383,7 @@ const simulatorUser = {
   },
   preferences: {
     preferredModels: {
-      mainModel: "gpt-5.4-mini",
+      mainModel: "openai/gpt-5.6-luna",
       programmerModel: "gpt-5.4-mini",
       imageModel: "gpt-image-1",
       imageModelSize: "1024x1024",
@@ -401,7 +402,7 @@ const simulatorUser = {
     voice: {
       readAloudVoice: "en-US-Chirp3-HD-Charon",
     },
-    reasoningEffort: "",
+    reasoningEffort: "medium",
   },
 }
 
@@ -651,9 +652,9 @@ const simulatorHippiusStorageStatus = {
 
 const simulatorOpenRouterModels = [
   {
-    id: "openai/gpt-5.4-mini",
-    canonicalSlug: "openai/gpt-5.4-mini",
-    name: "GPT-5.4 Mini",
+    id: "openai/gpt-5.6-luna",
+    canonicalSlug: "openai/gpt-5.6-luna",
+    name: "GPT-5.6 Luna",
     created: 1800000000,
     description: "Fast tool-capable simulator model.",
     contextLength: 256000,
@@ -661,7 +662,7 @@ const simulatorOpenRouterModels = [
     inputModalities: ["text", "image"],
     outputModalities: ["text"],
     supportedParameters: ["tools", "temperature"],
-    pricing: { prompt: "0.0000004", completion: "0.0000016", request: "0" },
+    pricing: { prompt: "0.000001", completion: "0.000006", request: "0" },
     free: false,
     recommended: true,
     zeroDataRetentionSupported: true,
@@ -770,9 +771,9 @@ const simulatorGMModels = [
 const simulatorNativeProviderModels = {
   openai: [
     {
-      id: "openai/gpt-5.4-mini",
-      canonicalSlug: "gpt-5.4-mini",
-      name: "GPT-5.4 Mini",
+      id: "openai/gpt-5.6-luna",
+      canonicalSlug: "gpt-5.6-luna",
+      name: "GPT-5.6 Luna",
       created: 1800000000,
       description: "OpenAI simulator model available through BYOK.",
       contextLength: 128000,
@@ -844,14 +845,14 @@ const simulatorNativeProviderModels = {
 
 const simulatorMainModel = {
   name: simulatorUser.preferences.preferredModels.mainModel,
-  openrouterName: "openai/gpt-5.4-mini",
-  displayName: "GPT-5.4 Mini",
-  description: "Fast simulator model for local UI checks.",
+  openrouterName: "openai/gpt-5.6-luna",
+  displayName: "GPT-5.6 Luna",
+  description: "Cost-effective frontier simulator model for local UI checks.",
   version: "simulator",
   provider: "openai",
-  modelFamily: "gpt-5.4",
-  modelFamilyDisplayName: "GPT-5.4",
-  modelFlavor: "Mini",
+  modelFamily: "gpt-5.6",
+  modelFamilyDisplayName: "GPT-5.6",
+  modelFlavor: "Luna",
   speedLevel: 8,
   intelligenceLevel: 7,
   creativityLevel: 6,
@@ -1644,7 +1645,7 @@ const handleSimulatorRequest = (
       status: 200,
       body: {
         models: pageModels,
-        recommendedModelIds: ["openai/gpt-5.4-mini"],
+        recommendedModelIds: ["openai/gpt-5.6-luna"],
         filterOptions: {
           providers,
           inputModalities,
@@ -2729,6 +2730,32 @@ const handleSimulatorRequest = (
     }
   }
 
+  const deleteConversationMatch = path.match(
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+  )
+  if (method === "DELETE" && deleteConversationMatch) {
+    const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
+    const deleted = deleteSimulatorConversation(pairID)
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        success: deleted,
+        message: deleted
+          ? "Conversation deleted successfully"
+          : "Conversation not found",
+        cleanupStats: {
+          firestoreDeleted: deleted,
+          kgPairDeleted: deleted,
+          subjectsOrphaned: 0,
+          attachmentsClean: true,
+          orphanPairsCleaned: 0,
+          orphanSubjectsCleaned: 0,
+        },
+      },
+    }
+  }
+
   if (/^\/api\/v5\/memories\/[^?]+/.test(path)) {
     const sourcePairID = getSourcePairIdFromPath(path)
     if (!sourcePairID) {
@@ -3101,6 +3128,17 @@ const handleSimulatorRequest = (
     }
 
     return { handled: true, status: 405 }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: { suggestions: [] },
+    }
   }
 
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts\/[^?]+/.test(path)) {

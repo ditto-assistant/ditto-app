@@ -20,6 +20,7 @@ import {
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
+  selectProjectEntrypoint,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
   shouldShowHippiusObjectOpenAction,
@@ -536,6 +537,46 @@ describe("deployableArtifactProjectTarget", () => {
     })
 
     expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
+  })
+})
+
+describe("selectProjectEntrypoint", () => {
+  it("matches a nested configured entrypoint by its normalized basename after path drift", () => {
+    const driftedEntrypoint = artifact("drifted-entrypoint", {
+      path: "apps/moved/deep/main.tsx.md",
+    })
+
+    expect(
+      selectProjectEntrypoint(
+        [
+          artifact("unrelated", { path: "apps/index.html.md" }),
+          driftedEntrypoint,
+        ],
+        "src/client/main.tsx"
+      )
+    ).toBe(driftedEntrypoint)
+  })
+
+  it("falls back to a wrapped index.html when the configured entrypoint is absent", () => {
+    const fallback = artifact("fallback", {
+      path: "moved/index.html.md",
+    })
+
+    expect(
+      selectProjectEntrypoint(
+        [artifact("readme", { path: "moved/README.md" }), fallback],
+        "src/missing.ts"
+      )
+    ).toBe(fallback)
+  })
+
+  it("returns null when no configured or default entrypoint exists", () => {
+    expect(
+      selectProjectEntrypoint(
+        [artifact("readme", { path: "moved/README.md" })],
+        "src/missing.ts"
+      )
+    ).toBeNull()
   })
 })
 

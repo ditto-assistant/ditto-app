@@ -62,6 +62,36 @@ export interface PromptV2Content {
 }
 
 // Tool call information for streaming
+/**
+ * Per-message token consumption + billed cost, from the terminal `chat.usage`
+ * SSE event (backend types/sse TokenUsage). Token counts are EXACT
+ * provider-reported totals accumulated across every agent turn of the message;
+ * When `costAvailable` is true, `costCredits` is the all-in message balance
+ * debit in the same unit as user.balance (1e9 credits = $1 — see
+ * billingFormat.ts). `embeddingCharacters` is a separate exact character
+ * quantity and is never included in token totals. `estimatedInputBreakdown`
+ * is a chars/4 estimate of the first call's input composition.
+ */
+export interface TokenUsage {
+  pairID?: string
+  model: string
+  agentTurns: number
+  inputTokens: number
+  cachedInputTokens?: number
+  outputTokens: number
+  reasoningTokens?: number
+  embeddingCharacters?: number
+  costCredits: number
+  billed: boolean
+  costAvailable: boolean
+  byok?: boolean
+  estimatedInputBreakdown?: {
+    systemPromptTokens: number
+    toolSchemaTokens: number
+    historyTokens: number
+  }
+}
+
 export interface ToolCallInfo {
   id: string
   name: string
@@ -348,6 +378,7 @@ export async function prompt(opts: {
   onReasoningContent?: (content: string) => void
   onReasoningComplete?: () => void
   onOpen?: () => void
+  onUsage?: (usage: TokenUsage) => void
   onSeedMemories?: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -398,6 +429,9 @@ export async function prompt(opts: {
   kgID?: string
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
+  // When true the backend skips automatic long-term memory retrieval for this
+  // message. Explicit memory tools remain available to the model.
+  skipMemories?: boolean
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -416,6 +450,43 @@ export async function prompt(opts: {
       })
       const text = "I prepared a structured edit plan for this file."
       opts.textCallback?.(text)
+      return text
+    }
+
+    if (inputText.toLowerCase().includes("usage footer race")) {
+      const pairId = `sim-usage-footer-${Date.now()}`
+      const text =
+        "Hey Nick — good to hear from you again. Want another story tonight?"
+      const usage: TokenUsage = {
+        pairID: pairId,
+        model: "simulator/usage-footer-race",
+        agentTurns: 1,
+        inputTokens: 17,
+        outputTokens: 14,
+        costCredits: 23,
+        billed: true,
+        costAvailable: true,
+      }
+
+      // End the first chunk at "goo", emit terminal usage, then complete the
+      // word with the late "d..." delta. This deterministically exercises the
+      // same ordering race as Android's delayed moderation-safe reveal queue.
+      opts.textCallback?.(text.slice(0, 14))
+      opts.onUsage?.(usage)
+      await new Promise((resolve) => setTimeout(resolve, 90))
+      opts.textCallback?.(text.slice(14))
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        { type: "text", content: text },
+        { type: "token_usage", content: JSON.stringify(usage) },
+      ]
+      opts.onPairID?.(memory.id)
       return text
     }
 
@@ -493,6 +564,9 @@ export async function prompt(opts: {
     }
     if (opts.source) {
       body.source = opts.source
+    }
+    if (opts.skipMemories) {
+      body.skipMemories = true
     }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
@@ -695,6 +769,16 @@ export async function prompt(opts: {
               // Backend sends: EventContent{Data: [ToolCallInfo]} -> {"data": [{"id": "...", "name": "...", "args": "{\"...\":...}"}]}
               const toolCalls: ToolCallInfo[] = eventData?.data ?? []
               if (toolCalls.length > 0) opts.onToolCalls?.(toolCalls)
+              break
+            }
+
+            case "chat.usage": {
+              // Backend sends: EventContent{Data: TokenUsage} -> {"data": {...}}
+              const usage = eventData?.data as TokenUsage | undefined
+              if (usage && typeof usage.inputTokens === "number") {
+                devLog("✅ [LLM] Token usage received", usage)
+                opts.onUsage?.(usage)
+              }
               break
             }
 

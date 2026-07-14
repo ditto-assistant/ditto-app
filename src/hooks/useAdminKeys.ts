@@ -2,14 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
 import {
-  AdminAccountSchema,
   AdminKeyListResponseSchema,
   AdminScopeCatalogSchema,
   createAdminKey,
-  disableAdminAccount,
-  enableAdminAccount,
-  renameAdminAccount,
-  renameAdminSlug,
   revokeAdminKey,
   updateAdminKey,
 } from "@/api/adminKeys"
@@ -18,109 +13,6 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 
 export function adminKeyDisplayName(name?: string): string {
   return name?.trim() || "Unnamed key"
-}
-
-// ===== account =====
-
-export function useAdminAccount() {
-  return useDittoQuery({
-    queryKey: "adminAccount",
-    url: "/api/v5/admin/account",
-    schema: AdminAccountSchema,
-    staleTime: 60 * 1000,
-  })
-}
-
-export function useEnableAdmin() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-
-  return useMutation(() => ({
-    mutationFn: async (input: { name: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await enableAdminAccount(input)
-      if (result.err || !result.ok) {
-        throw result.err ?? new Error("Failed to enable Ditto Admin")
-      }
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
-      toast.success("Ditto Admin enabled")
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to enable Ditto Admin")
-    },
-  }))
-}
-
-export function useRenameAdmin() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-
-  return useMutation(() => ({
-    mutationFn: async (input: { name: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await renameAdminAccount(input)
-      if (result.err || !result.ok) {
-        throw result.err ?? new Error("Failed to rename admin org")
-      }
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
-      toast.success("Org name updated")
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to rename admin org")
-    },
-  }))
-}
-
-export function useDisableAdmin() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-
-  return useMutation(() => ({
-    mutationFn: async () => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await disableAdminAccount()
-      if (result.err || !result.ok) {
-        throw result.err ?? new Error("Failed to disable Ditto Admin")
-      }
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
-      toast.success("Ditto Admin disabled")
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to disable Ditto Admin")
-    },
-  }))
-}
-
-export function useRenameAdminSlug() {
-  const { user } = useAuth()
-  const queryClient = useQueryClient()
-
-  return useMutation(() => ({
-    mutationFn: async (input: { slug: string }) => {
-      if (!user()?.uid) throw new Error("User not authenticated")
-      const result = await renameAdminSlug(input)
-      if (result.err || !result.ok) {
-        throw result.err ?? new Error("Failed to rename org ID")
-      }
-      return result.ok
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
-      toast.success("Org ID updated")
-    },
-    onError: (error: Error) => {
-      toast.error(error.message || "Failed to rename org ID")
-    },
-  }))
 }
 
 // ===== keys =====

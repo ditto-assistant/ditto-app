@@ -266,7 +266,7 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
             <p class="mt-1 max-w-2xl text-sm text-muted-foreground">
               {activeCategory() === "search"
                 ? "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
-                : "Store encrypted provider keys for BYOK model routing. Enabled model keys add their catalog to Settings → Models."}
+                : "Every provider is available out of the box, billed in Ditto tokens. Add your own encrypted provider key to route through your account instead — BYOK requests are free of Ditto token billing."}
             </p>
           </div>
           <div class="flex rounded-md border bg-muted/30 p-1">
@@ -365,9 +365,10 @@ const APIKeysTabContent: Component<{ embedded?: boolean }> = (props) => {
                       </Show>
                       <Show when={provider().category === "llm"}>
                         <p class="mt-2 max-w-xl text-sm text-muted-foreground">
-                          Enabled keys make this provider's native model list
-                          visible in Settings → Models. OpenRouter is always
-                          shown first.
+                          This provider's models are already available and
+                          billed in Ditto tokens. Enable your own key to route
+                          through your account instead — no Ditto token billing
+                          on those requests.
                         </p>
                       </Show>
                     </div>

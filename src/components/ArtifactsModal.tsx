@@ -70,6 +70,7 @@ import {
   type AgentArtifactReadResult,
   AgentArtifactSchema,
   deleteAgentArtifact,
+  deleteAgentProject,
   listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
@@ -784,6 +785,21 @@ const artifactDisplayPath = (artifact: AgentArtifact) =>
 /** Strip trailing .md from double-extension paths like foo.py.md → foo.py */
 const stripMdWrapper = (name: string): string =>
   /\.\w+\.md$/i.test(name) ? name.replace(/\.md$/i, "") : name
+
+const artifactBasename = (path: string): string =>
+  stripMdWrapper(path.slice(path.lastIndexOf("/") + 1))
+
+export const selectProjectEntrypoint = (
+  files: AgentArtifact[],
+  entrypoint: string
+): AgentArtifact | null => {
+  const entrypointBasename = artifactBasename(entrypoint || "index.html")
+  return (
+    files.find((file) => artifactBasename(file.path) === entrypointBasename) ??
+    files.find((file) => artifactBasename(file.path) === "index.html") ??
+    null
+  )
+}
 
 export const buildArtifactTree = (
   items: SavedItem[],
@@ -5071,22 +5087,32 @@ export const ArtifactsWorkspace: Component<{
     return files
   }
   // Opening a project preview only needs its entrypoint file, not every file —
-  // fetch just that one artifact (one request) by exact path.
+  // fetch just that one artifact (one request) by exact path, with a
+  // projectDir-based fallback for projects whose paths have drifted.
   const loadProjectEntrypoint = async (
     project: ProjectGroup
   ): Promise<AgentArtifact | null> => {
     const targetAgentId = projectAgentId(project)
     const entrypointPath = `${project.projectDir}/${project.entrypoint}`
+    // Fast path: the entrypoint at its canonical path (with/without the hidden
+    // ".md" wrapper) — one request for the common, non-drifted case.
     for (const path of [entrypointPath, `${entrypointPath}.md`]) {
       const result = await listAgentArtifactsPage(targetAgentId, {
         path,
+        projectDir: project.projectDir,
         pageSize: 1,
         compact: true,
         kg: activeKgID(),
       })
       if (result.items.length > 0) return result.items[0]
     }
-    return null
+    // Fallback: a foldermerge can drift a project's file paths off its
+    // projectDir (e.g. path becomes "apps/index.html.md" while projectDir stays
+    // "polyphonic-touch-synth"), so the exact-path lookup above misses and the
+    // app "opens nothing". Resolve by projectDir + basename instead, which is
+    // immune to where the files were moved.
+    const files = await loadProjectFiles(project)
+    return selectProjectEntrypoint(files, project.entrypoint)
   }
   const loadedArtifacts = createMemo(
     () =>
@@ -6306,7 +6332,8 @@ export const ArtifactsWorkspace: Component<{
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || isSaving() || !isDirty()) return
+    if (!artifact || !read || readQuery.error || isSaving() || !isDirty())
+      return
     // While a revision conflict is unresolved, autosaves pause; the conflict
     // banner's explicit actions are the only way forward for silent saves.
     if (options?.auto && saveConflict()) return
@@ -6365,6 +6392,7 @@ export const ArtifactsWorkspace: Component<{
   const resolveConflictReloadTheirs = async () => {
     try {
       const result = await readQuery.refetch()
+      if (result.error) throw result.error
       const read = result.data
       if (!read) {
         throw result.error ?? new Error("Failed to load latest version")
@@ -6402,6 +6430,7 @@ export const ArtifactsWorkspace: Component<{
   const resolveConflictKeepMine = async () => {
     try {
       const result = await readQuery.refetch()
+      if (result.error) throw result.error
       const read = result.data
       if (!read) {
         throw result.error ?? new Error("Failed to load latest revision")
@@ -7188,7 +7217,14 @@ ${instruction}`
   }
 
   const flushAutosave = () => {
-    if (!isDirty() || isSaving() || selectedIsTruncated() || saveConflict())
+    if (
+      !isDirty() ||
+      isSaving() ||
+      readQuery.error ||
+      !selectedRead() ||
+      selectedIsTruncated() ||
+      saveConflict()
+    )
       return
     void handleSave({ auto: true })
   }
@@ -7202,6 +7238,7 @@ ${instruction}`
     if (
       !isDirty() ||
       isSaving() ||
+      readQuery.error ||
       selectedIsTruncated() ||
       saveConflict() ||
       !selectedArtifact()?.editable ||
@@ -7340,6 +7377,55 @@ ${instruction}`
     setSelectedArtifactId(null)
     setWorkspaceScreen("browser")
     toast.success(`Deleted ${deleted} artifacts from ${folderPath}`)
+  }
+
+  // Deletes an ENTIRE project by its durable projectDir, not a path prefix. The
+  // old project delete reused handleDeleteFolder, which filtered the in-memory
+  // loadedArtifacts() by path — but the Projects view never loads those file
+  // rows, and a foldermerge can drift a project's paths off its projectDir, so
+  // it matched nothing and "delete did nothing". The backend endpoint soft-
+  // deletes every file of the project in one query, immune to path drift.
+  const handleDeleteProject = async (project: ProjectGroup) => {
+    const uid = authUser()?.uid
+    // Tear down the deployed Cloud Run service first (best-effort).
+    const serviceUrl = project.serviceUrl
+    if (uid && serviceUrl) {
+      const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
+      if (match) {
+        try {
+          await deleteAgentApp(uid, match[1])
+        } catch {
+          // non-fatal: still delete the files below
+        }
+      }
+    }
+    // Best-effort workspace snapshot cleanup (only for the user's own agent).
+    if (uid && !project.agentId) {
+      deleteAgentSnapshot(uid, project.projectDir).catch(() => {})
+    }
+    try {
+      const res = await deleteAgentProject(
+        projectAgentId(project),
+        project.projectDir,
+        activeKgID()
+      )
+      invalidateAllArtifactQueries()
+      queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
+      setSelectedArtifactId(null)
+      setWorkspaceScreen("browser")
+      track("artifacts", {
+        action: "delete_project",
+        project: project.projectDir,
+      })
+      toast.success(
+        res.deleted > 0
+          ? `Deleted project (${res.deleted} file${res.deleted === 1 ? "" : "s"})`
+          : "Project deleted"
+      )
+    } catch (error) {
+      console.error("Failed to delete project:", error)
+      toast.error("Failed to delete project")
+    }
   }
 
   // Live artifacts under a folder, honoring the same agent scoping as delete.
@@ -7858,7 +7944,7 @@ ${instruction}`
                           ),
                         })
                       }}
-                      onDeleteProject={handleDeleteFolder}
+                      onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
                     />
@@ -11146,7 +11232,7 @@ function ProjectCardList(props: {
   ) => Promise<AgentArtifact | null>
   namespaceByAgent?: boolean
   onSelectArtifact: (artifact: AgentArtifact) => void
-  onDeleteProject?: (target: ArtifactFolderTarget) => void
+  onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
 }) {
@@ -11531,10 +11617,7 @@ function ProjectCardList(props: {
               onClick={() => {
                 const project = confirmDeleteProject()
                 if (project) {
-                  props.onDeleteProject?.({
-                    path: project.projectDir,
-                    agentId: project.agentId,
-                  })
+                  props.onDeleteProject?.(project)
                 }
                 setConfirmDelete(null)
               }}

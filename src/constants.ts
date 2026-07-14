@@ -5,11 +5,11 @@ export const DITTO_AVATAR = "/assets/originals/paperditto.svg"
 export const DEFAULT_USER_AVATAR = "/assets/originals/user-avatar.png"
 
 export const DEFAULT_PREFERENCES: ModelPreferences = {
-  mainModel: "google/gemini-3.1-flash-lite-preview",
+  mainModel: "openai/gpt-5.6-luna",
   memory: {
     shortTermMemoryCount: 15,
   },
-  reasoningEffort: "",
+  reasoningEffort: "medium",
 } as const
 
 export const MEMORY_CONFIG = {

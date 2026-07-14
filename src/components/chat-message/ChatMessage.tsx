@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/collapsible"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
+import { useComposeContext } from "@/contexts/ComposeContext"
 import { createMemoryDeletion } from "@/hooks/useMemoryDeletion"
 import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -46,6 +47,14 @@ interface ChatMessageProps {
   hideActions?: {
     delete?: boolean
   }
+  /**
+   * True only for the single latest user/assistant pair in the active thread
+   * (and only relevant when isUser). Gates the Edit action — editing an
+   * older pair would desync the conversation, so it's restricted to the
+   * most recent turn. Callers should also exclude a pair that is currently
+   * streaming its assistant response.
+   */
+  isLatestMessagePair?: boolean
   menuProps: {
     id: string
   }
@@ -90,11 +99,59 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     props.isUser ? (props.senderTag ?? null) : null
   )
   const { confirmMemoryDeletion } = createMemoryDeletion()
+  const compose = useComposeContext()
 
   const onDelete = () => {
     triggerHaptic(HapticPattern.Light)
     if (props.isOptimistic) return
     confirmMemoryDeletion(props.menuProps.id)
+  }
+
+  // Shared with the copy action below — collects the plain text for this
+  // message from whichever representation is populated (v2 parts preferred,
+  // legacy content as a fallback).
+  const getMessageText = (): string => {
+    if (props.inputParts) {
+      return props.inputParts
+        .filter((part) => part.type === "text")
+        .map((part) => part.content)
+        .join("")
+    }
+    if (props.outputParts) {
+      return props.outputParts
+        .filter((part) => part.type === "text")
+        .map((part) => part.content)
+        .join("")
+    }
+    return props.content ?? ""
+  }
+
+  const hasOnlyEditableText = createMemo(
+    () =>
+      getMessageText().trim().length > 0 &&
+      (!props.inputParts ||
+        props.inputParts.every((part) => part.type === "text"))
+  )
+
+  // Edit is only offered on the single latest plain-text user pair (see
+  // isLatestMessagePair doc comment above) and never on an in-flight message.
+  // Attachment-only/mixed messages stay immutable because deleting and
+  // resending only their text would silently discard the original files.
+  const canEdit = createMemo(
+    () =>
+      props.isUser &&
+      !!props.isLatestMessagePair &&
+      !props.isOptimistic &&
+      hasOnlyEditableText()
+  )
+
+  // Enter a transactional composer state. The original pair remains untouched
+  // until Submit, so Cancel has no server or cache side effects.
+  const onEdit = () => {
+    if (!canEdit()) return
+    const text = getMessageText()
+    compose.beginMessageEdit(props.menuProps.id, text)
+    compose.focusMainInput()
   }
 
   // Memoize hasContent: avoids re-evaluating array length checks on every
@@ -434,25 +491,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   triggerHaptic(HapticPattern.Light)
                   if (isAndroidExplicitContentHidden()) return false
 
-                  // Collect all text content first
-                  let textToCopy = ""
-
-                  if (props.inputParts) {
-                    for (let i = 0; i < props.inputParts.length; i++) {
-                      if (props.inputParts[i].type === "text") {
-                        textToCopy += props.inputParts[i].content
-                      }
-                    }
-                  } else if (props.outputParts) {
-                    for (let i = 0; i < props.outputParts.length; i++) {
-                      if (props.outputParts[i].type === "text") {
-                        textToCopy += props.outputParts[i].content
-                      }
-                    }
-                  } else if (props.content) {
-                    // legacy support, todo remove this once we've migrated all messages
-                    textToCopy = props.content
-                  }
+                  const textToCopy = getMessageText()
 
                   // Copy to clipboard - inline feedback handled by MessageActions.
                   // copyTextToClipboard falls back to execCommand on mobile
@@ -467,6 +506,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   return false
                 }}
                 onDelete={onDelete}
+                canEdit={canEdit()}
+                onEdit={onEdit}
               />
             }
           >

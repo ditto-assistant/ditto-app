@@ -29,9 +29,6 @@ import KnowledgeGraphsTabContent from "@/components/modals/Settings/KnowledgeGra
 import MCPKeysTabContent from "@/components/modals/Settings/MCPKeysTabContent"
 import MCPServersTabContent from "@/components/modals/Settings/MCPServersTabContent"
 import MemoryControlsModal from "@/components/modals/Settings/MemoryControlsModal"
-import AdminReviewTabContent, {
-  isOmniauraEmail,
-} from "@/components/modals/Settings/AdminReviewTabContent"
 import AdminTabContent from "@/components/modals/Settings/AdminTabContent"
 import CompaniesTabContent from "@/components/modals/Settings/CompaniesTabContent"
 import PassportTabContent from "@/components/modals/Settings/PassportTabContent"
@@ -210,8 +207,6 @@ function useSettingsContent() {
         return mcpTabContent
       case "developer":
         return <AdminTabContent />
-      case "admin":
-        return <AdminReviewTabContent />
       case "companies":
         return <CompaniesTabContent />
       case "import":
@@ -243,17 +238,6 @@ export function SettingsSurfaceContent(props: {
   showDesktopSidebar?: boolean
 }) {
   const content = useSettingsContent()
-  // Staff-only tabs (omniauraOnly) are hidden from the nav for everyone else;
-  // their content also self-guards so a deep link can't bypass this. Gate on the
-  // VERIFIED Firebase identity (matches the backend's RequireOmniauraAdmin) — NOT
-  // the mutable Ditto profile email, which can read @omniaura.ai even when you're
-  // signed in via a different account (e.g. a personal account that owns the
-  // @omniaura company).
-  const { user: authUser } = useAuth()
-  const isStaff = createMemo(() => {
-    const u = authUser()
-    return !!u?.emailVerified && isOmniauraEmail(u.email)
-  })
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
   // user (the backend also 403s the create actions). Staff bypass is built into
   // useFeature (the backend grants all flags to verified @omniaura.ai).
@@ -272,7 +256,6 @@ export function SettingsSurfaceContent(props: {
       : features.data?.features?.[flag] === true
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => {
-      if (item.omniauraOnly && !isStaff()) return false
       const flag = flagFor(item.id)
       return !flag || featureOn(flag)
     })
@@ -449,9 +432,6 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "developer"}>
               {content.tabContent("developer")}
-            </Match>
-            <Match when={settingsSurfaceTab() === "admin"}>
-              {content.tabContent("admin")}
             </Match>
             <Match when={settingsSurfaceTab() === "companies"}>
               {content.tabContent("companies")}

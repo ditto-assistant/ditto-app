@@ -873,6 +873,39 @@ describe("planStreamEvent", () => {
     }
   })
 
+  it("delivers validated token usage to a remote active-thread stream", () => {
+    const usage = {
+      pairID: "pair-1",
+      model: "openai/gpt-4.1-nano",
+      agentTurns: 1,
+      inputTokens: 17,
+      outputTokens: 4,
+      costCredits: 23,
+      billed: true,
+      costAvailable: true,
+    }
+    expect(
+      planStreamEvent(mainStream("chat.usage", { data: usage }), viewingMain)
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "usage",
+      usage,
+    })
+  })
+
+  it("ignores malformed token usage instead of fabricating a cost", () => {
+    expect(
+      planStreamEvent(
+        mainStream("chat.usage", {
+          data: { inputTokens: 17, outputTokens: 4, costCredits: 0 },
+        }),
+        viewingMain
+      )
+    ).toEqual({ kind: "ignore" })
+  })
+
   it("does NOT suppress content frames once a REMOTE slot exists (P1 self-suppression regression)", () => {
     // startRemoteStream sets a `remote-*` pendingMessageId; isLocalEcho excludes
     // remote slots (returns false) so chat.content keeps flowing instead of
@@ -1381,12 +1414,22 @@ describe("planQueueMessage", () => {
     let initial = applyQueueMessageEvent(
       undefined,
       "main",
-      event({ type: "message", agentID: "main", id: "row-1", status: "queued" })
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
     )
     initial = applyQueueMessageEvent(
       initial,
       "main",
-      event({ type: "message", agentID: "main", id: "row-2", status: "queued" })
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-2",
+        status: "queued",
+      })
     )
 
     const patches = planQueueMessage(
@@ -1406,7 +1449,12 @@ describe("planQueueMessage", () => {
     const initial = applyQueueMessageEvent(
       undefined,
       "main",
-      event({ type: "message", agentID: "main", id: "row-1", status: "queued" })
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
     )
 
     const patches = planQueueMessage(

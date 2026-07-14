@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   AudioLines,
   Bot,
+  Brain,
   Camera,
   Coins,
   CornerDownRight,
@@ -55,7 +56,7 @@ import {
   type PromptV2Content,
 } from "@/api/LLM"
 import { getSubscriptionTiers } from "@/api/subscriptions"
-import { uploadFile, uploadImage } from "@/api/userContent"
+import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
@@ -87,6 +88,7 @@ import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
+import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -166,9 +168,13 @@ declare global {
 
 const QUEUE_AUTO_RUN_DELAY_MS = 1000
 
-const queuedPromptMetadata = (input: PromptV2Content[]) => ({
+const queuedPromptMetadata = (
+  input: PromptV2Content[],
+  skipMemories = false
+) => ({
   input,
   requestContext: getPromptRequestContext(),
+  ...(skipMemories ? { skipMemories: true } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -200,6 +206,15 @@ type UploadProgressState = {
 type UploadFailure = {
   label: string
   message: string
+}
+
+class MessageEditDeletionError extends Error {
+  constructor(
+    message = "Couldn't update that message. The original is unchanged."
+  ) {
+    super(message)
+    this.name = "MessageEditDeletionError"
+  }
 }
 
 type ModelButtonState = "loading" | "error" | "ready"
@@ -348,6 +363,27 @@ function isInvalidAgentChatRequestError(error: unknown): boolean {
 /** Max time to wait for the server to ack an enqueue before treating it failed. */
 const ENQUEUE_ACK_TIMEOUT_MS = 10_000
 
+const MEMORY_RECALL_STORAGE_KEY = "ditto-memory-recall"
+const MEMORY_RECALL_ON_MESSAGE = "Automatic memory recall is on"
+const MEMORY_RECALL_OFF_MESSAGE =
+  "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+
+function readMemoryRecallPreference(): boolean {
+  try {
+    return localStorage.getItem(MEMORY_RECALL_STORAGE_KEY) !== "off"
+  } catch {
+    return true
+  }
+}
+
+function writeMemoryRecallPreference(enabled: boolean): void {
+  try {
+    localStorage.setItem(MEMORY_RECALL_STORAGE_KEY, enabled ? "on" : "off")
+  } catch {
+    // The current page can still honor the preference when storage is blocked.
+  }
+}
+
 /**
  * Resolve when the server ACKS an enqueue for `clientMessageID` (its `message`
  * echo arrives), reject on a matching `error` frame or after a timeout. The
@@ -422,6 +458,15 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
+    readMemoryRecallPreference()
+  )
+  const toggleMemoryRecall = () => {
+    const next = !memoryRecallEnabled()
+    setMemoryRecallEnabled(next)
+    writeMemoryRecallPreference(next)
+    toast.info(next ? MEMORY_RECALL_ON_MESSAGE : MEMORY_RECALL_OFF_MESSAGE)
+  }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
   const closeModelSwitch = () => {
@@ -529,11 +574,16 @@ export default function SendMessage(props: SendMessageProps) {
       !selectedModelIsTEE() &&
       (currentModelDetails()?.attachableImageCount ?? 0) > 0
   )
-  const supportsFileInput = createMemo(
-    () =>
+  // Older model payloads omit this optional count. Only an explicit zero means
+  // unsupported; absence preserves the legacy document attachment behavior.
+  const supportsFileInput = createMemo(() => {
+    const model = currentModelDetails()
+    return (
+      !!model &&
       !selectedModelIsTEE() &&
-      (currentModelDetails()?.attachableFileCount ?? 0) > 0
-  )
+      (model.attachableFileCount === undefined || model.attachableFileCount > 0)
+    )
+  })
   const supportsAudioInput = createMemo(
     () =>
       !selectedModelIsTEE() &&
@@ -625,6 +675,7 @@ export default function SendMessage(props: SendMessageProps) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    setTokenUsage,
     isSessionStreaming,
     isAnySessionStreaming,
     startRemoteStream,
@@ -649,6 +700,9 @@ export default function SendMessage(props: SendMessageProps) {
     setDocuments,
     audios,
     setAudios,
+    editingMessage,
+    cancelMessageEdit,
+    finishMessageEdit,
     setThreadWaiting,
     isThreadWaiting,
     isAnyThreadWaiting,
@@ -667,7 +721,9 @@ export default function SendMessage(props: SendMessageProps) {
   const { gate, isSimulator } = useSimulatorGate()
   const { info: cameraInfo } = useCameraAvailability()
   const hasCamera = () => cameraInfo().hasCamera
+  const { hasAudioInput } = useAudioInputAvailability()
   const isNativeApp = isNativePlatform()
+  const shouldUseCompactMediaControls = isNativeApp || isMobile || isTablet
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
     () => isPhoneComposer() && (isIOS || isAndroid)
@@ -1740,7 +1796,7 @@ export default function SendMessage(props: SendMessageProps) {
         input: {
           clientMessageID: newClientMessageID(),
           content,
-          metadata: queuedPromptMetadata(input),
+          metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
         },
       })
       setMessage("")
@@ -2309,15 +2365,35 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
+    const messageEdit = editingMessage()
+    let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
     // Queue: enqueue the follow-up instead of letting a new /prompt jump ahead
     // of the existing stack.
     if (!usesBackendQueueScheduler() && shouldQueueSubmit()) {
+      if (messageEdit) {
+        toast.info(
+          "Wait for the current response to finish before saving the edit."
+        )
+        return
+      }
       await queueFollowupMessage()
       return
     }
     if (submitInFlight) return
     if (!canUseThreadQueue() && isWaitingForResponse()) return
+    if (
+      messageEdit &&
+      message().trim() === "" &&
+      images().length === 0 &&
+      documents().length === 0 &&
+      audios().length === 0
+    ) {
+      toast.error(
+        "Edited message cannot be empty. Enter text or cancel the edit."
+      )
+      return
+    }
     if (
       message() === "" &&
       images().length === 0 &&
@@ -2332,6 +2408,12 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (!preferences.preferences) {
       toast.error("Please set your model preferences")
+      return
+    }
+    if (messageEdit && messageEdit.agentID !== activeAgentId()) {
+      toast.error(
+        "This edit belongs to another thread. Reopen it and try again."
+      )
       return
     }
     // Active-graph readiness guard: never send while a non-main graph alias is
@@ -2424,6 +2506,32 @@ export default function SendMessage(props: SendMessageProps) {
           clearLocalPromptStream()
           setIsWaitingForResponse(false)
           return
+        }
+
+        if (messageEdit) {
+          let result
+          try {
+            result = await deleteConversation(messageEdit.pairID)
+          } catch {
+            throw new MessageEditDeletionError()
+          }
+          if (result instanceof Error || !result.success) {
+            throw new MessageEditDeletionError(
+              result instanceof Error && result.message
+                ? `Couldn't update that message: ${result.message}. The original is unchanged.`
+                : undefined
+            )
+          }
+
+          // The destructive half happens only after consent and uploads have
+          // succeeded. Finish the edit before clearing the composer so the
+          // normal draft is cleared exactly like an ordinary successful send.
+          finishMessageEdit()
+          dispatchMemoryUpdated({
+            memoryId: messageEdit.pairID,
+            action: "deleted",
+          })
+          messageEditDeleted = true
         }
 
         // Clear local message state (backend will clear draft automatically after prompt send)
@@ -2540,7 +2648,7 @@ export default function SendMessage(props: SendMessageProps) {
             input: {
               clientMessageID: interactiveClientMessageID,
               content,
-              metadata: queuedPromptMetadata(input),
+              metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
             },
           })
           if (!result.command) {
@@ -2566,6 +2674,7 @@ export default function SendMessage(props: SendMessageProps) {
           sessionId: targetThreadId,
           kgID: activeKgID(),
           clientMessageID: interactiveClientMessageID,
+          skipMemories: memoryRecallEnabled() ? undefined : true,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -2621,6 +2730,9 @@ export default function SendMessage(props: SendMessageProps) {
           onSeedMemories: (seedMemories) => {
             addSeedMemories(seedMemories)
           },
+          onUsage: (usage) => {
+            setTokenUsage(usage)
+          },
         })
 
         // Immediately reset waiting state when prompt completes
@@ -2649,7 +2761,12 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
-        if (isModerationBlockedError(error)) {
+        if (error instanceof MessageEditDeletionError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (isModerationBlockedError(error)) {
           const moderationPayload =
             error instanceof Error && "payload" in error
               ? (error as { payload?: unknown }).payload
@@ -2716,7 +2833,10 @@ export default function SendMessage(props: SendMessageProps) {
           // Provide a more specific error message to the user
           let errorMessage = "An error occurred while sending your message."
 
-          if (error instanceof Error) {
+          if (messageEditDeleted) {
+            errorMessage =
+              "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+          } else if (error instanceof Error) {
             const status = getErrorStatus(error)
 
             // Check if it's a file upload error (thrown from uploadFiles)
@@ -2937,6 +3057,13 @@ export default function SendMessage(props: SendMessageProps) {
         setMentionActive(false)
         return
       }
+    }
+
+    if (e.key === "Escape" && editingMessage()) {
+      e.preventDefault()
+      cancelMessageEdit()
+      scheduleTextareaFocusBurst()
+      return
     }
 
     if (isMobile && !isTablet) {
@@ -3216,6 +3343,20 @@ export default function SendMessage(props: SendMessageProps) {
     if (isSimulator) return gate()
     if (rejectUnsupportedAudioInput()) return
     document.getElementById("audio-upload")?.click()
+  }
+
+  const startVoiceRecording = () => {
+    if (isSimulator) return gate()
+    track("media", {
+      action: "view",
+      context: "audio_message",
+    })
+    setIsVoiceRecording(true)
+  }
+
+  const startLiveMode = () => {
+    if (isSimulator) return gate()
+    liveMode.startLiveMode()
   }
 
   const handleVoiceAttachAudio = (audioFile: File) => {
@@ -3811,6 +3952,32 @@ export default function SendMessage(props: SendMessageProps) {
                 </Show>
               </Suspense>
 
+              <Show when={editingMessage()}>
+                <div
+                  id="message-edit-status"
+                  role="status"
+                  class="mb-2 flex min-h-11 items-center justify-between gap-3 rounded-md border border-primary/30 bg-primary/5 px-3 py-2"
+                >
+                  <div class="flex min-w-0 items-center gap-2 text-sm">
+                    <Pencil class="h-4 w-4 shrink-0 text-primary" />
+                    <span class="truncate">Editing your latest message</span>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-9 shrink-0 px-3"
+                    onClick={() => {
+                      cancelMessageEdit()
+                      scheduleTextareaFocusBurst()
+                    }}
+                    aria-label="Cancel message edit"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              </Show>
+
               {/* The raw textarea row lives OUTSIDE every composer-chrome
                   <Suspense> boundary. It reads only non-suspendable signals
                   (message text, upload/streaming flags), so it stays mounted —
@@ -3831,6 +3998,9 @@ export default function SendMessage(props: SendMessageProps) {
                   autofocus={shouldUseMobileAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}
+                  aria-describedby={
+                    editingMessage() ? "message-edit-status" : undefined
+                  }
                   onInput={handleTextareaChange}
                   onFocus={() => {
                     setIsTextareaFocused(true)
@@ -3877,6 +4047,7 @@ export default function SendMessage(props: SendMessageProps) {
                   when={!isVoiceRecording()}
                   fallback={
                     <InlineVoiceRecorder
+                      audioAttachmentDisabledReason={audioInputDisabledReason()}
                       onAttachAudio={handleVoiceAttachAudio}
                       onTranscribe={handleVoiceTranscribe}
                       onCancel={() => setIsVoiceRecording(false)}
@@ -3891,8 +4062,9 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-leading-actions"
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
-                      {/* Dedicated camera button on mobile */}
-                      <Show when={isMobile && hasCamera()}>
+                      <Show
+                        when={!shouldUseCompactMediaControls && hasCamera()}
+                      >
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -3936,8 +4108,9 @@ export default function SendMessage(props: SendMessageProps) {
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="start">
-                          {/* Camera stays in dropdown on desktop only */}
-                          <Show when={!isMobile && hasCamera()}>
+                          <Show
+                            when={shouldUseCompactMediaControls && hasCamera()}
+                          >
                             <DropdownMenuItem
                               onClick={() => {
                                 if (isSimulator) return gate()
@@ -4103,59 +4276,136 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      {/* Live mode button */}
                       <Tooltip>
                         <TooltipTrigger asChild>
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              liveMode.startLiveMode()
-                            }}
-                            disabled={isUploading() || isWaitingForResponse()}
-                            aria-label="Live mode"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            onClick={toggleMemoryRecall}
+                            aria-label={
+                              memoryRecallEnabled()
+                                ? "Memory recall on"
+                                : "Memory recall off"
+                            }
+                            aria-pressed={memoryRecallEnabled()}
+                            class={cn(
+                              "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
+                              !memoryRecallEnabled() &&
+                                "text-muted-foreground/60 ring-dashed"
+                            )}
                             onPointerDown={vibrateLight}
                           >
-                            <AudioLines class="h-5 w-5" />
+                            <Brain
+                              class={cn(
+                                "h-5 w-5",
+                                !memoryRecallEnabled() && "opacity-50"
+                              )}
+                              aria-hidden="true"
+                            />
                           </Button>
                         </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading()
-                            ? "Uploading files..."
-                            : isWaitingForResponse()
-                              ? "Waiting for response..."
-                              : "Live mode"}
+                        <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                          {memoryRecallEnabled()
+                            ? MEMORY_RECALL_ON_MESSAGE
+                            : MEMORY_RECALL_OFF_MESSAGE}
                         </TooltipContent>
                       </Tooltip>
 
-                      {/* Voice input button */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={() => {
-                              if (isSimulator) return gate()
-                              track("media", {
-                                action: "view",
-                                context: "voice",
-                              })
-                              setIsVoiceRecording(true)
-                            }}
-                            disabled={isUploading()}
-                            aria-label="Voice input"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                            onPointerDown={vibrateLight}
-                          >
-                            <Mic class="h-5 w-5" />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          {isUploading() ? "Uploading files..." : "Voice input"}
-                        </TooltipContent>
-                      </Tooltip>
+                      <Show when={hasAudioInput()}>
+                        <Show
+                          when={shouldUseCompactMediaControls}
+                          fallback={
+                            <>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={startLiveMode}
+                                    disabled={
+                                      isUploading() || isWaitingForResponse()
+                                    }
+                                    aria-label="Live mode"
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <AudioLines class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? "Uploading files..."
+                                    : isWaitingForResponse()
+                                      ? "Waiting for response..."
+                                      : "Live mode"}
+                                </TooltipContent>
+                              </Tooltip>
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    variant="ghost"
+                                    size="icon"
+                                    onClick={startVoiceRecording}
+                                    disabled={isUploading()}
+                                    aria-label="Audio message"
+                                    class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                    onPointerDown={vibrateLight}
+                                  >
+                                    <Mic class="h-5 w-5" />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>
+                                  {isUploading()
+                                    ? "Uploading files..."
+                                    : "Audio message"}
+                                </TooltipContent>
+                              </Tooltip>
+                            </>
+                          }
+                        >
+                          <DropdownMenu>
+                            <Tooltip>
+                              <TooltipTrigger asChild>
+                                <DropdownMenuTrigger
+                                  disabled={isUploading()}
+                                  aria-label="Voice options"
+                                  class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                                  onPointerDown={vibrateLight}
+                                >
+                                  <Mic class="h-5 w-5" />
+                                </DropdownMenuTrigger>
+                              </TooltipTrigger>
+                              <TooltipContent>
+                                {isUploading()
+                                  ? "Uploading files..."
+                                  : "Voice options"}
+                              </TooltipContent>
+                            </Tooltip>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem
+                                onClick={startLiveMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <AudioLines class="mr-2 h-4 w-4" />
+                                <span>Live Mode</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={startVoiceRecording}
+                                disabled={isUploading()}
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <Mic class="mr-2 h-4 w-4" />
+                                <span>Audio message</span>
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </Show>
+                      </Show>
 
                       {/* Send / Stop / Queue button. Stop only shows while the
                         active agent streams AND the composer is empty; a typed
@@ -4184,7 +4434,9 @@ export default function SendMessage(props: SendMessageProps) {
                                       ? "Uploading files..."
                                       : shouldQueueSubmit()
                                         ? "Queue message"
-                                        : "Send message"
+                                        : editingMessage()
+                                          ? "Save message edit"
+                                          : "Send message"
                                 }
                                 class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 onPointerDown={handleSendPointerDown}
@@ -4223,6 +4475,9 @@ export default function SendMessage(props: SendMessageProps) {
                             </Match>
                             <Match when={shouldQueueSubmit()}>
                               Queue message
+                            </Match>
+                            <Match when={editingMessage()}>
+                              Save message edit
                             </Match>
                           </Switch>
                         </TooltipContent>

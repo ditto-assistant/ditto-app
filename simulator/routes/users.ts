@@ -10,9 +10,30 @@ export function registerUserRoutes() {
     return Response.json(scenario.user)
   })
 
-  route("PATCH", "/api/v2/users/:user_id", () => {
-    return new Response(null, { status: 204 })
-  })
+  route(
+    "PATCH",
+    "/api/v2/users/:user_id",
+    async (req, _url, _params, scenario) => {
+      const patch = await req.json().catch(() => ({}))
+      scenario.user.preferences = {
+        ...scenario.user.preferences,
+        ...patch,
+        preferredModels: patch.preferredModels
+          ? {
+              ...scenario.user.preferences.preferredModels,
+              ...patch.preferredModels,
+            }
+          : scenario.user.preferences.preferredModels,
+        memory: patch.memory
+          ? { ...scenario.user.preferences.memory, ...patch.memory }
+          : scenario.user.preferences.memory,
+        tools: patch.tools
+          ? { ...scenario.user.preferences.tools, ...patch.tools }
+          : scenario.user.preferences.tools,
+      }
+      return Response.json(scenario.user)
+    }
+  )
 
   route("PATCH", "/api/v4/users/:user_id", () => {
     return new Response(null, { status: 204 })

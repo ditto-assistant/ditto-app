@@ -46,6 +46,23 @@ const makeSimulatorPartsMemory = (
   output,
 })
 
+const usageFooterRaceResponse =
+  "Hey Nick — good to hear from you again. Want another story tonight?"
+
+const usageFooterRacePart: ContentV2 = {
+  type: "token_usage",
+  content: JSON.stringify({
+    pairID: "sim-usage-footer-history",
+    model: "simulator/usage-footer-race",
+    agentTurns: 1,
+    inputTokens: 17,
+    outputTokens: 14,
+    costCredits: 23,
+    billed: true,
+    costAvailable: true,
+  }),
+}
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
@@ -80,9 +97,43 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
+  {
+    id: "sim-usage-footer-race",
+    type: "chat",
+    title: "Usage Footer Race QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:15:00.000Z",
+    updatedAt: "2026-04-30T01:15:00.000Z",
+  },
+  ...Array.from(
+    { length: 96 },
+    (_, index): Session => ({
+      id: `sim-sidebar-agent-${index + 1}`,
+      type: "chat",
+      title: `Sidebar Agent ${String(index + 1).padStart(2, "0")}`,
+      status: "active",
+      pinned: false,
+      metadata: null,
+      createdAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:00:00.000Z`,
+      updatedAt: `2026-04-${String(28 - Math.floor(index / 12)).padStart(2, "0")}T12:${String(index % 60).padStart(2, "0")}:00.000Z`,
+    })
+  ),
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-usage-footer-race",
+    [
+      makeSimulatorPartsMemory(
+        "sim-usage-footer-history",
+        [makeText("Show the persisted usage footer race fixture.")],
+        [makeText(usageFooterRaceResponse), usageFooterRacePart],
+        "2026-04-30T01:15:00.000Z"
+      ),
+    ],
+  ],
   [
     "main",
     [
@@ -328,6 +379,19 @@ export const listSimulatorConversations = (
       ? String(cursor + pageItems.length)
       : ""
   return { items: pageItems, nextCursor }
+}
+
+export const deleteSimulatorConversation = (pairID: string) => {
+  for (const [sessionID, conversations] of simulatorConversationsBySession) {
+    const next = conversations.filter(
+      (conversation) => conversation.id !== pairID
+    )
+    if (next.length === conversations.length) continue
+    simulatorConversationsBySession.set(sessionID, next)
+    updateSimulatorSession(sessionID, {})
+    return true
+  }
+  return false
 }
 
 export const addSimulatorConversation = (

@@ -693,6 +693,62 @@ async function main() {
         },
       },
       {
+        id: "usage-footer-late-delta-order",
+        run: async () => {
+          const expectedResponse =
+            "Hey Nick — good to hear from you again. Want another story tonight?"
+          await sendMessage(page, "usage footer race")
+
+          const latestPair = page.locator(".message-pair").last()
+          const usageFooter = latestPair.locator(
+            'button[title="Token usage and billing for this message"]'
+          )
+          await usageFooter.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(500)
+
+          const rendered = await latestPair.evaluate((pair, expected) => {
+            const messageParts = pair.querySelector<HTMLElement>(
+              ".chat-text-agent > .mb-2.space-y-2"
+            )
+            const children = Array.from(messageParts?.children ?? [])
+            return {
+              footerCount: pair.querySelectorAll(
+                'button[title="Token usage and billing for this message"]'
+              ).length,
+              footerIsLast:
+                children.length > 0 &&
+                !!children
+                  .at(-1)
+                  ?.querySelector(
+                    'button[title="Token usage and billing for this message"]'
+                  ),
+              continuousTextBlock: children.some(
+                (child) => child.textContent?.trim() === expected
+              ),
+              parts: children.map((child) => child.textContent?.trim() ?? ""),
+            }
+          }, expectedResponse)
+
+          if (rendered.footerCount !== 1) {
+            throw new Error(
+              `expected one usage footer, got ${rendered.footerCount}`
+            )
+          }
+          if (!rendered.footerIsLast) {
+            throw new Error(
+              `usage footer was not last: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+          if (!rendered.continuousTextBlock) {
+            throw new Error(
+              `response split across rendered parts: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+
+          return rendered
+        },
+      },
+      {
         id: "stream-invalidate-while-reading",
         run: async () => {
           await sendMessage(page, `stream-invalidate ${viewport.id}`)
@@ -744,6 +800,62 @@ async function main() {
             afterTop: after.scrollTop,
             anchor: before.anchor?.messageId,
           }
+        },
+      },
+      {
+        id: "agents-sidebar-fast-scroll-keeps-rows-filled",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "persistent agents sidebar is desktop-only" }
+          }
+
+          const sidebar = page.getByTestId("agent-sidebar-scroll")
+          await page.waitForFunction(
+            () => {
+              const element = document.querySelector<HTMLElement>(
+                '[data-testid="agent-sidebar-scroll"]'
+              )
+              return !!element && element.scrollHeight > 5_000
+            },
+            undefined,
+            { timeout: 45_000 }
+          )
+
+          await sidebar.evaluate((element) => {
+            element.scrollTop = element.scrollHeight
+          })
+          await page.waitForTimeout(100)
+
+          const reading = await sidebar.evaluate((element) => {
+            element.scrollTop = 0
+            const viewportRect = element.getBoundingClientRect()
+            const visibleNamedRows = Array.from(
+              element.querySelectorAll<HTMLElement>(
+                'div[role="button"][aria-label]'
+              )
+            ).filter((row) => {
+              if (row.getAttribute("aria-label") === "Main Agent") return false
+              const rect = row.getBoundingClientRect()
+              return (
+                rect.bottom > viewportRect.top && rect.top < viewportRect.bottom
+              )
+            })
+
+            return {
+              scrollTop: element.scrollTop,
+              visibleNamedRows: visibleNamedRows.map((row) =>
+                row.getAttribute("aria-label")
+              ),
+            }
+          })
+
+          if (reading.visibleNamedRows.length < 4) {
+            throw new Error(
+              `agents sidebar exposed a blank viewport after a fast scroll: ${JSON.stringify(reading)}`
+            )
+          }
+
+          return reading
         },
       },
       {

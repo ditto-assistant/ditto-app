@@ -9,13 +9,21 @@ import {
   Trash2,
   Wrench,
 } from "lucide-solid"
-import { type Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import type { GraphKeyResponse } from "@/api/appStore"
 import type { MCPTool } from "@/api/mcpTools"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { useAdminAccount } from "@/hooks/useAdminKeys"
+import { useCompanies } from "@/hooks/useCompanies"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   useCancelGraphTransfer,
   useCompanySearch,
@@ -67,17 +75,25 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   const updateApp = useUpdateApp()
   const deleteApp = useDeleteApp()
   const promote = usePromoteGraph()
-  const adminAccount = useAdminAccount()
-
-  // Whether the user is already a Ditto developer (has an enabled org). When
-  // true, promoting reuses it; when false, promoting creates one (we ask for
-  // its name).
+  const companies = useCompanies()
   const { showConfirmationDialog } = useConfirmationDialog()
 
-  const hasOrg = () =>
-    !adminAccount.isLoading &&
-    !adminAccount.isPending &&
-    !!adminAccount.data?.enabled
+  const developerCompanies = createMemo(() =>
+    companies.isLoading || companies.isPending
+      ? []
+      : (companies.data?.companies ?? []).filter(
+          (company) =>
+            company.kind === "personal" ||
+            company.role === "owner" ||
+            company.role === "admin"
+        )
+  )
+  const [promoteCompanyId, setPromoteCompanyId] = createSignal("")
+  createEffect(() => {
+    if (!developerCompanies().some((c) => c.id === promoteCompanyId())) {
+      setPromoteCompanyId(developerCompanies()[0]?.id ?? "")
+    }
+  })
 
   const confirmDelete = () => {
     showConfirmationDialog({
@@ -85,9 +101,9 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       content: (
         <span>
           This permanently deletes the graph{" "}
-          <span class="font-mono">{props.appID}</span> — all of its memories and
-          content, plus its CI/agent keys. This can't be undone. Your other
-          graphs (including your main Memories) are unaffected.
+          <span class="font-mono">{props.appID}</span>, including all of its
+          memories and content, plus its CI/agent keys. This can't be undone.
+          Your other graphs (including your main Memories) are unaffected.
         </span>
       ),
       confirmLabel: "Delete graph",
@@ -109,10 +125,9 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
     "account"
   )
   const [transferCompanySlug, setTransferCompanySlug] = createSignal("")
-  // "Make it an app" panel open state + the typed org name (only asked when the
-  // user has no developer org yet).
+  // "Make it an app" panel open state. Promotion always targets an existing
+  // selected personal/team company.
   const [promoteOpen, setPromoteOpen] = createSignal(false)
-  const [orgNameInput, setOrgNameInput] = createSignal("")
   // Tool picker open state + the selected tool names (null = unseeded = all).
   const [pickerOpen, setPickerOpen] = createSignal(false)
   const [toolSel, setToolSel] = createSignal<string[] | null>(null)
@@ -225,16 +240,20 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
   }
 
   const togglePromote = () => {
-    setOrgNameInput("")
     setPromoteOpen((cur) => !cur)
   }
   const doPromote = () => {
-    // Org name only matters on first promotion (creating the org); reused after.
-    const orgName = hasOrg() ? undefined : orgNameInput().trim() || undefined
+    const companyId = promoteCompanyId()
+    if (!companyId) return
     promote.mutate(
-      { appId: props.appID, orgName },
+      { appId: props.appID, companyId },
       { onSuccess: () => setPromoteOpen(false) }
     )
+  }
+
+  const openCompanies = () => {
+    requestSettings()
+    setSettingsSurfaceTab("companies")
   }
 
   return (
@@ -322,7 +341,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={promoteOpen()}
               onClick={togglePromote}
-              title="Give this graph app powers — it stays a graph and can then own more graphs + be published"
+              title="Give this graph app powers while keeping it a graph, so it can own more graphs and be published"
             >
               <Rocket class="h-3.5 w-3.5" />
               Make it an app
@@ -379,7 +398,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={mintedKey()?.apiKey}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">
-            Copy this key now — you won't see it again.
+            Copy this key now. You won't see it again.
           </p>
           <div class="flex items-center gap-2">
             <code class="flex-1 truncate rounded bg-muted px-2 py-1 font-mono text-xs">
@@ -534,43 +553,61 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
         </div>
       </Show>
 
-      {/* Promote: give this graph app powers (additive — it stays a
-          graph). Enables the org the first time. app_id/kg_id unchanged. */}
+      {/* Promote into an existing company. app_id/kg_id stay unchanged. */}
       <Show when={promoteOpen()}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">Give this graph app powers</p>
           <p class="mb-2 text-[11px] text-muted-foreground">
-            It stays right here as a graph — and additionally becomes an app you
-            can publish, and that can own more graphs. Nothing is moved or lost;
-            its memories and keys are untouched.
+            It stays right here as a graph and also becomes an app you can
+            publish, with the ability to own more graphs. Nothing is moved or
+            lost. Its memories and keys are untouched.
           </p>
           <form
-            class="flex gap-2"
+            class="space-y-2"
             onSubmit={(e) => {
               e.preventDefault()
               doPromote()
             }}
           >
-            <Show when={!hasOrg()}>
-              <Input
-                placeholder="Developer org name (e.g. Future Trees)"
-                value={orgNameInput()}
-                onInput={(e) => setOrgNameInput(e.currentTarget.value)}
-                class="h-8 text-xs"
-                aria-label="Developer org name"
-              />
+            <Show
+              when={developerCompanies().length > 0}
+              fallback={
+                <Button type="button" size="sm" onClick={openCompanies}>
+                  <Plus class="h-3.5 w-3.5" />
+                  Create a company
+                </Button>
+              }
+            >
+              <div class="flex gap-2">
+                <select
+                  aria-label="Company for promoted app"
+                  class="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs"
+                  value={promoteCompanyId()}
+                  onChange={(e) => setPromoteCompanyId(e.currentTarget.value)}
+                >
+                  <For each={developerCompanies()}>
+                    {(company) => (
+                      <option value={company.id}>
+                        {company.name} (@{company.slug})
+                        {company.kind === "personal" ? " · Personal" : ""}
+                      </option>
+                    )}
+                  </For>
+                </select>
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={promote.isPending || !promoteCompanyId()}
+                >
+                  <Rocket class="h-3.5 w-3.5" />
+                  Make it an app
+                </Button>
+              </div>
             </Show>
-            <Button type="submit" size="sm" disabled={promote.isPending}>
-              <Rocket class="h-3.5 w-3.5" />
-              Make it an app
-            </Button>
           </form>
-          <Show when={!hasOrg()}>
-            <p class="mt-1.5 text-[11px] text-muted-foreground">
-              This also makes you a Ditto developer — a free developer org is
-              created (you can rename it later).
-            </p>
-          </Show>
+          <p class="mt-1.5 text-[11px] text-muted-foreground">
+            Developer never creates a company automatically.
+          </p>
         </div>
       </Show>
 

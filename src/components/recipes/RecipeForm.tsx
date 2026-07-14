@@ -633,9 +633,10 @@ export const RecipeForm: Component<{
             Generate a recipe from a description
           </div>
           <p class="mt-0.5 text-xs text-muted-foreground">
-            Describe what you want to happen; Ditto designs the ordered steps —
-            cheap deterministic scripts where it can, agentic steps where it
-            needs to reason. Review and edit everything below before creating.
+            Describe what you want to happen. Ditto designs the ordered steps,
+            using cheap deterministic scripts where it can and agentic steps
+            where it needs to reason. Review and edit everything below before
+            creating.
           </p>
           <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-stretch">
             <Textarea
@@ -780,15 +781,15 @@ export const RecipeForm: Component<{
       <Section title={`Steps (${f.steps.length})`}>
         <div class="flex flex-wrap items-center justify-between gap-2">
           <p class="text-xs text-muted-foreground">
-            Steps run top to bottom. Each step's output can feed later steps —
-            name a step's result with an output key, then reference it
-            downstream. Use script steps for mechanical work (cheap, no model
-            cost) and agentic steps for reasoning.
+            Steps run top to bottom, and each step's output can feed later
+            steps. Give a result an output key to reference it downstream. Use
+            script steps for mechanical work (cheap, no model cost) and agentic
+            steps for reasoning.
           </p>
           <Show when={projectedRunCost().agentic > 0}>
             <span
               class="shrink-0 rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-              title="Estimated model spend per run — script steps are free; agentic steps are projected from their model."
+              title="Estimated model spend per run. Script steps are free, while agentic step costs are projected from their model."
             >
               Projected{" "}
               <span class="font-medium text-foreground">
@@ -1363,7 +1364,7 @@ const StepTools: Component<{
     <div class="flex flex-col gap-2">
       <Label>Tools</Label>
       <p class="text-xs text-muted-foreground">
-        Same tools you have in chat — memory, web, Google Workspace, MCP, and
+        Same tools you have in chat: memory, web, Google Workspace, MCP, and
         agent tasks.
       </p>
       <div class="flex flex-wrap gap-3">

@@ -604,7 +604,7 @@ const PreferencesTabContent: Component = () => {
 
             <SettingsSection
               title="Global font size"
-              description="Scales the entire interface — conversations included."
+              description="Scales the entire interface, including conversations."
               icon={Type}
             >
               <SegmentedChoices

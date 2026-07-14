@@ -145,7 +145,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
       <p class="text-xs text-muted-foreground">
         Ditto Code coding harness. Used for tasks that need to{" "}
         <em>actually run</em> code: build apps, edit repos, run commands. Direct
-        entry skips the chat approval gate — clicking Run dispatches
+        entry skips the chat approval gate, so clicking Run dispatches
         immediately.
       </p>
 

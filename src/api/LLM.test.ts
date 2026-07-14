@@ -338,6 +338,24 @@ describe("prompt", () => {
     expect(body.memoryStats).toBe("")
   })
 
+  it("omits skipMemories when automatic recall uses the default behavior", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body).not.toHaveProperty("skipMemories")
+  })
+
+  it("serializes skipMemories only when automatic recall is disabled", async () => {
+    await promptFn({ input: [makeInput()], skipMemories: true })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+
+    expect(body.skipMemories).toBe(true)
+  })
+
   it("sends correct headers with auth token", async () => {
     await promptFn({ input: [makeInput()] })
 

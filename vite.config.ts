@@ -32,7 +32,13 @@ export default defineConfig({
       ? []
       : [
           VitePWA({
-            registerType: "prompt",
+            // autoUpdate (not "prompt"): a new deploy's service worker takes over
+            // automatically and reloads, instead of waiting on an "update
+            // available" prompt. A prompt is unreachable if the currently-cached
+            // build is broken enough to never render (e.g. a routing loop), which
+            // deadlocks users on the bad bundle — autoUpdate breaks that class of
+            // failure. Pairs with workbox skipWaiting/clientsClaim below.
+            registerType: "autoUpdate",
             injectRegister: false,
             manifest: {
               name: "Ditto",
@@ -92,6 +98,11 @@ export default defineConfig({
             workbox: {
               globPatterns: ["**/*.{js,css,html,ico,png,svg,jpg,jpeg,json}"],
               cleanupOutdatedCaches: true,
+              // skipWaiting + clientsClaim: a freshly-installed worker activates
+              // and takes control of open clients immediately, instead of sitting
+              // in "waiting" until every tab closes. Required for autoUpdate above
+              // to actually swap a broken cached build without user action.
+              skipWaiting: true,
               clientsClaim: true,
               maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
               navigateFallback: "/index.html",

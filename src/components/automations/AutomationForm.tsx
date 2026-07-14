@@ -671,15 +671,15 @@ export const AutomationForm: Component<{
             Generate an automation from a description
           </div>
           <p class="mt-0.5 text-xs text-muted-foreground">
-            Describe what should happen and when; Ditto drafts the schedule and
-            the job — a free deterministic script where it can, an agentic goal
+            Describe what should happen and when. Ditto drafts the schedule and
+            chooses a free deterministic script where it can, or an agentic goal
             where it needs to reason. Review everything below before creating.
           </p>
           <div class="mt-2 flex flex-col gap-2 sm:flex-row sm:items-stretch">
             <Textarea
               rows={2}
               class="flex-1"
-              placeholder="e.g. Every weekday at 8am, check the web for news about my competitors and save a short briefing — but only when there's actually something new."
+              placeholder="e.g. Every weekday at 8am, check the web for news about my competitors and save a short briefing, but only when there's actually something new."
               value={autoDescription()}
               onInput={(e) => setAutoDescription(e.currentTarget.value)}
             />
@@ -866,11 +866,11 @@ export const AutomationForm: Component<{
             to Script for fixed, repeatable steps with no model cost.
           </Show>
           <Show when={f.executionMode === "script"}>
-            Runs a fixed JavaScript snippet that calls tools — same result every
-            time, no model cost.
+            Runs a fixed JavaScript snippet that calls tools for the same result
+            every time, with no model cost.
           </Show>
           <Show when={f.executionMode === "recipe"}>
-            Runs one of your saved recipes on this schedule — an ordered
+            Runs one of your saved recipes on this schedule as an ordered
             multi-step flow. The automation is just the trigger; the recipe owns
             the steps.
           </Show>
@@ -944,7 +944,7 @@ export const AutomationForm: Component<{
                   Generate from a description
                 </div>
                 <p class="mt-0.5 text-[11px] text-muted-foreground">
-                  Describe the task in plain English — Ditto writes the script
+                  Describe the task in plain English. Ditto writes the script
                   once, then every run is deterministic with no model cost.
                 </p>
                 <Textarea
@@ -1070,8 +1070,8 @@ export const AutomationForm: Component<{
       <Show when={f.executionMode !== "recipe"}>
         <Section title="Tools">
           <p class="text-xs text-muted-foreground">
-            Same tools you have in chat — memory, web, Google Workspace, MCP,
-            and agent tasks.
+            Use the same tools you have in chat: memory, web, Google Workspace,
+            MCP, and agent tasks.
           </p>
           <div class="flex flex-wrap gap-2">
             <label class="flex cursor-pointer items-center gap-1.5 text-sm">
@@ -1136,7 +1136,7 @@ export const AutomationForm: Component<{
       </Show>
 
       <Collapsible
-        title="Advanced — limits, budget & lifecycle"
+        title="Advanced limits, budget & lifecycle"
         open={showAdvanced()}
         onToggle={() => setShowAdvanced((v) => !v)}
       >
@@ -1144,7 +1144,7 @@ export const AutomationForm: Component<{
           Per-run limits{" "}
           <Show when={limits()}>
             <span class="font-normal text-muted-foreground/70">
-              — values above the ceiling are capped on save
+              (values above the ceiling are capped on save)
             </span>
           </Show>
         </p>

@@ -23,6 +23,13 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
   // The active graph ("" = main). Scopes the list to the active workspace and,
   // for a subscribed/shared graph, surfaces the OWNER's runs (read-only).
+  //
+  // Approval-gate invariant (#1705/#1706/#1707): the backend surfaces the
+  // caller's own `awaiting_approval` jobs REGARDLESS of this ?kg scope, so a
+  // pending approval created under a different graph than the active one still
+  // renders in the Agent Tasks panel. Keep `activeKgID()` in the query key so a
+  // graph switch re-fetches (and re-picks the owner's runs on a shared graph),
+  // but never rely on it to gate whether approval cards appear.
   const activeKgID = useActiveGraphKgID()
   const query = useDittoQuery({
     queryKey: () => ["agent-jobs", status?.() ?? "all", activeKgID()],

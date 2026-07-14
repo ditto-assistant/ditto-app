@@ -1,4 +1,6 @@
 import {
+  AlertTriangle,
+  ArrowRightLeft,
   Building2,
   Check,
   ChevronDown,
@@ -27,6 +29,14 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import {
   useAddCompanyDomain,
   useAddCompanyMember,
   useCompanies,
@@ -34,12 +44,15 @@ import {
   useCompanyInviteLinks,
   useCompanyInvites,
   useCompanyJoinOptions,
+  useCompanyLifecycle,
   useCompanyMembers,
   useCompanyMetrics,
   useCreateCompany,
   useCreateCompanyInviteLink,
+  useDeleteCompany,
   useDeleteCompanyDomain,
   useJoinCompanyByDomain,
+  useMergeCompany,
   useMyCompanyInvitations,
   usePromoteCompanyToTeam,
   useRemoveCompanyMember,
@@ -64,6 +77,8 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { COMPANY_TIER, useCompanyTierName } from "@/hooks/usePlanTierName"
 import { getErrorMessage } from "@/types/errors"
 import UpgradeHandleSection from "./UpgradeHandleSection"
+import { FLAG_COMPANY_CREATION_WHITELIST } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 
 // Jump to Settings → Usage (checkout/subscribe) from an upgrade prompt. We're
 // already inside the Settings surface, so this just switches the active tab.
@@ -73,7 +88,7 @@ function goToUsage() {
 }
 
 // CompanyPanel manages one company's members, pending invites + domain-join.
-function CompanyPanel(props: { company: Company }) {
+function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const companyId = () => props.company.id
   const members = useCompanyMembers(companyId)
   const domains = useCompanyDomains(companyId)
@@ -93,6 +108,49 @@ function CompanyPanel(props: { company: Company }) {
   const provisionGraph = useProvisionCompanyGraph()
   const isManager = () =>
     props.company.role === "owner" || props.company.role === "admin"
+  const isOwner = () => props.company.role === "owner"
+  const lifecycle = useCompanyLifecycle(companyId, isOwner)
+  const deleteCompanyMutation = useDeleteCompany(companyId)
+  const mergeCompanyMutation = useMergeCompany(companyId)
+  const [deleteOpen, setDeleteOpen] = createSignal(false)
+  const [deleteConfirmation, setDeleteConfirmation] = createSignal("")
+  const [mergeOpen, setMergeOpen] = createSignal(false)
+  const [mergeTargetID, setMergeTargetID] = createSignal("")
+  const [mergeConfirmation, setMergeConfirmation] = createSignal("")
+  const deleteToken = () => `@${props.company.slug}`
+  const mergeTarget = () =>
+    props.mergeTargets.find((company) => company.id === mergeTargetID())
+  const mergeToken = () => {
+    const target = mergeTarget()
+    return target ? `merge @${props.company.slug} into @${target.slug}` : ""
+  }
+  const lifecycleSummary = () =>
+    lifecycle.isLoading || lifecycle.isPending ? undefined : lifecycle.data
+  const confirmDeleteCompany = async () => {
+    if (deleteConfirmation().trim() !== deleteToken()) return
+    try {
+      await deleteCompanyMutation.mutateAsync()
+      setDeleteOpen(false)
+      setDeleteConfirmation("")
+      toast.success(`${props.company.name} deleted`)
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
+  const confirmMergeCompany = async () => {
+    const target = mergeTarget()
+    if (!target || mergeConfirmation().trim() !== mergeToken()) return
+    try {
+      const result = await mergeCompanyMutation.mutateAsync(target.id)
+      setMergeOpen(false)
+      setMergeConfirmation("")
+      toast.success(
+        `${props.company.name} merged into ${result?.target.name || target.name}`
+      )
+    } catch (err) {
+      toast.error(getErrorMessage(err))
+    }
+  }
   // A team company (kind='company') has the full team surface — members, invites,
   // domains. A 'personal' company is the single-user dev-org shell: those actions
   // 402 server-side (requireTeamCompany), so the UI hides them and offers in-place
@@ -100,13 +158,17 @@ function CompanyPanel(props: { company: Company }) {
   const isTeam = () => props.company.kind === "company"
   const user = useUser()
   const tierName = useCompanyTierName()
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
   const promote = usePromoteCompanyToTeam(companyId)
   // Promotion consumes a team-company slot, so it needs the company-creating plan
-  // tier. Gate the action; below the tier we show the upgrade-your-plan note.
+  // tier or the temporary per-user whitelist.
   const canPromote = () =>
-    !user.isLoading &&
-    !user.isPending &&
-    effectivePlanTier(user.data) >= COMPANY_TIER
+    hasCompanyCreationWhitelist() ||
+    (!user.isLoading &&
+      !user.isPending &&
+      effectivePlanTier(user.data) >= COMPANY_TIER)
   const doPromote = async () => {
     try {
       await promote.mutateAsync()
@@ -600,10 +662,10 @@ function CompanyPanel(props: { company: Company }) {
               <div class="flex-1 space-y-1">
                 <p class="text-sm font-medium">Invite teammates</p>
                 <p class="text-xs text-muted-foreground">
-                  {props.company.name} is a personal company — just you. Upgrade
-                  it to a team company to invite members, allow email domains,
-                  and share invite links. Your handle, graph, and memories stay
-                  exactly as they are.
+                  {props.company.name} is a personal company for just you.
+                  Upgrade it to a team company to invite members, allow email
+                  domains, and share invite links. Your handle, graph, and
+                  memories stay exactly as they are.
                 </p>
                 <Show
                   when={canPromote()}
@@ -1014,6 +1076,221 @@ function CompanyPanel(props: { company: Company }) {
           </div>
         </div>
       </Show>
+
+      <Show when={isOwner()}>
+        <div class="space-y-3 border-t border-border pt-4">
+          <Show when={props.mergeTargets.length > 0}>
+            <div class="space-y-3">
+              <div>
+                <h4 class="text-sm font-medium">Merge company</h4>
+                <p class="mt-1 text-xs text-muted-foreground">
+                  Move this company's graphs, apps, keys, members, domains, and
+                  access grants into another company you own. This company is
+                  removed after the move succeeds.
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setMergeTargetID(props.mergeTargets[0]?.id ?? "")
+                  setMergeConfirmation("")
+                  setMergeOpen(true)
+                }}
+              >
+                <ArrowRightLeft class="h-4 w-4" />
+                Merge into another company
+              </Button>
+            </div>
+          </Show>
+
+          <div>
+            <h4 class="text-sm font-medium">Delete company</h4>
+            <p class="mt-1 text-xs text-muted-foreground">
+              Permanently remove this company and its company-owned resources.
+              Merge it into another company first if anything needs to be kept.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            class="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => {
+              setDeleteConfirmation("")
+              setDeleteOpen(true)
+            }}
+          >
+            <Trash2 class="h-4 w-4" />
+            Delete company
+          </Button>
+        </div>
+
+        <Dialog
+          open={mergeOpen()}
+          onOpenChange={(open) => {
+            setMergeOpen(open)
+            if (!open) setMergeConfirmation("")
+          }}
+        >
+          <DialogContent class="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Merge {props.company.name}</DialogTitle>
+              <DialogDescription>
+                Choose the company that should keep these resources. The
+                destination's name, handle, and main graph stay unchanged.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div class="space-y-4">
+              <div class="space-y-2">
+                <Label for={`merge-target-${companyId()}`}>Destination</Label>
+                <select
+                  id={`merge-target-${companyId()}`}
+                  class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                  value={mergeTargetID()}
+                  onChange={(e) => {
+                    setMergeTargetID(e.currentTarget.value)
+                    setMergeConfirmation("")
+                  }}
+                >
+                  <For each={props.mergeTargets}>
+                    {(company) => (
+                      <option value={company.id}>
+                        {company.name} (@{company.slug})
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </div>
+
+              <div class="rounded-md border border-border bg-muted/30 p-3 text-sm">
+                <p class="font-medium">Resources that will move</p>
+                <Show
+                  when={lifecycleSummary()}
+                  fallback={
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      Loading impact summary…
+                    </p>
+                  }
+                >
+                  {(summary) => (
+                    <p class="mt-1 text-xs text-muted-foreground">
+                      {summary().graphs} graphs · {summary().apps} apps ·{" "}
+                      {summary().keys} API keys · {summary().members} members ·{" "}
+                      {summary().domains} domains
+                    </p>
+                  )}
+                </Show>
+              </div>
+
+              <div class="space-y-2">
+                <Label for={`merge-company-${companyId()}`}>
+                  Type <span class="font-mono">{mergeToken()}</span> to confirm
+                </Label>
+                <Input
+                  id={`merge-company-${companyId()}`}
+                  autocomplete="off"
+                  value={mergeConfirmation()}
+                  onInput={(e) => setMergeConfirmation(e.currentTarget.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter class="gap-2">
+              <Button variant="outline" onClick={() => setMergeOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                disabled={
+                  !mergeTarget() ||
+                  mergeConfirmation().trim() !== mergeToken() ||
+                  mergeCompanyMutation.isPending
+                }
+                onClick={confirmMergeCompany}
+              >
+                <ArrowRightLeft class="h-4 w-4" />
+                {mergeCompanyMutation.isPending
+                  ? "Merging…"
+                  : "Move resources and merge"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Dialog
+          open={deleteOpen()}
+          onOpenChange={(open) => {
+            setDeleteOpen(open)
+            if (!open) setDeleteConfirmation("")
+          }}
+        >
+          <DialogContent class="max-w-md">
+            <DialogHeader>
+              <DialogTitle>Delete {props.company.name}?</DialogTitle>
+              <DialogDescription>
+                This cannot be undone. Company-owned graphs and their contents,
+                apps, API keys, memberships, domains, and invitations will be
+                permanently removed.
+              </DialogDescription>
+            </DialogHeader>
+
+            <div class="space-y-4">
+              <div class="flex gap-3 rounded-md border border-destructive/30 bg-destructive/10 p-3">
+                <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
+                <div class="min-w-0 text-sm">
+                  <p class="font-medium">Resources that will be deleted</p>
+                  <Show
+                    when={lifecycleSummary()}
+                    fallback={
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        Loading impact summary…
+                      </p>
+                    }
+                  >
+                    {(summary) => (
+                      <p class="mt-1 text-xs text-muted-foreground">
+                        {summary().graphs} graphs · {summary().apps} apps ·{" "}
+                        {summary().keys} API keys · {summary().members} members
+                        · {summary().domains} domains
+                      </p>
+                    )}
+                  </Show>
+                </div>
+              </div>
+
+              <div class="space-y-2">
+                <Label for={`delete-company-${companyId()}`}>
+                  Type <span class="font-mono">{deleteToken()}</span> to confirm
+                </Label>
+                <Input
+                  id={`delete-company-${companyId()}`}
+                  autocomplete="off"
+                  value={deleteConfirmation()}
+                  onInput={(e) => setDeleteConfirmation(e.currentTarget.value)}
+                />
+              </div>
+            </div>
+
+            <DialogFooter class="gap-2">
+              <Button variant="outline" onClick={() => setDeleteOpen(false)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                disabled={
+                  deleteConfirmation().trim() !== deleteToken() ||
+                  deleteCompanyMutation.isPending
+                }
+                onClick={confirmDeleteCompany}
+              >
+                {deleteCompanyMutation.isPending
+                  ? "Deleting…"
+                  : "Delete permanently"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      </Show>
     </div>
   )
 }
@@ -1027,6 +1304,9 @@ export default function CompaniesTabContent() {
   const [expandedId, setExpandedId] = createSignal("")
   const user = useUser()
   const tierName = useCompanyTierName()
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
 
   // Deep-link: Settings → Developer (and other surfaces) link here with
   // ?company=<companyId> to focus a specific company. On arrival we expand and
@@ -1127,15 +1407,16 @@ export default function CompaniesTabContent() {
   const memberCompanies = (): Company[] =>
     companyList().filter((c) => c.role !== "owner" && c.role !== "admin")
 
-  // Create is Hero-gated and limited to one real company for now (the auto
-  // personal dev-org, kind='personal', doesn't count). Backend enforces; the FE
-  // mirrors it so we don't show a form that will just 402/409.
+  // Create normally requires Hero, with a temporary per-user whitelist, and is
+  // limited to one real company (the personal dev-org doesn't count).
   const isHero = () =>
     !user.isLoading &&
     !user.isPending &&
     effectivePlanTier(user.data) >= COMPANY_TIER
   const hasCompany = () => companyList().some((c) => c.kind === "company")
-  const canCreate = () => isHero() && !hasCompany()
+  const hasCompanyCreationAccess = () =>
+    isHero() || hasCompanyCreationWhitelist()
+  const canCreate = () => hasCompanyCreationAccess() && !hasCompany()
 
   // Company entitlement (DB-configured tier limit). Used for the "X of Y" hint
   // and to mirror the at-cap state; the backend still enforces (402/409). Guard
@@ -1195,7 +1476,15 @@ export default function CompaniesTabContent() {
         </Show>
       </button>
       <Show when={expandedId() === c.id}>
-        <CompanyPanel company={c} />
+        <CompanyPanel
+          company={c}
+          mergeTargets={managedCompanies().filter(
+            (target) =>
+              target.id !== c.id &&
+              target.role === "owner" &&
+              target.kind === "company"
+          )}
+        />
       </Show>
     </div>
   )
@@ -1214,7 +1503,7 @@ export default function CompaniesTabContent() {
       <Show when={supersededHandle() !== ""}>
         <p class="rounded-md border border-border/60 bg-muted/30 p-3 text-xs text-muted-foreground">
           Heads up: <span class="font-medium">@{supersededHandle()}</span> is
-          also your company handle, which takes priority — a published company
+          also your company handle, which takes priority. A published company
           graph at this handle supersedes your personal one. Change your
           personal handle in Account settings if you want them to differ.
         </p>
@@ -1304,7 +1593,7 @@ export default function CompaniesTabContent() {
         fallback={
           <p class="text-sm text-muted-foreground">
             <Show
-              when={isHero()}
+              when={hasCompanyCreationAccess()}
               fallback={
                 <button
                   type="button"
@@ -1353,8 +1642,7 @@ export default function CompaniesTabContent() {
           <p class="text-xs text-muted-foreground">
             {companyUsageLabel()} team companies
             <Show when={companiesAtLimit()}>
-              {" "}
-              — upgrade your plan to create more.
+              . Upgrade your plan to create more.
             </Show>
           </p>
         </Show>

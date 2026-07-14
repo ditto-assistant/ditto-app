@@ -1,5 +1,8 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { hasErrorStatus } from "@/types/errors"
+
+export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
@@ -260,6 +263,27 @@ export function readAgentArtifact(
   )
 }
 
+export async function readAgentArtifactDetail(
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) {
+  try {
+    return await readAgentArtifact(agentId, artifactId, {
+      kg,
+      startLine: 1,
+      endLine: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+      maxLines: ARTIFACT_DETAIL_INITIAL_LINE_LIMIT,
+    })
+  } catch (error) {
+    // Older backends reject a bounded read when a markdown document has zero
+    // lines. Retry without a window so empty files and conflict recovery keep
+    // working during a staggered frontend/backend rollout.
+    if (!hasErrorStatus(error, 400)) throw error
+    return readAgentArtifact(agentId, artifactId, { kg })
+  }
+}
+
 export function createAgentArtifact(input: CreateAgentArtifactInput) {
   return fetchDittoAPIOrThrow(
     () => agentArtifactCreatePath(input.agentId, input.kg),
@@ -327,6 +351,34 @@ export function deleteAgentArtifact(
   return fetchDittoAPIOrThrow(
     () => `${artifactPath(agentId, artifactId)}${kgQuery(kg)}`,
     z.void(),
+    {
+      method: "DELETE",
+    }
+  )
+}
+
+export const DeleteAgentProjectResponseSchema = z.object({
+  deleted: z.number().optional().default(0),
+})
+
+export const agentProjectDeletePath = (
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) => `${projectsPath(agentId)}/${encodeURIComponent(projectDir)}${kgQuery(kg)}`
+
+// deleteAgentProject removes an entire DittoCode project in one request, keyed
+// on its durable projectDir (not a path prefix) so it works even when a file's
+// path has drifted off its projectDir (foldermerge orphan case). Fast — the
+// backend soft-deletes every file in a single query.
+export function deleteAgentProject(
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentProjectDeletePath(agentId, projectDir, kg),
+    DeleteAgentProjectResponseSchema,
     {
       method: "DELETE",
     }

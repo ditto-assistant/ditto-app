@@ -16,6 +16,8 @@ import {
   CompanyInvitesListSchema,
   type CompanyJoinOption,
   CompanyJoinOptionsListSchema,
+  type CompanyLifecycleSummary,
+  CompanyLifecycleSummarySchema,
   type CompanyMember,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
@@ -23,8 +25,10 @@ import {
   createCompany,
   createCompanyInviteLink,
   declineCompanyMembership,
+  deleteCompany,
   deleteCompanyDomain,
   joinCompanyByDomain,
+  mergeCompany,
   promoteCompanyToTeam,
   redeemCompanyInviteLink,
   removeCompanyMember,
@@ -43,6 +47,26 @@ export function useCompanies() {
     url: "/api/v5/companies",
     schema: CompaniesListSchema,
     fallback: { companies: [] as Company[] },
+    staleTime: 30 * 1000,
+  })
+}
+
+export function useCompanyLifecycle(
+  companyId: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["companyLifecycle", companyId()],
+    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/lifecycle`,
+    schema: CompanyLifecycleSummarySchema,
+    enabled: () => enabled() && companyId().length > 0,
+    fallback: {
+      apps: 0,
+      graphs: 0,
+      keys: 0,
+      members: 0,
+      domains: 0,
+    } as CompanyLifecycleSummary,
     staleTime: 30 * 1000,
   })
 }
@@ -157,6 +181,51 @@ export function useCreateCompany() {
   }))
 }
 
+export function useDeleteCompany(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async () => {
+      const r = await deleteCompany(companyId())
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
+      queryClient.invalidateQueries({ queryKey: ["entitlements"] })
+      queryClient.invalidateQueries({ queryKey: ["writableGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
+  }))
+}
+
+export function useMergeCompany(companyId: Accessor<string>) {
+  const queryClient = useQueryClient()
+  return useMutation(() => ({
+    mutationFn: async (targetCompanyId: string) => {
+      const r = await mergeCompany(companyId(), targetCompanyId)
+      if (r.err) throw r.err
+      return r.ok
+    },
+    onSuccess: () => {
+      for (const queryKey of [
+        "companies",
+        "adminAccount",
+        "entitlements",
+        "writableGraphs",
+        "accessibleKnowledgeGraphs",
+        "ownedGraphs",
+        "apps",
+        "companyGraphs",
+        "companyMembers",
+        "companyDomains",
+      ]) {
+        queryClient.invalidateQueries({ queryKey: [queryKey] })
+      }
+    },
+  }))
+}
+
 // usePromoteCompanyToTeam flips a personal company into a team company in place.
 // Refresh companies (kind/role change → team UI unlocks) and entitlements (it now
 // counts as a team company against the limit).
@@ -205,10 +274,8 @@ export function useUpdateCompany(companyId: Accessor<string>) {
       return r.ok
     },
     onSuccess: () => {
-      // The name shows in the companies list and bridges into the Developer
-      // org placard (admin account), so refresh both.
+      // The name shows in both Companies and the Developer company selector.
       queryClient.invalidateQueries({ queryKey: ["companies"] })
-      queryClient.invalidateQueries({ queryKey: ["adminAccount"] })
     },
   }))
 }
@@ -221,7 +288,12 @@ export function useUpdateCompanySlug(companyId: Accessor<string>) {
       if (r.err) throw r.err
       return r.ok
     },
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["companies"] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["companies"] })
+      // The company handle is also the active/picker alias of its main graph.
+      queryClient.invalidateQueries({ queryKey: ["writableGraphs"] })
+      queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
+    },
   }))
 }
 

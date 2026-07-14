@@ -75,14 +75,14 @@ export const CodeModeReference: Component<{
             full schema of <em>every</em> connected tool on every turn and takes
             one model round-trip per call. As your connected apps and MCP
             servers grow into the dozens or hundreds, that prompt balloons, gets
-            slower, and costs more — and multi-step work means many
+            slower, and costs more. Multi-step work also means many
             back-and-forth turns.
           </p>
           <p class="text-xs leading-relaxed">
             <Strong>Code Mode flips this.</Strong> The agent{" "}
             <Strong>discovers only the tools it needs</Strong> and calls them by
             writing one script. Many tool calls, loops, and filtering run inside
-            a single sandboxed pass — <Strong>one round-trip</Strong>, no
+            a single sandboxed pass with <Strong>one round-trip</Strong>, no
             per-tool schema bloat, and results composed locally instead of
             streamed back through the model each step.
           </p>
@@ -101,7 +101,7 @@ export const CodeModeReference: Component<{
             </Rule>
             <Rule>
               <Strong>Deterministic steps.</Strong> Logic runs as plain code,
-              not model guesses — repeatable across runs.
+              not model guesses, making it repeatable across runs.
             </Rule>
           </ul>
           <p class="text-xs leading-relaxed">
@@ -124,7 +124,7 @@ export const CodeModeReference: Component<{
           <ul class="grid gap-2 sm:grid-cols-2">
             <Rule>
               Plain JavaScript in a secure sandbox. It is{" "}
-              <Strong>synchronous</Strong> — no <Mono>await</Mono>,{" "}
+              <Strong>synchronous</Strong>, with no <Mono>await</Mono>,{" "}
               <Mono>Promise</Mono>, <Mono>fetch</Mono>, network, files, or{" "}
               <Mono>import</Mono>. Tools are the only I/O.
             </Rule>
@@ -149,7 +149,7 @@ export const CodeModeReference: Component<{
             <Rule>
               A gated tool you haven&apos;t pre-authorized returns{" "}
               <Mono>{`{ status: "queued_for_approval" }`}</Mono> and waits for
-              your approval — the script keeps going.
+              your approval while the script keeps going.
             </Rule>
             <Rule>
               Each run stops at its <Strong>timeout</Strong> and{" "}

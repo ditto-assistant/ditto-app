@@ -490,7 +490,7 @@ export default function ImportTabContent() {
                 class="rounded-md border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-700 dark:text-amber-300"
                 role="status"
               >
-                The {selectedVendor()} adapter is still in QA — pick ChatGPT,
+                The {selectedVendor()} adapter is still in QA. Pick ChatGPT,
                 Ditto, or Paste for now.
               </p>
             </Show>

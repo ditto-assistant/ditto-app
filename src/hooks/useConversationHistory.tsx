@@ -17,7 +17,12 @@ import {
 import { createStore, produce } from "solid-js/store"
 import { z } from "zod"
 import { ContentV2 } from "@/api/getMemories"
-import { cancelPrompt, type PromptV2Content, ToolCallInfo } from "@/api/LLM"
+import {
+  cancelPrompt,
+  type PromptV2Content,
+  TokenUsage,
+  ToolCallInfo,
+} from "@/api/LLM"
 import { Memory, MemorySchema } from "@/api/memories"
 import { androidExplicitContentSafetyFromPayload } from "@/lib/androidModeration"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -59,6 +64,26 @@ const conversationKeys = {
   list: (uid: string, kgID: string, sessionId: string) =>
     ["conversations", uid, kgID, sessionId] as const,
 } as const
+
+/**
+ * Pick which pages the visible-message list should flatten.
+ *
+ * When the conversation query is pending we cannot read the observer's `.data`
+ * (that suspends), so the caller passes the query-cache snapshot's pages as
+ * `cachePages`. Preferring the cache snapshot while pending keeps an optimistic
+ * pair (and its finalized reply, written to the cache on stream end) on screen
+ * during the cold pending window instead of returning [] — which is what let the
+ * empty-state render over a first-send message on Android (#1779). When not
+ * pending we use the live observer pages. This is independent of the transport
+ * (SSE vs WS): it is a pure render-pipeline selector.
+ */
+export function resolveVisibleMessagePages(
+  isPending: boolean,
+  cachePages: readonly ConversationResponse[] | undefined,
+  observerPages: readonly ConversationResponse[] | undefined
+): readonly ConversationResponse[] {
+  return (isPending ? cachePages : observerPages) ?? []
+}
 
 // Data needed to restore user input when stopping a stream
 interface RollbackData {
@@ -153,6 +178,7 @@ interface ConversationContextType {
   addToolResult: (toolResult: { id: string; output: string }) => void
   addReasoningContent: (reasoningContent: string) => void
   setReasoningComplete: () => void
+  setTokenUsage: (usage: TokenUsage) => void
   addSeedMemories: (seedMemories: {
     memories: Array<{
       pairID: string
@@ -232,6 +258,12 @@ interface ConversationContextType {
   flagRemoteInputForAndroidModeration: (
     sessionId: string,
     data: unknown,
+    graphID?: string
+  ) => void
+  /** Attach terminal token/cost usage to a remote streaming slot. */
+  setRemoteTokenUsage: (
+    sessionId: string,
+    usage: TokenUsage,
     graphID?: string
   ) => void
   /** Mark the current reasoning block complete for a remote stream. */
@@ -329,18 +361,27 @@ const ANDROID_MODERATION_REVEAL_INTERVAL_MS = 45
 const appendTextOutput = (output: ContentV2[], text: string) => {
   if (!text) return
 
-  if (output.length === 0) {
-    output.push({ type: "text" as const, content: text })
+  // token_usage is terminal message metadata and must remain the footer. On
+  // Android, usage can arrive while moderation-approved text is still being
+  // revealed locally; socket streams can also deliver a late text delta. In
+  // either case, append immediately before the footer so the response remains
+  // one continuous Markdown block instead of text → usage → text.
+  const tokenUsageIndex = output.findIndex(
+    (item) => item.type === "token_usage"
+  )
+  const textInsertionIndex =
+    tokenUsageIndex === -1 ? output.length : tokenUsageIndex
+  const previousItem = output[textInsertionIndex - 1]
+
+  if (previousItem?.type === "text") {
+    previousItem.content += text
     return
   }
 
-  const lastItem = output[output.length - 1]
-  if (lastItem?.type === "text") {
-    lastItem.content += text
-    return
-  }
-
-  output.push({ type: "text" as const, content: text })
+  output.splice(textInsertionIndex, 0, {
+    type: "text" as const,
+    content: text,
+  })
 }
 
 const appendReasoningOutput = (output: ContentV2[], content: string) => {
@@ -761,8 +802,30 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   // Access query.data inside createMemo, only including visible pages.
   const rawMessages = createMemo(() => {
-    const pages =
-      query.isLoading || query.isPending ? [] : (query.data?.pages ?? [])
+    const isPending = query.isLoading || query.isPending
+    // While the query is pending we must NOT read `query.data` — doing so
+    // suspends this subtree (Solid Query suspends on `.data` reads during
+    // render). But an optimistic pair written by addOptimisticMessage — and the
+    // finalized pair written on stream end — live in the query CACHE even while
+    // the cold conversation query is still settling / has just re-keyed. Pull
+    // that cache snapshot directly (getQueryData never suspends) and prefer it
+    // while pending, so the just-sent message and its reply stay visible instead
+    // of collapsing to [] and letting the empty-state render over them on first
+    // send. See #1779.
+    const cachePages = isPending
+      ? queryClient.getQueryData<InfiniteData<ConversationResponse>>(
+          conversationKeys.list(
+            user()?.uid ?? "",
+            activeKgID(),
+            currentConversationSessionId()
+          )
+        )?.pages
+      : undefined
+    const pages = resolveVisibleMessagePages(
+      isPending,
+      cachePages,
+      isPending ? undefined : query.data?.pages
+    )
     const visiblePages = pages.slice(0, visiblePageCount())
     return visiblePages.flatMap((page) => page.items)
   })
@@ -796,14 +859,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const currentSessionId = currentConversationSessionId()
     const currentScopeKey = currentConversationScopeKey()
     const isQueryPending = query.isLoading || query.isPending
+    // Prefer the stable snapshot (preserves object identity for scroll anchoring)
+    // when it matches this scope; otherwise fall back to rawMessages(), which now
+    // reads the optimistic/finalized cache snapshot while pending rather than
+    // returning [] — this is what keeps a first-send message + reply on screen
+    // while the cold conversation query settles instead of flashing empty (#1779).
     const items =
       isQueryPending &&
       stableMessagesScopeKey() === currentScopeKey &&
       stableMessages().length > 0
         ? stableMessages()
-        : isQueryPending
-          ? []
-          : rawMessages()
+        : rawMessages()
     const slot =
       streamingStore.bySession[
         getConversationStreamKey(currentSessionId, activeKgID())
@@ -1541,6 +1607,72 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     })
   }
 
+  // Terminal chat.usage event: attach a token_usage content part to the
+  // message so the breakdown renders with it (same content-part pattern as
+  // seed_memories, appended at the end). chat.usage arrives AFTER pair.created
+  // — the streaming store is usually already finalized and cleared — so the
+  // normal path patches the finalized Memory in the query cache by its real
+  // pair ID. Because finalize swaps the temp ID to the real pair ID a couple
+  // of frames later, a missed match retries briefly before giving up.
+  const setTokenUsage = (usage: TokenUsage, attempt = 0) => {
+    const content = JSON.stringify(usage)
+    let attachedToStream = false
+    mutateActiveStream((state) => {
+      if (!state.pendingMessageId) return
+
+      const existing = state.output.find((part) => part.type === "token_usage")
+      if (existing) {
+        existing.content = content
+      } else {
+        state.output.push({ type: "token_usage", content })
+      }
+      attachedToStream = true
+    })
+    if (attachedToStream) return
+
+    if (!usage.pairID) return
+    const queryKey = conversationKeys.list(
+      user()?.uid ?? "",
+      activeKgID(),
+      currentConversationSessionId()
+    )
+    let patched = false
+    queryClient.setQueryData(
+      queryKey,
+      (oldData: InfiniteData<ConversationResponse> | undefined) => {
+        if (!oldData) return oldData
+        return {
+          ...oldData,
+          pages: oldData.pages.map((page, idx) => {
+            if (idx !== 0) return page
+            return {
+              ...page,
+              items: page.items.map((item) => {
+                if (item.id !== usage.pairID) return item
+                patched = true
+                return {
+                  ...item,
+                  output: [
+                    ...(item.output ?? []).filter(
+                      (part) => part.type !== "token_usage"
+                    ),
+                    {
+                      type: "token_usage" as const,
+                      content,
+                    },
+                  ],
+                }
+              }),
+            }
+          }),
+        }
+      }
+    )
+    if (!patched && attempt < 5) {
+      setTimeout(() => setTokenUsage(usage, attempt + 1), 100)
+    }
+  }
+
   const addToolResult = (toolResult: { id: string; output: string }) => {
     if (!toolResult || !toolResult.id) return
 
@@ -2027,6 +2159,29 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     )
   }
 
+  const setRemoteTokenUsage = (
+    sessionId: string,
+    usage: TokenUsage,
+    graphID = activeKgID()
+  ) => {
+    const content = JSON.stringify(usage)
+    mutateStream(
+      sessionId,
+      (state) => {
+        if (!state.pendingMessageId) return
+        const existing = state.output.find(
+          (part) => part.type === "token_usage"
+        )
+        if (existing) {
+          existing.content = content
+        } else {
+          state.output.push({ type: "token_usage", content })
+        }
+      },
+      graphID
+    )
+  }
+
   // Drop a session's remote streaming slot on its terminal frame. The caller
   // also refetches the feed (invalidateConversation), so the finalized durable
   // pair replaces the live slot with no lingering ghost assistant. No-op when
@@ -2080,6 +2235,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     addReasoningContent,
     setReasoningComplete,
     addSeedMemories,
+    setTokenUsage,
     cancelPrompt,
     isSessionStreaming,
     isAnySessionStreaming,
@@ -2090,6 +2246,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     appendRemoteReasoning,
     addRemoteSeedMemories,
     flagRemoteInputForAndroidModeration,
+    setRemoteTokenUsage,
     completeRemoteReasoning,
     addRemoteToolCallProgress,
     addRemoteToolCallCompleted,

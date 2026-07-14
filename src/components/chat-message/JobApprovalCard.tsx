@@ -1,4 +1,4 @@
-import { Check, Loader2, Terminal, X } from "lucide-solid"
+import { AlertTriangle, Check, Loader2, Terminal, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
@@ -98,8 +98,28 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     return serverState
   })
 
+  // #1734: flag a card whose underlying job was UPDATED after this card was
+  // rendered. When the instructions are revised, an older card can linger in the
+  // history alongside the corrected one; without a marker a user can approve the
+  // stale one. The live fetch is server-authoritative — if the job is still
+  // awaiting approval but its prompt no longer matches the snapshot this envelope
+  // captured, the card is showing outdated instructions. Only meaningful while
+  // the card is still actionable (a decided card can't be mis-approved).
+  const isStale = createMemo(() => {
+    if (local() !== "pending") return false
+    if (live.isPending) return false
+    const liveJob = live.data
+    if (!liveJob || liveJob.status !== "awaiting_approval") return false
+    return liveJob.prompt.trim() !== props.proposal.prompt.trim()
+  })
+  // Prefer the live (latest) prompt when the card is stale so what the user reads
+  // and approves matches what will actually run (approve targets the job by id).
+  const latestPrompt = createMemo(() =>
+    isStale() && !live.isPending ? (live.data?.prompt ?? "") : ""
+  )
+
   const promptPreview = createMemo(() => {
-    const p = props.proposal.prompt
+    const p = latestPrompt() || props.proposal.prompt
     if (p.length <= 280) return p
     return p.slice(0, 280) + "…"
   })
@@ -159,16 +179,38 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </Show>
           </div>
         </div>
+        <Show when={isStale()}>
+          <span
+            class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
+            title="These instructions were updated after this card. The task below shows the latest version."
+          >
+            <AlertTriangle size={11} />
+            Updated
+          </span>
+        </Show>
         <Show when={local() === "applied"}>
           <Check size={16} class="text-green-600 dark:text-green-400" />
         </Show>
       </div>
 
       <div class="border-t border-amber-100 px-3 py-2 dark:border-amber-900">
-        <div class="text-xs font-medium text-muted-foreground">Task</div>
+        <div class="flex items-center gap-1.5">
+          <div class="text-xs font-medium text-muted-foreground">Task</div>
+          <Show when={isStale()}>
+            <span class="text-[10px] font-medium text-amber-600 dark:text-amber-400">
+              · latest
+            </span>
+          </Show>
+        </div>
         <p class="mt-1 whitespace-pre-wrap text-[13px] leading-snug text-foreground">
           {promptPreview()}
         </p>
+        <Show when={isStale()}>
+          <p class="mt-1.5 text-[11px] text-amber-700 dark:text-amber-400">
+            The instructions for this task were updated after this card was
+            posted. You&apos;re approving the latest version shown above.
+          </p>
+        </Show>
       </div>
 
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-amber-100 px-3 py-2 text-[11px] text-muted-foreground dark:border-amber-900">

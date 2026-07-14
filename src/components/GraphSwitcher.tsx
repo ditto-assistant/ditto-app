@@ -28,7 +28,11 @@ import {
 } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_COMPANIES, FLAG_DEDICATED_GRAPHS } from "@/api/features"
+import {
+  FLAG_COMPANIES,
+  FLAG_COMPANY_CREATION_WHITELIST,
+  FLAG_DEDICATED_GRAPHS,
+} from "@/api/features"
 import { useCreateDedicatedGraph } from "@/hooks/useAppStore"
 import { useCompanies } from "@/hooks/useCompanies"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -36,6 +40,10 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { cn } from "@/lib/utils"
+import {
+  groupGraphSwitcherGraphs,
+  withCompanyMainGraphs,
+} from "@/components/graphSwitcherGraphs"
 
 const HERO_TIER = 3
 
@@ -68,6 +76,9 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   const user = useUser()
   const canSeeNewGraph = useFeature(FLAG_DEDICATED_GRAPHS)
   const canSeeNewCompany = useFeature(FLAG_COMPANIES)
+  const hasCompanyCreationWhitelist = useFeature(
+    FLAG_COMPANY_CREATION_WHITELIST
+  )
   const createGraph = useCreateDedicatedGraph()
 
   const [open, setOpen] = createSignal(false)
@@ -88,14 +99,20 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   // close (a11y requirement for modal dialogs).
   let previouslyFocused: HTMLElement | null = null
 
-  const list = createMemo<AccessibleKnowledgeGraph[]>(() =>
-    accessible.isLoading || accessible.isPending
-      ? []
-      : (accessible.data?.knowledgeGraphs ?? [])
-  )
+  const list = createMemo<AccessibleKnowledgeGraph[]>(() => {
+    const graphs =
+      accessible.isLoading || accessible.isPending
+        ? []
+        : (accessible.data?.knowledgeGraphs ?? [])
+    const companyList =
+      companies.isLoading || companies.isPending
+        ? []
+        : (companies.data?.companies ?? [])
+    return withCompanyMainGraphs(graphs, companyList)
+  })
 
-  // Company create is Hero-gated + limited to one real company (mirrors the
-  // backend + Settings → Companies). Locked rows still show, but route to upgrade.
+  // Company create normally requires Hero, with an explicit per-user whitelist
+  // for temporary free access. It remains limited to one real company.
   const isHero = () =>
     !user.isLoading &&
     !user.isPending &&
@@ -104,7 +121,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     !companies.isLoading &&
     !companies.isPending &&
     (companies.data?.companies ?? []).some((c) => c.kind === "company")
-  const canCreateCompany = () => isHero() && !hasCompany()
+  const canCreateCompany = () =>
+    (isHero() || hasCompanyCreationWhitelist()) && !hasCompany()
 
   const matches = (g: AccessibleKnowledgeGraph) => {
     const q = query().trim().toLowerCase()
@@ -115,20 +133,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     )
   }
 
-  // Groups in priority order. Main leads; "Your graphs" = ones you own; "Shared"
-  // = writable but not owned (company/team graphs); "Read-only" = subscriptions.
+  // Product ownership drives the hierarchy. A transferred graph keeps its
+  // origin uid in storage, but belongs under its company in the switcher.
   const groups = createMemo(() => {
     const all = list().filter(matches)
-    const main = all.filter((g) => g.isMain)
-    const own = all.filter((g) => !g.isMain && g.owned)
-    const shared = all.filter((g) => !g.isMain && !g.owned && g.canWrite)
-    const readonly = all.filter((g) => !g.isMain && !g.canWrite && g.canRead)
-    return [
-      { label: "", items: main },
-      { label: "Your graphs", items: own },
-      { label: "Shared", items: shared },
-      { label: "Read-only", items: readonly },
-    ].filter((grp) => grp.items.length > 0)
+    return groupGraphSwitcherGraphs(all)
   })
 
   // Flat, keyboard-navigable list: every visible graph, then the create actions.
@@ -497,7 +506,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                                           ? "bg-amber-500/15 text-amber-500"
                                           : g.owned
                                             ? "bg-primary/15 text-primary"
-                                            : "bg-sky-500/15 text-sky-500"
+                                            : "bg-primary/15 text-primary"
                                     )}
                                   >
                                     <Show

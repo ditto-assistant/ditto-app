@@ -88,7 +88,7 @@ export default function TryoutAccept() {
             <Match when={state() === "idle" || state() === "accepting"}>
               <p class="text-sm text-muted-foreground">
                 You've been invited to try an app on Ditto. Accepting creates an
-                isolated memory the app can use for you — your main memory stays
+                isolated memory the app can use for you. Your main memory stays
                 private until you separately approve it.
               </p>
               <Button

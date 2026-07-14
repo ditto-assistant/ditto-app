@@ -18,6 +18,7 @@ export const GoogleStatusSchema = z.object({
   calendarEnabled: z.boolean(),
   docsEnabled: z.boolean(),
   sheetsEnabled: z.boolean(),
+  driveEnabled: z.boolean().default(false),
   gcpProjectId: z.string().nullable().optional(),
   accounts: z.array(GoogleAccountSchema),
 })
@@ -30,6 +31,7 @@ export interface GoogleSettingsUpdate {
   calendarEnabled?: boolean
   docsEnabled?: boolean
   sheetsEnabled?: boolean
+  driveEnabled?: boolean
   gcpProjectId?: string | null
   googleTokenId?: string | null
 }

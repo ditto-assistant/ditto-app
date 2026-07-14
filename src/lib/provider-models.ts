@@ -1,6 +1,7 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
 import { stripProviderNamePrefix } from "@/lib/model-display-names"
+import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function providerModelToLLMModel(
   model: OpenRouterModel,
@@ -26,9 +27,9 @@ export function providerModelToLLMModel(
     staminaLevel: 3,
     characterClass: provider,
     personality: "Direct",
-    specialAbility: `Routes directly through ${label} BYOK`,
-    strengths: `Uses your ${label} provider account`,
-    weaknesses: `Availability and limits depend on your ${label} account`,
+    specialAbility: `Routes directly through ${label}`,
+    strengths: `Native ${label} routing — billed in Ditto tokens, or charged to your ${label} account with your own key`,
+    weaknesses: `Availability and limits depend on ${label}`,
     avatarStyle: "default",
     minimumTier: 0,
     catalogProvider: provider,
@@ -46,7 +47,12 @@ export function providerModelToLLMModel(
       model.pricing.completion
     ),
     hasCatalogPricing: hasProviderPricing(model.pricing),
-    maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
+    maxReasoningLevel:
+      normalizeCatalogReasoningEfforts(model.reasoning?.supportedEfforts)
+        ?.length ?? (supportsReasoning(model) ? 3 : 0),
+    reasoningEfforts: normalizeCatalogReasoningEfforts(
+      model.reasoning?.supportedEfforts
+    ),
     zeroDataRetentionSupported:
       provider === "chutes" ? true : model.zeroDataRetentionSupported,
     recommended: model.recommended,

@@ -310,6 +310,12 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             streamPlan.data,
             streamPlan.graphId
           )
+        } else if (streamPlan.phase === "usage") {
+          conversation.setRemoteTokenUsage(
+            streamPlan.sessionId,
+            streamPlan.usage,
+            streamPlan.graphId
+          )
         } else {
           conversation.completeRemoteReasoning(
             streamPlan.sessionId,

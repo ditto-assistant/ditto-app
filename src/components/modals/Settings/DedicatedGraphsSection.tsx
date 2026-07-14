@@ -82,11 +82,11 @@ const DedicatedGraphsSection: Component = () => {
           <Database class="h-4 w-4" /> Dedicated graphs
         </h3>
         <p class="text-xs text-muted-foreground">
-          A single-purpose knowledge graph you own — perfect for an agent in CI.
+          A single-purpose knowledge graph you own, perfect for an agent in CI.
           Create one, drop its key into your pipeline, and the agent's memories
           land here (viewable in your Memories tab) without ever touching your
           main memory. Turn a graph into an <span class="font-medium">app</span>{" "}
-          to publish it and let it own several graphs — each with its own keys.
+          to publish it and let it own several graphs, each with its own keys.
         </p>
       </div>
 
@@ -117,8 +117,7 @@ const DedicatedGraphsSection: Component = () => {
         <p class="text-xs text-muted-foreground">
           {graphUsageLabel()} graphs used
           <Show when={graphsAtLimit()}>
-            {" "}
-            — upgrade your plan to create more.
+            . Upgrade your plan to create more.
           </Show>
         </p>
       </Show>

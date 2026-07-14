@@ -41,6 +41,11 @@ const mockDocuments = createSignal<File[]>([])
 const mockAudios = createSignal<File[]>([])
 const mockIsWaitingForResponse = createSignal(false)
 const mockIsOpen = createSignal(false)
+const mockEditingMessage = createSignal<{
+  pairID: string
+  originalText: string
+  agentID: string
+} | null>(null)
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -64,6 +69,8 @@ const mockIsThreadWaiting = vi.fn(
 const mockIsAnyThreadWaiting = vi.fn(() =>
   Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
 )
+const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
+const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
@@ -89,6 +96,7 @@ const mockAddSeedMemories = vi.fn()
 const mockStartRemoteStream = vi.fn()
 const mockClearRemoteStream = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
+const mockDeleteConversation = vi.fn()
 
 const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
@@ -150,6 +158,7 @@ const mockPlatformInfo = {
 let mockIsNativePlatform = false
 
 const mockCameraHasCamera = createSignal(false)
+const mockHasAudioInput = createSignal(true)
 
 const mockSetMediaUrl = vi.fn()
 
@@ -166,6 +175,7 @@ const mockSetActiveThreadId = vi.fn((id: string | null) =>
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
+const mockStartLiveMode = vi.fn()
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
@@ -406,7 +416,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     transcripts: () => [],
     activeToolCall: () => null,
     amplitude: () => 0,
-    startLiveMode: vi.fn(),
+    startLiveMode: mockStartLiveMode,
     stopLiveMode: vi.fn(),
     sendText: vi.fn(),
     isMuted: () => false,
@@ -425,6 +435,10 @@ vi.mock("@/contexts/ComposeContext", () => ({
     setDocuments: mockDocuments[1],
     audios: mockAudios[0],
     setAudios: mockAudios[1],
+    editingMessage: mockEditingMessage[0],
+    beginMessageEdit: vi.fn(),
+    cancelMessageEdit: mockCancelMessageEdit,
+    finishMessageEdit: mockFinishMessageEdit,
     isWaitingForResponse: mockIsWaitingForResponse[0],
     setIsWaitingForResponse: mockSetIsWaitingForResponse,
     setThreadWaiting: mockSetThreadWaiting,
@@ -562,6 +576,12 @@ vi.mock("@/hooks/useCameraAvailability", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAudioInputAvailability", () => ({
+  useAudioInputAvailability: () => ({
+    hasAudioInput: mockHasAudioInput[0],
+  }),
+}))
+
 vi.mock("@/hooks/useReadAloud", () => ({
   useReadAloud: () => ({
     isSupported: mockIsReadAloudSupported[0],
@@ -618,6 +638,8 @@ vi.mock(import("@/api/chatSocket"), async (importOriginal) => {
 })
 
 vi.mock("@/api/userContent", () => ({
+  deleteConversation: (...args: Parameters<typeof mockDeleteConversation>) =>
+    mockDeleteConversation(...args),
   uploadImage: (...args: Parameters<typeof mockUploadImage>) =>
     mockUploadImage(...args),
   uploadFile: (...args: Parameters<typeof mockUploadFile>) =>
@@ -741,23 +763,31 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
 
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
+    audioAttachmentDisabledReason?: string
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
     onCancel: () => void
   }) => (
-    <div
-      data-testid="inline-voice-recorder"
-      onClick={() => {
-        const audioFile = new File(["audio"], "recording.wav", {
-          type: "audio/wav",
-        })
-        Object.defineProperty(audioFile, "size", {
-          value: 1024,
-          writable: false,
-        })
-        props.onAttachAudio(audioFile)
-      }}
-    />
+    <div data-testid="inline-voice-recorder">
+      <button
+        aria-label="Mock transcribe voice recording"
+        onClick={() => props.onTranscribe("Transcribed voice message")}
+      />
+      <button
+        aria-label="Mock attach voice recording"
+        disabled={!!props.audioAttachmentDisabledReason}
+        onClick={() => {
+          const audioFile = new File(["audio"], "recording.wav", {
+            type: "audio/wav",
+          })
+          Object.defineProperty(audioFile, "size", {
+            value: 1024,
+            writable: false,
+          })
+          props.onAttachAudio(audioFile)
+        }}
+      />
+    </div>
   ),
 }))
 
@@ -806,6 +836,7 @@ vi.mock("@/components/ui/button", () => ({
     onClick?: (e: MouseEvent) => void
     disabled?: boolean
     "aria-label"?: string
+    "aria-pressed"?: boolean
     class?: string
     style?: JSX.CSSProperties
     variant?: string
@@ -818,6 +849,7 @@ vi.mock("@/components/ui/button", () => ({
       onPointerDown={props.onPointerDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
+      aria-pressed={props["aria-pressed"]}
       class={props.class}
       style={props.style}
       data-variant={props.variant}
@@ -856,16 +888,37 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     children: JSX.Element
     onClick?: () => void
     onPointerDown?: () => void
+    disabled?: boolean
     class?: string
   }) => (
-    <button data-testid="dropdown-item" onClick={props.onClick}>
+    <button
+      data-testid="dropdown-item"
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       {props.children}
     </button>
   ),
   DropdownMenuTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
-  }) => <>{props.children}</>,
+    disabled?: boolean
+    "aria-label"?: string
+    class?: string
+    onPointerDown?: () => void
+  }) =>
+    props.asChild ? (
+      <>{props.children}</>
+    ) : (
+      <button
+        disabled={props.disabled}
+        aria-label={props["aria-label"]}
+        class={props.class}
+        onPointerDown={props.onPointerDown}
+      >
+        {props.children}
+      </button>
+    ),
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
@@ -907,8 +960,10 @@ vi.mock("@/components/ui/textarea", () => ({
 
 vi.mock("@/components/ui/tooltip", () => ({
   Tooltip: (props: { children: JSX.Element }) => <>{props.children}</>,
-  TooltipContent: (props: { children: JSX.Element }) => (
-    <span data-testid="tooltip-content">{props.children}</span>
+  TooltipContent: (props: { children: JSX.Element; class?: string }) => (
+    <span data-testid="tooltip-content" class={props.class}>
+      {props.children}
+    </span>
   ),
   TooltipTrigger: (props: { children: JSX.Element; asChild?: boolean }) => (
     <>{props.children}</>
@@ -919,6 +974,7 @@ vi.mock("@/components/ui/tooltip", () => ({
 vi.mock("lucide-solid", () => ({
   AlertTriangle: () => <span data-testid="icon-alert-triangle" />,
   AudioLines: () => <span data-testid="icon-audio" />,
+  Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
   Coins: () => <span data-testid="icon-coins" />,
@@ -1019,6 +1075,7 @@ function renderSendMessage() {
 beforeEach(() => {
   vi.clearAllMocks()
   delete window.__dittoDesktopInitialComposerAutofocusDone
+  localStorage.removeItem("ditto-memory-recall")
 
   // Reset signals to defaults
   mockMessage[1]("")
@@ -1027,11 +1084,13 @@ beforeEach(() => {
   mockAudios[1]([])
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
+  mockEditingMessage[1](null)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
+  mockHasAudioInput[1](true)
   mockIsReadAloudSupported[1](false)
   mockCurrentPairId[1](null)
   mockActiveThreadId[1](null)
@@ -1153,6 +1212,7 @@ beforeEach(() => {
         status: "running",
       })
   )
+  mockDeleteConversation.mockResolvedValue({ success: true })
   mockUploadImage.mockResolvedValue("https://example.com/uploaded-image.png")
   mockUploadFile.mockImplementation(async (file: File) => ({
     downloadURL: `https://example.com/${file.name}`,
@@ -1196,6 +1256,27 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("shows an accessible edit state and lets Cancel leave edit mode", () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      expect(screen.getByRole("status")).toHaveTextContent(
+        "Editing your latest message"
+      )
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Cancel message edit" })
+      )
+
+      expect(mockCancelMessageEdit).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
     })
 
     it("keeps GitHub repo lookup lazy until an @ repo mention starts", () => {
@@ -1560,10 +1641,23 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders the voice input button", () => {
+    it("renders separate voice controls on desktop web", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice input")
-      expect(voiceBtn).toBeInTheDocument()
+
+      expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
+    })
+
+    it("hides audio controls when no audio input device is available", () => {
+      mockHasAudioInput[1](false)
+
+      renderSendMessage()
+
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Live Mode" })
+      ).not.toBeInTheDocument()
     })
 
     it("renders the add media button", () => {
@@ -1596,9 +1690,7 @@ describe("SendMessage", () => {
       expect(actionRow).toHaveClass("justify-between", "w-full")
       expect(leadingActions).toHaveClass("flex-1")
       expect(trailingActions).toHaveClass("shrink-0", "justify-end")
-      expect(leadingActions).toContainElement(
-        screen.getByLabelText("Open camera")
-      )
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Add media")
       )
@@ -1606,10 +1698,7 @@ describe("SendMessage", () => {
         screen.getByLabelText("Switch model: Claude Sonnet 4")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Live mode")
-      )
-      expect(trailingActions).toContainElement(
-        screen.getByLabelText("Voice input")
+        screen.getByLabelText("Voice options")
       )
       expect(trailingActions).toContainElement(
         screen.getByLabelText("Send message")
@@ -1724,6 +1813,26 @@ describe("SendMessage", () => {
       ).toBeInTheDocument()
     })
 
+    it("keeps legacy documents enabled but gates audio when capability metadata is missing", () => {
+      mockModelDetailsData = {
+        displayName: "Legacy model",
+        provider: "openai",
+        attachableImageCount: 5,
+      }
+
+      const { container } = renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Document" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
     it("disables all media entry points for TEE models", () => {
       mockCameraHasCamera[1](true)
       mockModelDetailsData = {
@@ -1752,7 +1861,7 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("disables document uploads when the selected model lacks file input", () => {
+    it("disables document and audio uploads when the model reports no support", () => {
       mockModelDetailsData = {
         displayName: "Text and image model",
         provider: "openai",
@@ -1764,9 +1873,34 @@ describe("SendMessage", () => {
       const { container } = renderSendMessage()
 
       expect(screen.getByLabelText("Add media")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add media"))
+      expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
+    it("enables audio uploads when the model reports audio support", () => {
+      mockModelDetailsData = {
+        displayName: "Audio-capable model",
+        provider: "openai",
+        attachableImageCount: 0,
+        attachableFileCount: 0,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add media"))
+      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeEnabled()
     })
   })
 
@@ -1807,22 +1941,52 @@ describe("SendMessage", () => {
       expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera option in dropdown when camera is available", () => {
+    it("shows a standalone camera button on desktop web", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.getByText("Camera")).toBeInTheDocument()
+
+      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Camera" })
+      ).not.toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
+    it("shows camera under attachments in native mobile apps", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+    })
+
+    it("keeps camera under attachments on mobile web", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+    })
+
+    it("calls onCameraOpen and tracks the desktop camera button", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      const cameraItem = screen.getByText("Camera")
-      fireEvent.click(cameraItem)
+      fireEvent.click(screen.getByLabelText("Open camera"))
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
@@ -1850,36 +2014,126 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Voice Input
+  // Voice Options
   // --------------------------------------------------------------------------
-  describe("voice input", () => {
-    it("tracks event when voice button is clicked", () => {
+  describe("voice options", () => {
+    it("shows separate live mode and audio message buttons on desktop web", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice input")
-      fireEvent.click(voiceBtn)
 
+      const liveMode = screen.getByLabelText("Live mode")
+      const audioMessage = screen.getByLabelText("Audio message")
+
+      expect(liveMode.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-audio"
+      )
+      expect(audioMessage.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-mic"
+      )
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
+    })
+
+    it("keeps the compact voice menu on native mobile", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+
+      renderSendMessage()
+
+      expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Audio message" })
+      ).toBeEnabled()
+    })
+
+    it("starts live mode from the desktop button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Live mode"))
+
+      expect(mockStartLiveMode).toHaveBeenCalledOnce()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+    })
+
+    it("can transcribe after choosing the desktop audio-message button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+
+      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
+      expect(voiceRecorder).toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Mock transcribe voice recording",
+        })
+      )
+
+      expect(mockAppendToMessage).toHaveBeenCalledWith(
+        "Transcribed voice message"
+      )
       expect(mockTrack).toHaveBeenCalledWith("media", {
         action: "view",
-        context: "voice",
+        context: "audio_message",
+      })
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "transcribe",
+        context: "voice_recording",
       })
     })
 
-    it("adds audio file on voice recording complete", () => {
+    it("adds audio from the desktop audio-message button", () => {
       renderSendMessage()
-      // Click mic button to enter recording mode, which shows the InlineVoiceRecorder
-      const voiceBtn = screen.getByLabelText("Voice input")
-      fireEvent.click(voiceBtn)
-      // The mock InlineVoiceRecorder triggers onAttachAudio on click
-      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
-      fireEvent.click(voiceRecorder)
 
-      // Should track the recording
+      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Mock attach voice recording" })
+      )
+
       expect(mockTrack).toHaveBeenCalledWith("compose", {
         action: "attach",
         context: "voice_recording",
       })
-      // Should show success toast
+      expect(mockTrack).toHaveBeenCalledWith("media", {
+        action: "view",
+        context: "audio_message",
+      })
       expect(toast.success).toHaveBeenCalledWith("Voice recording added")
+    })
+
+    it("keeps transcription available while gating raw audio", () => {
+      mockModelDetailsData = {
+        displayName: "Text-only model",
+        provider: "openai",
+        attachableImageCount: 1,
+        attachableFileCount: 1,
+        attachableAudioFiles: 0,
+      }
+
+      renderSendMessage()
+
+      const audioMessage = screen.getByRole("button", {
+        name: "Audio message",
+      })
+      expect(audioMessage).toBeEnabled()
+      fireEvent.click(audioMessage)
+
+      expect(
+        screen.getByRole("button", {
+          name: "Mock transcribe voice recording",
+        })
+      ).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Mock attach voice recording" })
+      ).toBeDisabled()
     })
   })
 
@@ -1946,6 +2200,28 @@ describe("SendMessage", () => {
       })
     })
 
+    it("keeps an empty edit open and explains how to recover", async () => {
+      mockMessage[1]("   ")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Edited message cannot be empty. Enter text or cancel the edit."
+        )
+      )
+      expect(mockDeleteConversation).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+      expect(mockEditingMessage[0]()).not.toBeNull()
+    })
+
     it("does not submit when already waiting for response", async () => {
       mockIsWaitingForResponse[1](true)
       mockMessage[1]("hello")
@@ -1996,6 +2272,34 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("deletes the original pair once before regenerating an edited message", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+
+      expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
+      expect(mockDeleteConversation).toHaveBeenCalledWith("pair-edit")
+      expect(mockFinishMessageEdit).toHaveBeenCalledTimes(1)
+      expect(mockDeleteConversation.mock.invocationCallOrder[0]).toBeLessThan(
+        mockPrompt.mock.invocationCallOrder[0]!
+      )
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+      })
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        action: "created",
+      })
+    })
+
     it("streams safe native Android response text as chunks arrive", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
@@ -2254,6 +2558,56 @@ describe("SendMessage", () => {
   // Message Submission — Error Handling
   // --------------------------------------------------------------------------
   describe("handleSubmit — error handling", () => {
+    it("keeps the original pair and edited text when replacement deletion fails", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockDeleteConversation.mockResolvedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "Couldn't update that message: network unavailable. The original is unchanged."
+        )
+      )
+
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+      expect(mockSetMessage).toHaveBeenCalledWith("revised text")
+      expect(mockDispatchMemoryUpdated).not.toHaveBeenCalledWith({
+        memoryId: "pair-edit",
+        action: "deleted",
+      })
+    })
+
+    it("explains when regeneration fails after the original pair was deleted", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockPrompt.mockRejectedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+        )
+      )
+
+      expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
+      expect(mockPrompt).toHaveBeenCalledTimes(1)
+      expect(mockSetMessage).toHaveBeenCalledWith("revised text")
+    })
+
     it("streams native Android generated text without local safety scanning", async () => {
       Object.assign(mockPlatformInfo, {
         isAndroid: true,
@@ -2838,6 +3192,7 @@ describe("SendMessage", () => {
       expect(input.metadata.input).toEqual([
         { type: "text", content: "queued follow-up" },
       ])
+      expect(input.metadata).not.toHaveProperty("skipMemories")
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSetMessage).toHaveBeenCalledWith("")
       // The SUCCESS toast waits for the server ack (the enqueue `message` echo).
@@ -3139,6 +3494,25 @@ describe("SendMessage", () => {
       expect(mockSocketEnqueue).not.toHaveBeenCalled()
       expect(toast.error).not.toHaveBeenCalled()
       expect(toast.success).toHaveBeenCalledWith("Queued for this agent")
+    })
+
+    it("includes skipMemories when queuing with automatic recall off", async () => {
+      mockIsThreadWaiting.mockReturnValue(true)
+      localStorage.setItem("ditto-memory-recall", "off")
+      mockMessage[1]("queued without automatic recall")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Queue message"))
+
+      await vi.waitFor(() => {
+        expect(mockSocketEnqueue).toHaveBeenCalled()
+      })
+      const [, input] = mockSocketEnqueue.mock.calls[0] as [
+        unknown,
+        { metadata: { input: unknown[]; skipMemories?: boolean } },
+      ]
+      expect(input.metadata.skipMemories).toBe(true)
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("toasts the error and does NOT claim success when enqueue is rejected", async () => {
@@ -5061,6 +5435,67 @@ describe("SendMessage", () => {
           action: "created",
         })
       })
+    })
+
+    it("omits skipMemories by default and sends it after toggling recall off", async () => {
+      mockMessage[1]("hello")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalled()
+      })
+      expect(mockPrompt.mock.calls[0][0].skipMemories).toBeUndefined()
+
+      // Toggle recall off — persisted, and the next send skips retrieval.
+      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
+      mockMessage[1]("hello again")
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await vi.waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(2)
+      })
+      expect(mockPrompt.mock.calls[1][0].skipMemories).toBe(true)
+    })
+
+    it("hydrates the per-device recall preference after a reload", () => {
+      const firstRender = renderSendMessage()
+      const toggle = screen.getByRole("button", { name: "Memory recall on" })
+
+      expect(toggle).toHaveAttribute("aria-pressed", "true")
+      expect(toggle).toHaveClass("h-11", "w-11", "sm:h-10", "sm:w-10")
+      expect(screen.getByText("Automatic memory recall is on")).toBeVisible()
+      fireEvent.click(toggle)
+      expect(localStorage.getItem("ditto-memory-recall")).toBe("off")
+      expect(toggle).toHaveAttribute("aria-pressed", "false")
+      const recallOffTooltip = screen.getByText(
+        "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+      )
+      expect(recallOffTooltip).toBeVisible()
+      expect(recallOffTooltip).toHaveClass(
+        "max-w-[calc(100vw-1rem)]",
+        "whitespace-normal"
+      )
+
+      firstRender.unmount()
+      renderSendMessage()
+
+      expect(
+        screen.getByRole("button", { name: "Memory recall off" })
+      ).toHaveAttribute("aria-pressed", "false")
+      expect(screen.getAllByTestId("icon-brain")).toHaveLength(1)
+    })
+
+    it("explains automatic recall changes with the desktop hint copy", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      expect(toast.info).toHaveBeenCalledWith(
+        "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+      )
+
+      fireEvent.click(screen.getByLabelText("Memory recall off"))
+      expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 
     it("does not dispatch memory event on error", async () => {

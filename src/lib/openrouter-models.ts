@@ -1,6 +1,7 @@
 import type { OpenRouterModel } from "@/api/openRouterModels"
 import type { LLMModel } from "@/api/services"
 import { stripProviderNamePrefix } from "@/lib/model-display-names"
+import { normalizeCatalogReasoningEfforts } from "@/lib/model-reasoning"
 
 export function isOpenRouterModelId(modelId: string) {
   const trimmed = modelId.trim()
@@ -60,7 +61,12 @@ export function openRouterModelToLLMModel(model: OpenRouterModel): LLMModel {
       model.pricing.completion
     ),
     hasCatalogPricing: model.free || hasOpenRouterPricing(model.pricing),
-    maxReasoningLevel: supportsReasoning(model) ? 3 : 0,
+    maxReasoningLevel:
+      normalizeCatalogReasoningEfforts(model.reasoning?.supportedEfforts)
+        ?.length ?? (supportsReasoning(model) ? 5 : 0),
+    reasoningEfforts: normalizeCatalogReasoningEfforts(
+      model.reasoning?.supportedEfforts
+    ),
     zeroDataRetentionSupported: model.zeroDataRetentionSupported,
     recommended: model.recommended,
     releaseTimestamp: model.created,

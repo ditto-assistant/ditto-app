@@ -59,6 +59,9 @@ export const LLMModelSchema = BaseModelCapabilitiesSchema.extend({
   costPerMillionOutputTokens: z.number(),
   hasCatalogPricing: z.boolean().optional(),
   maxReasoningLevel: z.number().optional().default(0),
+  reasoningEfforts: z
+    .array(z.enum(["minimal", "low", "medium", "high", "xhigh"]))
+    .optional(),
   zeroDataRetentionSupported: z.boolean().optional(),
   recommended: z.boolean().optional(),
   releaseTimestamp: z.number().optional(),
