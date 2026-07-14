@@ -137,9 +137,10 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
     "main",
     [
-      // Agent-saved memory (MCP save_memory): a one-sided pair with a source
-      // and no output — exercises the provenance banner on the user bubble.
-      // Items are newest-first, so this renders at the bottom of the feed.
+      // Agent-saved memory (MCP save_memory): the backend stamps agentSaved on
+      // the v2 conversations feed — exercises the provenance banner on the
+      // user bubble. Items are newest-first, so this renders at the bottom of
+      // the feed.
       {
         id: "sim-main-mcp-memory",
         score: 1,
@@ -147,6 +148,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
         vector_distance: 0.82,
         depth: 0,
         source: "claude-code",
+        agentSaved: true,
         input: [
           makeText(
             "Completed hourly GitHub triage for backend and ditto-app. No major newly opened issues; sent a digest covering high-impact stale and blocker issues."

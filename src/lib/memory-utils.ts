@@ -32,6 +32,34 @@ export function getMemoryText(memory: Memory): {
   return { prompt, response }
 }
 
+/**
+ * Whether this pair is an agent-saved memory (MCP save_memory, automation,
+ * passport import) rather than a typed chat turn. The backend computes this
+ * for the v2 conversations feed (`agentSaved`, always emitted — a present
+ * false is authoritative); the local heuristic — a finalized one-sided pair
+ * stamped with a source — only covers pairs the flag never reaches: pre-flag
+ * backends and optimistic sends. The fallback mirrors the backend's one-sided
+ * shape and excludes interactive artifact/realtime sources.
+ */
+export function isAgentSavedMemoryPair(
+  memory: Pick<
+    Memory,
+    "agentSaved" | "source" | "input" | "output" | "seedMemories"
+  >
+): boolean {
+  if (memory.agentSaved !== undefined) return memory.agentSaved
+
+  const source = memory.source?.trim().toLowerCase() ?? ""
+  return (
+    !!source &&
+    !source.startsWith("artifact_") &&
+    !source.startsWith("realtime") &&
+    !!memory.input?.length &&
+    !(memory.output && memory.output.length > 0) &&
+    !(memory.seedMemories && memory.seedMemories.length > 0)
+  )
+}
+
 function fallbackTextContent(text?: string | null): ContentV2[] | undefined {
   if (!text) return undefined
   return [{ type: "text", content: text }]
