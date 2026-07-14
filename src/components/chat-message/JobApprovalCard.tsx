@@ -10,8 +10,15 @@ import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
-import { useAgentJobDetail } from "@/hooks/useAgentJobs"
+import {
+  invalidateAgentJobScope,
+  useAgentJobDetail,
+  useAgentJobScope,
+} from "@/hooks/useAgentJobs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -45,6 +52,10 @@ export const JobApprovalProposalSchema = z.object({
   timeoutSeconds: z.number().optional(),
   repoUrl: z.string().nullable().optional(),
   createdAt: z.string().optional(),
+  sourceArtifactId: z.string().optional(),
+  sourcePath: z.string().optional(),
+  baseRevision: z.number().int().positive().optional(),
+  kgID: z.string().optional(),
 })
 
 export type JobApprovalProposal = z.infer<typeof JobApprovalProposalSchema>
@@ -54,6 +65,16 @@ export function parseJobApprovalProposal(
 ): JobApprovalProposal | null {
   const result = JobApprovalProposalSchema.safeParse(value)
   return result.success ? result.data : null
+}
+
+export function parseJobApprovalProposalOutput(
+  output: string
+): JobApprovalProposal | null {
+  try {
+    return parseJobApprovalProposal(JSON.parse(output))
+  } catch {
+    return null
+  }
 }
 
 function formatTimeout(seconds: number | undefined): string {
@@ -78,14 +99,34 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   props
 ) => {
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const isDocx = () => props.proposal.executionKind === "docx"
   const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
+  const legacyScope = useAgentJobScope(() =>
+    isDocx() && props.proposal.kgID === undefined
+      ? props.proposal.jobId
+      : undefined
+  )
+  const proposalKgID = () =>
+    props.proposal.kgID ??
+    (isDocx()
+      ? legacyScope.isSuccess
+        ? legacyScope.data?.kgID
+        : undefined
+      : activeGraph().kgID)
+  const scopeReady = () => {
+    const graph = activeGraph()
+    const kgID = proposalKgID()
+    return isDocx()
+      ? docxProposalMatchesActiveGraph(graph, kgID)
+      : graph.ready && kgID !== undefined && graph.kgID === kgID
+  }
 
   // Self-heal from live status when this card was left actionable: if the job
   // was approved/cancelled elsewhere (jobs pane, another device) since this
   // history loaded, reflect that instead of showing a stale Approve button.
   const live = useAgentJobDetail(() =>
-    props.proposal.status === "awaiting_approval"
+    props.proposal.status === "awaiting_approval" && scopeReady()
       ? props.proposal.jobId
       : undefined
   )
@@ -141,6 +182,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       setOverride("error")
       return
     }
+    const kgID = proposalKgID()
+    if (!scopeReady() || kgID === undefined) {
+      setErrorMsg("Open the task's workspace before approving")
+      setOverride("error")
+      return
+    }
     setOverride("applying")
     setErrorMsg("")
     try {
@@ -149,13 +196,32 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
       setOverride("error")
+    } finally {
+      invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
     }
+  }
+
+  const openExactTask = () => {
+    const uid = user()?.uid
+    const kgID = proposalKgID()
+    if (!uid || !scopeReady() || kgID === undefined) return
+    requestAgentTask({
+      jobId: props.proposal.jobId,
+      userId: uid,
+      kgID,
+    })
   }
 
   const onCancel = async () => {
     const uid = user()?.uid
     if (!uid) {
       setErrorMsg("Not signed in")
+      setOverride("error")
+      return
+    }
+    const kgID = proposalKgID()
+    if (!scopeReady() || kgID === undefined) {
+      setErrorMsg("Open the task's workspace before cancelling")
       setOverride("error")
       return
     }
@@ -167,6 +233,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to cancel job")
       setOverride("error")
+    } finally {
+      invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
     }
   }
 
@@ -284,10 +352,27 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
 
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={local() === "pending"}>
-          <Button size="sm" onClick={onApply}>
+          <Button
+            size="sm"
+            onClick={onApply}
+            disabled={!scopeReady()}
+            title={
+              !scopeReady()
+                ? "Open this task's workspace to approve"
+                : undefined
+            }
+          >
             Approve &amp; run
           </Button>
-          <Button size="sm" variant="outline" onClick={onCancel}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onCancel}
+            disabled={!scopeReady()}
+            title={
+              !scopeReady() ? "Open this task's workspace to cancel" : undefined
+            }
+          >
             Cancel
           </Button>
         </Show>
@@ -298,10 +383,22 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           </span>
         </Show>
         <Show when={local() === "applied"}>
-          <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={openExactTask}
+            disabled={!scopeReady()}
+            title={
+              !scopeReady()
+                ? "Open this task's workspace to track it"
+                : undefined
+            }
+            class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
+            aria-label={`Track task ${props.proposal.jobId} in Tasks`}
+          >
             <Check size={14} />
-            Track progress in Agent Tasks
-          </span>
+            Track progress in Tasks
+          </Button>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">

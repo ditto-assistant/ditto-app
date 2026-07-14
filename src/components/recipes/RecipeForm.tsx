@@ -1365,7 +1365,7 @@ const StepTools: Component<{
       <Label>Tools</Label>
       <p class="text-xs text-muted-foreground">
         Same tools you have in chat: memory, web, Google Workspace, MCP, and
-        agent tasks.
+        tasks.
       </p>
       <div class="flex flex-wrap gap-3">
         <label class="flex cursor-pointer items-center gap-1.5 text-sm">

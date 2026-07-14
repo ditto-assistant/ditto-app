@@ -29,10 +29,15 @@ import {
   sendAgentJobMessage,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
-import { useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { cn } from "@/lib/utils"
-import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
+import {
+  rightSidebarOpen,
+  setRightPaneTab,
+  useArtifactViewer,
+} from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection } from "./CollapsibleSection"
@@ -180,6 +185,43 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+  const docxArtifacts = useAgentJobArtifacts(
+    () => props.job.id,
+    () => isDocx() && props.job.status === "completed"
+  )
+  const completedDocx = () =>
+    docxArtifacts.isPending
+      ? undefined
+      : findDocxJobArtifact(docxArtifacts.data?.artifacts ?? [])
+  const { viewArtifact } = useArtifactViewer()
+
+  const openCompletedDocx = () => {
+    const artifact = completedDocx()
+    if (!artifact) return
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    viewArtifact(artifact.id, artifact.agentId)
+    if (typeof document === "undefined") return
+    const filesInCenter = document.querySelector('[data-main-surface="files"]')
+    if (filesInCenter) {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
+      )
+    } else {
+      setRightPaneTab("files")
+    }
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-artifact-filter", {
+          detail: {
+            filter: "markdown",
+            expandFolder: artifact.path.startsWith("reports/")
+              ? "reports"
+              : undefined,
+          },
+        })
+      )
+    }, 100)
+  }
 
   createEffect(
     on(
@@ -239,15 +281,19 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   return (
     <div class="flex flex-col gap-4 p-4">
       {/* Header */}
-      <div class="flex items-center gap-3">
+      <div
+        data-testid="task-detail-header"
+        class="flex flex-wrap items-start gap-3"
+      >
         <button
           type="button"
           onClick={props.onBack}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label="Back to tasks"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div class="flex flex-1 items-center gap-2">
+        <div class="flex min-h-11 min-w-0 flex-[1_1_180px] flex-wrap items-center gap-2">
           <StatusBadge status={props.job.status} />
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
             {pipelineLabel()}
@@ -275,7 +321,10 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             </span>
           </Show>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div
+          data-testid="task-detail-actions"
+          class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-start"
+        >
           {/* Durable, refresh-proof approve for a job stuck awaiting approval —
               the same gate the inline chat card offers, but server-backed so it
               survives reload / a lost chat card. */}
@@ -284,7 +333,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handleApprove}
               disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Check class="h-3.5 w-3.5" />
               Approve &amp; run
@@ -295,7 +344,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handlePauseResume}
               disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
                 <Play class="h-3.5 w-3.5" />
@@ -308,7 +357,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               type="button"
               onClick={handleCancel}
               disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <StopCircle class="h-3.5 w-3.5" />
               {isAwaitingApproval() ? "Cancel" : "Stop"}
@@ -318,7 +367,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             type="button"
             onClick={handleDelete}
             disabled={acting()}
-            class="flex h-8 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-2.5 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 disabled:opacity-50"
+            class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
           >
             <Trash2 class="h-3.5 w-3.5" />
             Delete
@@ -331,7 +380,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       <button
         type="button"
         onClick={() => setShowTask(true)}
-        class="flex items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-muted/50"
+        class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title="View full task"
       >
         <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -343,7 +392,23 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </button>
 
       {/* View in Files */}
-      <Show when={props.job.status === "completed"}>
+      <Show when={props.job.status === "completed" && isDocx()}>
+        <button
+          type="button"
+          onClick={openCompletedDocx}
+          disabled={docxArtifacts.isPending || !completedDocx()}
+          aria-busy={docxArtifacts.isPending}
+          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <FileText class="h-4 w-4" />
+          {docxArtifacts.isPending
+            ? "Finding document…"
+            : completedDocx()
+              ? "Open document"
+              : "Document unavailable"}
+        </button>
+      </Show>
+      <Show when={props.job.status === "completed" && !isDocx()}>
         <button
           type="button"
           onClick={() => {

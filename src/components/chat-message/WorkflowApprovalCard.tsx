@@ -169,7 +169,7 @@ export const WorkflowApprovalCard: Component<{
         <Show when={isStale()}>
           <span
             class="flex shrink-0 items-center gap-1 rounded-full border border-amber-400 bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-700 dark:border-amber-600 dark:bg-amber-900/40 dark:text-amber-300"
-            title="This workflow was updated after this card. Open Agent Tasks to review the latest plan before approving."
+            title="This workflow was updated after this card. Open Tasks to review the latest plan before approving."
           >
             <AlertTriangle size={11} />
             Updated
@@ -182,8 +182,8 @@ export const WorkflowApprovalCard: Component<{
 
       <Show when={isStale()}>
         <div class="border-t border-amber-100 px-3 py-2 text-[11px] text-amber-700 dark:border-amber-900 dark:text-amber-400">
-          This plan was updated after this card was posted. Open Agent Tasks to
-          review the latest version before approving.
+          This plan was updated after this card was posted. Open Tasks to review
+          the latest version before approving.
         </div>
       </Show>
 

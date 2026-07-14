@@ -1137,7 +1137,7 @@ export const AutomationForm: Component<{
         <Section title="Tools">
           <p class="text-xs text-muted-foreground">
             Use the same tools you have in chat: memory, web, Google Workspace,
-            MCP, and agent tasks.
+            MCP, and tasks.
           </p>
           <div class="flex flex-wrap gap-2">
             <label class="flex cursor-pointer items-center gap-1.5 text-sm">
@@ -1318,8 +1318,8 @@ export const AutomationForm: Component<{
           every run to it (binding is permanent — kgId is create-only). */}
       <Show when={!editingActive() && boundKgId() !== ""}>
         <p class="text-xs text-muted-foreground">
-          Runs in this workspace. Memory, artifacts, and agent tasks stay scoped
-          to it.
+          Runs in this workspace. Memory, artifacts, and tasks stay scoped to
+          it.
         </p>
       </Show>
 

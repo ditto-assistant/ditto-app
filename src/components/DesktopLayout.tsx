@@ -392,7 +392,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                         }}
                       >
                         <Terminal class="h-3.5 w-3.5" />
-                        Agent Tasks
+                        Tasks
                         <Show when={runningJobCount() > 0}>
                           <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
                             {runningJobCount()}

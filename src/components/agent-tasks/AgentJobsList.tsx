@@ -19,6 +19,14 @@ import {
 } from "@/hooks/useAgentJobs"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  rememberSelectedAgentTask,
+  requestedAgentTask,
+  selectedAgentTaskForScope,
+  shouldAutoSelectAgentTask,
+} from "@/hooks/useAgentTaskNavigation"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   useAgentWorkflowActions,
@@ -33,6 +41,8 @@ import { AgentWorkflowCard } from "./AgentWorkflowCard"
 import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
 
 export function AgentJobsList() {
+  const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const query = useAgentJobsList()
   const workflowsQuery = useAgentWorkflowsList()
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
@@ -56,13 +66,38 @@ export function AgentJobsList() {
 
   const selectJob = (id: string) => {
     withScrollPreservationSync(() => setSelectedJobId(id))
+    if (!activeGraph().ready) return
+    rememberSelectedAgentTask(user()?.uid ?? "", activeGraph().kgID, id)
     scrollSidebarToTop()
   }
 
   const deselectJob = () => {
     withScrollPreservationSync(() => setSelectedJobId(undefined))
+    if (activeGraph().ready) {
+      rememberSelectedAgentTask(user()?.uid ?? "", activeGraph().kgID)
+    }
     scrollSidebarToTop()
   }
+
+  // Exact-task navigation is scoped by authenticated account + canonical KG.
+  // This consumes approval-card requests immediately (before the list refetch)
+  // and restores only the selection saved for the current scope on reload.
+  createEffect(
+    on(
+      () => [user()?.uid ?? "", activeGraph(), requestedAgentTask()] as const,
+      ([uid, graph]) => {
+        if (!uid || !graph.ready) {
+          setSelectedWorkflowId(undefined)
+          setSelectedJobId(undefined)
+          return
+        }
+        const kgID = graph.kgID
+        const jobId = selectedAgentTaskForScope(uid, kgID)
+        setSelectedWorkflowId(undefined)
+        setSelectedJobId(jobId)
+      }
+    )
+  )
 
   const selectWorkflow = (id: string) => {
     withScrollPreservationSync(() => setSelectedWorkflowId(id))
@@ -94,6 +129,9 @@ export function AgentJobsList() {
           : undefined,
       (workflows) => {
         if (!workflows) return
+        const uid = user()?.uid ?? ""
+        const graph = activeGraph()
+        if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
         const running = workflows.find(
           (w) =>
             w.status === "running" ||
@@ -134,6 +172,9 @@ export function AgentJobsList() {
         ] as const,
       ([jobs]) => {
         if (!jobs) return
+        const uid = user()?.uid ?? ""
+        const graph = activeGraph()
+        if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
         // Re-runs when workflows change too, so a job newly absorbed into a
         // workflow is excluded from standalone auto-selection.
         const exclude = workflowJobIds()
@@ -206,7 +247,7 @@ export function AgentJobsList() {
       )?.find((j) => j.id === jobId)?.prompt ??
       (selectedJobId() === jobId ? selectedJob()?.prompt : "")
     showConfirmationDialog({
-      title: "Delete agent task?",
+      title: "Delete task?",
       content: (
         <div>
           <div>
@@ -351,10 +392,8 @@ function CombinedListView(props: {
 
   return (
     <div class="flex flex-col gap-3 p-4">
-      {/* New Agent Task CTA — visible in every layout that mounts the list.
-          Phrased "Agent Task" specifically to disambiguate from the chat
-          "Agent" concept (threads / persistent companions) elsewhere in the
-          UI; this button starts a single-shot job or multi-agent workflow.
+      {/* New Task CTA — visible in every layout that mounts the list.
+          This button starts a single-shot job or multi-agent workflow.
           Hidden on read-only graphs (you can browse the owner's runs, not
           start new ones there). */}
       <Show when={isWritable()}>
@@ -364,7 +403,7 @@ function CombinedListView(props: {
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Plus class="h-4 w-4" />
-          New Agent Task
+          New Task
         </button>
       </Show>
 
@@ -415,7 +454,7 @@ function CombinedListView(props: {
       >
         <Match when={listError()}>
           <ErrorState
-            title="Couldn't load agent tasks"
+            title="Couldn't load tasks"
             message="Something went wrong fetching your tasks. Check your connection and try again."
             onRetry={retry}
           />
@@ -436,20 +475,18 @@ function CombinedListView(props: {
         <Match when={bothEmpty()}>
           <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <Terminal class="h-8 w-8 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No agent tasks yet</p>
+            <p class="text-sm text-muted-foreground">No tasks yet</p>
             <Show
               when={isWritable()}
               fallback={
                 <p class="max-w-xs text-[12px] text-muted-foreground/70">
-                  This workspace has no agent tasks to show.
+                  This workspace has no tasks to show.
                 </p>
               }
             >
               <p class="max-w-xs text-[12px] text-muted-foreground/70">
                 Click{" "}
-                <span class="font-medium text-foreground">
-                  + New Agent Task
-                </span>{" "}
+                <span class="font-medium text-foreground">+ New Task</span>{" "}
                 above, or ask Ditto in chat to run a coding, research, or
                 multi-agent task.
               </p>

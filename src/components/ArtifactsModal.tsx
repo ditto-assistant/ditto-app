@@ -83,6 +83,7 @@ import type {
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
+  createDocxEditProposal,
   deleteAgentApp,
   deleteAgentSnapshot,
   redeployAgentApp,
@@ -95,6 +96,10 @@ import {
   type ToolCallInfo,
 } from "@/api/LLM"
 import MessagePartsRenderer from "@/components/chat-message/MessagePartsRenderer"
+import {
+  JobApprovalCard,
+  type JobApprovalProposal,
+} from "@/components/chat-message/JobApprovalCard"
 import { uploadFile, uploadImage } from "@/api/userContent"
 import type {
   AgentArtifactShareState,
@@ -170,7 +175,7 @@ import {
   setRequestedEditWithDitto,
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -236,9 +241,11 @@ import {
 } from "@/lib/artifactStructuredEdit"
 import {
   type ArtifactWorkspaceFilter as ArtifactFilter,
+  artifactWorkspaceGraphScope,
   type ArtifactWorkspaceState,
   artifactWorkspaceStateEquals,
   artifactWorkspaceStateKey,
+  canPersistArtifactWorkspaceState,
   defaultArtifactWorkspaceState,
   normalizeArtifactWorkspaceState,
   readArtifactWorkspaceStates,
@@ -271,6 +278,7 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
+import { resolvedDocxWriteKgID } from "@/lib/docxProposalScope"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 type ArtifactSourceFilter = "all" | "generated" | "uploaded"
@@ -2715,6 +2723,7 @@ const ArtifactAssistantPanel: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
+  jobProposal: JobApprovalProposal | null
   onApply: () => Promise<void>
   onDiscard: () => void
 }> = (props) => (
@@ -2763,6 +2772,13 @@ const ArtifactAssistantPanel: Component<{
         </div>
       )}
     </Show>
+    <Show when={props.jobProposal}>
+      {(proposal) => (
+        <div class="mt-3">
+          <JobApprovalCard proposal={proposal()} />
+        </div>
+      )}
+    </Show>
   </div>
 )
 
@@ -2774,6 +2790,7 @@ const ArtifactFloatingAssistant: Component<{
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
   isApplying: boolean
+  jobProposal: JobApprovalProposal | null
   hasUnread: boolean
   lastAssistantMessage: string
   onOpenChange: (open: boolean) => void
@@ -2847,6 +2864,13 @@ const ArtifactFloatingAssistant: Component<{
                 onApply={props.onApply}
                 onDiscard={props.onDiscard}
               />
+            </div>
+          )}
+        </Show>
+        <Show when={props.jobProposal}>
+          {(proposal) => (
+            <div class="mb-2">
+              <JobApprovalCard proposal={proposal()} />
             </div>
           )}
         </Show>
@@ -4838,6 +4862,7 @@ export const ArtifactsWorkspace: Component<{
   // the OWNER's artifacts (read-only) just like SendMessage.
   const activeKgID = useActiveGraphKgID()
   const { user: authUser } = useAuth()
+  const activeGraph = useActiveGraphState()
   const userQuery = useUser()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
@@ -4864,6 +4889,7 @@ export const ArtifactsWorkspace: Component<{
   const workspaceStateKey = () =>
     artifactWorkspaceStateKey(
       authUser()?.uid,
+      artifactWorkspaceGraphScope(activeGraph()),
       selectedHippiusBucket()
         ? `hippius:${selectedHippiusBucket()?.id ?? ""}`
         : artifactListAgentId()
@@ -4877,6 +4903,10 @@ export const ArtifactsWorkspace: Component<{
       | Partial<ArtifactWorkspaceState>
       | ((state: ArtifactWorkspaceState) => ArtifactWorkspaceState)
   ) => {
+    // A cold non-main deep link has no canonical KG yet. Do not let viewer
+    // effects write selection state under that temporary scope; they rerun when
+    // ActiveGraphState resolves and can then persist against the authoritative KG.
+    if (!canPersistArtifactWorkspaceState(activeGraph())) return
     const key = workspaceStateKey()
     setWorkspaceStates((currentStates) => {
       const currentState = currentStates[key] ?? defaultArtifactWorkspaceState()
@@ -5015,6 +5045,8 @@ export const ArtifactsWorkspace: Component<{
     createSignal<Map<string, string>>(new Map())
   const [artifactAssistantMessages, setArtifactAssistantMessages] =
     createSignal<ArtifactAssistantMessage[]>([])
+  const [artifactAssistantJobProposal, setArtifactAssistantJobProposal] =
+    createSignal<JobApprovalProposal | null>(null)
   const [pendingArtifactAssistantEdit, setPendingArtifactAssistantEdit] =
     createSignal<PendingArtifactAssistantEdit | null>(null)
   const [imageEditVersions, setImageEditVersions] = createSignal<
@@ -5443,6 +5475,7 @@ export const ArtifactsWorkspace: Component<{
       (currentId, previousId) => {
         if (!currentId || currentId === previousId) return
         setPendingArtifactAssistantEdit(null)
+        setArtifactAssistantJobProposal(null)
         setArtifactAssistantMessages([])
       },
       { defer: true }
@@ -7142,6 +7175,7 @@ ${instruction}`
     if (!imageURL || artifactAssistantBusy()) return
 
     setArtifactAssistantComposerOpen(true)
+    setArtifactAssistantJobProposal(null)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
     appendArtifactAssistantMessage("user", instruction)
@@ -7206,71 +7240,43 @@ ${instruction}`
   const submitDocxArtifactAssistantInstruction = async (
     artifact: AgentArtifact,
     instruction: string,
-    attachments: PromptV2Content[]
+    _attachments: PromptV2Content[]
   ) => {
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
       toast.error("The Word document is still opening. Try again in a moment.")
       return
     }
+    const userId = authUser()?.uid
+    const graph = activeGraph()
+    const kgID = resolvedDocxWriteKgID(graph)
+    if (!userId || kgID === undefined) {
+      toast.error("Wait for the active workspace to load before editing.")
+      return
+    }
     setArtifactAssistantComposerOpen(true)
+    setArtifactAssistantJobProposal(null)
     appendArtifactAssistantMessage("user", instruction)
-    const responseChunks: string[] = []
-    const toolOutputs: string[] = []
     setArtifactAssistantBusy(true)
-    setArtifactAssistantStreamActive(true)
     try {
-      const responseText = await prompt({
-        input: [
-          {
-            type: "text",
-            content: `You are in Ditto's document-aware Word artifact assistant. This is a real OOXML DOCX artifact, not Markdown.
-
-If the user asks a question, answer conversationally. You may call the artifacts tool with operation="read" and artifact_id="${artifact.id}" for the authoritative document-aware structure and revision. When they ask to change the document, call the artifacts tool with operation="replace_text", artifact_id="${artifact.id}", old set to unique current text, new set to the replacement, and base_revision=${session.revision}. Use replace_all only when the user explicitly wants every occurrence changed. The backend applies replacements inside the OOXML package, preserves styles, images, tables, relationships, and untouched parts, creates the next artifact revision, validates the resulting DOCX, and presents it. Do not return a client-side edit plan, do not rename Markdown to .docx, and do not claim success unless the tool succeeds.
-
-Artifact: ${JSON.stringify({ artifactId: artifact.id, path: artifact.path, title: artifact.title, baseRevision: session.revision })}
-Document text (for choosing exact replacements): ${session.plainText.slice(0, 100_000)}
-User request: ${instruction}`,
-          },
-          ...attachments,
-        ],
-        sessionId: artifact.agentId || selectedArtifactAgentId(),
-        kgID: activeKgID(),
-        source: "artifact_docx_edit",
-        inputSummary: [{ type: "text", content: instruction }],
-        textCallback: (chunk) => responseChunks.push(chunk),
-        onToolCalls: appendStreamingToolCalls,
-        onToolCallProgress: updateStreamingToolCallProgress,
-        onToolCallCompleted: completeStreamingToolCall,
-        onToolResult: (result) => toolOutputs.push(result.output),
-        onArtifactPresented: handleArtifactAssistantArtifactPresented,
+      const proposal = await createDocxEditProposal(userId, {
+        prompt: instruction,
+        title: artifact.title,
+        artifactId: artifact.id,
+        path: artifact.path,
+        baseRevision: session.revision,
+        kgID,
       })
-      const reply = (responseText || responseChunks.join("")).trim()
-      const toolFailed = toolOutputs.some((output) =>
-        /(?:"error"|failed|conflict|invalid)/i.test(output)
-      )
-      if (toolOutputs.length > 0 && !toolFailed) {
-        await readQuery.refetch()
-        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
-        queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
-      }
+      setArtifactAssistantJobProposal(proposal)
       appendArtifactAssistantMessage(
         "assistant",
-        toolFailed
-          ? reply || "Ditto could not safely apply that Word document edit."
-          : reply ||
-              (toolOutputs.length > 0
-                ? "Updated the Word document and loaded the new revision."
-                : "Tell me what text you want to change.")
+        "Review and approve the DOCX Studio task to apply this edit."
       )
-      if (toolOutputs.length > 0 && !toolFailed) {
-        track("artifacts", { action: "assistant_docx_edit" })
-      }
+      track("artifacts", { action: "assistant_docx_edit_proposed" })
     } catch (error) {
       console.error("Failed to prepare Word artifact edit:", error)
       toast.error(getErrorMessage(error))
     } finally {
-      setArtifactAssistantStreamActive(false)
       setArtifactAssistantBusy(false)
     }
   }
@@ -9744,6 +9750,7 @@ User request: ${instruction}`,
                         disabled={artifactAssistantDisabled()}
                         isBusy={artifactAssistantBusy()}
                         pending={pendingArtifactAssistantEdit()}
+                        jobProposal={artifactAssistantJobProposal()}
                         streamingParts={artifactAssistantStreamingParts()}
                         streamingArgs={artifactAssistantStreamingArgs}
                         isApplying={artifactAssistantApplying()}
@@ -9847,6 +9854,7 @@ User request: ${instruction}`,
                           <ArtifactAssistantPanel
                             messages={artifactAssistantMessages()}
                             pending={pendingArtifactAssistantEdit()}
+                            jobProposal={artifactAssistantJobProposal()}
                             isBusy={artifactAssistantBusy()}
                             streamingParts={artifactAssistantStreamingParts()}
                             streamingArgs={artifactAssistantStreamingArgs}

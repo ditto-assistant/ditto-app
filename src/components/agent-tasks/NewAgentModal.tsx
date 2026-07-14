@@ -12,6 +12,8 @@ import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { invalidateAgentJobScope } from "@/hooks/useAgentJobs"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -73,7 +75,7 @@ export function NewAgentModal() {
   return (
     <Modal
       id={ModalId.newAgent}
-      title="New Agent Task"
+      title="New Task"
       initialSize={{ width: 640, height: 720 }}
       fixedCentered={isWidescreen()}
       onRequestClose={close}
@@ -125,12 +127,14 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
       if (repo) {
         addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
       }
-      toast.success("Agent task dispatched")
-      queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
+      toast.success("Task dispatched")
+      invalidateAgentJobScope(props.userId!, activeKgID(), job.id)
       props.close()
-      // Selection / surface routing is handled by the panel's auto-select
-      // effect, which picks up running jobs on next poll.
-      void job
+      requestAgentTask({
+        jobId: job.id,
+        userId: props.userId!,
+        kgID: activeKgID(),
+      })
     } catch (err) {
       setErrorMsg(
         err instanceof Error ? err.message : "Failed to start agent task"
