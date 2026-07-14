@@ -61,11 +61,48 @@ export interface TokenUsage {
   billed: boolean
   costAvailable: boolean
   byok?: boolean
+  execution?: ExecutionProvenance
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
     historyTokens: number
   }
+}
+
+export interface ExecutionProvenance {
+  requestID?: string
+  requestedModel: string
+  finalModel?: string
+  finalProvider?: string
+  receiptID?: string
+  receiptCost?: number
+  totalAttempts: number
+  attempts: ExecutionAttempt[]
+}
+
+export interface ExecutionAttempt {
+  ordinal: number
+  routeKind: string
+  requestedModel: string
+  canonicalModel: string
+  providerModel?: string
+  provider: string
+  apiSurface?: string
+  reasoningEffort?: string
+  toolCapable?: boolean
+  toolUsed?: boolean
+  startedAt?: string
+  endedAt?: string
+  durationMs?: number
+  outcome: string
+  errorCategory?: string
+  errorCode?: string
+  errorStatus?: number
+  errorSummary?: string
+  fallbackReason?: string
+  preFirstToken?: boolean
+  finalBilled?: boolean
+  byok?: boolean
 }
 
 export interface ToolCallInfo {
