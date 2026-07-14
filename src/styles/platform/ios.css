@@ -65,8 +65,11 @@
     visibility: visible !important;
     opacity: 1 !important;
     /* Hardware acceleration for smoother performance */
-    transform: translateZ(0) !important;
-    -webkit-transform: translateZ(0) !important;
+    /* Keep the shared left: 50% centering while retaining GPU acceleration.
+       Replacing the base translateX(-50%) with translateZ(0) shifted both the
+       idle arrow circle and the streaming typing-dots pill to the right. */
+    transform: translateX(-50%) translateZ(0) !important;
+    -webkit-transform: translateX(-50%) translateZ(0) !important;
     pointer-events: auto !important;
     /* Only activate on tap, not during scrolling */
     touch-action: manipulation !important;
