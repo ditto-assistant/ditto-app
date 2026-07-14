@@ -165,6 +165,29 @@ describe("artifactDisplayKind", () => {
       )
     ).toBe("external")
   })
+
+  it("routes first-class CSV artifacts to the CSV viewer", () => {
+    const csv = artifact("data", {
+      path: "data.csv",
+      artifactType: "attachment",
+      fileType: "csv",
+      contentType: "text/csv",
+    })
+
+    expect(artifactDisplayKind(csv)).toBe("csv")
+    expect(artifactSourceKind(csv)).toBe("csv")
+  })
+
+  it("routes legacy .csv files stored as markdown to the CSV viewer", () => {
+    const legacyCsv = artifact("legacy", {
+      path: "exports/report.csv",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+    })
+
+    expect(artifactDisplayKind(legacyCsv)).toBe("csv")
+  })
 })
 
 describe("artifactCapabilities", () => {
@@ -192,6 +215,25 @@ describe("artifactCapabilities", () => {
     expect(markdown.canDownloadPdf).toBe(true)
     expect(pdf.canDownloadMarkdown).toBe(false)
     expect(pdf.canDownloadPdf).toBe(false)
+  })
+
+  it("enables editing, copying, and CSV download for CSV artifacts", () => {
+    const csv = artifactActionCapabilities(
+      artifact("data", {
+        path: "data.csv",
+        artifactType: "attachment",
+        fileType: "csv",
+        contentType: "text/csv",
+      })
+    )
+
+    expect(csv.canReadContent).toBe(true)
+    expect(csv.canEdit).toBe(true)
+    expect(csv.canCopy).toBe(true)
+    expect(csv.canDownloadCsv).toBe(true)
+    expect(csv.canDownloadMarkdown).toBe(false)
+    expect(csv.canDownloadPdf).toBe(false)
+    expect(csv.canPublish).toBe(false)
   })
 
   it("does not offer Markdown source downloads for first-class HTML", () => {

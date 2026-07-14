@@ -192,6 +192,7 @@ import {
   artifactViewerCapabilities,
   isAudioArtifact,
   isBookmarkArtifact,
+  isCsvArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
   isHtmlWrappedArtifact,
@@ -199,6 +200,7 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
 } from "@/lib/artifactTypes"
+import { csvColumnCount, parseCsv } from "@/lib/csvUtils"
 import {
   type ArtifactEditHistory,
   type ArtifactEditSnapshot,
@@ -634,6 +636,9 @@ const canDownloadMarkdownArtifact = (
   content?: string
 ) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
 
+const canDownloadCsvArtifact = (artifact: AgentArtifact, content?: string) =>
+  artifactActionCapabilities(artifact, { content }).canDownloadCsv
+
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
 
@@ -699,6 +704,7 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
       ? "Markdown attachment"
@@ -3596,6 +3602,7 @@ const HippiusBucketArtifactViewer: Component<{
     artifact.editable &&
     !isGeneratedPdfArtifact(artifact) &&
     !isHtmlArtifact(artifact) &&
+    !isCsvArtifact(artifact) &&
     !isHtmlWrappedArtifact(artifact, draftContent())
   const activeViewMode = (artifact: AgentArtifact): ViewMode =>
     shouldAutoEditArtifact(artifact) ? "edit" : viewMode()
@@ -3723,6 +3730,17 @@ const HippiusBucketArtifactViewer: Component<{
     )
     track("artifacts", {
       action: "download_hippius_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const downloadCsv = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([draftContent()], { type: "text/csv;charset=utf-8" }),
+      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    )
+    track("artifacts", {
+      action: "download_hippius_csv",
       type: artifact.artifactType,
     })
   }
@@ -3907,6 +3925,14 @@ const HippiusBucketArtifactViewer: Component<{
                     onClick={() => void downloadPdf(artifact())}
                   >
                     <FileText class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show when={canDownloadCsvArtifact(artifact(), draftContent())}>
+                  <ArtifactHeaderAction
+                    label="Download CSV"
+                    onClick={() => downloadCsv(artifact())}
+                  >
+                    <Download class="h-4 w-4" />
                   </ArtifactHeaderAction>
                 </Show>
                 <Show
@@ -6307,6 +6333,17 @@ export const ArtifactsWorkspace: Component<{
     )
     track("artifacts", {
       action: "download_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const handleDownloadCsv = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([draftContent()], { type: "text/csv;charset=utf-8" }),
+      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    )
+    track("artifacts", {
+      action: "download_csv",
       type: artifact.artifactType,
     })
   }
@@ -8884,10 +8921,13 @@ ${instruction}`
                           </ArtifactHeaderAction>
                         </Show>
                         <Show
-                          when={canDownloadMarkdownArtifact(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadMarkdownArtifact(
+                              artifact,
+                              draftContent()
+                            ) ||
+                            canDownloadCsvArtifact(artifact, draftContent())
+                          }
                         >
                           <div class="relative hidden md:block">
                             <Tooltip>
@@ -8922,28 +8962,53 @@ ${instruction}`
                               when={downloadMenuArtifactId() === artifact.id}
                             >
                               <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                                <button
-                                  type="button"
-                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                  onClick={() => {
-                                    handleDownloadMarkdown(artifact)
-                                    setDownloadMenuArtifactId(null)
-                                  }}
+                                <Show
+                                  when={canDownloadMarkdownArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
                                 >
-                                  <FileText class="h-4 w-4 text-muted-foreground" />
-                                  <span>Markdown</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                  onClick={() => {
-                                    void handleDownloadPdf(artifact)
-                                    setDownloadMenuArtifactId(null)
-                                  }}
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      handleDownloadMarkdown(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <FileText class="h-4 w-4 text-muted-foreground" />
+                                    <span>Markdown</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      void handleDownloadPdf(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <File class="h-4 w-4 text-muted-foreground" />
+                                    <span>PDF</span>
+                                  </button>
+                                </Show>
+                                <Show
+                                  when={canDownloadCsvArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
                                 >
-                                  <File class="h-4 w-4 text-muted-foreground" />
-                                  <span>PDF</span>
-                                </button>
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      handleDownloadCsv(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <FileText class="h-4 w-4 text-muted-foreground" />
+                                    <span>CSV</span>
+                                  </button>
+                                </Show>
                               </div>
                             </Show>
                           </div>
@@ -8952,6 +9017,7 @@ ${instruction}`
                           when={
                             (isGeneratedPdfArtifact(artifact) ||
                               isHtmlArtifact(artifact) ||
+                              isCsvArtifact(artifact) ||
                               isHtmlWrappedArtifact(
                                 artifact,
                                 draftContent()
@@ -8966,10 +9032,14 @@ ${instruction}`
                               viewMode() === "edit"
                                 ? isGeneratedPdfArtifact(artifact)
                                   ? "Show PDF preview"
-                                  : "Show HTML preview"
+                                  : isCsvArtifact(artifact)
+                                    ? "Show table preview"
+                                    : "Show HTML preview"
                                 : isGeneratedPdfArtifact(artifact)
                                   ? "Edit PDF source"
-                                  : "Edit HTML source"
+                                  : isCsvArtifact(artifact)
+                                    ? "Edit CSV source"
+                                    : "Edit HTML source"
                             }
                             onClick={() => {
                               const next =
@@ -9172,10 +9242,12 @@ ${instruction}`
                         )
                       })()}
                       <Show
-                        when={canDownloadMarkdownArtifact(
-                          artifact,
-                          draftContent()
-                        )}
+                        when={
+                          canDownloadMarkdownArtifact(
+                            artifact,
+                            draftContent()
+                          ) || canDownloadCsvArtifact(artifact, draftContent())
+                        }
                       >
                         <div class="relative md:hidden">
                           <Tooltip>
@@ -9206,28 +9278,53 @@ ${instruction}`
                           </Tooltip>
                           <Show when={downloadMenuArtifactId() === artifact.id}>
                             <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  handleDownloadMarkdown(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
+                              <Show
+                                when={canDownloadMarkdownArtifact(
+                                  artifact,
+                                  draftContent()
+                                )}
                               >
-                                <FileText class="h-4 w-4 text-muted-foreground" />
-                                <span>Markdown</span>
-                              </button>
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  void handleDownloadPdf(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    handleDownloadMarkdown(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <FileText class="h-4 w-4 text-muted-foreground" />
+                                  <span>Markdown</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    void handleDownloadPdf(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <File class="h-4 w-4 text-muted-foreground" />
+                                  <span>PDF</span>
+                                </button>
+                              </Show>
+                              <Show
+                                when={canDownloadCsvArtifact(
+                                  artifact,
+                                  draftContent()
+                                )}
                               >
-                                <File class="h-4 w-4 text-muted-foreground" />
-                                <span>PDF</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    handleDownloadCsv(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <FileText class="h-4 w-4 text-muted-foreground" />
+                                  <span>CSV</span>
+                                </button>
+                              </Show>
                             </div>
                           </Show>
                         </div>
@@ -9417,6 +9514,7 @@ ${instruction}`
                         !isReaderMode() &&
                         !isGeneratedPdfArtifact(artifact) &&
                         !isHtmlArtifact(artifact) &&
+                        !isCsvArtifact(artifact) &&
                         !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
@@ -10758,6 +10856,93 @@ const SourceCodeEditor: Component<{
   )
 }
 
+// Rows rendered in the CSV table preview. Beyond this the preview shows a
+// "first N rows" notice; the raw source (and downloads) always keep every row.
+const CSV_PREVIEW_MAX_ROWS = 500
+
+const CsvTablePreview: Component<{ content: string; class?: string }> = (
+  props
+) => {
+  const rows = createMemo(() => parseCsv(props.content))
+  const columnIndices = createMemo(() =>
+    Array.from({ length: csvColumnCount(rows()) }, (_, i) => i)
+  )
+  const headerRow = createMemo(() => rows()[0] ?? [])
+  const bodyRows = createMemo(() => rows().slice(1, 1 + CSV_PREVIEW_MAX_ROWS))
+  const omittedRows = createMemo(() =>
+    Math.max(0, rows().length - 1 - CSV_PREVIEW_MAX_ROWS)
+  )
+
+  return (
+    <div
+      class={cn(
+        "h-full min-h-0 overflow-auto overscroll-contain bg-background",
+        props.class
+      )}
+      style={{
+        "touch-action": "pan-y",
+        "-webkit-overflow-scrolling": "touch",
+      }}
+    >
+      <Show
+        when={rows().length > 0}
+        fallback={
+          <div class="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
+            This CSV file is empty
+          </div>
+        }
+      >
+        <table class="w-full border-collapse text-sm" aria-label="CSV preview">
+          <thead class="sticky top-0 z-10">
+            <tr>
+              <th
+                scope="col"
+                class="w-10 border-b border-r border-border bg-muted px-2 py-1.5 text-right text-[11px] font-medium text-muted-foreground"
+                aria-label="Row number"
+              />
+              <For each={columnIndices()}>
+                {(col) => (
+                  <th
+                    scope="col"
+                    class="border-b border-r border-border bg-muted px-3 py-1.5 text-left font-medium last:border-r-0"
+                  >
+                    {headerRow()[col] ?? ""}
+                  </th>
+                )}
+              </For>
+            </tr>
+          </thead>
+          <tbody>
+            <For each={bodyRows()}>
+              {(row, rowIndex) => (
+                <tr class="odd:bg-muted/20">
+                  <td class="border-b border-r border-border/60 bg-muted/40 px-2 py-1 text-right text-[11px] tabular-nums text-muted-foreground">
+                    {rowIndex() + 1}
+                  </td>
+                  <For each={columnIndices()}>
+                    {(col) => (
+                      <td class="whitespace-pre-wrap break-words border-b border-r border-border/60 px-3 py-1 align-top last:border-r-0">
+                        {row[col] ?? ""}
+                      </td>
+                    )}
+                  </For>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+        <Show when={omittedRows() > 0}>
+          <p class="px-3 py-2 text-xs text-muted-foreground">
+            Showing the first {CSV_PREVIEW_MAX_ROWS} rows; {omittedRows()} more
+            rows are in the file. Use Edit or Download CSV for the full data.
+          </p>
+        </Show>
+        <div class="h-40 sm:h-44" aria-hidden="true" />
+      </Show>
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -11021,6 +11206,42 @@ const ArtifactBody: Component<{
             </div>
           )
         })()}
+      </Match>
+      <Match when={displayKind() === "csv" && props.readLoading}>
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading CSV content
+        </div>
+      </Match>
+      <Match when={displayKind() === "csv" && props.readError}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">Content did not load</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              The artifact metadata is available, but the CSV body could not be
+              read.
+            </p>
+          </div>
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "csv" && props.viewMode === "edit" && props.canEdit
+        }
+      >
+        <SourceCodeEditor
+          label="CSV Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "csv"}>
+        <CsvTablePreview
+          content={props.content}
+          class={nativeBottomReachabilityClass()}
+        />
       </Match>
       <Match when={displayKind() === "markdown"}>
         <Show

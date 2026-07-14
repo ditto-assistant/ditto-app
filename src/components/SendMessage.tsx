@@ -123,6 +123,7 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
+  isCsvFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
@@ -160,7 +161,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType: "application/pdf" | "text/markdown" | "text/csv"
 }
 
 type UploadedAudio = {
@@ -204,6 +205,11 @@ function documentContentTypeFor(
 ): UploadedDocument["contentType"] {
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
+  }
+  const normalizedResponseType =
+    responseContentType.trim().toLowerCase().split(";")[0] ?? ""
+  if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
+    return "text/csv"
   }
   return "application/pdf"
 }
@@ -2386,7 +2392,7 @@ export default function SendMessage(props: SendMessageProps) {
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+      } else if (isPDFFile(file) || isMarkdownFile(file) || isCsvFile(file)) {
         if (!supportsFileInput()) {
           unsupportedDocumentCount += 1
           return
@@ -3594,7 +3600,7 @@ export default function SendMessage(props: SendMessageProps) {
                   id="pdf-upload"
                   type="file"
                   multiple
-                  accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+                  accept="application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
                   onInput={handleDocumentUpload}
