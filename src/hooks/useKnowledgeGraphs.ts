@@ -140,7 +140,8 @@ export function useDismissKnowledgeGraphShare() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
-    mutationFn: (username: string) => dismissKnowledgeGraphShare(username),
+    mutationFn: (share: { graphUsername: string; kgId: string }) =>
+      dismissKnowledgeGraphShare(share.graphUsername, share.kgId),
     onSuccess: () => {
       invalidate()
       toast.success("Dismissed")
@@ -211,7 +212,10 @@ export function useSubscribeKnowledgeGraph() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
-    mutationFn: (username: string) => subscribeKnowledgeGraph(username),
+    mutationFn: (target: string | { graphUsername: string; kgId: string }) =>
+      typeof target === "string"
+        ? subscribeKnowledgeGraph(target)
+        : subscribeKnowledgeGraph(target.graphUsername, target.kgId),
     onSuccess: (subscription) => {
       invalidate()
       toast.success(`Subscribed to @${subscription.graphUsername}`)
