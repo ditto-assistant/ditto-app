@@ -1633,6 +1633,19 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     () => props.message.id === props.latestMessageId && !isPending()
   )
 
+  // A finalized one-sided pair stamped with a source is an agent-saved memory
+  // (e.g. MCP save_memory from claude-code/cursor, or a passport import) — the
+  // user never typed it, so the bubble gets provenance decoration instead of
+  // masquerading as a sent message. Typed messages carry no source; realtime
+  // and artifact_edit pairs carry outputs, so neither matches.
+  const isAgentSavedMemory = createMemo(
+    () =>
+      !!props.message.source &&
+      !isPending() &&
+      !(props.message.output && props.message.output.length > 0) &&
+      !(props.message.seedMemories && props.message.seedMemories.length > 0)
+  )
+
   // Group-chat attribution for the USER half of this pair: non-null only on a
   // shared-graph feed when another member authored it (the resolver gates on
   // shared feed + author != self; optimistic pairs have no authorUID = self).
@@ -1705,6 +1718,8 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           inputParts={props.message.input}
           timestamp={props.message.timestamp}
           isUser={true}
+          source={props.message.source}
+          isAgentSaved={isAgentSavedMemory()}
           userAvatarSrc={props.userAvatarSrc}
           senderTag={senderTag()}
           isLatestMessagePair={isLatestEditablePair()}
