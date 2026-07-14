@@ -60,7 +60,6 @@ import {
   planQueueMessage,
   planQueueSnapshot,
   planStreamEvent,
-  promptStatusThreadWaiting,
   type QueueSnapshotPatch,
 } from "@/lib/chatSocketBridge"
 
@@ -207,7 +206,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         return
       }
       if (event.type === "resume.miss" && event.threadID) {
-        conversation.clearRemoteStream(event.threadID, event.graphID)
+        conversation.clearRemoteStream(event.threadID, event.graphID, {
+          streamID: event.streamID || undefined,
+          turnID: event.turnID || event.messageID || undefined,
+        })
         conversation.invalidateConversation(event.threadID, event.graphID)
         return
       }
@@ -248,78 +250,98 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           conversation.startRemoteStream(
             streamPlan.sessionId,
             streamPlan.content,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(
             streamPlan.sessionId,
             streamPlan.content,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "reasoning-content") {
           conversation.appendRemoteReasoning(
             streamPlan.sessionId,
             streamPlan.content,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "seed-memories") {
           conversation.addRemoteSeedMemories(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "prompt-moderation") {
           conversation.flagRemoteInputForAndroidModeration(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "tool-call-progress") {
           conversation.addRemoteToolCallProgress(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "tool-call-completed") {
           conversation.addRemoteToolCallCompleted(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "tool-result") {
           conversation.addRemoteToolResult(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "image-partial") {
           conversation.setRemoteImagePartial(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "image-completed") {
           conversation.setRemoteImageCompleted(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "artifact-present") {
           conversation.presentRemoteArtifact(
             streamPlan.sessionId,
             streamPlan.data,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "usage") {
           conversation.setRemoteTokenUsage(
             streamPlan.sessionId,
             streamPlan.usage,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "pair-created") {
+          conversation.setRemotePairID(
+            streamPlan.sessionId,
+            streamPlan.pairId,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else {
           conversation.completeRemoteReasoning(
             streamPlan.sessionId,
-            streamPlan.graphId
+            streamPlan.graphId,
+            streamPlan.identity
           )
         }
         return
@@ -328,21 +350,17 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // Clear any live slot we were rendering for this session so the
         // refetched durable pair replaces the stream with no ghost/dupe (no-op
         // for a background session that never had a live slot).
-        conversation.clearRemoteStream(streamPlan.sessionId, streamPlan.graphId)
-        conversation.invalidateConversation(
+        conversation.finishRemoteStream(
           streamPlan.sessionId,
-          streamPlan.graphId
+          streamPlan.pairId,
+          streamPlan.graphId,
+          streamPlan.identity
         )
         // Refresh thread-list ordering (a completed stream bumps updatedAt) —
         // SCOPED to the active graph and COALESCED so a burst of queued-turn
         // terminals triggers at most one sessions refetch, not one per terminal.
         scheduleSessionsInvalidation(streamPlan.graphId)
         return
-      }
-
-      const promptWaiting = promptStatusThreadWaiting(event)
-      if (promptWaiting && !promptWaiting.waiting) {
-        conversation.clearRemoteStream(promptWaiting.sessionId, event.graphID)
       }
 
       // 3. Fallback: invalidation bridge for events without a dedicated reducer

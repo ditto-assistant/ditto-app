@@ -324,6 +324,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   const prefersReducedMotion = useReducedMotion()
 
+  const isComposerFocused = () => {
+    const activeElement = document.activeElement
+    return (
+      activeElement instanceof HTMLElement &&
+      !!activeElement.closest(".composer-message-box-row")
+    )
+  }
+
   function scrollPendingMessageIntoView(
     pendingId: string,
     behavior?: ScrollBehavior
@@ -385,7 +393,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
           setMainSurface("chat")
-          scrollPendingMessageIntoView(pendingId, "smooth")
+          // Keep the caret and viewport steady while the user types/queues a
+          // follow-up. The sticky composer is already visible; forcing the new
+          // prompt to the top at the same time makes focus appear to jump and
+          // fights the textarea's own keyboard visibility adjustment.
+          if (!isComposerFocused()) {
+            scrollPendingMessageIntoView(
+              pendingId,
+              pendingId.startsWith("remote-") ? "auto" : undefined
+            )
+          }
         }
       }
     )
@@ -1295,6 +1312,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let lastStreamScrollIntentAt = 0
   const prefersReducedMotion = useReducedMotion()
   const PROGRAMMATIC_TOP_RESET_GRACE_MS = 120
+  // The backend intentionally paces queued turns by one second. Keep the
+  // streaming spacer alive across that handoff so it does not begin collapsing
+  // just before the next turn expands it again.
+  const STREAM_END_COLLAPSE_GRACE_MS = 1400
 
   const getStreamScrollContainer = () =>
     (containerRef?.closest(DEFAULT_CHAT_SCROLL_SELECTOR) ??
@@ -1505,7 +1526,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
               disposeStreamScrollResetGuard()
               streamGuardResetTimer = undefined
             }, 1000)
-          }, 600)
+          }, STREAM_END_COLLAPSE_GRACE_MS)
         }
       }
     )

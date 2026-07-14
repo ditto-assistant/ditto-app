@@ -2436,7 +2436,7 @@ describe("SendMessage", () => {
       focusSpy.mockRestore()
     })
 
-    it("announces iOS keyboard dismissal on mobile send start and stream finish", async () => {
+    it("keeps iOS composer focus through send start and stream finish", async () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
         isTablet: false,
@@ -2449,13 +2449,16 @@ describe("SendMessage", () => {
       try {
         renderSendMessage()
 
+        const textarea = screen.getByTestId("message-textarea")
+        textarea.focus()
         const sendBtn = screen.getByLabelText("Send message")
         fireEvent.click(sendBtn)
 
         await vi.waitFor(() => {
           expect(mockPrompt).toHaveBeenCalled()
-          expect(dismissed).toHaveBeenCalledTimes(2)
+          expect(document.activeElement).toBe(textarea)
         })
+        expect(dismissed).not.toHaveBeenCalled()
       } finally {
         window.removeEventListener("ditto:mobile-keyboard-dismissed", dismissed)
       }
@@ -3771,7 +3774,9 @@ describe("SendMessage", () => {
       await waitFor(() => {
         expect(mockStartRemoteStream).toHaveBeenCalledWith(
           "main",
-          "first queued"
+          "first queued",
+          "",
+          { turnID: "row-1" }
         )
       })
       expect(screen.queryByTestId("chat-queue-panel")).not.toBeInTheDocument()
@@ -4156,7 +4161,9 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockStartRemoteStream).toHaveBeenCalledWith(
         "agent-b",
-        "parallel agent turn"
+        "parallel agent turn",
+        "",
+        { turnID: "turn-command-1" }
       )
     })
 

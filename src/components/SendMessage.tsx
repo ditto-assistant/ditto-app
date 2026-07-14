@@ -132,7 +132,6 @@ import {
 import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { MOBILE_KEYBOARD_DISMISSED_EVENT } from "@/lib/iosKeyboardState"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
@@ -2075,7 +2074,7 @@ export default function SendMessage(props: SendMessageProps) {
     const shouldRestoreWaitingOnFailure = !isWaitingForResponse()
     if (shouldRestoreWaitingOnFailure) setIsWaitingForResponse(true)
     markQueueRowLocallyRunning(row, agentID)
-    startRemoteStream(agentID, content)
+    startRemoteStream(agentID, content, activeKgID(), { turnID: messageID })
     if (queueRowMatchesID(row, editingQueueMessageID())) cancelQueueEdit()
     try {
       const result = await steerChatQueueMessage({
@@ -2454,15 +2453,9 @@ export default function SendMessage(props: SendMessageProps) {
         setIsWaitingForResponse(true)
         startLocalPromptStream(targetAgentID)
       }
-      blurTextareaOnMobile()
-      // Desktop: re-assert focus the instant we send so the composer keeps the
-      // caret and the user can immediately type/queue their next message — don't
-      // wait for the turn to finish (the completion-time refocus below is only a
-      // backstop, which left a whole-stream window with no focus if anything
-      // transiently blurred). Mobile is deliberately excluded — it was just
-      // blurred above so the soft keyboard drops while the response streams.
-      // scheduleTextareaFocusBurst() is desktop-safe (no keyboard flap) and won't
-      // steal focus from another element the user intentionally clicked.
+      // Re-assert focus on desktop so the user can immediately type/queue their
+      // next message. Native keeps the existing textarea focus as well; sending
+      // must not dismiss the keyboard or drop an in-progress follow-up.
       if (!isMobile) {
         scheduleTextareaFocusBurst()
       }
@@ -2659,7 +2652,9 @@ export default function SendMessage(props: SendMessageProps) {
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)
-            startRemoteStream(targetAgentID, content)
+            startRemoteStream(targetAgentID, content, activeKgID(), {
+              turnID: result.command.turnID,
+            })
           } else {
             toast.success("Queued for this agent")
           }
@@ -2738,11 +2733,8 @@ export default function SendMessage(props: SendMessageProps) {
         // Immediately reset waiting state when prompt completes
         clearLocalPromptStream()
         setIsWaitingForResponse(false)
-        blurTextareaOnMobile()
         // Refocus the textarea on desktop so the user can type their next
-        // message without re-clicking. On mobile, refocusing pops the soft
-        // keyboard back up over the freshly streamed response, which is
-        // jarring while the user is still reading it — so skip it there.
+        // message without re-clicking. Native retains the focus it already had.
         if (!isMobile) {
           scheduleTextareaFocusBurst()
         }
@@ -3418,6 +3410,12 @@ export default function SendMessage(props: SendMessageProps) {
     if (!textAreaRef.isConnected) return
     if (isIOS) return
     if (typeof textAreaRef.scrollIntoView !== "function") return
+    const rect = textAreaRef.getBoundingClientRect()
+    // The composer is sticky and normally already visible. Avoid issuing a
+    // redundant scrollIntoView on every focus event, which otherwise competes
+    // with the feed's streaming scroll. Still adjust when a virtual keyboard or
+    // viewport resize genuinely leaves the textarea outside the viewport.
+    if (rect.top >= 0 && rect.bottom <= window.innerHeight) return
     textAreaRef.scrollIntoView({
       block: "nearest",
       inline: "nearest",
@@ -3555,26 +3553,6 @@ export default function SendMessage(props: SendMessageProps) {
 
     window.__dittoDesktopInitialComposerAutofocusDone = true
     scheduleTextareaFocusBurst()
-  }
-
-  // On mobile, dismiss the soft keyboard so the streaming response has room
-  // to breathe. Desktop keeps focus on the textarea so the user can type their
-  // next message without re-clicking.
-  const notifyMobileKeyboardDismissed = () => {
-    if (!isIOS) return
-    window.dispatchEvent(new CustomEvent(MOBILE_KEYBOARD_DISMISSED_EVENT))
-  }
-
-  const blurTextareaOnMobile = () => {
-    if (!isMobile) return
-    clearPendingFocusTimeouts()
-    const activeElement = document.activeElement
-    if (isEditableElement(activeElement)) {
-      activeElement.blur()
-    } else {
-      textAreaRef?.blur()
-    }
-    notifyMobileKeyboardDismissed()
   }
 
   // Desktop gets one page-load autofocus so a fresh New Chat is ready for

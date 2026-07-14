@@ -984,6 +984,64 @@ describe("planStreamEvent", () => {
     )
     expect(seen).toEqual([["app_5_owner", "t-5", "cmid-5"]])
   })
+
+  it("preserves per-turn identity on every remote stream plan", () => {
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", {
+          streamID: "stream-2",
+          turnID: "turn-2",
+          messageID: "turn-2",
+          content: "second",
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "second",
+      identity: { streamID: "stream-2", turnID: "turn-2" },
+    })
+  })
+
+  it("records pair.created and carries the pair through terminal finalization", () => {
+    expect(
+      planStreamEvent(
+        mainStream("pair.created", {
+          id: "pair-2",
+          streamID: "stream-2",
+          turnID: "turn-2",
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "pair-created",
+      pairId: "pair-2",
+      identity: { streamID: "stream-2", turnID: "turn-2" },
+    })
+
+    expect(
+      planStreamEvent(
+        mainStream("stream.done", {
+          streamID: "stream-2",
+          turnID: "turn-2",
+          data: { pairID: "pair-2" },
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      pairId: "pair-2",
+      identity: { streamID: "stream-2", turnID: "turn-2" },
+    })
+  })
 })
 
 describe("chatQueueKey", () => {

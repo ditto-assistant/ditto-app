@@ -314,6 +314,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "image.completed",
   "artifact.present",
   "prompt.moderation",
+  "pair.created",
   "stream.done",
   "stream.error",
 ])
@@ -338,25 +339,32 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   the live-rendered active thread (the caller also clears its live slot) and
  *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
+export interface StreamEventIdentity {
+  streamID?: string
+  turnID?: string
+}
+
+type StreamIdentityPlan = { identity?: StreamEventIdentity }
+
 export type StreamEventPlan =
   | { kind: "none" }
   | { kind: "suppress" }
   | { kind: "ignore" }
-  | {
+  | ({
       kind: "stream"
       graphId: string
       sessionId: string
       phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
-    }
-  | {
+    } & StreamIdentityPlan)
+  | ({
       kind: "stream"
       graphId: string
       sessionId: string
       phase: "seed-memories"
       data: unknown
-    }
-  | {
+    } & StreamIdentityPlan)
+  | ({
       kind: "stream"
       graphId: string
       sessionId: string
@@ -369,15 +377,27 @@ export type StreamEventPlan =
         | "artifact-present"
         | "prompt-moderation"
       data: unknown
-    }
-  | {
+    } & StreamIdentityPlan)
+  | ({
       kind: "stream"
       graphId: string
       sessionId: string
       phase: "usage"
       usage: TokenUsage
-    }
-  | { kind: "rehydrate"; graphId: string; sessionId: string }
+    } & StreamIdentityPlan)
+  | ({
+      kind: "stream"
+      graphId: string
+      sessionId: string
+      phase: "pair-created"
+      pairId: string
+    } & StreamIdentityPlan)
+  | ({
+      kind: "rehydrate"
+      graphId: string
+      sessionId: string
+      pairId?: string
+    } & StreamIdentityPlan)
 
 export interface StreamPlanScope {
   /**
@@ -455,6 +475,28 @@ function tokenUsageFromData(data: unknown): TokenUsage | null {
   return usage as unknown as TokenUsage
 }
 
+function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
+  const streamID = event.streamID || undefined
+  const turnID = event.turnID || event.messageID || undefined
+  return streamID || turnID ? { identity: { streamID, turnID } } : {}
+}
+
+function pairIDForEvent(event: ChatSocketEvent): string {
+  if (event.type === "pair.created" && event.id) return event.id
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  )
+    return ""
+  const record = event.data as Record<string, unknown>
+  for (const key of ["pairID", "pairId", "id"]) {
+    const value = record[key]
+    if (typeof value === "string" && value) return value
+  }
+  return ""
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
@@ -462,11 +504,32 @@ export function planStreamEvent(
   if (!STREAM_EVENT_TYPES.has(event.type)) return { kind: "none" }
   const sessionId = streamSessionIDForEvent(event)
   const graphId = event.graphID
+  const identity = streamIdentityPlan(event)
   if (!sessionId) return { kind: "none" }
   if (scope.isLocalEcho(sessionId, event.clientMessageID, graphId))
     return { kind: "suppress" }
   if (event.type === "stream.done" || event.type === "stream.error") {
-    return { kind: "rehydrate", graphId, sessionId }
+    const pairId = pairIDForEvent(event)
+    return {
+      kind: "rehydrate",
+      graphId,
+      sessionId,
+      ...(pairId ? { pairId } : {}),
+      ...identity,
+    }
+  }
+  if (event.type === "pair.created") {
+    const pairId = pairIDForEvent(event)
+    return pairId
+      ? {
+          kind: "stream",
+          graphId,
+          sessionId,
+          phase: "pair-created",
+          pairId,
+          ...identity,
+        }
+      : { kind: "ignore" }
   }
   // Keep every session's in-flight slot current. Only the active session is
   // rendered, but retaining background frames avoids an empty typing bubble if
@@ -474,7 +537,14 @@ export function planStreamEvent(
   if (event.type === "chat.usage") {
     const usage = tokenUsageFromData(event.data)
     return usage
-      ? { kind: "stream", graphId, sessionId, phase: "usage", usage }
+      ? {
+          kind: "stream",
+          graphId,
+          sessionId,
+          phase: "usage",
+          usage,
+          ...identity,
+        }
       : { kind: "ignore" }
   }
   const dataPhase =
@@ -502,6 +572,7 @@ export function planStreamEvent(
       sessionId,
       phase: dataPhase,
       data: event.data,
+      ...identity,
     }
   }
   const phase =
@@ -521,6 +592,7 @@ export function planStreamEvent(
       event.type === "stream.start"
         ? eventPayloadText(event, ["content", "input", "message", "prompt"])
         : eventPayloadText(event),
+    ...identity,
   }
 }
 

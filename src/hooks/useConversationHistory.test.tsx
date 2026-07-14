@@ -234,6 +234,79 @@ describe("remote stream ingestion", () => {
     ])
   })
 
+  it("keeps three interleaved turns isolated and ignores late older frames", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const turn1 = { streamID: "stream-1", turnID: "turn-1" }
+    const turn2 = { streamID: "stream-2", turnID: "turn-2" }
+    const turn3 = { streamID: "stream-3", turnID: "turn-3" }
+
+    get().startRemoteStream("main", "first", "", turn1)
+    get().appendRemoteStream("main", "first answer", "", turn1)
+    const firstPendingID = get().streamingAssistant()!.pendingMessageId
+
+    // A new start may be delivered before the prior terminal when REST fallback
+    // streams/replays cross. Retire turn 1 into the cache instead of merging its
+    // output into turn 2.
+    get().startRemoteStream("main", "second", "", turn2)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-2")
+    expect(get().streamingAssistant()!.output).toEqual([])
+    await vi.waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === firstPendingID)
+      ).toBe(true)
+    })
+
+    get().appendRemoteStream("main", " late first", "", turn1)
+    get().finishRemoteStream("main", "pair-1", "", turn1)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-2")
+    get().appendRemoteStream("main", "second answer", "", turn2)
+
+    // Repeat the same boundary with a third queued turn. Turn 2 is retained,
+    // while its late terminal cannot clear or relabel turn 3.
+    get().startRemoteStream("main", "third", "", turn3)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-3")
+    expect(get().streamingAssistant()!.output).toEqual([])
+    get().finishRemoteStream("main", "pair-2", "", turn2)
+    get().appendRemoteStream("main", " late second", "", turn2)
+    get().appendRemoteStream("main", "third answer", "", turn3)
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-3")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "third answer" },
+    ])
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === "remote-turn-3")?.input
+    ).toEqual([{ type: "text", content: "third" }])
+  })
+
+  it("finalizes a remote pair into the cache before clearing its live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-final", turnID: "turn-final" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "answer", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    get().setRemotePairID("main", "pair-final", "", identity)
+    get().finishRemoteStream("main", undefined, "", identity)
+
+    expect(get().streamingAssistant()).toBeNull()
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: pendingID,
+          input: [{ type: "text", content: "question" }],
+          output: [{ type: "text", content: "answer" }],
+        }),
+      ])
+    )
+  })
+
   it("does not append to a session with no live slot", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
