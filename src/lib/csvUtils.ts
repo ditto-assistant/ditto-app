@@ -85,3 +85,15 @@ function encodeCsvField(value: string): string {
 export function csvColumnCount(rows: string[][]): number {
   return rows.reduce((max, row) => Math.max(max, row.length), 0)
 }
+
+/**
+ * Unwrap CSV stored inside a single markdown code fence. The artifacts tool
+ * wraps every document as a `.md` file, so agent-authored CSVs can arrive as
+ * ```csv ... ``` bodies; anything that isn't one whole fence passes through.
+ */
+export function extractCsvBody(content: string): string {
+  const fenceMatch = /^```[a-zA-Z0-9-]*\r?\n([\s\S]*?)\r?\n?```$/.exec(
+    content.trim()
+  )
+  return fenceMatch ? fenceMatch[1] : content
+}

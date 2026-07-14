@@ -34,6 +34,7 @@ import {
   Pause,
   PencilLine,
   Play,
+  Plus,
   Redo2,
   RefreshCw,
   Search,
@@ -200,7 +201,12 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
 } from "@/lib/artifactTypes"
-import { csvColumnCount, parseCsv } from "@/lib/csvUtils"
+import {
+  csvColumnCount,
+  extractCsvBody,
+  parseCsv,
+  stringifyCsv,
+} from "@/lib/csvUtils"
 import {
   type ArtifactEditHistory,
   type ArtifactEditSnapshot,
@@ -3736,7 +3742,9 @@ const HippiusBucketArtifactViewer: Component<{
 
   const downloadCsv = (artifact: AgentArtifact) => {
     downloadBlob(
-      new Blob([draftContent()], { type: "text/csv;charset=utf-8" }),
+      new Blob([extractCsvBody(draftContent())], {
+        type: "text/csv;charset=utf-8",
+      }),
       filenameWithExtension(artifactDownloadName(artifact), "csv")
     )
     track("artifacts", {
@@ -6339,7 +6347,9 @@ export const ArtifactsWorkspace: Component<{
 
   const handleDownloadCsv = (artifact: AgentArtifact) => {
     downloadBlob(
-      new Blob([draftContent()], { type: "text/csv;charset=utf-8" }),
+      new Blob([extractCsvBody(draftContent())], {
+        type: "text/csv;charset=utf-8",
+      }),
       filenameWithExtension(artifactDownloadName(artifact), "csv")
     )
     track("artifacts", {
@@ -10856,16 +10866,26 @@ const SourceCodeEditor: Component<{
   )
 }
 
-// Rows rendered in the CSV table preview. Beyond this the preview shows a
+// Rows rendered in the CSV table view. Beyond this the view shows a
 // "first N rows" notice; the raw source (and downloads) always keep every row.
 const CSV_PREVIEW_MAX_ROWS = 500
 
-const CsvTablePreview: Component<{ content: string; class?: string }> = (
-  props
-) => {
-  const rows = createMemo(() => parseCsv(props.content))
+const CsvTablePreview: Component<{
+  content: string
+  canEdit: boolean
+  setContent: (value: string) => void
+  onSave: () => void | Promise<void>
+  class?: string
+}> = (props) => {
+  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  // null = no local edits; the table tracks its own draft so Save/Revert are
+  // explicit and a background refetch can't silently clobber typed cells.
+  const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
+  const [saving, setSaving] = createSignal(false)
+  const rows = () => draftRows() ?? savedRows()
+  const isDirty = () => draftRows() !== null
   const columnIndices = createMemo(() =>
-    Array.from({ length: csvColumnCount(rows()) }, (_, i) => i)
+    Array.from({ length: Math.max(csvColumnCount(rows()), 1) }, (_, i) => i)
   )
   const headerRow = createMemo(() => rows()[0] ?? [])
   const bodyRows = createMemo(() => rows().slice(1, 1 + CSV_PREVIEW_MAX_ROWS))
@@ -10873,72 +10893,224 @@ const CsvTablePreview: Component<{ content: string; class?: string }> = (
     Math.max(0, rows().length - 1 - CSV_PREVIEW_MAX_ROWS)
   )
 
-  return (
-    <div
-      class={cn(
-        "h-full min-h-0 overflow-auto overscroll-contain bg-background",
-        props.class
-      )}
-      style={{
-        "touch-action": "pan-y",
-        "-webkit-overflow-scrolling": "touch",
-      }}
-    >
-      <Show
-        when={rows().length > 0}
-        fallback={
-          <div class="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
-            This CSV file is empty
-          </div>
+  const commitCell = (rowIndex: number, colIndex: number, value: string) => {
+    const current = rows()
+    if ((current[rowIndex]?.[colIndex] ?? "") === value) return
+    setDraftRows(
+      current.map((row, ri) => {
+        if (ri !== rowIndex) return row
+        const next = [...row]
+        while (next.length <= colIndex) next.push("")
+        next[colIndex] = value
+        return next
+      })
+    )
+  }
+
+  const addRow = () => {
+    const width = Math.max(csvColumnCount(rows()), 1)
+    setDraftRows([...rows(), Array.from({ length: width }, () => "")])
+  }
+
+  const addColumn = () => {
+    const current = rows().length > 0 ? rows() : [[""]]
+    setDraftRows(current.map((row) => [...row, ""]))
+  }
+
+  const deleteRow = (rowIndex: number) => {
+    setDraftRows(rows().filter((_, ri) => ri !== rowIndex))
+  }
+
+  const revert = () => setDraftRows(null)
+
+  const save = async () => {
+    const next = draftRows()
+    if (!next || saving()) return
+    setSaving(true)
+    try {
+      props.setContent(stringifyCsv(next))
+      await props.onSave()
+      setDraftRows(null)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const cellInput = (rowIndex: number, colIndex: number, value: string) => (
+    <input
+      type="text"
+      value={value}
+      class="w-full min-w-24 bg-transparent px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      aria-label={`Row ${rowIndex}, column ${colIndex + 1}`}
+      onChange={(event) =>
+        commitCell(rowIndex, colIndex, event.currentTarget.value)
+      }
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault()
+          event.currentTarget.blur()
         }
+      }}
+    />
+  )
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <Show when={props.canEdit}>
+        <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 px-3 py-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            onClick={addRow}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            Row
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            onClick={addColumn}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            Column
+          </Button>
+          <Show when={isDirty()}>
+            <span class="ml-auto text-[11px] text-muted-foreground">
+              Unsaved changes
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2 text-xs"
+              onClick={revert}
+              disabled={saving()}
+            >
+              Revert
+            </Button>
+            <Button
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              onClick={() => void save()}
+              disabled={saving()}
+            >
+              <Show
+                when={!saving()}
+                fallback={<Loader2 class="h-3.5 w-3.5 animate-spin" />}
+              >
+                <Check class="h-3.5 w-3.5" />
+              </Show>
+              Save
+            </Button>
+          </Show>
+        </div>
+      </Show>
+      <div
+        class={cn(
+          "min-h-0 flex-1 overflow-auto overscroll-contain",
+          props.class
+        )}
+        style={{
+          "touch-action": "pan-y",
+          "-webkit-overflow-scrolling": "touch",
+        }}
       >
-        <table class="w-full border-collapse text-sm" aria-label="CSV preview">
-          <thead class="sticky top-0 z-10">
-            <tr>
-              <th
-                scope="col"
-                class="w-10 border-b border-r border-border bg-muted px-2 py-1.5 text-right text-[11px] font-medium text-muted-foreground"
-                aria-label="Row number"
-              />
-              <For each={columnIndices()}>
-                {(col) => (
-                  <th
-                    scope="col"
-                    class="border-b border-r border-border bg-muted px-3 py-1.5 text-left font-medium last:border-r-0"
-                  >
-                    {headerRow()[col] ?? ""}
-                  </th>
+        <Show
+          when={rows().length > 0}
+          fallback={
+            <div class="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
+              This CSV file is empty
+            </div>
+          }
+        >
+          <table
+            class="w-max min-w-full border-collapse text-sm"
+            aria-label="CSV table"
+          >
+            <thead class="sticky top-0 z-10">
+              <tr>
+                <th
+                  scope="col"
+                  class="w-10 border-b border-r border-border bg-muted px-2 py-1.5 text-right text-[11px] font-medium text-muted-foreground"
+                  aria-label="Row number"
+                />
+                <For each={columnIndices()}>
+                  {(col) => (
+                    <th
+                      scope="col"
+                      class="border-b border-r border-border bg-muted text-left font-medium last:border-r-0"
+                    >
+                      <Show
+                        when={props.canEdit}
+                        fallback={
+                          <span class="block px-3 py-1.5">
+                            {headerRow()[col] ?? ""}
+                          </span>
+                        }
+                      >
+                        {cellInput(0, col, headerRow()[col] ?? "")}
+                      </Show>
+                    </th>
+                  )}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={bodyRows()}>
+                {(row, rowIndex) => (
+                  <tr class="group/csvrow odd:bg-muted/20">
+                    <td class="relative border-b border-r border-border/60 bg-muted/40 px-2 py-1 text-right text-[11px] tabular-nums text-muted-foreground">
+                      <span
+                        class={cn(
+                          props.canEdit && "group-hover/csvrow:opacity-0",
+                          "transition-opacity"
+                        )}
+                      >
+                        {rowIndex() + 1}
+                      </span>
+                      <Show when={props.canEdit}>
+                        <button
+                          type="button"
+                          class="absolute inset-0 flex items-center justify-center text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none group-hover/csvrow:opacity-100"
+                          aria-label={`Delete row ${rowIndex() + 1}`}
+                          onClick={() => deleteRow(rowIndex() + 1)}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </button>
+                      </Show>
+                    </td>
+                    <For each={columnIndices()}>
+                      {(col) => (
+                        <td class="border-b border-r border-border/60 align-top last:border-r-0">
+                          <Show
+                            when={props.canEdit}
+                            fallback={
+                              <span class="block whitespace-pre-wrap break-words px-3 py-1">
+                                {row[col] ?? ""}
+                              </span>
+                            }
+                          >
+                            {cellInput(rowIndex() + 1, col, row[col] ?? "")}
+                          </Show>
+                        </td>
+                      )}
+                    </For>
+                  </tr>
                 )}
               </For>
-            </tr>
-          </thead>
-          <tbody>
-            <For each={bodyRows()}>
-              {(row, rowIndex) => (
-                <tr class="odd:bg-muted/20">
-                  <td class="border-b border-r border-border/60 bg-muted/40 px-2 py-1 text-right text-[11px] tabular-nums text-muted-foreground">
-                    {rowIndex() + 1}
-                  </td>
-                  <For each={columnIndices()}>
-                    {(col) => (
-                      <td class="whitespace-pre-wrap break-words border-b border-r border-border/60 px-3 py-1 align-top last:border-r-0">
-                        {row[col] ?? ""}
-                      </td>
-                    )}
-                  </For>
-                </tr>
-              )}
-            </For>
-          </tbody>
-        </table>
-        <Show when={omittedRows() > 0}>
-          <p class="px-3 py-2 text-xs text-muted-foreground">
-            Showing the first {CSV_PREVIEW_MAX_ROWS} rows; {omittedRows()} more
-            rows are in the file. Use Edit or Download CSV for the full data.
-          </p>
+            </tbody>
+          </table>
+          <Show when={omittedRows() > 0}>
+            <p class="px-3 py-2 text-xs text-muted-foreground">
+              Showing the first {CSV_PREVIEW_MAX_ROWS} rows; {omittedRows()}{" "}
+              more rows are in the file. Use Edit CSV source or Download CSV for
+              the full data.
+            </p>
+          </Show>
+          <div class="h-40 sm:h-44" aria-hidden="true" />
         </Show>
-        <div class="h-40 sm:h-44" aria-hidden="true" />
-      </Show>
+      </div>
     </div>
   )
 }
@@ -11240,6 +11412,9 @@ const ArtifactBody: Component<{
       <Match when={displayKind() === "csv"}>
         <CsvTablePreview
           content={props.content}
+          canEdit={props.canEdit}
+          setContent={props.setContent}
+          onSave={props.onSave}
           class={nativeBottomReachabilityClass()}
         />
       </Match>

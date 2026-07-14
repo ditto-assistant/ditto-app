@@ -130,12 +130,23 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
 
-// Extension is included so legacy `.csv` files stored under the markdown file
-// type (e.g. Ditto Code outputs) still get the spreadsheet display route.
-export const isCsvArtifact = (artifact: AgentArtifact) =>
-  artifact.contentType.toLowerCase().split(";")[0]?.trim() === "text/csv" ||
-  artifact.fileType.toLowerCase() === "csv" ||
-  artifactExtension(artifact) === "csv"
+// Filename endings are included so `.csv` files stored under the markdown
+// file type still get the spreadsheet display route: Ditto Code outputs keep
+// the bare `.csv` name, and the artifacts tool wraps documents as `.csv.md`.
+export const isCsvArtifact = (artifact: AgentArtifact) => {
+  if (
+    artifact.contentType.toLowerCase().split(";")[0]?.trim() === "text/csv" ||
+    artifact.fileType.toLowerCase() === "csv"
+  ) {
+    return true
+  }
+  const source = (
+    artifact.originalFilename ||
+    artifact.path ||
+    artifact.title
+  ).toLowerCase()
+  return /\.csv(\.md)?(?:[?#].*)?$/.test(source)
+}
 
 export const isHtmlWrappedArtifact = (
   artifact: AgentArtifact,

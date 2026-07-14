@@ -188,6 +188,17 @@ describe("artifactDisplayKind", () => {
 
     expect(artifactDisplayKind(legacyCsv)).toBe("csv")
   })
+
+  it("routes artifacts-tool .csv.md wrapped files to the CSV viewer", () => {
+    const wrappedCsv = artifact("wrapped", {
+      path: "finance/omar_finances_snapshot.csv.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+    })
+
+    expect(artifactDisplayKind(wrappedCsv)).toBe("csv")
+  })
 })
 
 describe("artifactCapabilities", () => {

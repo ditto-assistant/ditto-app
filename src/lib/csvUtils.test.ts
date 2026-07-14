@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest"
-import { csvColumnCount, parseCsv, stringifyCsv } from "./csvUtils"
+import {
+  csvColumnCount,
+  extractCsvBody,
+  parseCsv,
+  stringifyCsv,
+} from "./csvUtils"
 
 describe("parseCsv", () => {
   it("parses simple rows", () => {
@@ -62,6 +67,25 @@ describe("stringifyCsv", () => {
 
   it("leaves plain fields unquoted", () => {
     expect(stringifyCsv([["a", "b"]])).toBe("a,b")
+  })
+})
+
+describe("extractCsvBody", () => {
+  it("unwraps a single csv code fence", () => {
+    expect(extractCsvBody("```csv\na,b\n1,2\n```")).toBe("a,b\n1,2")
+  })
+
+  it("unwraps a bare fence with no language tag", () => {
+    expect(extractCsvBody("```\na,b\n```")).toBe("a,b")
+  })
+
+  it("passes raw CSV through untouched", () => {
+    expect(extractCsvBody("a,b\n1,2\n")).toBe("a,b\n1,2\n")
+  })
+
+  it("leaves content with an embedded (non-wrapping) fence alone", () => {
+    const mixed = "intro\n```csv\na,b\n```"
+    expect(extractCsvBody(mixed)).toBe(mixed)
   })
 })
 
