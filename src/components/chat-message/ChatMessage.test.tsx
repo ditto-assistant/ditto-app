@@ -101,6 +101,68 @@ describe("ChatMessage", () => {
     )
   })
 
+  it("decorates an agent-saved memory with a provenance banner naming the source", () => {
+    render(() => (
+      <ChatMessage
+        content="Completed hourly GitHub triage."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="claude-code"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    const banner = screen.getByTestId("agent-memory-banner")
+    expect(banner).toHaveTextContent("Saved to memory by claude-code")
+  })
+
+  it("labels a default 'mcp' source generically in the provenance banner", () => {
+    render(() => (
+      <ChatMessage
+        content="Research summary."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="mcp"
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.getByTestId("agent-memory-banner")).toHaveTextContent(
+      "Saved to memory by an agent"
+    )
+  })
+
+  it("does not show the provenance banner on a typed user message", () => {
+    render(() => (
+      <ChatMessage
+        content="Hello"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("agent-memory-banner")).not.toBeInTheDocument()
+  })
+
+  it("does not offer Edit on an agent-saved memory, even when latest", () => {
+    render(() => (
+      <ChatMessage
+        content="Saved context."
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        isAgentSaved
+        source="cursor"
+        isLatestMessagePair
+        menuProps={{ id: "message-1" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+  })
+
   it("does not offer Edit when the pair is not the latest message", () => {
     render(() => (
       <ChatMessage
