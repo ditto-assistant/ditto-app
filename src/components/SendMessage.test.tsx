@@ -164,6 +164,7 @@ const mockSetActiveThreadId = vi.fn((id: string | null) =>
 const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
+const mockStartLiveMode = vi.fn()
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
@@ -290,7 +291,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     transcripts: () => [],
     activeToolCall: () => null,
     amplitude: () => 0,
-    startLiveMode: vi.fn(),
+    startLiveMode: mockStartLiveMode,
     stopLiveMode: vi.fn(),
     sendText: vi.fn(),
     isMuted: () => false,
@@ -595,23 +596,31 @@ vi.mock("@/components/modals/ModelSwitchModal", () => ({
 
 vi.mock("@/components/InlineVoiceRecorder", () => ({
   default: (props: {
+    audioAttachmentDisabledReason?: string
     onAttachAudio: (file: File) => void
     onTranscribe: (text: string) => void
     onCancel: () => void
   }) => (
-    <div
-      data-testid="inline-voice-recorder"
-      onClick={() => {
-        const audioFile = new File(["audio"], "recording.wav", {
-          type: "audio/wav",
-        })
-        Object.defineProperty(audioFile, "size", {
-          value: 1024,
-          writable: false,
-        })
-        props.onAttachAudio(audioFile)
-      }}
-    />
+    <div data-testid="inline-voice-recorder">
+      <button
+        aria-label="Mock transcribe voice recording"
+        onClick={() => props.onTranscribe("Transcribed voice message")}
+      />
+      <button
+        aria-label="Mock attach voice recording"
+        disabled={!!props.audioAttachmentDisabledReason}
+        onClick={() => {
+          const audioFile = new File(["audio"], "recording.wav", {
+            type: "audio/wav",
+          })
+          Object.defineProperty(audioFile, "size", {
+            value: 1024,
+            writable: false,
+          })
+          props.onAttachAudio(audioFile)
+        }}
+      />
+    </div>
   ),
 }))
 
@@ -712,16 +721,37 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     children: JSX.Element
     onClick?: () => void
     onPointerDown?: () => void
+    disabled?: boolean
     class?: string
   }) => (
-    <button data-testid="dropdown-item" onClick={props.onClick}>
+    <button
+      data-testid="dropdown-item"
+      disabled={props.disabled}
+      onClick={props.onClick}
+    >
       {props.children}
     </button>
   ),
   DropdownMenuTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
-  }) => <>{props.children}</>,
+    disabled?: boolean
+    "aria-label"?: string
+    class?: string
+    onPointerDown?: () => void
+  }) =>
+    props.asChild ? (
+      <>{props.children}</>
+    ) : (
+      <button
+        disabled={props.disabled}
+        aria-label={props["aria-label"]}
+        class={props.class}
+        onPointerDown={props.onPointerDown}
+      >
+        {props.children}
+      </button>
+    ),
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
@@ -1368,10 +1398,12 @@ describe("SendMessage", () => {
       expect(sendBtn).toBeInTheDocument()
     })
 
-    it("renders the voice input button", () => {
+    it("renders separate voice controls on desktop web", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice input")
-      expect(voiceBtn).toBeInTheDocument()
+
+      expect(screen.getByLabelText("Live mode")).toBeInTheDocument()
+      expect(screen.getByLabelText("Audio message")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
 
     it("hides audio controls when no audio input device is available", () => {
@@ -1379,8 +1411,10 @@ describe("SendMessage", () => {
 
       renderSendMessage()
 
-      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
-      expect(screen.queryByLabelText("Voice input")).not.toBeInTheDocument()
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Live Mode" })
+      ).not.toBeInTheDocument()
     })
 
     it("renders the add media button", () => {
@@ -1413,9 +1447,7 @@ describe("SendMessage", () => {
       expect(actionRow).toHaveClass("justify-between", "w-full")
       expect(leadingActions).toHaveClass("flex-1")
       expect(trailingActions).toHaveClass("shrink-0", "justify-end")
-      expect(leadingActions).toContainElement(
-        screen.getByLabelText("Open camera")
-      )
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
       expect(leadingActions).toContainElement(
         screen.getByLabelText("Add media")
       )
@@ -1423,10 +1455,7 @@ describe("SendMessage", () => {
         screen.getByLabelText("Switch model: Claude Sonnet 4")
       )
       expect(trailingActions).toContainElement(
-        screen.getByLabelText("Live mode")
-      )
-      expect(trailingActions).toContainElement(
-        screen.getByLabelText("Voice input")
+        screen.getByLabelText("Voice options")
       )
       expect(trailingActions).toContainElement(
         screen.getByLabelText("Send message")
@@ -1541,6 +1570,26 @@ describe("SendMessage", () => {
       ).toBeInTheDocument()
     })
 
+    it("keeps legacy documents enabled but gates audio when capability metadata is missing", () => {
+      mockModelDetailsData = {
+        displayName: "Legacy model",
+        provider: "openai",
+        attachableImageCount: 5,
+      }
+
+      const { container } = renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Document" })).toBeEnabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload document"]')
+      ).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
     it("disables all media entry points for TEE models", () => {
       mockCameraHasCamera[1](true)
       mockModelDetailsData = {
@@ -1569,7 +1618,7 @@ describe("SendMessage", () => {
       ).toBeDisabled()
     })
 
-    it("disables document uploads when the selected model lacks file input", () => {
+    it("disables document and audio uploads when the model reports no support", () => {
       mockModelDetailsData = {
         displayName: "Text and image model",
         provider: "openai",
@@ -1581,9 +1630,34 @@ describe("SendMessage", () => {
       const { container } = renderSendMessage()
 
       expect(screen.getByLabelText("Add media")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add media"))
+      expect(screen.getByRole("button", { name: "Document" })).toBeDisabled()
+      expect(screen.getByRole("button", { name: "Audio" })).toBeDisabled()
       expect(
         container.querySelector('input[aria-label="Upload document"]')
       ).toBeDisabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeDisabled()
+    })
+
+    it("enables audio uploads when the model reports audio support", () => {
+      mockModelDetailsData = {
+        displayName: "Audio-capable model",
+        provider: "openai",
+        attachableImageCount: 0,
+        attachableFileCount: 0,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      expect(screen.getByLabelText("Add media")).toBeEnabled()
+      fireEvent.click(screen.getByLabelText("Add media"))
+      expect(screen.getByRole("button", { name: "Audio" })).toBeEnabled()
+      expect(
+        container.querySelector('input[aria-label="Upload audio"]')
+      ).toBeEnabled()
     })
   })
 
@@ -1624,22 +1698,52 @@ describe("SendMessage", () => {
       expect(screen.queryByText("Camera")).not.toBeInTheDocument()
     })
 
-    it("shows camera option in dropdown when camera is available", () => {
+    it("shows a standalone camera button on desktop web", () => {
       mockCameraHasCamera[1](true)
       renderSendMessage()
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      expect(screen.getByText("Camera")).toBeInTheDocument()
+
+      expect(screen.getByLabelText("Open camera")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Camera" })
+      ).not.toBeInTheDocument()
     })
 
-    it("calls onCameraOpen and tracks event when camera option is clicked", () => {
+    it("shows camera under attachments in native mobile apps", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+    })
+
+    it("keeps camera under attachments on mobile web", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockCameraHasCamera[1](true)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.queryByLabelText("Open camera")).not.toBeInTheDocument()
+    })
+
+    it("calls onCameraOpen and tracks the desktop camera button", () => {
       mockCameraHasCamera[1](true)
       const { onCameraOpen } = renderSendMessage()
 
-      const mediaBtn = screen.getByLabelText("Add media")
-      fireEvent.click(mediaBtn)
-      const cameraItem = screen.getByText("Camera")
-      fireEvent.click(cameraItem)
+      fireEvent.click(screen.getByLabelText("Open camera"))
 
       expect(onCameraOpen).toHaveBeenCalled()
       expect(mockTrack).toHaveBeenCalledWith("media", {
@@ -1667,36 +1771,126 @@ describe("SendMessage", () => {
   })
 
   // --------------------------------------------------------------------------
-  // Voice Input
+  // Voice Options
   // --------------------------------------------------------------------------
-  describe("voice input", () => {
-    it("tracks event when voice button is clicked", () => {
+  describe("voice options", () => {
+    it("shows separate live mode and audio message buttons on desktop web", () => {
       renderSendMessage()
-      const voiceBtn = screen.getByLabelText("Voice input")
-      fireEvent.click(voiceBtn)
 
+      const liveMode = screen.getByLabelText("Live mode")
+      const audioMessage = screen.getByLabelText("Audio message")
+
+      expect(liveMode.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-audio"
+      )
+      expect(audioMessage.firstElementChild).toHaveAttribute(
+        "data-testid",
+        "icon-mic"
+      )
+      expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
+    })
+
+    it("keeps the compact voice menu on native mobile", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+
+      renderSendMessage()
+
+      expect(screen.getByLabelText("Voice options")).toBeInTheDocument()
+      expect(screen.queryByLabelText("Live mode")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Live Mode" })).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Audio message" })
+      ).toBeEnabled()
+    })
+
+    it("starts live mode from the desktop button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Live mode"))
+
+      expect(mockStartLiveMode).toHaveBeenCalledOnce()
+      expect(
+        screen.queryByTestId("inline-voice-recorder")
+      ).not.toBeInTheDocument()
+    })
+
+    it("can transcribe after choosing the desktop audio-message button", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+
+      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
+      expect(voiceRecorder).toBeInTheDocument()
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Mock transcribe voice recording",
+        })
+      )
+
+      expect(mockAppendToMessage).toHaveBeenCalledWith(
+        "Transcribed voice message"
+      )
       expect(mockTrack).toHaveBeenCalledWith("media", {
         action: "view",
-        context: "voice",
+        context: "audio_message",
+      })
+      expect(mockTrack).toHaveBeenCalledWith("compose", {
+        action: "transcribe",
+        context: "voice_recording",
       })
     })
 
-    it("adds audio file on voice recording complete", () => {
+    it("adds audio from the desktop audio-message button", () => {
       renderSendMessage()
-      // Click mic button to enter recording mode, which shows the InlineVoiceRecorder
-      const voiceBtn = screen.getByLabelText("Voice input")
-      fireEvent.click(voiceBtn)
-      // The mock InlineVoiceRecorder triggers onAttachAudio on click
-      const voiceRecorder = screen.getByTestId("inline-voice-recorder")
-      fireEvent.click(voiceRecorder)
 
-      // Should track the recording
+      fireEvent.click(screen.getByRole("button", { name: "Audio message" }))
+
+      fireEvent.click(
+        screen.getByRole("button", { name: "Mock attach voice recording" })
+      )
+
       expect(mockTrack).toHaveBeenCalledWith("compose", {
         action: "attach",
         context: "voice_recording",
       })
-      // Should show success toast
+      expect(mockTrack).toHaveBeenCalledWith("media", {
+        action: "view",
+        context: "audio_message",
+      })
       expect(toast.success).toHaveBeenCalledWith("Voice recording added")
+    })
+
+    it("keeps transcription available while gating raw audio", () => {
+      mockModelDetailsData = {
+        displayName: "Text-only model",
+        provider: "openai",
+        attachableImageCount: 1,
+        attachableFileCount: 1,
+        attachableAudioFiles: 0,
+      }
+
+      renderSendMessage()
+
+      const audioMessage = screen.getByRole("button", {
+        name: "Audio message",
+      })
+      expect(audioMessage).toBeEnabled()
+      fireEvent.click(audioMessage)
+
+      expect(
+        screen.getByRole("button", {
+          name: "Mock transcribe voice recording",
+        })
+      ).toBeEnabled()
+      expect(
+        screen.getByRole("button", { name: "Mock attach voice recording" })
+      ).toBeDisabled()
     })
   })
 
@@ -4111,6 +4305,18 @@ describe("SendMessage", () => {
         screen.getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
       expect(screen.getAllByTestId("icon-brain")).toHaveLength(1)
+    })
+
+    it("explains automatic recall changes with the desktop hint copy", () => {
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Memory recall on"))
+      expect(toast.info).toHaveBeenCalledWith(
+        "Automatic recall is off — recent chat stays available; ask Ditto to search memory anytime"
+      )
+
+      fireEvent.click(screen.getByLabelText("Memory recall off"))
+      expect(toast.info).toHaveBeenCalledWith("Automatic memory recall is on")
     })
 
     it("does not dispatch memory event on error", async () => {
