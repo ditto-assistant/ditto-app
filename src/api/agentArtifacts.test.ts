@@ -2,23 +2,78 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 
 const fetchDittoAPIOrThrowMock = vi.hoisted(() => vi.fn())
+const fetchWithDittoHeadersMock = vi.hoisted(() => vi.fn())
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow: fetchDittoAPIOrThrowMock,
+}))
+vi.mock("@/lib/fetch", () => ({
+  fetchWithDittoHeaders: fetchWithDittoHeadersMock,
 }))
 
 import {
   agentProjectDeletePath,
   agentArtifactCreatePath,
+  agentArtifactContentPath,
   agentArtifactReadPath,
+  AgentArtifactSchema,
+  createAgentArtifact,
+  fetchAgentArtifactContent,
   deleteAgentProject,
   DeleteAgentProjectResponseSchema,
   listAgentArtifactsPage,
   readAgentArtifactDetail,
+  updateAgentArtifactBinary,
 } from "./agentArtifacts"
 
 beforeEach(() => {
   fetchDittoAPIOrThrowMock.mockReset()
+  fetchWithDittoHeadersMock.mockReset()
+})
+
+describe("agentArtifactContentPath", () => {
+  it("accepts DOCX metadata without exposing a signed storage URL", () => {
+    expect(
+      AgentArtifactSchema.parse({
+        id: "docx-1",
+        agentId: "main",
+        path: "docs/report.docx",
+        title: "Report",
+        artifactType: "attachment",
+        fileType: "docx",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        revision: 1,
+        editable: false,
+        sizeBytes: 42,
+        totalLines: 0,
+      })
+    ).toMatchObject({ downloadURL: "", fileURL: "", previewURL: "" })
+  })
+
+  it("builds the authenticated binary body route with graph scope", () => {
+    expect(agentArtifactContentPath("agent/a", "word doc", "kg/a")).toBe(
+      "/api/v5/agents/agent%2Fa/artifacts/word%20doc/content?kg=kg%2Fa"
+    )
+  })
+
+  it("uses Ditto auth headers and returns the streaming response", async () => {
+    const response = new Response("body", { status: 200 })
+    fetchWithDittoHeadersMock.mockResolvedValue(response)
+    await expect(
+      fetchAgentArtifactContent("main", "docx-1", {
+        kg: "company",
+      })
+    ).resolves.toBe(response)
+    expect(fetchWithDittoHeadersMock.mock.calls[0][0]("user")).toBe(
+      "/api/v5/agents/main/artifacts/docx-1/content?kg=company"
+    )
+    expect(fetchWithDittoHeadersMock.mock.calls[0][1]).toMatchObject({
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/octet-stream" },
+    })
+  })
 })
 
 describe("agentArtifactCreatePath", () => {
@@ -34,6 +89,62 @@ describe("agentArtifactCreatePath", () => {
     expect(agentArtifactCreatePath("main")).toBe(
       "/api/v5/agents/main/artifacts"
     )
+  })
+})
+
+describe("createAgentArtifact", () => {
+  it("omits the binary discriminator for ordinary text creates", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValue({ id: "markdown-1" })
+    await createAgentArtifact({
+      agentId: "main",
+      path: "docs/notes.md",
+      title: "Notes",
+      content: "# Notes",
+    })
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][2].body).not.toHaveProperty(
+      "contentBase64"
+    )
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][2].body).toMatchObject({
+      path: "docs/notes.md",
+      content: "# Notes",
+    })
+  })
+
+  it("sends native DOCX bytes and metadata without text coercion", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValue({ id: "docx-1" })
+    await createAgentArtifact({
+      agentId: "main",
+      kg: "company-kg",
+      path: "docs/Quarterly.docx",
+      title: "Quarterly",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      originalFilename: "Quarterly.docx",
+      contentBase64: "UEsDBA==",
+    })
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][0]()).toBe(
+      "/api/v5/agents/main/artifacts?kg=company-kg"
+    )
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][2]).toMatchObject({
+      method: "POST",
+      body: {
+        path: "docs/Quarterly.docx",
+        title: "Quarterly",
+        artifactType: "attachment",
+        content: "",
+        fileType: "docx",
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        originalFilename: "Quarterly.docx",
+        contentBase64: "UEsDBA==",
+        conversationId: "",
+        userMessage: "",
+        assistantMessage: "",
+        metadata: {},
+      },
+    })
   })
 })
 
@@ -143,5 +254,30 @@ describe("readAgentArtifactDetail", () => {
       failure
     )
     expect(fetchDittoAPIOrThrowMock).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("updateAgentArtifactBinary", () => {
+  it("sends base64 bytes with optimistic revision and graph scope", async () => {
+    fetchDittoAPIOrThrowMock.mockResolvedValue({ revision: 4 })
+    await updateAgentArtifactBinary({
+      agentId: "agent/a",
+      artifactId: "word doc",
+      contentBase64: "UEsDBA==",
+      baseRevision: 3,
+      title: "Report",
+      kg: "kg/a",
+    })
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][0]()).toBe(
+      "/api/v5/agents/agent%2Fa/artifacts/word%20doc?kg=kg%2Fa"
+    )
+    expect(fetchDittoAPIOrThrowMock.mock.calls[0][2]).toEqual({
+      method: "PATCH",
+      body: {
+        contentBase64: "UEsDBA==",
+        baseRevision: 3,
+        title: "Report",
+      },
+    })
   })
 })

@@ -2,12 +2,14 @@ import type {
   AgentArtifact,
   AgentArtifactAttachment,
 } from "@/api/agentArtifacts"
+import { DOCX_CONTENT_TYPE } from "@/lib/docx"
 
 export type ArtifactDisplayKind =
   | "html"
   | "markdown"
   | "csv"
   | "pdf"
+  | "document"
   | "image"
   | "audio"
   | "external"
@@ -18,6 +20,7 @@ export type ArtifactSourceKind =
   | "markdown"
   | "csv"
   | "pdf"
+  | "document"
   | "image"
   | "audio"
   | "external"
@@ -106,6 +109,15 @@ export const isPdfArtifact = (artifact: AgentArtifact) =>
   artifact.contentType.toLowerCase().includes("application/pdf") ||
   artifact.fileType.toLowerCase() === "pdf" ||
   artifactExtension(artifact) === "pdf"
+
+export const isDocxArtifact = (artifact: AgentArtifact) => {
+  const contentType = artifact.contentType.toLowerCase().split(";")[0]?.trim()
+  return (
+    contentType === DOCX_CONTENT_TYPE ||
+    artifact.fileType.toLowerCase() === "docx" ||
+    artifactExtension(artifact) === "docx"
+  )
+}
 
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
@@ -198,6 +210,7 @@ export const artifactDisplayKind = (
   if (isHtmlWrappedArtifact(artifact, options.content ?? "")) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
+  if (isDocxArtifact(artifact)) return "document"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
   // CSV outranks markdown so legacy `.csv`-as-markdown rows display as tables.
@@ -220,6 +233,7 @@ export const artifactSourceKind = (
   if (isGeneratedPdfArtifact(artifact)) return "html"
   if (isHtmlArtifact(artifact)) return "html"
   if (isPdfArtifact(artifact)) return "pdf"
+  if (isDocxArtifact(artifact)) return "document"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
   if (isCsvArtifact(artifact)) return "csv"
@@ -248,7 +262,8 @@ export const artifactViewerCapabilities = (
     markdownSource || sourceKind === "html" || sourceKind === "csv"
   const documentSource = textSource && displayKind !== "pdf"
   const image = displayKind === "image"
-  const canReadContent = textSource
+  const document = displayKind === "document"
+  const canReadContent = textSource || document
   const readBusy = !!options.readLoading
   const readUnavailable = !!options.readError || !!options.truncated
   const assistantBusy = !!options.saving || !!options.assistantApplying
@@ -258,11 +273,15 @@ export const artifactViewerCapabilities = (
     canUseArtifactAssistant:
       !options.readerMode &&
       !assistantBusy &&
-      ((textSource && canReadContent && !readBusy && !readUnavailable) ||
+      (((textSource || document) &&
+        canReadContent &&
+        !readBusy &&
+        !readUnavailable) ||
         image),
-    shouldShowDocumentChrome: documentSource,
-    shouldShowLineCount: !isBookmarkArtifact(artifact) && documentSource,
-    shouldShowViewerPath: documentSource && !!artifact.path,
+    shouldShowDocumentChrome: documentSource || document,
+    shouldShowLineCount:
+      !document && !isBookmarkArtifact(artifact) && documentSource,
+    shouldShowViewerPath: (documentSource || document) && !!artifact.path,
   }
 }
 
@@ -279,10 +298,11 @@ export const artifactActionCapabilities = (
   const csvSource = sourceKind === "csv"
   const textSource = markdownSource || sourceKind === "html" || csvSource
   const image = displayKind === "image"
+  const document = displayKind === "document"
 
   return {
-    canReadContent: textSource,
-    canEdit: textSource && artifact.editable,
+    canReadContent: textSource || document,
+    canEdit: document || (textSource && artifact.editable),
     canCopy: textSource,
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,

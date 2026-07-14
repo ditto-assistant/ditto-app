@@ -8,6 +8,7 @@ import type {
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
+  artifactForStableViewerMount,
   artifactPathExistsForAgent,
   buildArtifactTree,
   canBeginHippiusPublish,
@@ -27,6 +28,20 @@ import {
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+
+describe("artifactForStableViewerMount", () => {
+  it("keeps the mount stable while passing live same-id DOCX revisions", () => {
+    const mounted = artifact("docx-1", {
+      path: "docs/report.docx",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      revision: 1,
+    })
+    const live = { ...mounted, revision: 2 }
+    expect(artifactForStableViewerMount(mounted, live)).toBe(live)
+  })
+})
 
 const artifact = (
   id: string,

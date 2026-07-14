@@ -21,6 +21,9 @@ export const AgentJobSchema = z.object({
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
+  // Specialized jobs reuse Agent Tasks history/approval/artifact chrome but do
+  // not expose Ditto Code's terminal controls. Missing means legacy "agent".
+  executionKind: z.enum(["agent", "docx"]).optional(),
   // Short flash-lite-generated title for the task header; absent/"" until generated.
   title: z.string().optional(),
   model: z.string(),
