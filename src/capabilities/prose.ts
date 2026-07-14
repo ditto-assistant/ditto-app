@@ -85,7 +85,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Friends", "Add people and manage sharing"],
   },
   {
-    tab: "graphs",
+    tab: "groups",
     category: "memory",
     summary:
       "Create and manage groups, their access keys, and transfers between accounts.",

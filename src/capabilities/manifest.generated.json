@@ -2129,12 +2129,12 @@
       "source": "settingsNav"
     },
     {
-      "id": "settings.graphs",
+      "id": "settings.groups",
       "title": "Groups",
       "summary": "Create and manage groups, their access keys, and transfers between accounts.",
       "category": "memory",
       "kind": "settings-tab",
-      "deepLink": "/settings/graphs",
+      "deepLink": "/settings/groups",
       "exampleQueries": [
         "how do I make a second group",
         "how do I make a second knowledge graph",

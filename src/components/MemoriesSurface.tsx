@@ -85,14 +85,14 @@ const MemoriesSurface: Component = () => {
         </div>
         {/* Graph selection lives in the single sidebar Graphs switcher (synced to
             ?graph=), so the Memories surface no longer has its own dropdown. */}
-        {/* Sharing for the active graph also lives in Settings → Graphs; surface
+        {/* Sharing for the active graph also lives in Settings → Groups; surface
             it here so a user browsing their memories can share that graph (with
             a company / friends / publicly) without hunting through Settings. */}
         <button
           type="button"
           onClick={() => {
             requestSettings()
-            setSettingsSurfaceTab("graphs")
+            setSettingsSurfaceTab("groups")
             track("memories", { action: "share" })
           }}
           class="ml-auto flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
