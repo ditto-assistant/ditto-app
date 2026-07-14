@@ -6,6 +6,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   aac: "audio/aac",
   avif: "image/avif",
   bmp: "image/bmp",
+  csv: "text/csv",
   flac: "audio/flac",
   gif: "image/gif",
   heic: "image/heic",
@@ -73,6 +74,10 @@ export function isPDFFile(file: File): boolean {
 export function isMarkdownFile(file: File): boolean {
   const type = getEffectiveFileType(file)
   return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isCsvFile(file: File): boolean {
+  return getEffectiveFileType(file) === "text/csv"
 }
 
 export function isAudioFile(file: File): boolean {

@@ -518,6 +518,9 @@ vi.mock("@/lib/utils", () => ({
       file.type === "text/x-markdown" ||
       file.name.endsWith(".md")
   ),
+  isCsvFile: vi.fn(
+    (file: File) => file.type === "text/csv" || file.name.endsWith(".csv")
+  ),
   isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
