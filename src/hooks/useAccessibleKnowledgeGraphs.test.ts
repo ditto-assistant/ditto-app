@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { findKnowledgeGraphByAlias } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS,
+  accessibleGraphAccessRefetchInterval,
+  findKnowledgeGraphByAlias,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 
 const graph = (alias: string, canWrite: boolean): AccessibleKnowledgeGraph => ({
   alias,
@@ -25,5 +29,31 @@ describe("findKnowledgeGraphByAlias", () => {
     const handle = graph("@minos", false)
 
     expect(findKnowledgeGraphByAlias([handle, exact], "minos")).toBe(exact)
+  })
+})
+
+describe("accessibleGraphAccessRefetchInterval", () => {
+  it("polls while a visible graph is read-only", () => {
+    expect(
+      accessibleGraphAccessRefetchInterval({
+        state: {
+          data: {
+            knowledgeGraphs: [graph("main", true), graph("@minos", false)],
+          },
+        },
+      })
+    ).toBe(ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS)
+  })
+
+  it("stops polling once every visible graph is writable", () => {
+    expect(
+      accessibleGraphAccessRefetchInterval({
+        state: { data: { knowledgeGraphs: [graph("main", true)] } },
+      })
+    ).toBe(false)
+  })
+
+  it("does not poll before the first response", () => {
+    expect(accessibleGraphAccessRefetchInterval({ state: {} })).toBe(false)
   })
 })
