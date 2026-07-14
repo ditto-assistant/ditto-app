@@ -61,6 +61,7 @@ export function useGitHubOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [isConnecting, setIsConnecting] = createSignal(false)
+  const [isDisconnecting, setIsDisconnecting] = createSignal(false)
   let cleanupNativeFlow: (() => Promise<void>) | undefined
 
   onCleanup(() => {
@@ -293,8 +294,10 @@ export function useGitHubOAuth() {
   }
 
   const disconnect = async () => {
+    if (isDisconnecting()) return
     const uid = user()?.uid
     if (!uid) return
+    setIsDisconnecting(true)
     try {
       await disconnectGitHub(uid)
       invalidateGitHubQueries(uid)
@@ -303,8 +306,10 @@ export function useGitHubOAuth() {
       toast.error(
         err instanceof Error ? err.message : "Failed to disconnect GitHub"
       )
+    } finally {
+      setIsDisconnecting(false)
     }
   }
 
-  return { connect, disconnect, isConnecting }
+  return { connect, disconnect, isConnecting, isDisconnecting }
 }
