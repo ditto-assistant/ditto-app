@@ -39,6 +39,7 @@ import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobQAPanel } from "./JobQAPanel"
+import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobDetailProps {
   job: AgentJob
@@ -248,7 +249,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <div class="flex flex-1 items-center gap-2">
           <StatusBadge status={props.job.status} />
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            Ditto Code
+            {harnessLabel(props.job.harness)}
           </span>
           <Show when={isLive()}>
             <TimeRemaining

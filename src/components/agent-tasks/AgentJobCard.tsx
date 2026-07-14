@@ -3,6 +3,7 @@ import { Clock, StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { cn } from "@/lib/utils"
 import { StatusBadge } from "./StatusBadge"
+import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobCardProps {
   job: AgentJob
@@ -136,7 +137,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
       </p>
       <div class="mt-2 flex items-center gap-2">
         <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          Ditto Code
+          {harnessLabel(props.job.harness)}
         </span>
       </div>
     </div>
