@@ -7,7 +7,7 @@ import {
   Play as Run,
   Trash2,
 } from "lucide-solid"
-import { Component, createSignal, For, Show } from "solid-js"
+import { Component, createEffect, createSignal, For, Show } from "solid-js"
 import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
@@ -32,6 +32,7 @@ export const AutomationDetail: Component<{
   onBack: () => void
   onSelectRun: (runId: string) => void
   onDeleted: () => void
+  writable: boolean
 }> = (props) => {
   const a = () => props.automation
   const runs = useAutomationRuns(() => props.automation.id)
@@ -40,6 +41,10 @@ export const AutomationDetail: Component<{
   const del = useDeleteAutomation()
   const tools = useAutomationTools()
   const [editing, setEditing] = createSignal(false)
+
+  createEffect(() => {
+    if (!props.writable) setEditing(false)
+  })
 
   // The exact model a run uses: the pinned one, else the backend default —
   // shown explicitly rather than the opaque "default" for cost transparency.
@@ -152,57 +157,59 @@ export const AutomationDetail: Component<{
               <p class="text-sm text-muted-foreground">{a().description}</p>
             </Show>
           </div>
-          <div class="flex shrink-0 gap-1">
-            <Button
-              size="sm"
-              variant="ghost"
-              title="Edit"
-              aria-label="Edit automation"
-              onClick={() => setEditing(true)}
-            >
-              <Pencil size={15} />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              title="Run now"
-              aria-label="Run now"
-              onClick={() => runNow.mutate(a().id)}
-            >
-              <Run size={15} />
-            </Button>
-            <Show when={!isOnce()}>
+          <Show when={props.writable}>
+            <div class="flex shrink-0 gap-1">
               <Button
                 size="sm"
                 variant="ghost"
-                title={a().enabled ? "Pause" : "Resume"}
-                aria-label={
-                  a().enabled ? "Pause automation" : "Resume automation"
-                }
-                onClick={() =>
-                  setEnabled.mutate({ id: a().id, enabled: !a().enabled })
-                }
+                title="Edit"
+                aria-label="Edit automation"
+                onClick={() => setEditing(true)}
               >
-                <Show when={a().enabled} fallback={<Play size={15} />}>
-                  <Pause size={15} />
-                </Show>
+                <Pencil size={15} />
               </Button>
-            </Show>
-            <Button
-              size="sm"
-              variant="ghost"
-              title="Delete"
-              aria-label="Delete automation"
-              onClick={() => {
-                if (confirm(`Delete automation "${a().name}"?`)) {
-                  del.mutate(a().id)
-                  props.onDeleted()
-                }
-              }}
-            >
-              <Trash2 size={15} class="text-destructive" />
-            </Button>
-          </div>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Run now"
+                aria-label="Run now"
+                onClick={() => runNow.mutate(a().id)}
+              >
+                <Run size={15} />
+              </Button>
+              <Show when={!isOnce()}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  title={a().enabled ? "Pause" : "Resume"}
+                  aria-label={
+                    a().enabled ? "Pause automation" : "Resume automation"
+                  }
+                  onClick={() =>
+                    setEnabled.mutate({ id: a().id, enabled: !a().enabled })
+                  }
+                >
+                  <Show when={a().enabled} fallback={<Play size={15} />}>
+                    <Pause size={15} />
+                  </Show>
+                </Button>
+              </Show>
+              <Button
+                size="sm"
+                variant="ghost"
+                title="Delete"
+                aria-label="Delete automation"
+                onClick={() => {
+                  if (confirm(`Delete automation "${a().name}"?`)) {
+                    del.mutate(a().id)
+                    props.onDeleted()
+                  }
+                }}
+              >
+                <Trash2 size={15} class="text-destructive" />
+              </Button>
+            </div>
+          </Show>
         </div>
 
         {/* Goal / script body */}

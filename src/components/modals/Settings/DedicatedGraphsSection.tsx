@@ -79,14 +79,15 @@ const DedicatedGraphsSection: Component = () => {
     <section class="space-y-3">
       <div class="space-y-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <Database class="h-4 w-4" /> Dedicated graphs
+          <Database class="h-4 w-4" /> Dedicated workspaces
         </h3>
         <p class="text-xs text-muted-foreground">
-          A single-purpose knowledge graph you own, perfect for an agent in CI.
-          Create one, drop its key into your pipeline, and the agent's memories
-          land here (viewable in your Memories tab) without ever touching your
-          main memory. Turn a graph into an <span class="font-medium">app</span>{" "}
-          to publish it and let it own several graphs, each with its own keys.
+          A single-purpose workspace you own, perfect for an agent in CI. Create
+          one, drop its key into your pipeline, and the agent's memories land
+          here (viewable in your Memories tab) without ever touching your main
+          memory. Turn a workspace into an <span class="font-medium">app</span>{" "}
+          to publish it and let it own several workspaces, each with its own
+          keys.
         </p>
       </div>
 
@@ -95,7 +96,7 @@ const DedicatedGraphsSection: Component = () => {
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
-          placeholder="Graph name (e.g. feedback-triager)"
+          placeholder="Workspace name (e.g. feedback-triager)"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}
@@ -105,7 +106,7 @@ const DedicatedGraphsSection: Component = () => {
           disabled={createGraph.isPending || !name().trim() || graphsAtLimit()}
           title={
             graphsAtLimit()
-              ? "You've reached your graph limit for this plan"
+              ? "You've reached your workspace limit for this plan"
               : undefined
           }
         >
@@ -115,7 +116,7 @@ const DedicatedGraphsSection: Component = () => {
       </form>
       <Show when={graphUsageLabel()}>
         <p class="text-xs text-muted-foreground">
-          {graphUsageLabel()} graphs used
+          {graphUsageLabel()} workspaces used
           <Show when={graphsAtLimit()}>
             . Upgrade your plan to create more.
           </Show>
@@ -126,7 +127,7 @@ const DedicatedGraphsSection: Component = () => {
         when={graphs().length > 0}
         fallback={
           <p class="text-xs text-muted-foreground">
-            No dedicated graphs yet. Create one above.
+            No dedicated workspaces yet. Create one above.
           </p>
         }
       >

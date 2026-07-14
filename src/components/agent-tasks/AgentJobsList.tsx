@@ -441,7 +441,7 @@ function CombinedListView(props: {
               when={isWritable()}
               fallback={
                 <p class="max-w-xs text-[12px] text-muted-foreground/70">
-                  This graph has no agent tasks to show.
+                  This workspace has no agent tasks to show.
                 </p>
               }
             >

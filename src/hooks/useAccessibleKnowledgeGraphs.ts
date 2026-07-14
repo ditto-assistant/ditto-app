@@ -80,7 +80,7 @@ export function useDeleteAccessibleKnowledgeGraph() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["memory-count"] })
-      toast.success("Graph deleted")
+      toast.success("Workspace deleted")
     },
     onError: (error) => {
       console.error("Failed to delete knowledge graph:", error)

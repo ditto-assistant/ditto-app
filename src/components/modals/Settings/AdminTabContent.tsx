@@ -1008,9 +1008,8 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
           its API keys, store listing, and tester invites. It cannot be undone.
           <br />
           <br />
-          Your users keep their app memory: the knowledge graphs this app
-          created stay in each user's Ditto account. You can't delete user
-          memories this way.
+          Your users keep their app memory: the workspaces this app created stay
+          in each user's Ditto account. You can't delete user memories this way.
         </span>
       ),
       confirmLabel: "Delete app",

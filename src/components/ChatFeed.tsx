@@ -1122,7 +1122,7 @@ const OnboardingEmptyState: Component = () => {
             <span class="onboarding-passport-title">Bring your memory in</span>
             <span class="onboarding-passport-sub">
               Drop your ChatGPT export and Ditto will index everything it knows
-              about you, making it searchable in your graph.
+              about you and make it searchable in your workspace.
             </span>
           </div>
         </button>

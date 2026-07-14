@@ -123,7 +123,7 @@ describe("groupGraphSwitcherGraphs", () => {
       groups.map((group) => [group.label, group.items.map((g) => g.kgID)])
     ).toEqual([
       ["", [main.kgID]],
-      ["Your graphs", ["personal"]],
+      ["Your workspaces", ["personal"]],
       ["Omni Aura", ["transferred-owner-namespace", "company-main"]],
       ["Subscribed", ["minos"]],
     ])

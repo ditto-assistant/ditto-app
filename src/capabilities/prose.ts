@@ -80,7 +80,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "friends",
     category: "account",
     summary:
-      "Add friends and manage who you share memory and knowledge-graph access with.",
+      "Add friends and manage who you share memory and workspace access with.",
     exampleQueries: ["how do I add a friend", "share my memories with someone"],
     howTo: ["Open Settings → Friends", "Add people and manage sharing"],
   },
@@ -88,12 +88,14 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "graphs",
     category: "memory",
     summary:
-      "Create and manage multiple knowledge graphs, their access keys, and transfers between accounts.",
+      "Create and manage multiple workspaces, their access keys, and transfers between accounts.",
     exampleQueries: [
+      "how do I make a second workspace",
       "how do I make a second knowledge graph",
+      "manage my workspace keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Settings → Graphs", "Create or manage knowledge graphs"],
+    howTo: ["Open Settings → Workspaces", "Create or manage workspaces"],
   },
   {
     tab: "usage",
@@ -395,7 +397,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "companies",
     category: "account",
     summary:
-      "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared knowledge graph.",
+      "Create and manage companies (teams/organizations) — members and their roles, verified email domains, and invites to bring people onto your team's shared workspace.",
     exampleQueries: [
       "create a company",
       "invite someone to my team",
@@ -1407,7 +1409,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "Ditto acts as a shared memory layer other tools (Cursor, Codex, Claude) can plug into",
       "Apps connect with an API key you create and can revoke",
-      "Each key is scoped — which graphs it sees and which actions it can take",
+      "Each key is scoped — which workspaces it sees and which actions it can take",
       "Access is deny-by-default: an app only gets what you explicitly grant",
     ],
     keywords: [
@@ -1420,23 +1422,32 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "about.sharing",
-    title: "How sharing & multiple graphs work",
+    title: "How sharing & multiple workspaces work",
     summary:
-      "You can keep more than one knowledge graph and share specific ones with friends or apps — each graph is separate, so others see only what you've shared.",
+      "You can keep more than one workspace and share specific ones with friends or apps — each workspace is separate, so others see only what you've shared.",
     category: "about",
     kind: "concept",
     exampleQueries: [
       "how does sharing work",
+      "can I have more than one workspace",
       "can I have more than one memory graph",
       "how do friends see my memories",
     ],
     howTo: [
-      "Your main graph is private to you by default",
-      "Create additional graphs for different contexts or to share",
-      "Grant a friend or app access to a specific graph — they don't see your others",
+      "Your main workspace is private to you by default",
+      "Create additional workspaces for different contexts or to share",
+      "Grant a friend or app access to a specific workspace — they don't see your others",
       "You can change or revoke that access at any time",
     ],
-    keywords: ["sharing", "graphs", "friends", "multiple", "access", "private"],
+    keywords: [
+      "sharing",
+      "workspaces",
+      "graphs",
+      "friends",
+      "multiple",
+      "access",
+      "private",
+    ],
   },
   {
     id: "about.insights",

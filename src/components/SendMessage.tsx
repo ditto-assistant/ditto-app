@@ -1380,7 +1380,7 @@ export default function SendMessage(props: SendMessageProps) {
       const ackPromise = waitForEnqueueAck(client, clientMessageID)
       const topic = activeThreadTopic()
       if (!topic) {
-        toast.info("Loading your graph — try again in a moment.")
+        toast.info("Loading your workspace — try again in a moment.")
         return
       }
       const enqueued = client.enqueue(topic, {
@@ -1585,10 +1585,10 @@ export default function SendMessage(props: SendMessageProps) {
     const graph = activeGraph()
     if (!graph.ready) {
       if (graph.status === "loading") {
-        toast.info("Loading your graph — try again in a moment.")
+        toast.info("Loading your workspace — try again in a moment.")
       } else {
         toast.error(
-          "That graph isn't available right now. Switch graphs and try again."
+          "That workspace isn't available right now. Switch workspaces and try again."
         )
       }
       return

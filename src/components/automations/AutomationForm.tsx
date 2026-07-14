@@ -18,6 +18,7 @@ import {
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createStore } from "solid-js/store"
+import { toast } from "sonner-solid"
 import {
   type Automation,
   type AutomationTool,
@@ -28,6 +29,7 @@ import {
   synthesizeCodeModeScript,
   updateAutomation,
 } from "@/api/automations"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { Button } from "@/components/ui/button"
@@ -391,6 +393,27 @@ export const AutomationForm: Component<{
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // Active workspace state, for stamping the workspace binding at create time.
+  const graph = useActiveGraphState()
+  // The workspace this automation binds to (kgId is CREATE-ONLY; "" = main):
+  // - editing/resuming an existing row: its immutable, already-stored binding
+  // - a chat proposal: the workspace the proposal was made in (spec.kgId)
+  // - a fresh create: the active workspace
+  const boundKgId = () =>
+    props.automation
+      ? props.automation.kgId
+      : props.initialSpec?.kgId !== undefined
+        ? props.initialSpec.kgId
+        : graph().kgID
+  // Whether that binding is authoritative. Only the fresh-create path depends
+  // on the active-graph alias resolving — "" is the main-workspace sentinel, so
+  // creating (or autosaving the draft row) while a non-main alias is still
+  // loading would silently bind to the MAIN workspace. (See the tri-state note
+  // in useActiveGraph.ts; mirrors the SendMessage send gate.)
+  const bindingReady = () =>
+    !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
+  const recipeUnavailable = () =>
+    boundKgId() !== "" || (!bindingReady() && graph().alias !== "main")
   // Saved recipes, for scheduling one (execution_mode='recipe').
   const recipesList = useRecipesList()
   // Autosave is on unless a card embedding this form opts out.
@@ -415,11 +438,20 @@ export const AutomationForm: Component<{
   // Autosave whenever the form changes — for a new automation OR a resumed draft
   // (anything that isn't editing an already-live automation). defer skips the
   // initial run so an untouched blank form never creates an empty draft.
+  // Tracks bindingReady too: kgId is create-only, so the draft row must not be
+  // created until the workspace binding is known (a draft born during alias
+  // resolution would be permanently bound to the main workspace); once the
+  // binding resolves, the pending edit saves immediately. kgId on the follow-up
+  // draft PATCHes is ignored server-side — harmless.
   if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
-        () => toSpec(f),
-        (spec) => draft.autosave(spec),
+        () => [toSpec(f), bindingReady()] as const,
+        ([spec, ready]) => {
+          if (!ready) return
+          if (spec.executionMode === "recipe" && boundKgId() !== "") return
+          draft.autosave({ ...spec, kgId: boundKgId() })
+        },
         { defer: true }
       )
     )
@@ -589,6 +621,8 @@ export const AutomationForm: Component<{
       return "A goal is required for agentic automations."
     if (f.executionMode === "script" && !f.script.trim())
       return "A script is required for script automations."
+    if (f.executionMode === "recipe" && recipeUnavailable())
+      return "Recipes can only be scheduled from your Main workspace."
     if (f.executionMode === "recipe" && !f.recipeId)
       return "Choose a recipe to schedule."
     return null
@@ -603,19 +637,39 @@ export const AutomationForm: Component<{
   const save = async (e: Event) => {
     e.preventDefault()
     if (validationError()) return
+    // Workspace readiness guard (create-only — edit never re-binds): don't
+    // create while the active workspace is still resolving or unresolvable.
+    if (!editingActive() && !bindingReady()) {
+      if (graph().status === "loading") {
+        toast.info("Loading your workspace — try again in a moment.")
+      } else {
+        toast.error(
+          "That workspace isn't available right now. Switch workspaces and try again."
+        )
+      }
+      return
+    }
     try {
       if (editingActive()) {
+        // PATCH: no kgId — the binding is immutable after create.
         await update.mutateAsync({ id: props.automation!.id, spec: toSpec(f) })
       } else {
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
         // automation (no duplicate). Falls back to create if no draft exists yet.
         const id = await draft.stop()
-        const spec: AutomationWriteSpec = { ...toSpec(f), status: "active" }
         if (id) {
-          await update.mutateAsync({ id, spec })
+          // Promotion PATCH: the row keeps the kgId it was created with.
+          await update.mutateAsync({
+            id,
+            spec: { ...toSpec(f), status: "active" },
+          })
         } else {
-          await create.mutateAsync(spec)
+          await create.mutateAsync({
+            ...toSpec(f),
+            status: "active",
+            kgId: boundKgId(),
+          })
         }
         props.onCreated?.()
       }
@@ -852,12 +906,24 @@ export const AutomationForm: Component<{
               <option class={optionClass} value="script">
                 Script (Code Mode)
               </option>
-              <option class={optionClass} value="recipe">
-                Recipe (saved multi-step flow)
+              <option
+                class={optionClass}
+                value="recipe"
+                disabled={recipeUnavailable()}
+              >
+                {recipeUnavailable()
+                  ? "Recipe (Main workspace only)"
+                  : "Recipe (saved multi-step flow)"}
               </option>
             </select>
           )}
         </Field>
+
+        <Show when={recipeUnavailable()}>
+          <p class="text-xs text-muted-foreground">
+            Saved recipes can only be scheduled from your Main workspace.
+          </p>
+        </Show>
 
         {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
         <p class="text-xs text-muted-foreground">
@@ -1246,6 +1312,15 @@ export const AutomationForm: Component<{
 
       <Show when={validationError()}>
         <p class="text-sm text-destructive">{validationError()}</p>
+      </Show>
+
+      {/* Workspace binding note: creating inside a non-main workspace scopes
+          every run to it (binding is permanent — kgId is create-only). */}
+      <Show when={!editingActive() && boundKgId() !== ""}>
+        <p class="text-xs text-muted-foreground">
+          Runs in this workspace. Memory, artifacts, and agent tasks stay scoped
+          to it.
+        </p>
       </Show>
 
       <div class="flex gap-2">

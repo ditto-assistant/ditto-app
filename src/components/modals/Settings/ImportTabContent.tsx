@@ -339,7 +339,7 @@ export default function ImportTabContent() {
     const graphName = activeGraphName()
     showConfirmationDialog({
       title: `Import into ${graphName}?`,
-      content: `Ditto will write ${total} memories from this ${current.vendor} export into ${graphName}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your graph keeps a permanent copy.`,
+      content: `Ditto will write ${total} memories from this ${current.vendor} export into ${graphName}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your workspace keeps a permanent copy.`,
       confirmLabel: `Import ${total} memories`,
       cancelLabel: "Cancel",
       onConfirm: () => {
@@ -371,7 +371,7 @@ export default function ImportTabContent() {
           <p class="text-sm text-muted-foreground">
             Bring your AI memory into Ditto. Drop a ChatGPT export, an Obsidian
             vault folder, a Joplin export, or any folder of notes, and Ditto
-            indexes everything: searchable, in your graph, and available to
+            indexes everything: searchable, in your workspace, and available to
             every agent over MCP. To download a signed copy of your memory, see
             the Passport tab.
           </p>
@@ -575,9 +575,9 @@ export default function ImportTabContent() {
             skipped, not duplicated.
           </p>
           <p>
-            Imports run as a background job: keep using Ditto, and your graph
-            fills in. Subjects are regenerated automatically by the knowledge
-            graph sync once memories are in.
+            Imports run as a background job: keep using Ditto, and your
+            workspace fills in. Subjects are regenerated automatically by the
+            knowledge graph sync once memories are in.
           </p>
         </CardContent>
       </Card>
@@ -924,7 +924,7 @@ function CommittingSummary(props: { job: PassportJob }) {
       <div class="flex items-center justify-between text-sm">
         <span class="inline-flex items-center gap-2 text-muted-foreground">
           <Loader2 class="h-4 w-4 animate-spin" aria-hidden="true" />
-          Importing into your memory graph…
+          Importing into your workspace…
         </span>
         <span class="font-mono text-xs" aria-live="polite">
           {pct()}%
@@ -962,7 +962,7 @@ function DoneSummary(props: { job: PassportJob; onReset: () => void }) {
         <p class="text-xs text-muted-foreground">
           {props.job.skipped}{" "}
           {props.job.skipped === 1 ? "memory was" : "memories were"} already in
-          your graph from a previous import and skipped automatically.
+          your workspace from a previous import and skipped automatically.
         </p>
       </Show>
       <Show when={props.job.errors > 0}>
