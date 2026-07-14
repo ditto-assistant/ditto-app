@@ -79,15 +79,12 @@ const DedicatedGraphsSection: Component = () => {
     <section class="space-y-3">
       <div class="space-y-1">
         <h3 class="flex items-center gap-2 text-sm font-semibold">
-          <Database class="h-4 w-4" /> Dedicated workspaces
+          <Database class="h-4 w-4" /> Your groups
         </h3>
         <p class="text-xs text-muted-foreground">
-          A single-purpose workspace you own, perfect for an agent in CI. Create
-          one, drop its key into your pipeline, and the agent's memories land
-          here (viewable in your Memories tab) without ever touching your main
-          memory. Turn a workspace into an <span class="font-medium">app</span>{" "}
-          to publish it and let it own several workspaces, each with its own
-          keys.
+          Private knowledge spaces for a team, project, or agent. Each group
+          controls its own people and group access, and can contain nested
+          groups with separate keys.
         </p>
       </div>
 
@@ -96,7 +93,7 @@ const DedicatedGraphsSection: Component = () => {
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
-          placeholder="Workspace name (e.g. feedback-triager)"
+          placeholder="Group name (e.g. engineering)"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}
@@ -116,7 +113,7 @@ const DedicatedGraphsSection: Component = () => {
       </form>
       <Show when={graphUsageLabel()}>
         <p class="text-xs text-muted-foreground">
-          {graphUsageLabel()} workspaces used
+          {graphUsageLabel()} groups used
           <Show when={graphsAtLimit()}>
             . Upgrade your plan to create more.
           </Show>
@@ -127,7 +124,7 @@ const DedicatedGraphsSection: Component = () => {
         when={graphs().length > 0}
         fallback={
           <p class="text-xs text-muted-foreground">
-            No dedicated workspaces yet. Create one above.
+            No groups yet. Create one above.
           </p>
         }
       >
@@ -145,7 +142,7 @@ const DedicatedGraphsSection: Component = () => {
                 canArchive
                 canDelete
                 canPromote={g.kind !== "app" && !g.parentAppID}
-                canCreateChildGraph={g.kind === "app"}
+                canCreateChildGraph
               />
             )}
           </For>

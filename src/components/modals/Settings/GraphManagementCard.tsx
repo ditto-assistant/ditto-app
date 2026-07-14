@@ -47,7 +47,7 @@ export interface GraphManagementCardProps {
   name: string
   kind: string
   archived?: boolean
-  // "in {parentName}" badge for a graph owned by an app (dedicated list).
+  // "in {parentName}" badge for a nested group.
   parentName?: string
   // Company main graph badge (the company's primary KG).
   isMain?: boolean
@@ -223,7 +223,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
     })
   }
 
-  // Inline "new graph in this app" form (an app owns many graphs).
+  // Inline nested-group form.
   const [newGraphOpen, setNewGraphOpen] = createSignal(false)
   const [newGraphName, setNewGraphName] = createSignal("")
   const toggleNewGraph = () => {
@@ -234,7 +234,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
     const n = newGraphName().trim()
     if (!n) return
     createGraph.mutate(
-      { name: n, parentAppID: props.appID },
+      { name: n, parentGroupId: props.appID },
       { onSuccess: () => setNewGraphOpen(false) }
     )
   }
@@ -320,17 +320,17 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               Transfer
             </Button>
           </Show>
-          {/* An app owns graphs: add one here. */}
+          {/* Groups can contain nested groups. */}
           <Show when={props.canCreateChildGraph}>
             <Button
               variant="ghost"
               size="sm"
               aria-pressed={newGraphOpen()}
               onClick={toggleNewGraph}
-              title="Create a new workspace owned by this app"
+              title="Create a nested group"
             >
               <Plus class="h-3.5 w-3.5" />
-              New workspace
+              New group
             </Button>
           </Show>
           {/* Only a standalone graph can be turned into an app (additive —

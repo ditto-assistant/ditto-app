@@ -775,13 +775,12 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
         </div>
       </Show>
 
-      {/* Company graphs */}
+      {/* Company groups */}
       <div class="space-y-2">
-        <h4 class="text-sm font-medium">Workspaces</h4>
+        <h4 class="text-sm font-medium">Groups</h4>
         <p class="text-xs text-muted-foreground">
-          Workspaces owned by this company. Share each workspace with members
-          (per-workspace access) from its sharing settings; members with access
-          can mint MCP/agent keys for it.
+          Private knowledge groups owned by this company. Members only see the
+          groups explicitly shared with them or with one of their groups.
         </p>
         {/* Provision the company's default graph if it has none yet. */}
         <Show when={isManager() && !props.company.mainKgID}>
@@ -792,7 +791,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             onClick={provisionCompanyMainGraph}
           >
             <Plus size={14} class="mr-1" />
-            Create company workspace (@{props.company.slug})
+            Create company group (@{props.company.slug})
           </Button>
         </Show>
         {/* Company owners/admins manage each graph (the backend authorizes
@@ -806,7 +805,8 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
               {(g) => (
                 <div class="flex items-center justify-between gap-2 text-sm">
                   <span class="min-w-0 truncate">
-                    {g.name || g.appID}
+                    @{props.company.slug}
+                    <Show when={g.path}>/{g.path}</Show>
                     <Show when={g.isMain}>
                       <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
                         main
@@ -829,10 +829,22 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
                   name={g.name}
                   kind={g.kind}
                   isMain={g.isMain}
+                  parentName={
+                    g.parentGroupId
+                      ? `@${props.company.slug}${
+                          graphList().find(
+                            (candidate) => candidate.appID === g.parentGroupId
+                          )?.path
+                            ? `/${graphList().find((candidate) => candidate.appID === g.parentGroupId)?.path}`
+                            : ""
+                        }`
+                      : undefined
+                  }
                   canTransfer={!g.isMain}
                   canArchive={!g.isMain}
                   canDelete={!g.isMain}
                   canPromote={!g.isMain && g.kind !== "app"}
+                  canCreateChildGraph
                 />
               )}
             </For>
@@ -841,7 +853,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
         <Show when={isManager()}>
           <div class="flex items-end gap-2">
             <div class="flex-1 space-y-1">
-              <Label for={`new-graph-${companyId()}`}>New workspace</Label>
+              <Label for={`new-graph-${companyId()}`}>New group</Label>
               <Input
                 id={`new-graph-${companyId()}`}
                 value={newGraphName()}

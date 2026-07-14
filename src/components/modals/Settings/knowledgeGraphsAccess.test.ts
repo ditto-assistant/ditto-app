@@ -2,11 +2,35 @@ import { describe, expect, it } from "vitest"
 import type { AppResponse, CompanyGraph, GraphShare } from "@/api/appStore"
 import {
   applyOptimisticCompanyShare,
+  guestShareDisplayName,
+  guestShareInput,
+  isProvisionedAppGraph,
   type ManageableCompany,
   managedCompanyIdForKg,
   matchManagedCompanyGraph,
   matchManagedGraph,
 } from "./knowledgeGraphsAccess"
+
+const accessibleGraph = (over = {}) => ({
+  alias: "app-graph",
+  kgID: "app_app-graph_user",
+  isMain: false,
+  appID: "app-graph",
+  canRead: true,
+  canWrite: true,
+  name: "App graph",
+  owned: false,
+  ...over,
+})
+
+describe("app graph classification", () => {
+  it("excludes company groups shared with a guest", () => {
+    expect(isProvisionedAppGraph(accessibleGraph())).toBe(true)
+    expect(
+      isProvisionedAppGraph(accessibleGraph({ companyID: "company-id" }))
+    ).toBe(false)
+  })
+})
 
 const graph = (over: Partial<AppResponse> = {}): AppResponse => ({
   appID: "abc123",
@@ -18,6 +42,29 @@ const graph = (over: Partial<AppResponse> = {}): AppResponse => ({
   parentAppID: "",
   createdAt: "",
   ...over,
+})
+
+describe("guest sharing", () => {
+  it("accepts a registered username or exact email", () => {
+    expect(guestShareInput(" @maya ")).toEqual({ userUsername: "maya" })
+    expect(guestShareInput("Maya@Example.com")).toEqual({
+      userEmail: "maya@example.com",
+    })
+  })
+
+  it("prefers the guest's name, then handle, then email", () => {
+    expect(
+      guestShareDisplayName(
+        share({ subjectName: "Maya Rivera", subjectUsername: "maya" })
+      )
+    ).toBe("Maya Rivera")
+    expect(guestShareDisplayName(share({ subjectUsername: "maya" }))).toBe(
+      "@maya"
+    )
+    expect(
+      guestShareDisplayName(share({ subjectEmail: "maya@example.com" }))
+    ).toBe("maya@example.com")
+  })
 })
 
 const company = (over: Partial<ManageableCompany> = {}): ManageableCompany => ({

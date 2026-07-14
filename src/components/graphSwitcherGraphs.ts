@@ -105,7 +105,8 @@ export function groupGraphSwitcherGraphs(
       !graph.isMain && !graph.owned && !graph.companyID && graph.canWrite
   )
   const subscribed = graphs.filter(
-    (graph) => !graph.isMain && !graph.canWrite && graph.canRead
+    (graph) =>
+      !graph.isMain && !graph.companyID && !graph.canWrite && graph.canRead
   )
   if (shared.length)
     groups.push({

@@ -324,8 +324,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
               ref={triggerRef}
               type="button"
               onClick={openPalette}
-              aria-label={`Workspace: ${triggerLabel()}. Activate to switch or create a workspace.`}
-              title="Switch or create a workspace"
+              aria-label={`Group: ${triggerLabel()}. Activate to switch or create a group.`}
+              title="Switch or create a group"
               aria-haspopup="dialog"
               class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             >
@@ -356,8 +356,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
           ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label={`Workspace: ${triggerLabel()}. Activate to switch or create a workspace.`}
-          title="Switch or create a workspace"
+          aria-label={`Group: ${triggerLabel()}. Activate to switch or create a group.`}
+          title="Switch or create a group"
           aria-haspopup="dialog"
           class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -376,7 +376,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
             {/* Scrim */}
             <button
               type="button"
-              aria-label="Close workspace switcher"
+              aria-label="Close group switcher"
               class="absolute inset-0 bg-foreground/20 backdrop-blur-[1px]"
               onClick={close}
             />
@@ -385,7 +385,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Switch workspace"
+              aria-label="Switch group"
               class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
@@ -395,11 +395,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                   // Inline "name your new graph" step
                   <div class="p-4">
                     <h2 class="mb-1 text-sm font-semibold text-foreground">
-                      New workspace
+                      New group
                     </h2>
                     <p class="mb-3 text-xs text-muted-foreground">
-                      A standalone workspace you own — its own private memory,
-                      perfect for an agent or a project.
+                      A private knowledge group you own. Nest groups to model
+                      teams, projects, and access boundaries.
                     </p>
                     <input
                       ref={nameRef}
@@ -421,7 +421,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                           queueMicrotask(() => inputRef?.focus())
                         }
                       }}
-                      placeholder="Workspace name (e.g. feedback-triager)"
+                      placeholder="Group name (e.g. engineering)"
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">
@@ -441,9 +441,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                         class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                         onClick={() => void submitNewGraph()}
                       >
-                        {createGraph.isPending
-                          ? "Creating…"
-                          : "Create workspace"}
+                        {createGraph.isPending ? "Creating…" : "Create group"}
                       </button>
                     </div>
                   </div>
