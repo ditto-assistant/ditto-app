@@ -1738,16 +1738,22 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Collapsible>
         )
       case "text/markdown":
+      case "text/csv":
       case "application/pdf":
         const isMarkdownDocument = part.type === "text/markdown"
+        const isCsvDocument = part.type === "text/csv"
         const fallbackFilename = isMarkdownDocument
           ? "document.md"
-          : "document.pdf"
-        // A markdown attachment is materialized as an editable artifact; when the
-        // backend links it (part.artifactId), open it in the artifact editor
-        // rather than the download-only media viewer.
+          : isCsvDocument
+            ? "document.csv"
+            : "document.pdf"
+        // A markdown or CSV attachment is materialized as an editable artifact;
+        // when the backend links it (part.artifactId), open it in the artifact
+        // editor rather than the download-only media viewer.
         const editableArtifactId =
-          isMarkdownDocument && part.artifactId ? part.artifactId : null
+          (isMarkdownDocument || isCsvDocument) && part.artifactId
+            ? part.artifactId
+            : null
         return (
           <button
             type="button"
@@ -1761,12 +1767,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 handleImageClick(part.content)
               }
             }}
-            aria-label={`Open ${isMarkdownDocument ? "Markdown file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
+            aria-label={`Open ${isMarkdownDocument ? "Markdown file" : isCsvDocument ? "CSV file" : "PDF"}: ${part.originalFilename || fallbackFilename}`}
           >
             <FileText size={20} class="text-muted-foreground shrink-0" />
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium">
-                {isMarkdownDocument ? "Markdown File" : "PDF Document"}
+                {isMarkdownDocument
+                  ? "Markdown File"
+                  : isCsvDocument
+                    ? "CSV File"
+                    : "PDF Document"}
               </p>
               <p class="text-xs text-muted-foreground truncate">
                 {part.originalFilename ||

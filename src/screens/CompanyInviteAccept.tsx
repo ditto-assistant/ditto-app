@@ -155,7 +155,7 @@ export default function CompanyInviteAccept() {
                 <p class="text-sm text-muted-foreground">
                   You've been invited to join{" "}
                   <span class="font-medium">{companyLabel()}</span> on Ditto.
-                  Joining lets you co-manage the company's shared graphs.
+                  Joining lets you co-manage the company's shared workspaces.
                 </p>
                 <Button
                   class="w-full"

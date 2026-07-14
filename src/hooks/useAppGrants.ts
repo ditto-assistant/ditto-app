@@ -52,7 +52,7 @@ export function scopeLabel(scope: string): string {
     case "memories:write:app":
       return "Write to its own app memory"
     case "memories:read:subscriptions":
-      return "Read the memory graphs you've subscribed to"
+      return "Read the workspaces you've subscribed to"
     case "profile:read:name":
       return "Read your name"
     case "profile:read:username":
@@ -67,15 +67,15 @@ export function scopeLabel(scope: string): string {
 export function scopeDescription(scope: string): string {
   switch (scope) {
     case "memories:read:main":
-      return "The app can read everything in your personal memory — your main, private knowledge graph."
+      return "The app can read everything in your personal memory — your main, private workspace."
     case "memories:create:main":
-      return "The app can save NEW memories into your personal main knowledge graph. It cannot change or remove existing ones."
+      return "The app can save NEW memories into your personal main workspace. It cannot change or remove existing ones."
     case "memories:update:main":
       return "The app can modify your EXISTING main memories. This is sensitive — it can rewrite what you've stored."
     case "memories:delete:main":
-      return "The app can permanently DELETE memories from your main knowledge graph. This is sensitive."
+      return "The app can permanently DELETE memories from your main workspace. This is sensitive."
     case "memories:archive:main":
-      return "The app can ARCHIVE memories in your main knowledge graph, removing them from active use."
+      return "The app can ARCHIVE memories in your main workspace, removing them from active use."
     case "memories:read:app":
       return "The app can read the isolated memory it keeps just for you. It cannot see your main memory."
     case "memories:create:app":
@@ -88,11 +88,11 @@ export function scopeDescription(scope: string): string {
       return "The app can archive memories in the isolated memory it keeps just for you. It cannot touch your main memory."
     // Legacy: pre-split "write" grants (migrated to the granular verbs).
     case "memories:write:main":
-      return "The app can add to and change your personal memory — your main, private knowledge graph."
+      return "The app can add to and change your personal memory — your main, private workspace."
     case "memories:write:app":
       return "The app can write to the isolated memory it keeps just for you. It cannot touch your main memory."
     case "memories:read:subscriptions":
-      return "The app can read the public memory graphs you've chosen to subscribe to."
+      return "The app can read the public workspaces you've chosen to subscribe to."
     case "profile:read:name":
       return "The app can see your display name."
     case "profile:read:username":

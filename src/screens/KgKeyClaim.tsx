@@ -85,7 +85,7 @@ export default function KgKeyClaim() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <KeyRound class="h-5 w-5" />
-            Claim your graph API key
+            Claim your workspace API key
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
@@ -95,7 +95,7 @@ export default function KgKeyClaim() {
                 <p class="text-sm">
                   Your CI/agent key is ready. Copy it now because{" "}
                   <span class="font-medium">you won't see it again.</span> It's
-                  scoped to this graph only and can never touch your main
+                  scoped to this workspace only and can never touch your main
                   memory.
                 </p>
                 <div class="flex items-center gap-2">
@@ -168,7 +168,7 @@ export default function KgKeyClaim() {
 
             <Match when={state() === "idle" || state() === "claiming"}>
               <p class="text-sm text-muted-foreground">
-                An agent created a dedicated knowledge graph
+                An agent created a dedicated workspace
                 <Show when={graphName()}>
                   {" "}
                   <span class="font-medium">{graphName()}</span>

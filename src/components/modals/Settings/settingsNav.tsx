@@ -33,7 +33,7 @@ import { isDevSettingsTabVisible } from "@/lib/apiBase"
 export type SettingsSection =
   | "Account"
   | "Personalization"
-  | "Memory & Graphs"
+  | "Memory & Groups"
   | "Workflows"
   | "Integrations & Developer"
   | "Advanced"
@@ -42,7 +42,7 @@ export type SettingsSection =
 export const SETTINGS_SECTION_ORDER: SettingsSection[] = [
   "Account",
   "Personalization",
-  "Memory & Graphs",
+  "Memory & Groups",
   "Workflows",
   "Integrations & Developer",
   "Advanced",
@@ -105,17 +105,27 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: ["people", "contacts", "social"],
   },
   {
-    id: "graphs",
-    label: "Graphs",
+    id: "groups",
+    label: "Groups",
     icon: <Network size={16} />,
-    section: "Memory & Graphs",
+    section: "Memory & Groups",
+    aliases: ["graphs", "knowledge graphs", "workspace"],
   },
   {
     id: "usage",
     label: "Usage",
     icon: <KeyRound size={16} />,
     section: "Account",
-    aliases: ["credits", "tokens", "billing", "subscription", "plan"],
+    aliases: [
+      "credits",
+      "tokens",
+      "billing",
+      "subscription",
+      "plan",
+      "byok",
+      "provider key",
+      "markup",
+    ],
   },
   {
     id: "apps",
@@ -128,7 +138,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
-    section: "Memory & Graphs",
+    section: "Memory & Groups",
     aliases: ["bots", "assistants"],
   },
   {
@@ -165,7 +175,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "archived",
     label: "Archived",
     icon: <Archive size={16} />,
-    section: "Memory & Graphs",
+    section: "Memory & Groups",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
@@ -187,7 +197,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "memory",
     label: "Memory",
     icon: <MemoryStick size={16} />,
-    section: "Memory & Graphs",
+    section: "Memory & Groups",
     aliases: ["memories", "remember", "recall", "context"],
   },
   {
@@ -235,7 +245,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Companies",
     pageTitle: "Companies",
     icon: <Building2 size={16} />,
-    section: "Memory & Graphs",
+    section: "Memory & Groups",
     aliases: ["company", "team", "organization", "org", "members", "invite"],
   },
   {

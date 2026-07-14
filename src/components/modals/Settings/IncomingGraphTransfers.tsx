@@ -27,9 +27,9 @@ const IncomingGraphTransfers: Component = () => {
   const confirmAccept = (t: IncomingGraphTransfer) => {
     const isCompany = t.targetType === "company"
     showConfirmationDialog({
-      title: "Accept graph transfer",
+      title: "Accept workspace transfer",
       content: isCompany
-        ? `Take ownership of "${t.graphName || t.appID}" for ${t.companyName || "your company"}? The company will co-own this graph (no data moves; the sender's keys keep working).`
+        ? `Take ownership of "${t.graphName || t.appID}" for ${t.companyName || "your company"}? The company will co-own this workspace (no data moves; the sender's keys keep working).`
         : `Take ownership of "${t.graphName || t.appID}" from @${t.fromUsername || "the sender"}? Its memories move into your account and become yours to manage.`,
       confirmLabel: "Accept",
       onConfirm: () => accept.mutate(t.transferId),
@@ -40,7 +40,7 @@ const IncomingGraphTransfers: Component = () => {
     <Show when={transfers().length > 0}>
       <div class="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3">
         <p class="flex items-center gap-2 text-sm font-semibold">
-          <ArrowLeftRight class="h-4 w-4" /> Graph transfers for you
+          <ArrowLeftRight class="h-4 w-4" /> Workspace transfers for you
         </p>
         <ul class="space-y-2">
           <For each={transfers()}>

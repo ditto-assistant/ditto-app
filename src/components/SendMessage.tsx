@@ -17,6 +17,7 @@ import {
   Mic,
   Paperclip,
   Pencil,
+  PhoneCall,
   SendHorizonal,
   Sparkles,
   Square,
@@ -138,6 +139,7 @@ import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import {
   cn,
   isAudioFile,
+  isCsvFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
@@ -186,7 +188,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType: "application/pdf" | "text/markdown" | "text/csv"
 }
 
 type UploadedAudio = {
@@ -230,6 +232,11 @@ function documentContentTypeFor(
 ): UploadedDocument["contentType"] {
   if (isMarkdownContentType(responseContentType) || isMarkdownFile(file)) {
     return "text/markdown"
+  }
+  const normalizedResponseType =
+    responseContentType.trim().toLowerCase().split(";")[0] ?? ""
+  if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
+    return "text/csv"
   }
   return "application/pdf"
 }
@@ -2423,10 +2430,10 @@ export default function SendMessage(props: SendMessageProps) {
     const graph = activeGraph()
     if (!graph.ready) {
       if (graph.status === "loading") {
-        toast.info("Loading your graph — try again in a moment.")
+        toast.info("Loading your workspace — try again in a moment.")
       } else {
         toast.error(
-          "That graph isn't available right now. Switch graphs and try again."
+          "That workspace isn't available right now. Switch workspaces and try again."
         )
       }
       return
@@ -3270,7 +3277,7 @@ export default function SendMessage(props: SendMessageProps) {
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file)) {
+      } else if (isPDFFile(file) || isMarkdownFile(file) || isCsvFile(file)) {
         if (!supportsFileInput()) {
           unsupportedDocumentCount += 1
           return
@@ -4307,7 +4314,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
-                                    <AudioLines class="h-5 w-5" />
+                                    <PhoneCall class="h-5 w-5" />
                                   </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
@@ -4368,7 +4375,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 onPointerDown={vibrateLight}
                                 class="h-12"
                               >
-                                <AudioLines class="mr-2 h-4 w-4" />
+                                <PhoneCall class="mr-2 h-4 w-4" />
                                 <span>Live Mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
@@ -4478,7 +4485,7 @@ export default function SendMessage(props: SendMessageProps) {
                   id="pdf-upload"
                   type="file"
                   multiple
-                  accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+                  accept="application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
                   onInput={handleDocumentUpload}

@@ -116,7 +116,7 @@ export default function UpgradeHandleSection() {
             </p>
             <p class="text-xs text-muted-foreground">
               Your handle becomes the company handle; you pick a new personal
-              handle and invite your team to co-own the graph.
+              handle and invite your team to co-own the workspace.
             </p>
 
             <Show
@@ -163,7 +163,9 @@ export default function UpgradeHandleSection() {
                   </div>
 
                   <fieldset class="space-y-2">
-                    <legend class="text-sm font-medium">Company graph</legend>
+                    <legend class="text-sm font-medium">
+                      Company workspace
+                    </legend>
                     <label class="flex cursor-pointer items-start gap-2 text-sm">
                       <input
                         type="radio"
@@ -173,10 +175,13 @@ export default function UpgradeHandleSection() {
                         onChange={() => setKgOption("adopt")}
                       />
                       <span>
-                        <span class="font-medium">Adopt my current graph</span>
+                        <span class="font-medium">
+                          Adopt my current workspace
+                        </span>
                         <span class="block text-xs text-muted-foreground">
-                          @{oldHandle()}'s graph becomes the official company
-                          graph. Everyone already subscribed stays subscribed.
+                          @{oldHandle()}'s workspace becomes the official
+                          company workspace. Everyone already subscribed stays
+                          subscribed.
                         </span>
                       </span>
                     </label>
@@ -190,11 +195,11 @@ export default function UpgradeHandleSection() {
                       />
                       <span>
                         <span class="font-medium">
-                          Start an empty company graph
+                          Start an empty company workspace
                         </span>
                         <span class="block text-xs text-muted-foreground">
-                          Keep your personal graph private; the company gets a
-                          fresh graph.
+                          Keep your personal workspace private; the company gets
+                          a fresh workspace.
                         </span>
                       </span>
                     </label>

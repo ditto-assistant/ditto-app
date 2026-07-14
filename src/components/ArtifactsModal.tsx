@@ -34,6 +34,7 @@ import {
   Pause,
   PencilLine,
   Play,
+  Plus,
   Redo2,
   RefreshCw,
   Search,
@@ -192,6 +193,7 @@ import {
   artifactViewerCapabilities,
   isAudioArtifact,
   isBookmarkArtifact,
+  isCsvArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
   isHtmlWrappedArtifact,
@@ -199,6 +201,12 @@ import {
   isMarkdownArtifact,
   isPdfArtifact,
 } from "@/lib/artifactTypes"
+import {
+  csvColumnCount,
+  extractCsvBody,
+  parseCsv,
+  stringifyCsv,
+} from "@/lib/csvUtils"
 import {
   type ArtifactEditHistory,
   type ArtifactEditSnapshot,
@@ -634,6 +642,9 @@ const canDownloadMarkdownArtifact = (
   content?: string
 ) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
 
+const canDownloadCsvArtifact = (artifact: AgentArtifact, content?: string) =>
+  artifactActionCapabilities(artifact, { content }).canDownloadCsv
+
 const canPublishArtifact = (artifact: AgentArtifact) =>
   artifactActionCapabilities(artifact).canPublish
 
@@ -699,6 +710,7 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {
     return artifact.fileType === "markdown"
       ? "Markdown attachment"
@@ -3596,6 +3608,7 @@ const HippiusBucketArtifactViewer: Component<{
     artifact.editable &&
     !isGeneratedPdfArtifact(artifact) &&
     !isHtmlArtifact(artifact) &&
+    !isCsvArtifact(artifact) &&
     !isHtmlWrappedArtifact(artifact, draftContent())
   const activeViewMode = (artifact: AgentArtifact): ViewMode =>
     shouldAutoEditArtifact(artifact) ? "edit" : viewMode()
@@ -3723,6 +3736,19 @@ const HippiusBucketArtifactViewer: Component<{
     )
     track("artifacts", {
       action: "download_hippius_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const downloadCsv = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([extractCsvBody(draftContent())], {
+        type: "text/csv;charset=utf-8",
+      }),
+      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    )
+    track("artifacts", {
+      action: "download_hippius_csv",
       type: artifact.artifactType,
     })
   }
@@ -3907,6 +3933,14 @@ const HippiusBucketArtifactViewer: Component<{
                     onClick={() => void downloadPdf(artifact())}
                   >
                     <FileText class="h-4 w-4" />
+                  </ArtifactHeaderAction>
+                </Show>
+                <Show when={canDownloadCsvArtifact(artifact(), draftContent())}>
+                  <ArtifactHeaderAction
+                    label="Download CSV"
+                    onClick={() => downloadCsv(artifact())}
+                  >
+                    <Download class="h-4 w-4" />
                   </ArtifactHeaderAction>
                 </Show>
                 <Show
@@ -6061,6 +6095,13 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    // The Projects grid renders from the aggregated projectsQuery, not from
+    // filteredItems() — file artifacts are not loaded under this filter, so an
+    // empty/mismatched items list says nothing about the current selection.
+    // Clearing here would immediately wipe the entrypoint a project card just
+    // opened (right pane stuck on "Pick a file to preview").
+    if (filter() === "projects") return
+
     if (items.length === 0) {
       if (!listIsLoading()) {
         setSelectedArtifactId(null)
@@ -6300,6 +6341,19 @@ export const ArtifactsWorkspace: Component<{
     )
     track("artifacts", {
       action: "download_markdown",
+      type: artifact.artifactType,
+    })
+  }
+
+  const handleDownloadCsv = (artifact: AgentArtifact) => {
+    downloadBlob(
+      new Blob([extractCsvBody(draftContent())], {
+        type: "text/csv;charset=utf-8",
+      }),
+      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    )
+    track("artifacts", {
+      action: "download_csv",
       type: artifact.artifactType,
     })
   }
@@ -7385,32 +7439,40 @@ ${instruction}`
   // rows, and a foldermerge can drift a project's paths off its projectDir, so
   // it matched nothing and "delete did nothing". The backend endpoint soft-
   // deletes every file of the project in one query, immune to path drift.
+  // Projects with a delete in flight, keyed by ProjectGroup.key. Deleting a
+  // large project takes a while (service teardown + per-file deletes), and the
+  // card only leaves the list on refetch — without this the UI shows nothing.
+  const [deletingProjectKeys, setDeletingProjectKeys] = createSignal<
+    ReadonlySet<string>
+  >(new Set<string>())
+
   const handleDeleteProject = async (project: ProjectGroup) => {
-    const uid = authUser()?.uid
-    // Tear down the deployed Cloud Run service first (best-effort).
-    const serviceUrl = project.serviceUrl
-    if (uid && serviceUrl) {
-      const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
-      if (match) {
-        try {
-          await deleteAgentApp(uid, match[1])
-        } catch {
-          // non-fatal: still delete the files below
+    if (deletingProjectKeys().has(project.key)) return
+    setDeletingProjectKeys((prev) => new Set(prev).add(project.key))
+    try {
+      const uid = authUser()?.uid
+      // Tear down the deployed Cloud Run service first (best-effort).
+      const serviceUrl = project.serviceUrl
+      if (uid && serviceUrl) {
+        const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
+        if (match) {
+          try {
+            await deleteAgentApp(uid, match[1])
+          } catch {
+            // non-fatal: still delete the files below
+          }
         }
       }
-    }
-    // Best-effort workspace snapshot cleanup (only for the user's own agent).
-    if (uid && !project.agentId) {
-      deleteAgentSnapshot(uid, project.projectDir).catch(() => {})
-    }
-    try {
+      // Best-effort workspace snapshot cleanup (only for the user's own agent).
+      if (uid && !project.agentId) {
+        deleteAgentSnapshot(uid, project.projectDir).catch(() => {})
+      }
       const res = await deleteAgentProject(
         projectAgentId(project),
         project.projectDir,
         activeKgID()
       )
       invalidateAllArtifactQueries()
-      queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
       setSelectedArtifactId(null)
       setWorkspaceScreen("browser")
       track("artifacts", {
@@ -7422,9 +7484,18 @@ ${instruction}`
           ? `Deleted project (${res.deleted} file${res.deleted === 1 ? "" : "s"})`
           : "Project deleted"
       )
+      // Keep the "Deleting…" state on the card until the refetched list
+      // actually drops it, so it doesn't flash back to normal first.
+      await queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (error) {
       console.error("Failed to delete project:", error)
       toast.error("Failed to delete project")
+    } finally {
+      setDeletingProjectKeys((prev) => {
+        const next = new Set(prev)
+        next.delete(project.key)
+        return next
+      })
     }
   }
 
@@ -7947,6 +8018,7 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      deletingProjects={deletingProjectKeys()}
                     />
                   </Match>
                 </Switch>
@@ -8859,10 +8931,13 @@ ${instruction}`
                           </ArtifactHeaderAction>
                         </Show>
                         <Show
-                          when={canDownloadMarkdownArtifact(
-                            artifact,
-                            draftContent()
-                          )}
+                          when={
+                            canDownloadMarkdownArtifact(
+                              artifact,
+                              draftContent()
+                            ) ||
+                            canDownloadCsvArtifact(artifact, draftContent())
+                          }
                         >
                           <div class="relative hidden md:block">
                             <Tooltip>
@@ -8897,28 +8972,53 @@ ${instruction}`
                               when={downloadMenuArtifactId() === artifact.id}
                             >
                               <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                                <button
-                                  type="button"
-                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                  onClick={() => {
-                                    handleDownloadMarkdown(artifact)
-                                    setDownloadMenuArtifactId(null)
-                                  }}
+                                <Show
+                                  when={canDownloadMarkdownArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
                                 >
-                                  <FileText class="h-4 w-4 text-muted-foreground" />
-                                  <span>Markdown</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                  onClick={() => {
-                                    void handleDownloadPdf(artifact)
-                                    setDownloadMenuArtifactId(null)
-                                  }}
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      handleDownloadMarkdown(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <FileText class="h-4 w-4 text-muted-foreground" />
+                                    <span>Markdown</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      void handleDownloadPdf(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <File class="h-4 w-4 text-muted-foreground" />
+                                    <span>PDF</span>
+                                  </button>
+                                </Show>
+                                <Show
+                                  when={canDownloadCsvArtifact(
+                                    artifact,
+                                    draftContent()
+                                  )}
                                 >
-                                  <File class="h-4 w-4 text-muted-foreground" />
-                                  <span>PDF</span>
-                                </button>
+                                  <button
+                                    type="button"
+                                    class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                    onClick={() => {
+                                      handleDownloadCsv(artifact)
+                                      setDownloadMenuArtifactId(null)
+                                    }}
+                                  >
+                                    <FileText class="h-4 w-4 text-muted-foreground" />
+                                    <span>CSV</span>
+                                  </button>
+                                </Show>
                               </div>
                             </Show>
                           </div>
@@ -8927,6 +9027,7 @@ ${instruction}`
                           when={
                             (isGeneratedPdfArtifact(artifact) ||
                               isHtmlArtifact(artifact) ||
+                              isCsvArtifact(artifact) ||
                               isHtmlWrappedArtifact(
                                 artifact,
                                 draftContent()
@@ -8941,10 +9042,14 @@ ${instruction}`
                               viewMode() === "edit"
                                 ? isGeneratedPdfArtifact(artifact)
                                   ? "Show PDF preview"
-                                  : "Show HTML preview"
+                                  : isCsvArtifact(artifact)
+                                    ? "Show table preview"
+                                    : "Show HTML preview"
                                 : isGeneratedPdfArtifact(artifact)
                                   ? "Edit PDF source"
-                                  : "Edit HTML source"
+                                  : isCsvArtifact(artifact)
+                                    ? "Edit CSV source"
+                                    : "Edit HTML source"
                             }
                             onClick={() => {
                               const next =
@@ -9147,10 +9252,12 @@ ${instruction}`
                         )
                       })()}
                       <Show
-                        when={canDownloadMarkdownArtifact(
-                          artifact,
-                          draftContent()
-                        )}
+                        when={
+                          canDownloadMarkdownArtifact(
+                            artifact,
+                            draftContent()
+                          ) || canDownloadCsvArtifact(artifact, draftContent())
+                        }
                       >
                         <div class="relative md:hidden">
                           <Tooltip>
@@ -9181,28 +9288,53 @@ ${instruction}`
                           </Tooltip>
                           <Show when={downloadMenuArtifactId() === artifact.id}>
                             <div class="absolute right-0 top-full z-[80] mt-1 w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  handleDownloadMarkdown(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
+                              <Show
+                                when={canDownloadMarkdownArtifact(
+                                  artifact,
+                                  draftContent()
+                                )}
                               >
-                                <FileText class="h-4 w-4 text-muted-foreground" />
-                                <span>Markdown</span>
-                              </button>
-                              <button
-                                type="button"
-                                class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
-                                onClick={() => {
-                                  void handleDownloadPdf(artifact)
-                                  setDownloadMenuArtifactId(null)
-                                }}
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    handleDownloadMarkdown(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <FileText class="h-4 w-4 text-muted-foreground" />
+                                  <span>Markdown</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    void handleDownloadPdf(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <File class="h-4 w-4 text-muted-foreground" />
+                                  <span>PDF</span>
+                                </button>
+                              </Show>
+                              <Show
+                                when={canDownloadCsvArtifact(
+                                  artifact,
+                                  draftContent()
+                                )}
                               >
-                                <File class="h-4 w-4 text-muted-foreground" />
-                                <span>PDF</span>
-                              </button>
+                                <button
+                                  type="button"
+                                  class="flex h-9 w-full items-center gap-2 rounded-sm px-2 text-left text-sm hover:bg-accent hover:text-accent-foreground focus-visible:bg-accent focus-visible:text-accent-foreground focus-visible:outline-none"
+                                  onClick={() => {
+                                    handleDownloadCsv(artifact)
+                                    setDownloadMenuArtifactId(null)
+                                  }}
+                                >
+                                  <FileText class="h-4 w-4 text-muted-foreground" />
+                                  <span>CSV</span>
+                                </button>
+                              </Show>
                             </div>
                           </Show>
                         </div>
@@ -9392,6 +9524,7 @@ ${instruction}`
                         !isReaderMode() &&
                         !isGeneratedPdfArtifact(artifact) &&
                         !isHtmlArtifact(artifact) &&
+                        !isCsvArtifact(artifact) &&
                         !isHtmlWrappedArtifact(artifact, draftContent())
                           ? "edit"
                           : viewMode()
@@ -10733,6 +10866,255 @@ const SourceCodeEditor: Component<{
   )
 }
 
+// Rows rendered in the CSV table view. Beyond this the view shows a
+// "first N rows" notice; the raw source (and downloads) always keep every row.
+const CSV_PREVIEW_MAX_ROWS = 500
+
+const CsvTablePreview: Component<{
+  content: string
+  canEdit: boolean
+  setContent: (value: string) => void
+  onSave: () => void | Promise<void>
+  class?: string
+}> = (props) => {
+  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  // null = no local edits; the table tracks its own draft so Save/Revert are
+  // explicit and a background refetch can't silently clobber typed cells.
+  const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
+  const [saving, setSaving] = createSignal(false)
+  const rows = () => draftRows() ?? savedRows()
+  const isDirty = () => draftRows() !== null
+  const columnIndices = createMemo(() =>
+    Array.from({ length: Math.max(csvColumnCount(rows()), 1) }, (_, i) => i)
+  )
+  const headerRow = createMemo(() => rows()[0] ?? [])
+  const bodyRows = createMemo(() => rows().slice(1, 1 + CSV_PREVIEW_MAX_ROWS))
+  const omittedRows = createMemo(() =>
+    Math.max(0, rows().length - 1 - CSV_PREVIEW_MAX_ROWS)
+  )
+
+  const commitCell = (rowIndex: number, colIndex: number, value: string) => {
+    const current = rows()
+    if ((current[rowIndex]?.[colIndex] ?? "") === value) return
+    setDraftRows(
+      current.map((row, ri) => {
+        if (ri !== rowIndex) return row
+        const next = [...row]
+        while (next.length <= colIndex) next.push("")
+        next[colIndex] = value
+        return next
+      })
+    )
+  }
+
+  const addRow = () => {
+    const width = Math.max(csvColumnCount(rows()), 1)
+    setDraftRows([...rows(), Array.from({ length: width }, () => "")])
+  }
+
+  const addColumn = () => {
+    const current = rows().length > 0 ? rows() : [[""]]
+    setDraftRows(current.map((row) => [...row, ""]))
+  }
+
+  const deleteRow = (rowIndex: number) => {
+    setDraftRows(rows().filter((_, ri) => ri !== rowIndex))
+  }
+
+  const revert = () => setDraftRows(null)
+
+  const save = async () => {
+    const next = draftRows()
+    if (!next || saving()) return
+    setSaving(true)
+    try {
+      props.setContent(stringifyCsv(next))
+      await props.onSave()
+      setDraftRows(null)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const cellInput = (rowIndex: number, colIndex: number, value: string) => (
+    <input
+      type="text"
+      value={value}
+      class="w-full min-w-24 bg-transparent px-3 py-1 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      aria-label={`Row ${rowIndex}, column ${colIndex + 1}`}
+      onChange={(event) =>
+        commitCell(rowIndex, colIndex, event.currentTarget.value)
+      }
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault()
+          event.currentTarget.blur()
+        }
+      }}
+    />
+  )
+
+  return (
+    <div class="flex h-full min-h-0 flex-col bg-background">
+      <Show when={props.canEdit}>
+        <div class="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-border bg-muted/30 px-3 py-1.5">
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            onClick={addRow}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            Row
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="h-7 px-2 text-xs"
+            onClick={addColumn}
+          >
+            <Plus class="h-3.5 w-3.5" />
+            Column
+          </Button>
+          <Show when={isDirty()}>
+            <span class="ml-auto text-[11px] text-muted-foreground">
+              Unsaved changes
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              class="h-7 px-2 text-xs"
+              onClick={revert}
+              disabled={saving()}
+            >
+              Revert
+            </Button>
+            <Button
+              size="sm"
+              class="h-7 px-2.5 text-xs"
+              onClick={() => void save()}
+              disabled={saving()}
+            >
+              <Show
+                when={!saving()}
+                fallback={<Loader2 class="h-3.5 w-3.5 animate-spin" />}
+              >
+                <Check class="h-3.5 w-3.5" />
+              </Show>
+              Save
+            </Button>
+          </Show>
+        </div>
+      </Show>
+      <div
+        class={cn(
+          "min-h-0 flex-1 overflow-auto overscroll-contain",
+          props.class
+        )}
+        style={{
+          "touch-action": "pan-y",
+          "-webkit-overflow-scrolling": "touch",
+        }}
+      >
+        <Show
+          when={rows().length > 0}
+          fallback={
+            <div class="flex h-full min-h-[200px] items-center justify-center text-sm text-muted-foreground">
+              This CSV file is empty
+            </div>
+          }
+        >
+          <table
+            class="w-max min-w-full border-collapse text-sm"
+            aria-label="CSV table"
+          >
+            <thead class="sticky top-0 z-10">
+              <tr>
+                <th
+                  scope="col"
+                  class="w-10 border-b border-r border-border bg-muted px-2 py-1.5 text-right text-[11px] font-medium text-muted-foreground"
+                  aria-label="Row number"
+                />
+                <For each={columnIndices()}>
+                  {(col) => (
+                    <th
+                      scope="col"
+                      class="border-b border-r border-border bg-muted text-left font-medium last:border-r-0"
+                    >
+                      <Show
+                        when={props.canEdit}
+                        fallback={
+                          <span class="block px-3 py-1.5">
+                            {headerRow()[col] ?? ""}
+                          </span>
+                        }
+                      >
+                        {cellInput(0, col, headerRow()[col] ?? "")}
+                      </Show>
+                    </th>
+                  )}
+                </For>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={bodyRows()}>
+                {(row, rowIndex) => (
+                  <tr class="group/csvrow odd:bg-muted/20">
+                    <td class="relative border-b border-r border-border/60 bg-muted/40 px-2 py-1 text-right text-[11px] tabular-nums text-muted-foreground">
+                      <span
+                        class={cn(
+                          props.canEdit && "group-hover/csvrow:opacity-0",
+                          "transition-opacity"
+                        )}
+                      >
+                        {rowIndex() + 1}
+                      </span>
+                      <Show when={props.canEdit}>
+                        <button
+                          type="button"
+                          class="absolute inset-0 flex items-center justify-center text-muted-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 focus-visible:outline-none group-hover/csvrow:opacity-100"
+                          aria-label={`Delete row ${rowIndex() + 1}`}
+                          onClick={() => deleteRow(rowIndex() + 1)}
+                        >
+                          <X class="h-3.5 w-3.5" />
+                        </button>
+                      </Show>
+                    </td>
+                    <For each={columnIndices()}>
+                      {(col) => (
+                        <td class="border-b border-r border-border/60 align-top last:border-r-0">
+                          <Show
+                            when={props.canEdit}
+                            fallback={
+                              <span class="block whitespace-pre-wrap break-words px-3 py-1">
+                                {row[col] ?? ""}
+                              </span>
+                            }
+                          >
+                            {cellInput(rowIndex() + 1, col, row[col] ?? "")}
+                          </Show>
+                        </td>
+                      )}
+                    </For>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+          <Show when={omittedRows() > 0}>
+            <p class="px-3 py-2 text-xs text-muted-foreground">
+              Showing the first {CSV_PREVIEW_MAX_ROWS} rows; {omittedRows()}{" "}
+              more rows are in the file. Use Edit CSV source or Download CSV for
+              the full data.
+            </p>
+          </Show>
+          <div class="h-40 sm:h-44" aria-hidden="true" />
+        </Show>
+      </div>
+    </div>
+  )
+}
+
 const ArtifactBody: Component<{
   artifact: AgentArtifact
   readLoading: boolean
@@ -10997,6 +11379,45 @@ const ArtifactBody: Component<{
           )
         })()}
       </Match>
+      <Match when={displayKind() === "csv" && props.readLoading}>
+        <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
+          <Loader2 class="h-5 w-5 animate-spin" />
+          Loading CSV content
+        </div>
+      </Match>
+      <Match when={displayKind() === "csv" && props.readError}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <AlertCircle class="h-8 w-8 text-destructive" />
+          <div>
+            <p class="text-sm font-medium">Content did not load</p>
+            <p class="mt-1 text-xs text-muted-foreground">
+              The artifact metadata is available, but the CSV body could not be
+              read.
+            </p>
+          </div>
+        </div>
+      </Match>
+      <Match
+        when={
+          displayKind() === "csv" && props.viewMode === "edit" && props.canEdit
+        }
+      >
+        <SourceCodeEditor
+          label="CSV Source"
+          value={props.content}
+          setValue={props.setContent}
+          onSave={props.onSave}
+        />
+      </Match>
+      <Match when={displayKind() === "csv"}>
+        <CsvTablePreview
+          content={props.content}
+          canEdit={props.canEdit}
+          setContent={props.setContent}
+          onSave={props.onSave}
+          class={nativeBottomReachabilityClass()}
+        />
+      </Match>
       <Match when={displayKind() === "markdown"}>
         <Show
           when={props.viewMode === "edit" && props.canEdit}
@@ -11235,9 +11656,14 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  // Keys of projects whose deletion is in flight (owned by the parent so the
+  // state survives list re-renders); their cards show a "Deleting…" status.
+  deletingProjects?: ReadonlySet<string>
 }) {
   const activeKgID = useActiveGraphKgID()
   const projects = createMemo(() => props.projects)
+  const isDeleting = (project: ProjectGroup) =>
+    props.deletingProjects?.has(project.key) ?? false
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
@@ -11355,8 +11781,9 @@ function ProjectCardList(props: {
               class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 aria-busy:opacity-60"
               role="button"
               tabIndex={0}
-              aria-busy={opening() === project.key}
+              aria-busy={opening() === project.key || isDeleting(project)}
               onClick={() => {
+                if (isDeleting(project)) return
                 void openProject(project)
               }}
             >
@@ -11373,6 +11800,15 @@ function ProjectCardList(props: {
                   </p>
                 </Show>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/70">
+                  <Show when={isDeleting(project)}>
+                    <span
+                      class="flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-destructive"
+                      role="status"
+                    >
+                      <Loader2 class="h-2.5 w-2.5 animate-spin" />
+                      Deleting…
+                    </span>
+                  </Show>
                   <span>{project.fileCount} files</span>
                   <Show when={project.created}>
                     <span>{project.created}</span>
@@ -11434,7 +11870,8 @@ function ProjectCardList(props: {
                     when={
                       redeploying() === project.projectDir ||
                       unpublishing() === project.projectDir ||
-                      downloading() === project.key
+                      downloading() === project.key ||
+                      isDeleting(project)
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
@@ -11482,6 +11919,7 @@ function ProjectCardList(props: {
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
+                            disabled={isDeleting(project)}
                             onSelect={() => {
                               setConfirmDelete(project.key)
                             }}
@@ -11578,6 +12016,7 @@ function ProjectCardList(props: {
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         variant="destructive"
+                        disabled={isDeleting(project)}
                         onSelect={() => {
                           setConfirmDelete(project.key)
                         }}
@@ -11614,6 +12053,10 @@ function ProjectCardList(props: {
             </Button>
             <Button
               variant="destructive"
+              disabled={(() => {
+                const project = confirmDeleteProject()
+                return project ? isDeleting(project) : false
+              })()}
               onClick={() => {
                 const project = confirmDeleteProject()
                 if (project) {

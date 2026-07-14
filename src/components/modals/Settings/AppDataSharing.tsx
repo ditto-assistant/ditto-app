@@ -61,8 +61,8 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     )
     if (grantsMain) {
       showConfirmationDialog({
-        title: "Grant access to your main knowledge graph?",
-        content: `${appName()} will be able to read your MAIN knowledge graph (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
+        title: "Grant access to your main workspace?",
+        content: `${appName()} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
         confirmLabel: "Grant main access",
         cancelLabel: "Cancel",
         variant: "destructive",

@@ -226,6 +226,40 @@ let simulatorArtifacts = [
       metadata: { source: "simulator", kind: "image" },
     }
   ),
+  // A DittoCode app project (mirrors real runner output: .md-wrapped files
+  // sharing metadata.projectDir), so the Files → Projects grid and the
+  // open-project flow are exercisable in the simulator.
+  ...[
+    [
+      "index.html",
+      "<!doctype html><html><body><h1>Sim Chat Agent</h1></body></html>",
+    ],
+    ["app.js", "console.log('sim chat agent')"],
+    ["server.py", "print('sim chat agent')"],
+    ["requirements.txt", "flask"],
+    ["start.sh", "python server.py"],
+    ["README.md", "# Sim Chat Agent"],
+  ].map(([file, content]) =>
+    makeArtifact(
+      `sim-project-${file.replace(/[^a-z0-9]+/gi, "-")}`,
+      file === "README.md"
+        ? `sim-chat-agent/${file}`
+        : `sim-chat-agent/${file}.md`,
+      `sim-chat-agent/${file}`,
+      content,
+      {
+        metadata: {
+          source: "simulator",
+          project: "Sim Chat Agent",
+          projectDescription: "Simulator seed for the Projects grid",
+          projectDir: "sim-chat-agent",
+          projectType: "app",
+          entrypoint: "index.html",
+          serviceUrl: "https://sim-chat-agent.example.test",
+        },
+      }
+    )
+  ),
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
@@ -259,6 +293,20 @@ let simulatorBookmarks = [
     user_message: "Drive scope decision",
     assistant_message:
       "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
+  },
+]
+
+let simulatorGraphPublic = false
+let simulatorGraphShareCounter = 2
+let simulatorGraphShares = [
+  {
+    id: "sim-guest-share-1",
+    subjectType: "user",
+    subjectId: "sim-external-guest",
+    role: "viewer",
+    subjectEmail: "maya@example.com",
+    subjectUsername: "maya",
+    subjectName: "Maya Rivera",
   },
 ]
 
@@ -1924,6 +1972,84 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Group sharing fixture: a company-owned group with one external guest. This
+  // keeps Settings -> Groups testable without Firebase or a staging backend.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/sharing-settings/.test(path)) {
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        publicSubscriptionsEnabled?: boolean
+      }
+      simulatorGraphPublic = body.publicSubscriptionsEnabled === true
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        userId: SIMULATOR_USER_ID,
+        publicSubscriptionsEnabled: simulatorGraphPublic,
+        title: "Omni Aura graph",
+        description: "",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/(friend-shares|subscribers)/.test(path)) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/kg\/subscriptions/.test(path)
+  ) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (path === "/api/v5/graphs/omniaura/shares") {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { shares: simulatorGraphShares },
+      }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        userUid?: string
+        userEmail?: string
+        userUsername?: string
+        role?: string
+      }
+      const existing = body.userUid
+        ? simulatorGraphShares.find((share) => share.subjectId === body.userUid)
+        : undefined
+      const next = {
+        id: existing?.id ?? `sim-guest-share-${simulatorGraphShareCounter++}`,
+        subjectType: "user",
+        subjectId: body.userUid ?? `sim-guest-${simulatorGraphShareCounter}`,
+        role: body.role ?? "viewer",
+        subjectEmail: body.userEmail ?? existing?.subjectEmail ?? "",
+        subjectUsername: body.userUsername ?? existing?.subjectUsername ?? "",
+        subjectName: existing?.subjectName ?? "Simulator guest",
+      }
+      simulatorGraphShares = [
+        ...simulatorGraphShares.filter((share) => share.id !== next.id),
+        next,
+      ]
+      return { handled: true, status: 200, body: next }
+    }
+  }
+  const graphShareDelete = path.match(
+    /^\/api\/v5\/graphs\/omniaura\/shares\/([^/?]+)$/
+  )
+  if (method === "DELETE" && graphShareDelete) {
+    simulatorGraphShares = simulatorGraphShares.filter(
+      (share) => share.id !== decodeURIComponent(graphShareDelete[1] ?? "")
+    )
+    return { handled: true, status: 204 }
+  }
+
   // Companies + member roster — the chat feed's sender-tag resolver (group-chat
   // attribution on shared graphs) mounts these on the chat hot path. The
   // simulator user has no companies, so sender tags stay off and the scroll
@@ -1933,7 +2059,65 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { members: [] } }
   }
   if (method === "GET" && path === "/api/v5/companies") {
-    return { handled: true, status: 200, body: { companies: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        companies: [
+          {
+            id: "sim-company",
+            slug: "omniaura",
+            name: "Omni Aura",
+            description: "",
+            createdAt: simulatorTimestamp,
+            kind: "company",
+            mainKgID: "app_omniaura_simulator",
+            role: "owner",
+          },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/companies/sim-company/graphs") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        graphs: [
+          {
+            appID: "omniaura",
+            kgID: "app_omniaura_simulator",
+            name: "Omni Aura graph",
+            kind: "graph",
+            role: "owner",
+            slug: "",
+            path: "",
+            isMain: true,
+          },
+        ],
+      },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/graphs") {
+    return { handled: true, status: 200, body: { graphs: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/graph-transfers/incoming") {
+    return { handled: true, status: 200, body: { transfers: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/entitlements") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tier: 3,
+        entitlements: [
+          { resource: "dedicated_graph", limit: 10, used: 1 },
+          { resource: "company", limit: 1, used: 1 },
+          { resource: "app", limit: 10, used: 0 },
+        ],
+      },
+    }
   }
 
   // App Store surfaces — the simulator has no apps/invites, so these render
@@ -2964,6 +3148,62 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Aggregated projects grid (mirrors backend ListProjects: one row per
+  // metadata.projectDir for THIS agent, backend field name is serviceURL).
+  const projectsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/projects(?:\?|$)/
+  )
+  if (projectsMatch && method === "GET") {
+    const projectsAgentId = decodeURIComponent(projectsMatch[1])
+    const byDir = new Map<
+      string,
+      {
+        projectDir: string
+        name: string
+        description: string
+        projectType: string
+        entrypoint: string
+        serviceURL: string
+        repos: string[]
+        fileCount: number
+        hasBackend: boolean
+        createdAt: string
+        updatedAt: string
+      }
+    >()
+    for (const artifact of simulatorArtifacts) {
+      if (artifact.agentId !== projectsAgentId) continue
+      const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+      const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
+      if (!dir) continue
+      const entry = byDir.get(dir) ?? {
+        projectDir: dir,
+        name: typeof meta.project === "string" ? meta.project : dir,
+        description:
+          typeof meta.projectDescription === "string"
+            ? meta.projectDescription
+            : "",
+        projectType:
+          typeof meta.projectType === "string" ? meta.projectType : "app",
+        entrypoint:
+          typeof meta.entrypoint === "string" ? meta.entrypoint : "index.html",
+        serviceURL: typeof meta.serviceUrl === "string" ? meta.serviceUrl : "",
+        repos: [],
+        fileCount: 0,
+        hasBackend: false,
+        createdAt: artifact.createdAt,
+        updatedAt: artifact.updatedAt,
+      }
+      entry.fileCount += 1
+      byDir.set(dir, entry)
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { projects: [...byDir.values()].filter((p) => p.fileCount >= 2) },
+    }
+  }
+
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts(?:\?|$)/.test(path)) {
     if (method === "POST") {
       const body = (options.body ?? {}) as {
@@ -3024,11 +3264,16 @@ const handleSimulatorRequest = (
     const fileType = params.get("fileType") ?? ""
     const contentType = params.get("contentType") ?? ""
     const exactPath = params.get("path") ?? ""
+    const projectDir = params.get("projectDir") ?? ""
     const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
       if (artifactType && artifact.artifactType !== artifactType) return false
       if (fileType && artifact.fileType !== fileType) return false
       if (contentType && artifact.contentType !== contentType) return false
       if (exactPath && artifact.path !== exactPath) return false
+      if (projectDir) {
+        const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+        if (meta.projectDir !== projectDir) return false
+      }
       return true
     })
     const pageStart = (page - 1) * pageSize

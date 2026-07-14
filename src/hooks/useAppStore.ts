@@ -124,14 +124,25 @@ export function useCreateDedicatedGraph() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (
-      input: string | { name: string; parentAppID?: string; companyId?: string }
+      input:
+        | string
+        | {
+            name: string
+            parentAppID?: string
+            parentGroupId?: string
+            companyId?: string
+          }
     ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const name = typeof input === "string" ? input : input.name
       const opts =
         typeof input === "string"
           ? undefined
-          : { parentAppID: input.parentAppID, companyId: input.companyId }
+          : {
+              parentAppID: input.parentAppID,
+              parentGroupId: input.parentGroupId,
+              companyId: input.companyId,
+            }
       const result = await createDedicatedGraph(name, opts)
       if (result.err) throw result.err
       return result.ok
@@ -149,9 +160,9 @@ export function useCreateDedicatedGraph() {
           queryKey: ["companyGraphs", companyId],
         })
       }
-      toast.success("Graph created")
+      toast.success("Group created")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+    onError: (e: Error) => toast.error(e.message || "Failed to create group"),
   }))
 }
 
@@ -182,9 +193,10 @@ export function useProvisionCompanyGraph() {
       queryClient.invalidateQueries({ queryKey: ["companies"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs", companyId] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
-      toast.success("Company graph created")
+      toast.success("Company workspace created")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to create workspace"),
   }))
 }
 
@@ -206,8 +218,10 @@ export function useShareGraph(appId: Accessor<string>) {
   return useMutation(() => ({
     mutationFn: async (input: {
       companyId?: string
+      groupId?: string
       userUid?: string
       userEmail?: string
+      userUsername?: string
       role: string
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -254,9 +268,10 @@ export function usePromoteGraph() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       // A company-owned graph can also be promoted by a company manager.
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Graph promoted to an app")
+      toast.success("Workspace promoted to an app")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to promote graph"),
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to promote workspace"),
   }))
 }
 
@@ -396,9 +411,10 @@ export function useRenameGraphSlug() {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Graph renamed")
+      toast.success("Workspace renamed")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to rename graph"),
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to rename workspace"),
   }))
 }
 
@@ -503,7 +519,7 @@ export function useAcceptGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Graph transferred to you")
+      toast.success("Workspace transferred to you")
     },
     onError: (e: Error) => toast.error(e.message || "Accept failed"),
   }))

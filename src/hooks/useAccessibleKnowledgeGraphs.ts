@@ -11,6 +11,18 @@ import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
+export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
+
+export function accessibleGraphAccessRefetchInterval(query: {
+  state: {
+    data?: { knowledgeGraphs: readonly AccessibleKnowledgeGraph[] }
+  }
+}): number | false {
+  return query.state.data?.knowledgeGraphs.some((graph) => !graph.canWrite)
+    ? ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS
+    : false
+}
+
 // The knowledge graphs the user can browse in the Memories tab: their MAIN KG
 // plus every app KG an app has provisioned for them. Always returns at least
 // main via the fallback, so the selector renders immediately and never suspends
@@ -21,6 +33,10 @@ export function useAccessibleKnowledgeGraphs() {
     url: "/api/v5/knowledge-graphs",
     schema: AccessibleKnowledgeGraphsResponseSchema,
     staleTime: 60 * 1000,
+    // Access changes happen in another user's browser, so local query
+    // invalidation cannot observe them. Poll only while at least one visible
+    // graph is read-only; promotion to editor stops the poll after it lands.
+    refetchInterval: accessibleGraphAccessRefetchInterval,
     fallback: {
       knowledgeGraphs: [
         {
@@ -80,7 +96,7 @@ export function useDeleteAccessibleKnowledgeGraph() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["memory-count"] })
-      toast.success("Graph deleted")
+      toast.success("Workspace deleted")
     },
     onError: (error) => {
       console.error("Failed to delete knowledge graph:", error)

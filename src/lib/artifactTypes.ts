@@ -6,6 +6,7 @@ import type {
 export type ArtifactDisplayKind =
   | "html"
   | "markdown"
+  | "csv"
   | "pdf"
   | "image"
   | "audio"
@@ -15,6 +16,7 @@ export type ArtifactDisplayKind =
 export type ArtifactSourceKind =
   | "html"
   | "markdown"
+  | "csv"
   | "pdf"
   | "image"
   | "audio"
@@ -35,6 +37,7 @@ export type ArtifactActionCapabilities = {
   canCopy: boolean
   canDownloadMarkdown: boolean
   canDownloadPdf: boolean
+  canDownloadCsv: boolean
   canPublish: boolean
 }
 
@@ -127,6 +130,24 @@ export const isAudioArtifact = (artifact: AgentArtifact) => {
 export const isMarkdownArtifact = (artifact: AgentArtifact) =>
   artifact.artifactType === "markdown" || artifact.fileType === "markdown"
 
+// Filename endings are included so `.csv` files stored under the markdown
+// file type still get the spreadsheet display route: Ditto Code outputs keep
+// the bare `.csv` name, and the artifacts tool wraps documents as `.csv.md`.
+export const isCsvArtifact = (artifact: AgentArtifact) => {
+  if (
+    artifact.contentType.toLowerCase().split(";")[0]?.trim() === "text/csv" ||
+    artifact.fileType.toLowerCase() === "csv"
+  ) {
+    return true
+  }
+  const source = (
+    artifact.originalFilename ||
+    artifact.path ||
+    artifact.title
+  ).toLowerCase()
+  return /\.csv(\.md)?(?:[?#].*)?$/.test(source)
+}
+
 export const isHtmlWrappedArtifact = (
   artifact: AgentArtifact,
   content: string
@@ -179,6 +200,8 @@ export const artifactDisplayKind = (
   if (isPdfArtifact(artifact)) return "pdf"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
+  // CSV outranks markdown so legacy `.csv`-as-markdown rows display as tables.
+  if (isCsvArtifact(artifact)) return "csv"
   if (isMarkdownArtifact(artifact)) return "markdown"
   if (hasArtifactOpenURL(artifact, options.attachment)) return "external"
   return "unknown"
@@ -199,6 +222,7 @@ export const artifactSourceKind = (
   if (isPdfArtifact(artifact)) return "pdf"
   if (isImageArtifact(artifact, options.attachment)) return "image"
   if (isAudioArtifact(artifact)) return "audio"
+  if (isCsvArtifact(artifact)) return "csv"
   if (isMarkdownArtifact(artifact)) return "markdown"
   if (hasArtifactOpenURL(artifact, options.attachment)) return "external"
   return "unknown"
@@ -220,7 +244,8 @@ export const artifactViewerCapabilities = (
   const displayKind = artifactDisplayKind(artifact, options)
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
-  const textSource = markdownSource || sourceKind === "html"
+  const textSource =
+    markdownSource || sourceKind === "html" || sourceKind === "csv"
   const documentSource = textSource && displayKind !== "pdf"
   const image = displayKind === "image"
   const canReadContent = textSource
@@ -251,7 +276,8 @@ export const artifactActionCapabilities = (
   const displayKind = artifactDisplayKind(artifact, options)
   const sourceKind = artifactSourceKind(artifact, options)
   const markdownSource = sourceKind === "markdown"
-  const textSource = markdownSource || sourceKind === "html"
+  const csvSource = sourceKind === "csv"
+  const textSource = markdownSource || sourceKind === "html" || csvSource
   const image = displayKind === "image"
 
   return {
@@ -260,7 +286,10 @@ export const artifactActionCapabilities = (
     canCopy: textSource,
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
-    canPublish: textSource || image,
+    canDownloadCsv: csvSource,
+    // Publish stays markdown/html/image-only; the share flow has no CSV
+    // rendering yet (phase 3 of #1885).
+    canPublish: markdownSource || sourceKind === "html" || image,
   }
 }
 

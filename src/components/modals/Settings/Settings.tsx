@@ -177,7 +177,7 @@ function useSettingsContent() {
         return <PreferencesTabContent />
       case "friends":
         return <FriendsTabContent />
-      case "graphs":
+      case "groups":
         return <KnowledgeGraphsTabContent />
       case "usage":
         return <UsageTabContent />
@@ -245,7 +245,7 @@ export function SettingsSurfaceContent(props: {
   const flagFor = (id: string): string | undefined =>
     id === "companies"
       ? FLAG_COMPANIES
-      : id === "graphs"
+      : id === "groups"
         ? FLAG_DEDICATED_GRAPHS
         : id === "apps" || id === "developer"
           ? FLAG_APPS
@@ -388,8 +388,8 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "friends"}>
               {content.tabContent("friends")}
             </Match>
-            <Match when={settingsSurfaceTab() === "graphs"}>
-              {content.tabContent("graphs")}
+            <Match when={settingsSurfaceTab() === "groups"}>
+              {content.tabContent("groups")}
             </Match>
             <Match when={settingsSurfaceTab() === "usage"}>
               {content.tabContent("usage")}

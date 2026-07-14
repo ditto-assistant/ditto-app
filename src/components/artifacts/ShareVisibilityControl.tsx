@@ -1,4 +1,4 @@
-import { Globe, Link2, Loader2, UserPlus, Users } from "lucide-solid"
+import { Globe, Link2, Loader2, Network, UserPlus, Users } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type {
   AgentArtifactShareState,
@@ -26,6 +26,7 @@ import {
   useShareAccessList,
 } from "@/hooks/useAgentArtifacts"
 import { useFriends } from "@/hooks/useFriends"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { cn } from "@/lib/utils"
 
 export interface ShareVisibilityControlProps {
@@ -79,6 +80,7 @@ function ShareAccessDialog(props: {
   onCopyLink: (url: string) => void
 }) {
   const friendsQuery = useFriends()
+  const groupsQuery = useAccessibleKnowledgeGraphs()
   const grantsQuery = useShareAccessList(
     () => props.shareId,
     () => props.open
@@ -96,8 +98,21 @@ function ShareAccessDialog(props: {
       ? []
       : (grantsQuery.data ?? [])
   )
+  const groups = createMemo(() =>
+    groupsQuery.isLoading || groupsQuery.isPending
+      ? []
+      : (groupsQuery.data?.knowledgeGraphs ?? []).filter(
+          (group) => !group.isMain && group.appID && group.canWrite
+        )
+  )
   const grantForUid = (uid: string) =>
     grants().find((grant) => grant.granted_to_user_id === uid)
+  const grantForGroup = (appID: string, kgID: string) =>
+    grants().find(
+      (grant) =>
+        grant.granted_to_group_id === appID ||
+        grant.granted_to_group_id === kgID
+    )
   const accessBusy = () => grantAccess.isPending || revokeAccess.isPending
 
   const toggleFriend = (uid: string, username: string) => {
@@ -108,14 +123,22 @@ function ShareAccessDialog(props: {
       grantAccess.mutate({ shareId: props.shareId, username })
     }
   }
+  const toggleGroup = (appID: string, kgID: string) => {
+    const grant = grantForGroup(appID, kgID)
+    if (grant) {
+      revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
+    } else {
+      grantAccess.mutate({ shareId: props.shareId, groupId: appID })
+    }
+  }
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent class="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Share with specific friends</DialogTitle>
+          <DialogTitle>Share with people and groups</DialogTitle>
           <DialogDescription>
-            Only the friends you check below can open this link.
+            Only the people and groups you check below can open this link.
           </DialogDescription>
         </DialogHeader>
         <Switch>
@@ -172,6 +195,36 @@ function ShareAccessDialog(props: {
             </ul>
           </Match>
         </Switch>
+        <Show when={groups().length > 0}>
+          <div class="space-y-1 border-t border-border/60 pt-3">
+            <p class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <Network class="h-3.5 w-3.5" /> Groups
+            </p>
+            <ul class="max-h-40 space-y-1 overflow-y-auto" aria-label="Groups">
+              <For each={groups()}>
+                {(group) => (
+                  <li>
+                    <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50">
+                      <input
+                        type="checkbox"
+                        class="h-4 w-4 accent-primary"
+                        checked={!!grantForGroup(group.appID, group.kgID)}
+                        disabled={accessBusy()}
+                        onChange={() => toggleGroup(group.appID, group.kgID)}
+                      />
+                      <span class="min-w-0 flex-1 truncate">
+                        {group.name || group.alias}
+                        <span class="ml-1 text-muted-foreground">
+                          @{group.alias}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </div>
+        </Show>
         <Show when={props.publicUrl}>
           <div class="flex items-center gap-2">
             <input

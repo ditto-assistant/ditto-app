@@ -140,7 +140,8 @@ export function useDismissKnowledgeGraphShare() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
-    mutationFn: (username: string) => dismissKnowledgeGraphShare(username),
+    mutationFn: (share: { graphUsername: string; kgId: string }) =>
+      dismissKnowledgeGraphShare(share.graphUsername, share.kgId),
     onSuccess: () => {
       invalidate()
       toast.success("Dismissed")
@@ -160,7 +161,7 @@ export function useShareKnowledgeGraphWithFriend(kg?: Accessor<string>) {
       shareKnowledgeGraphWithFriend(username, kg?.()),
     onSuccess: (share) => {
       invalidate()
-      toast.success(`Shared your graph with @${share.friendUsername}`)
+      toast.success(`Shared your workspace with @${share.friendUsername}`)
     },
     onError: (error) => {
       console.error("Failed to share knowledge graph with friend:", error)
@@ -198,7 +199,7 @@ export function useUpdateKnowledgeGraphSharingSettings(kg?: Accessor<string>) {
       updateKnowledgeGraphSharingSettings(input, kg?.()),
     onSuccess: () => {
       invalidate()
-      toast.success("Knowledge graph sharing updated")
+      toast.success("Workspace sharing updated")
     },
     onError: (error) => {
       console.error("Failed to update knowledge graph sharing:", error)
@@ -211,7 +212,10 @@ export function useSubscribeKnowledgeGraph() {
   const invalidate = useInvalidateKnowledgeGraphQueries()
 
   return createMutation(() => ({
-    mutationFn: (username: string) => subscribeKnowledgeGraph(username),
+    mutationFn: (target: string | { graphUsername: string; kgId: string }) =>
+      typeof target === "string"
+        ? subscribeKnowledgeGraph(target)
+        : subscribeKnowledgeGraph(target.graphUsername, target.kgId),
     onSuccess: (subscription) => {
       invalidate()
       toast.success(`Subscribed to @${subscription.graphUsername}`)
@@ -219,7 +223,9 @@ export function useSubscribeKnowledgeGraph() {
     onError: (error) => {
       console.error("Failed to subscribe to knowledge graph:", error)
       if (hasErrorStatus(error, 404)) {
-        toast.error("That graph is not public or the username was not found")
+        toast.error(
+          "That workspace is not public or the username was not found"
+        )
         return
       }
       toast.error(getErrorMessage(error))
@@ -234,7 +240,7 @@ export function useUnsubscribeKnowledgeGraph() {
     mutationFn: (username: string) => unsubscribeKnowledgeGraph(username),
     onSuccess: () => {
       invalidate()
-      toast.success("Unsubscribed from graph")
+      toast.success("Unsubscribed from workspace")
     },
     onError: (error) => {
       console.error("Failed to unsubscribe from knowledge graph:", error)

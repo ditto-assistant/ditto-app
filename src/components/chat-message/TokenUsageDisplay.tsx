@@ -1,5 +1,5 @@
 import { ChevronDown, Coins } from "lucide-solid"
-import { createMemo, createSignal, Show } from "solid-js"
+import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"
 import { formatCompactTokens, formatMessageCost } from "@/lib/billingFormat"
@@ -42,6 +42,15 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   })
 
   const breakdown = () => props.usage.estimatedInputBreakdown
+  const execution = () => props.usage.execution
+  const requestedMismatch = createMemo(() => {
+    const provenance = execution()
+    return Boolean(
+      provenance?.requestedModel &&
+      provenance.finalModel &&
+      provenance.requestedModel !== provenance.finalModel
+    )
+  })
 
   return (
     <div class="mt-1.5 text-[11px] text-muted-foreground/70">
@@ -54,6 +63,13 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
       >
         <Coins class="h-3 w-3" />
         <span>
+          <Show when={execution()?.totalAttempts}>
+            {(count) => (
+              <>
+                {count()} {count() === 1 ? "try" : "tries"} ·{" "}
+              </>
+            )}
+          </Show>
           {formatCompactTokens(totalTokens())} tokens · {costLabel()}
           <Show when={props.usage.agentTurns > 1}>
             {" "}
@@ -65,7 +81,70 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
         />
       </button>
       <Show when={expanded()}>
-        <div class="mt-1 rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 space-y-1 dark:bg-muted/20">
+        <div class="mt-1 max-w-[min(34rem,calc(100vw-2rem))] overflow-hidden rounded-md border border-border/50 bg-muted/30 px-2.5 py-2 space-y-1 dark:bg-muted/20">
+          <Show when={requestedMismatch() && execution()}>
+            {(provenance) => (
+              <p class="mb-1 rounded bg-muted/60 px-2 py-1 text-muted-foreground">
+                Requested {provenance().requestedModel}; completed with{" "}
+                {provenance().finalModel} after provider fallback.
+              </p>
+            )}
+          </Show>
+          <Show when={execution()}>
+            {(provenance) => (
+              <section
+                aria-label="Model execution attempts"
+                class="space-y-1 border-b border-border/40 pb-1"
+              >
+                <div class="flex flex-wrap justify-between gap-x-3">
+                  <span>Requested</span>
+                  <span class="break-all font-medium">
+                    {provenance().requestedModel}
+                  </span>
+                </div>
+                <div class="flex flex-wrap justify-between gap-x-3">
+                  <span>Completed</span>
+                  <span class="break-all font-medium">
+                    {provenance().finalModel ?? props.usage.model} ·{" "}
+                    {provenance().finalProvider ?? "provider unavailable"}
+                  </span>
+                </div>
+                <ol class="space-y-1 pt-1">
+                  <For each={provenance().attempts}>
+                    {(attempt) => (
+                      <li class="rounded border border-border/30 px-2 py-1">
+                        <div class="flex flex-wrap items-baseline justify-between gap-x-2">
+                          <strong>
+                            Try {attempt.ordinal}
+                            {attempt.finalBilled
+                              ? " · Final billed attempt"
+                              : ""}
+                          </strong>
+                          <span>
+                            {attempt.outcome.replaceAll("_", " ")}
+                            {attempt.durationMs != null
+                              ? ` · ${attempt.durationMs} ms`
+                              : ""}
+                          </span>
+                        </div>
+                        <div class="break-words text-muted-foreground/70">
+                          {attempt.canonicalModel} · {attempt.provider}
+                          {attempt.apiSurface ? ` · ${attempt.apiSurface}` : ""}
+                        </div>
+                        <Show
+                          when={attempt.errorSummary || attempt.fallbackReason}
+                        >
+                          <div class="max-h-20 overflow-auto break-words text-muted-foreground/70">
+                            {attempt.errorSummary ?? attempt.fallbackReason}
+                          </div>
+                        </Show>
+                      </li>
+                    )}
+                  </For>
+                </ol>
+              </section>
+            )}
+          </Show>
           <UsageRow
             label="Input"
             value={props.usage.inputTokens}

@@ -15,7 +15,7 @@ export default function GraphTransfers() {
         <CardHeader>
           <CardTitle class="flex items-center gap-2">
             <ArrowLeftRight class="h-5 w-5" />
-            Graph transfers for you
+            Workspace transfers for you
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">

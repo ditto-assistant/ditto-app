@@ -105,4 +105,23 @@ describe("graph switch routing", () => {
     expect(window.location.pathname).toBe("/chat")
     expect(window.location.search).toBe("")
   })
+
+  it("redirects the legacy Graphs settings path to Groups", async () => {
+    window.history.replaceState({}, "", "/settings/graphs?graph=main")
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <ThreadProvider>
+          <Router>
+            <Route path="*" component={() => <ViewUrlSync />} />
+          </Router>
+        </ThreadProvider>
+      </QueryClientProvider>
+    ))
+
+    await waitFor(() =>
+      expect(window.location.pathname).toBe("/settings/groups")
+    )
+    expect(window.location.search).toBe("?graph=main")
+  })
 })

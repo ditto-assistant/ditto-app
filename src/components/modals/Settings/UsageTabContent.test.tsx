@@ -19,5 +19,11 @@ describe("UsageTabContent", () => {
 
     expect(screen.getByText("API keys content")).toBeInTheDocument()
     expect(screen.getByText("Billing checkout content")).toBeInTheDocument()
+    expect(
+      screen.getByText(/provider's rates, quotas, and charges apply/i)
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/available fallbacks.*standard 15% service markup/i)
+    ).toBeInTheDocument()
   })
 })
