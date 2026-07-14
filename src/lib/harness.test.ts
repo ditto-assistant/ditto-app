@@ -37,4 +37,14 @@ describe("harness catalog", () => {
     expect(byProvider["codex"]).toBe("openai")
     expect(byProvider["cursor"]).toBe("cursor")
   })
+
+  it("gives every BYO harness a key-docs URL and Ditto Code none", () => {
+    for (const h of HARNESSES) {
+      if (h.keyProvider === null) {
+        expect(h.keyDocsUrl).toBeNull()
+      } else {
+        expect(h.keyDocsUrl).toMatch(/^https:\/\//)
+      }
+    }
+  })
 })

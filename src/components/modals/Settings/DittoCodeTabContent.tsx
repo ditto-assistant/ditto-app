@@ -1,4 +1,13 @@
-import { Check, Loader2, RotateCcw, Search, Star, Terminal } from "lucide-solid"
+import {
+  Check,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  RotateCcw,
+  Search,
+  Star,
+  Terminal,
+} from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -10,6 +19,7 @@ import {
 } from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { Card, CardContent } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
@@ -338,44 +348,76 @@ const DittoCodeTabContent: Component = () => {
                   const active = () =>
                     (dittoCode.harness || HARNESS_DITTO_CODE) === h.id
                   return (
-                    <button
-                      type="button"
-                      disabled={dittoCode.isPending || !connected()}
-                      onClick={() =>
-                        dittoCode.save({
-                          harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
-                        })
-                      }
+                    <div
                       class={cn(
                         "flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
                         active()
                           ? "border-primary/50 bg-primary/5"
-                          : "bg-background/60 hover:bg-muted/40",
-                        !connected() && "opacity-60"
+                          : "bg-background/60"
                       )}
                     >
-                      <div class="min-w-0">
-                        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-                          {h.label}
-                          <Show when={h.id === HARNESS_DITTO_CODE}>
-                            <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                              Free
-                            </span>
-                          </Show>
-                          <Show when={h.keyProvider && !connected()}>
-                            <span class="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-medium text-amber-500">
-                              Connect account in API Keys
-                            </span>
-                          </Show>
+                      {/* The label area selects the harness (only when the
+                          account is connected); an unconnected BYO harness
+                          routes the user to configure it instead of being inert. */}
+                      <button
+                        type="button"
+                        disabled={dittoCode.isPending || !connected()}
+                        onClick={() =>
+                          dittoCode.save({
+                            harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
+                          })
+                        }
+                        class={cn(
+                          "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left",
+                          connected() ? "cursor-pointer" : "cursor-default"
+                        )}
+                      >
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                            {h.label}
+                            <Show when={h.id === HARNESS_DITTO_CODE}>
+                              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                Free
+                              </span>
+                            </Show>
+                          </div>
+                          <div class="truncate text-xs text-muted-foreground">
+                            {h.description}
+                          </div>
                         </div>
-                        <div class="truncate text-xs text-muted-foreground">
-                          {h.description}
-                        </div>
-                      </div>
+                      </button>
                       <Show when={active()}>
                         <Check class="h-4 w-4 shrink-0 text-primary" />
                       </Show>
-                    </button>
+                      <Show when={h.keyProvider && !connected()}>
+                        <div class="flex shrink-0 items-center gap-1.5">
+                          <Show when={h.keyDocsUrl}>
+                            <a
+                              href={h.keyDocsUrl!}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="rounded p-1 text-muted-foreground hover:text-foreground"
+                              title={`Get a ${h.label} API key`}
+                              aria-label={`Get a ${h.label} API key (opens docs)`}
+                            >
+                              <ExternalLink class="h-3.5 w-3.5" />
+                            </a>
+                          </Show>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            class="h-7"
+                            onClick={() => {
+                              setSettingsSurfaceTab("usage")
+                              requestSettings()
+                            }}
+                          >
+                            <KeyRound class="mr-1.5 h-3.5 w-3.5" />
+                            Configure
+                          </Button>
+                        </div>
+                      </Show>
+                    </div>
                   )
                 }}
               </For>

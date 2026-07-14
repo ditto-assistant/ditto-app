@@ -23,6 +23,11 @@ export interface HarnessOption {
    * harness, or null for the platform-billed default (needs no user key).
    */
   keyProvider: string | null
+  /**
+   * Where the user creates the API key for a BYO harness (shown as a
+   * "Get a key" docs link next to the Configure action). null for Ditto Code.
+   */
+  keyDocsUrl: string | null
 }
 
 export const HARNESSES: HarnessOption[] = [
@@ -31,24 +36,28 @@ export const HARNESSES: HarnessOption[] = [
     label: "Ditto Code",
     description: "Included with Ditto — no account needed",
     keyProvider: null,
+    keyDocsUrl: null,
   },
   {
     id: HARNESS_CLAUDE_CODE,
     label: "Claude Code",
     description: "Runs on your Anthropic account",
     keyProvider: "claude",
+    keyDocsUrl: "https://console.anthropic.com/settings/keys",
   },
   {
     id: HARNESS_CODEX,
     label: "Codex",
     description: "Runs on your OpenAI account",
     keyProvider: "openai",
+    keyDocsUrl: "https://platform.openai.com/api-keys",
   },
   {
     id: HARNESS_CURSOR,
     label: "Cursor",
     description: "Runs on your Cursor account",
     keyProvider: "cursor",
+    keyDocsUrl: "https://cursor.com/settings",
   },
 ]
 

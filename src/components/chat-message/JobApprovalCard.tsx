@@ -1,4 +1,12 @@
-import { AlertTriangle, Check, Loader2, Terminal, X } from "lucide-solid"
+import {
+  AlertTriangle,
+  Check,
+  ExternalLink,
+  KeyRound,
+  Loader2,
+  Terminal,
+  X,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
@@ -6,6 +14,7 @@ import { Button } from "@/components/ui/button"
 import { useAgentJobDetail } from "@/hooks/useAgentJobs"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   HARNESS_DITTO_CODE,
   HARNESSES,
@@ -113,6 +122,15 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
+  // The selected harness needs its account connected before it can run: the
+  // card swaps Approve for a Configure action rather than blocking silently.
+  const needsConfig = createMemo(
+    () => !keys.isPending && !harnessAvailable(harness())
+  )
+  const openHarnessConfig = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
   const local = createMemo<CardState>(() => {
     // Guard the .data read: an unguarded read while the query is enabled and
     // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
@@ -162,11 +180,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       setOverride("error")
       return
     }
-    if (!harnessAvailable(harness())) {
-      setErrorMsg(
-        `Connect your ${harnessOption(harness()).label} account in Settings → API Keys first`
-      )
-      setOverride("error")
+    // needsConfig() gates the Approve button (swapped for Configure), so this
+    // path is only reached for a runnable harness — guard defensively anyway.
+    if (needsConfig()) {
+      openHarnessConfig()
       return
     }
     setOverride("applying")
@@ -289,10 +306,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             >
               <For each={HARNESSES}>
                 {(h) => (
-                  <option value={h.id} disabled={!harnessAvailable(h.id)}>
+                  <option value={h.id}>
                     {h.label}
                     {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
-                    {!harnessAvailable(h.id) ? " — connect account" : ""}
+                    {!harnessAvailable(h.id) ? " — needs setup" : ""}
                   </option>
                 )}
               </For>
@@ -323,11 +340,45 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         </Show>
       </div>
 
+      {/* Selected a BYO harness that isn't connected yet: point the user to
+          configure it (deep-link to API Keys) + a docs link, instead of a dead
+          Approve button. */}
+      <Show when={local() === "pending" && needsConfig()}>
+        <div class="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-100/50 px-2.5 py-2 text-[12px] text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+          <KeyRound size={14} class="shrink-0" />
+          <span class="min-w-0 flex-1">
+            Connect your {harnessOption(harness()).label} account to run this
+            harness.
+          </span>
+          <Show when={harnessOption(harness()).keyDocsUrl}>
+            <a
+              href={harnessOption(harness()).keyDocsUrl!}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 hover:underline"
+            >
+              Get a key
+              <ExternalLink size={12} />
+            </a>
+          </Show>
+        </div>
+      </Show>
+
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={local() === "pending"}>
-          <Button size="sm" onClick={onApply}>
-            Approve &amp; run
-          </Button>
+          <Show
+            when={needsConfig()}
+            fallback={
+              <Button size="sm" onClick={onApply}>
+                Approve &amp; run
+              </Button>
+            }
+          >
+            <Button size="sm" onClick={openHarnessConfig}>
+              <KeyRound size={14} class="mr-1.5" />
+              Configure {harnessOption(harness()).label}
+            </Button>
+          </Show>
           <Button size="sm" variant="outline" onClick={onCancel}>
             Cancel
           </Button>
