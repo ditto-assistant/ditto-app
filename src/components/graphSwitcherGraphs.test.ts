@@ -96,12 +96,14 @@ describe("groupGraphSwitcherGraphs", () => {
       companyID: "company-id",
       companySlug: "omniaura",
       companyName: "Omni Aura",
+      canWrite: false,
     }
     const transferred = {
       ...companyMain,
       alias: "omniaura/feedback-triager",
       kgID: "transferred-owner-namespace",
       name: "feedback-triager",
+      canWrite: true,
     }
     const subscribed = {
       ...main,

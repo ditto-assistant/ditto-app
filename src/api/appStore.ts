@@ -105,13 +105,18 @@ export function listGraphs(): Promise<
 // graph OWNED BY one of your apps (so an app can own many graphs).
 export function createDedicatedGraph(
   name: string,
-  opts?: { parentAppID?: string; companyId?: string }
+  opts?: {
+    parentAppID?: string
+    parentGroupId?: string
+    companyId?: string
+  }
 ): Promise<Result<AppResponse>> {
   return fetchDittoAPI("/api/v5/graphs", AppResponseSchema, {
     method: "POST",
     body: {
       name,
       ...(opts?.parentAppID ? { parentAppID: opts.parentAppID } : {}),
+      ...(opts?.parentGroupId ? { parentGroupId: opts.parentGroupId } : {}),
       ...(opts?.companyId ? { companyId: opts.companyId } : {}),
     },
   })
@@ -125,6 +130,9 @@ export const CompanyGraphSchema = z.object({
   name: z.string().default(""),
   kind: z.string().default("graph"),
   role: z.string().default(""),
+  slug: z.string().optional(),
+  path: z.string().optional(),
+  parentGroupId: z.string().optional(),
   isMain: z.boolean().default(false),
 })
 export type CompanyGraph = z.infer<typeof CompanyGraphSchema>
@@ -161,6 +169,9 @@ export const GraphShareSchema = z.object({
   subjectType: z.string().default(""),
   subjectId: z.string().default(""),
   role: z.string().default(""),
+  subjectEmail: z.string().optional(),
+  subjectUsername: z.string().optional(),
+  subjectName: z.string().optional(),
 })
 export type GraphShare = z.infer<typeof GraphShareSchema>
 export const GraphSharesListSchema = z.object({
@@ -176,13 +187,15 @@ export function listGraphShares(
   )
 }
 
-// Share a graph with a company / user / agent at a role (viewer|editor|admin).
+// Share a group with a company / group / user / agent at a role.
 export function shareGraph(
   appId: string,
   input: {
     companyId?: string
+    groupId?: string
     userUid?: string
     userEmail?: string
+    userUsername?: string
     role: string
   }
 ): Promise<Result<GraphShare>> {

@@ -88,14 +88,14 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "graphs",
     category: "memory",
     summary:
-      "Create and manage multiple workspaces, their access keys, and transfers between accounts.",
+      "Create and manage groups, their access keys, and transfers between accounts.",
     exampleQueries: [
-      "how do I make a second workspace",
+      "how do I make a second group",
       "how do I make a second knowledge graph",
-      "manage my workspace keys",
+      "manage my group keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Settings → Workspaces", "Create or manage workspaces"],
+    howTo: ["Open Settings → Groups", "Create or manage groups"],
   },
   {
     tab: "usage",

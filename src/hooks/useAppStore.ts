@@ -124,14 +124,25 @@ export function useCreateDedicatedGraph() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (
-      input: string | { name: string; parentAppID?: string; companyId?: string }
+      input:
+        | string
+        | {
+            name: string
+            parentAppID?: string
+            parentGroupId?: string
+            companyId?: string
+          }
     ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const name = typeof input === "string" ? input : input.name
       const opts =
         typeof input === "string"
           ? undefined
-          : { parentAppID: input.parentAppID, companyId: input.companyId }
+          : {
+              parentAppID: input.parentAppID,
+              parentGroupId: input.parentGroupId,
+              companyId: input.companyId,
+            }
       const result = await createDedicatedGraph(name, opts)
       if (result.err) throw result.err
       return result.ok
@@ -149,10 +160,9 @@ export function useCreateDedicatedGraph() {
           queryKey: ["companyGraphs", companyId],
         })
       }
-      toast.success("Workspace created")
+      toast.success("Group created")
     },
-    onError: (e: Error) =>
-      toast.error(e.message || "Failed to create workspace"),
+    onError: (e: Error) => toast.error(e.message || "Failed to create group"),
   }))
 }
 
@@ -208,8 +218,10 @@ export function useShareGraph(appId: Accessor<string>) {
   return useMutation(() => ({
     mutationFn: async (input: {
       companyId?: string
+      groupId?: string
       userUid?: string
       userEmail?: string
+      userUsername?: string
       role: string
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")

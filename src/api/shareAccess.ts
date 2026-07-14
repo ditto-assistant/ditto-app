@@ -10,6 +10,7 @@ export const ShareAccessGrantSchema = z.object({
   share_id: z.string().optional().nullable().default(""),
   granted_to_user_id: z.string().optional().nullable(),
   granted_to_email: z.string().optional().nullable(),
+  granted_to_group_id: z.string().optional().nullable(),
   permission: z.string().optional().nullable().default("view"),
   created_at: z.string().optional().nullable().default(""),
 })
@@ -38,12 +39,15 @@ export async function listShareAccess(shareId: string) {
  * @example
  * const grant = await grantShareAccess("share-123", "mayarivera")
  */
-export async function grantShareAccess(shareId: string, username: string) {
+export async function grantShareAccess(
+  shareId: string,
+  subject: { username?: string; groupId?: string }
+) {
   const url = (userId: string) =>
     `/api/v4/users/${userId}/shares/${encodeURIComponent(shareId)}/access`
   return await fetchDittoAPIOrThrow(url, ShareAccessGrantSchema, {
     method: "POST",
-    body: { username, permission: "view" },
+    body: { ...subject, permission: "view" },
   })
 }
 

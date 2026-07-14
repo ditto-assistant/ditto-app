@@ -2130,23 +2130,23 @@
     },
     {
       "id": "settings.graphs",
-      "title": "Workspaces",
-      "summary": "Create and manage multiple workspaces, their access keys, and transfers between accounts.",
+      "title": "Groups",
+      "summary": "Create and manage groups, their access keys, and transfers between accounts.",
       "category": "memory",
       "kind": "settings-tab",
       "deepLink": "/settings/graphs",
       "exampleQueries": [
-        "how do I make a second workspace",
+        "how do I make a second group",
         "how do I make a second knowledge graph",
-        "manage my workspace keys",
+        "manage my group keys",
         "manage my graph keys"
       ],
       "howTo": [
-        "Open Settings → Workspaces",
-        "Create or manage workspaces"
+        "Open Settings → Groups",
+        "Create or manage groups"
       ],
       "keywords": [
-        "workspaces",
+        "groups",
         "graphs",
         "knowledge graphs",
         "workspace"

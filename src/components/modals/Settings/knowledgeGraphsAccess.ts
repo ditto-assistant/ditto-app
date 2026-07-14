@@ -2,6 +2,31 @@
 // the .tsx (no Solid/query imports) so they can be unit-tested directly.
 
 import type { AppResponse, CompanyGraph, GraphShare } from "@/api/appStore"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+
+export function isProvisionedAppGraph(
+  graph: AccessibleKnowledgeGraph
+): boolean {
+  return !graph.isMain && !graph.owned && !graph.companyID && graph.appID !== ""
+}
+
+export function guestShareDisplayName(share: GraphShare): string {
+  return (
+    share.subjectName?.trim() ||
+    (share.subjectUsername ? `@${share.subjectUsername}` : "") ||
+    share.subjectEmail ||
+    "Ditto user"
+  )
+}
+
+export function guestShareInput(
+  principal: string
+): { userEmail: string } | { userUsername: string } {
+  const normalized = principal.trim()
+  return normalized.includes("@") && !normalized.startsWith("@")
+    ? { userEmail: normalized.toLowerCase() }
+    : { userUsername: normalized.replace(/^@/, "") }
+}
 
 // matchManagedGraph resolves the ACTIVE graph alias to the owned/managed graph
 // it configures, or null when the caller manages no such graph (a true foreign
