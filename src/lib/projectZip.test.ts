@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   crc32,
   createZip,
+  isBinaryContentType,
+  resolveArtifactBytes,
   stripProjectFileWrapper,
   unwrapFencedContent,
 } from "./projectZip"
@@ -100,5 +103,39 @@ describe("unwrapFencedContent", () => {
   it("leaves content without a wrapping fence unchanged", () => {
     const text = "# Heading\n\nSome notes with a ```inline``` mention."
     expect(unwrapFencedContent(text)).toBe(text)
+  })
+})
+
+describe("binary Office content", () => {
+  it("classifies native DOCX packages as binary", () => {
+    expect(
+      isBinaryContentType(
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      )
+    ).toBe(true)
+  })
+
+  it("preserves DOCX-like bytes through the project ZIP writer", () => {
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 255, 128])
+    const zip = createZip([{ name: "reports/sample.docx", data: bytes }])
+    expect(readZip(zip).get("reports/sample.docx")).toEqual(bytes)
+  })
+
+  it("fails closed instead of decoding a missing binary download as UTF-8", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(null, { status: 404 }))
+    )
+    const artifact = {
+      id: "docx-1",
+      path: "reports/sample.docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      downloadURL: "https://files.example/missing.docx",
+    } as AgentArtifact
+    await expect(resolveArtifactBytes(artifact, "main")).rejects.toThrow(
+      /Could not fetch binary artifact/
+    )
+    vi.unstubAllGlobals()
   })
 })
