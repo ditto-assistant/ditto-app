@@ -105,7 +105,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     aliases: ["people", "contacts", "social"],
   },
   {
-    id: "graphs",
+    id: "groups",
     label: "Groups",
     icon: <Network size={16} />,
     section: "Memory & Groups",
