@@ -6061,6 +6061,13 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    // The Projects grid renders from the aggregated projectsQuery, not from
+    // filteredItems() — file artifacts are not loaded under this filter, so an
+    // empty/mismatched items list says nothing about the current selection.
+    // Clearing here would immediately wipe the entrypoint a project card just
+    // opened (right pane stuck on "Pick a file to preview").
+    if (filter() === "projects") return
+
     if (items.length === 0) {
       if (!listIsLoading()) {
         setSelectedArtifactId(null)
@@ -7385,32 +7392,40 @@ ${instruction}`
   // rows, and a foldermerge can drift a project's paths off its projectDir, so
   // it matched nothing and "delete did nothing". The backend endpoint soft-
   // deletes every file of the project in one query, immune to path drift.
+  // Projects with a delete in flight, keyed by ProjectGroup.key. Deleting a
+  // large project takes a while (service teardown + per-file deletes), and the
+  // card only leaves the list on refetch — without this the UI shows nothing.
+  const [deletingProjectKeys, setDeletingProjectKeys] = createSignal<
+    ReadonlySet<string>
+  >(new Set<string>())
+
   const handleDeleteProject = async (project: ProjectGroup) => {
-    const uid = authUser()?.uid
-    // Tear down the deployed Cloud Run service first (best-effort).
-    const serviceUrl = project.serviceUrl
-    if (uid && serviceUrl) {
-      const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
-      if (match) {
-        try {
-          await deleteAgentApp(uid, match[1])
-        } catch {
-          // non-fatal: still delete the files below
+    if (deletingProjectKeys().has(project.key)) return
+    setDeletingProjectKeys((prev) => new Set(prev).add(project.key))
+    try {
+      const uid = authUser()?.uid
+      // Tear down the deployed Cloud Run service first (best-effort).
+      const serviceUrl = project.serviceUrl
+      if (uid && serviceUrl) {
+        const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
+        if (match) {
+          try {
+            await deleteAgentApp(uid, match[1])
+          } catch {
+            // non-fatal: still delete the files below
+          }
         }
       }
-    }
-    // Best-effort workspace snapshot cleanup (only for the user's own agent).
-    if (uid && !project.agentId) {
-      deleteAgentSnapshot(uid, project.projectDir).catch(() => {})
-    }
-    try {
+      // Best-effort workspace snapshot cleanup (only for the user's own agent).
+      if (uid && !project.agentId) {
+        deleteAgentSnapshot(uid, project.projectDir).catch(() => {})
+      }
       const res = await deleteAgentProject(
         projectAgentId(project),
         project.projectDir,
         activeKgID()
       )
       invalidateAllArtifactQueries()
-      queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
       setSelectedArtifactId(null)
       setWorkspaceScreen("browser")
       track("artifacts", {
@@ -7422,9 +7437,18 @@ ${instruction}`
           ? `Deleted project (${res.deleted} file${res.deleted === 1 ? "" : "s"})`
           : "Project deleted"
       )
+      // Keep the "Deleting…" state on the card until the refetched list
+      // actually drops it, so it doesn't flash back to normal first.
+      await queryClient.invalidateQueries({ queryKey: ["agent-projects"] })
     } catch (error) {
       console.error("Failed to delete project:", error)
       toast.error("Failed to delete project")
+    } finally {
+      setDeletingProjectKeys((prev) => {
+        const next = new Set(prev)
+        next.delete(project.key)
+        return next
+      })
     }
   }
 
@@ -7947,6 +7971,7 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      deletingProjects={deletingProjectKeys()}
                     />
                   </Match>
                 </Switch>
@@ -11235,9 +11260,14 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  // Keys of projects whose deletion is in flight (owned by the parent so the
+  // state survives list re-renders); their cards show a "Deleting…" status.
+  deletingProjects?: ReadonlySet<string>
 }) {
   const activeKgID = useActiveGraphKgID()
   const projects = createMemo(() => props.projects)
+  const isDeleting = (project: ProjectGroup) =>
+    props.deletingProjects?.has(project.key) ?? false
   const [confirmDelete, setConfirmDelete] = createSignal<string | null>(null)
   const confirmDeleteProject = () =>
     projects().find((project) => project.key === confirmDelete()) ?? null
@@ -11355,8 +11385,9 @@ function ProjectCardList(props: {
               class="group relative flex cursor-pointer flex-col gap-2 rounded-xl border border-border bg-muted/10 p-4 text-left transition-colors hover:border-primary/30 hover:bg-muted/30 aria-busy:opacity-60"
               role="button"
               tabIndex={0}
-              aria-busy={opening() === project.key}
+              aria-busy={opening() === project.key || isDeleting(project)}
               onClick={() => {
+                if (isDeleting(project)) return
                 void openProject(project)
               }}
             >
@@ -11373,6 +11404,15 @@ function ProjectCardList(props: {
                   </p>
                 </Show>
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] text-muted-foreground/70">
+                  <Show when={isDeleting(project)}>
+                    <span
+                      class="flex items-center gap-1 rounded bg-destructive/10 px-1.5 py-0.5 text-destructive"
+                      role="status"
+                    >
+                      <Loader2 class="h-2.5 w-2.5 animate-spin" />
+                      Deleting…
+                    </span>
+                  </Show>
                   <span>{project.fileCount} files</span>
                   <Show when={project.created}>
                     <span>{project.created}</span>
@@ -11434,7 +11474,8 @@ function ProjectCardList(props: {
                     when={
                       redeploying() === project.projectDir ||
                       unpublishing() === project.projectDir ||
-                      downloading() === project.key
+                      downloading() === project.key ||
+                      isDeleting(project)
                     }
                     fallback={<MoreHorizontal class="h-3.5 w-3.5" />}
                   >
@@ -11482,6 +11523,7 @@ function ProjectCardList(props: {
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             variant="destructive"
+                            disabled={isDeleting(project)}
                             onSelect={() => {
                               setConfirmDelete(project.key)
                             }}
@@ -11578,6 +11620,7 @@ function ProjectCardList(props: {
                       <DropdownMenuSeparator />
                       <DropdownMenuItem
                         variant="destructive"
+                        disabled={isDeleting(project)}
                         onSelect={() => {
                           setConfirmDelete(project.key)
                         }}
@@ -11614,6 +11657,10 @@ function ProjectCardList(props: {
             </Button>
             <Button
               variant="destructive"
+              disabled={(() => {
+                const project = confirmDeleteProject()
+                return project ? isDeleting(project) : false
+              })()}
               onClick={() => {
                 const project = confirmDeleteProject()
                 if (project) {

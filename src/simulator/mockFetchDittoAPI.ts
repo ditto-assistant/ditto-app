@@ -226,6 +226,40 @@ let simulatorArtifacts = [
       metadata: { source: "simulator", kind: "image" },
     }
   ),
+  // A DittoCode app project (mirrors real runner output: .md-wrapped files
+  // sharing metadata.projectDir), so the Files → Projects grid and the
+  // open-project flow are exercisable in the simulator.
+  ...[
+    [
+      "index.html",
+      "<!doctype html><html><body><h1>Sim Chat Agent</h1></body></html>",
+    ],
+    ["app.js", "console.log('sim chat agent')"],
+    ["server.py", "print('sim chat agent')"],
+    ["requirements.txt", "flask"],
+    ["start.sh", "python server.py"],
+    ["README.md", "# Sim Chat Agent"],
+  ].map(([file, content]) =>
+    makeArtifact(
+      `sim-project-${file.replace(/[^a-z0-9]+/gi, "-")}`,
+      file === "README.md"
+        ? `sim-chat-agent/${file}`
+        : `sim-chat-agent/${file}.md`,
+      `sim-chat-agent/${file}`,
+      content,
+      {
+        metadata: {
+          source: "simulator",
+          project: "Sim Chat Agent",
+          projectDescription: "Simulator seed for the Projects grid",
+          projectDir: "sim-chat-agent",
+          projectType: "app",
+          entrypoint: "index.html",
+          serviceUrl: "https://sim-chat-agent.example.test",
+        },
+      }
+    )
+  ),
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
@@ -2958,6 +2992,62 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Aggregated projects grid (mirrors backend ListProjects: one row per
+  // metadata.projectDir for THIS agent, backend field name is serviceURL).
+  const projectsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/projects(?:\?|$)/
+  )
+  if (projectsMatch && method === "GET") {
+    const projectsAgentId = decodeURIComponent(projectsMatch[1])
+    const byDir = new Map<
+      string,
+      {
+        projectDir: string
+        name: string
+        description: string
+        projectType: string
+        entrypoint: string
+        serviceURL: string
+        repos: string[]
+        fileCount: number
+        hasBackend: boolean
+        createdAt: string
+        updatedAt: string
+      }
+    >()
+    for (const artifact of simulatorArtifacts) {
+      if (artifact.agentId !== projectsAgentId) continue
+      const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+      const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
+      if (!dir) continue
+      const entry = byDir.get(dir) ?? {
+        projectDir: dir,
+        name: typeof meta.project === "string" ? meta.project : dir,
+        description:
+          typeof meta.projectDescription === "string"
+            ? meta.projectDescription
+            : "",
+        projectType:
+          typeof meta.projectType === "string" ? meta.projectType : "app",
+        entrypoint:
+          typeof meta.entrypoint === "string" ? meta.entrypoint : "index.html",
+        serviceURL: typeof meta.serviceUrl === "string" ? meta.serviceUrl : "",
+        repos: [],
+        fileCount: 0,
+        hasBackend: false,
+        createdAt: artifact.createdAt,
+        updatedAt: artifact.updatedAt,
+      }
+      entry.fileCount += 1
+      byDir.set(dir, entry)
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { projects: [...byDir.values()].filter((p) => p.fileCount >= 2) },
+    }
+  }
+
   if (/^\/api\/v5\/agents\/[^/]+\/artifacts(?:\?|$)/.test(path)) {
     if (method === "POST") {
       const body = (options.body ?? {}) as {
@@ -3018,11 +3108,16 @@ const handleSimulatorRequest = (
     const fileType = params.get("fileType") ?? ""
     const contentType = params.get("contentType") ?? ""
     const exactPath = params.get("path") ?? ""
+    const projectDir = params.get("projectDir") ?? ""
     const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
       if (artifactType && artifact.artifactType !== artifactType) return false
       if (fileType && artifact.fileType !== fileType) return false
       if (contentType && artifact.contentType !== contentType) return false
       if (exactPath && artifact.path !== exactPath) return false
+      if (projectDir) {
+        const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+        if (meta.projectDir !== projectDir) return false
+      }
       return true
     })
     const pageStart = (page - 1) * pageSize
