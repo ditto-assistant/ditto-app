@@ -6061,6 +6061,13 @@ export const ArtifactsWorkspace: Component<{
       return
     }
 
+    // The Projects grid renders from the aggregated projectsQuery, not from
+    // filteredItems() — file artifacts are not loaded under this filter, so an
+    // empty/mismatched items list says nothing about the current selection.
+    // Clearing here would immediately wipe the entrypoint a project card just
+    // opened (right pane stuck on "Pick a file to preview").
+    if (filter() === "projects") return
+
     if (items.length === 0) {
       if (!listIsLoading()) {
         setSelectedArtifactId(null)
