@@ -148,6 +148,11 @@ const TOOL_META: Record<
     activeLabel: "Running code...",
     doneLabel: "Ran code",
   },
+  generate_docx: {
+    icon: FileText,
+    activeLabel: "Generating Word document...",
+    doneLabel: "Generated Word document",
+  },
   search_tools: {
     icon: Wrench,
     activeLabel: "Finding tools...",
