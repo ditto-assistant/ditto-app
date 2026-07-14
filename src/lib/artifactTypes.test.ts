@@ -9,6 +9,7 @@ import {
   artifactDisplayKind,
   artifactSourceKind,
   artifactViewerCapabilities,
+  isDocxArtifact,
   isHtmlWrappedArtifact,
 } from "./artifactTypes"
 
@@ -178,6 +179,33 @@ describe("artifactDisplayKind", () => {
     expect(artifactSourceKind(csv)).toBe("csv")
   })
 
+  it("routes DOCX by MIME, file type, or extension before external URLs", () => {
+    const variants = [
+      artifact("mime", {
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        fileType: "attachment",
+        path: "report.bin",
+      }),
+      artifact("type", {
+        contentType: "application/octet-stream",
+        fileType: "docx",
+        path: "report.bin",
+      }),
+      artifact("extension", {
+        contentType: "application/octet-stream",
+        fileType: "attachment",
+        path: "report.docx",
+        downloadURL: "https://example.com/report.docx",
+      }),
+    ]
+    for (const docx of variants) {
+      expect(isDocxArtifact(docx)).toBe(true)
+      expect(artifactDisplayKind(docx)).toBe("document")
+      expect(artifactSourceKind(docx)).toBe("document")
+    }
+  })
+
   it("routes legacy .csv files stored as markdown to the CSV viewer", () => {
     const legacyCsv = artifact("legacy", {
       path: "exports/report.csv",
@@ -313,5 +341,23 @@ describe("artifactCapabilities", () => {
       artifactCapabilities(artifact("doc"), { truncated: true })
         .canUseArtifactAssistant
     ).toBe(false)
+  })
+
+  it("enables local DOCX reading, safe editing, and artifact assistant", () => {
+    const docx = artifact("word", {
+      path: "word.docx",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      editable: false,
+    })
+    const actions = artifactActionCapabilities(docx)
+    const viewer = artifactViewerCapabilities(docx)
+    expect(actions.canReadContent).toBe(true)
+    expect(actions.canEdit).toBe(true)
+    expect(actions.canCopy).toBe(false)
+    expect(viewer.canUseArtifactAssistant).toBe(true)
+    expect(viewer.shouldShowDocumentChrome).toBe(true)
   })
 })

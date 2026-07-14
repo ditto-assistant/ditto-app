@@ -22,6 +22,7 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   ogg: "audio/ogg",
   opus: "audio/opus",
   pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   png: "image/png",
   tif: "image/tiff",
   tiff: "image/tiff",
@@ -69,6 +70,14 @@ export function isImageFile(file: File): boolean {
 
 export function isPDFFile(file: File): boolean {
   return getEffectiveFileType(file) === "application/pdf"
+}
+
+export function isDocxFile(file: File): boolean {
+  return (
+    getEffectiveFileType(file) ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+    file.name.toLowerCase().endsWith(".docx")
+  )
 }
 
 export function isMarkdownFile(file: File): boolean {

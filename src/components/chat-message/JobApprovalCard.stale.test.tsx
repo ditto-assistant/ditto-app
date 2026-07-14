@@ -88,4 +88,26 @@ describe("JobApprovalCard stale indicator (#1734)", () => {
     render(withQuery(() => <JobApprovalCard proposal={proposal} />))
     expect(screen.queryByText(/^updated$/i)).toBeNull()
   })
+
+  it("identifies specialized DOCX proposals without calling them Ditto Code", () => {
+    mocks.liveData = {
+      id: "docx-1",
+      status: "awaiting_approval",
+      prompt: "Create a one-page executive resume",
+    }
+    render(
+      withQuery(() => (
+        <JobApprovalCard
+          proposal={{
+            ...proposal,
+            jobId: "docx-1",
+            prompt: "Create a one-page executive resume",
+            executionKind: "docx",
+          }}
+        />
+      ))
+    )
+    expect(screen.getAllByText(/docx studio/i).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/ditto code/i)).toBeNull()
+  })
 })

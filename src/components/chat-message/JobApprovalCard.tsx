@@ -1,4 +1,11 @@
-import { AlertTriangle, Check, Loader2, Terminal, X } from "lucide-solid"
+import {
+  AlertTriangle,
+  Check,
+  FileText,
+  Loader2,
+  Terminal,
+  X,
+} from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
@@ -32,6 +39,7 @@ export const JobApprovalProposalSchema = z.object({
   jobId: z.string(),
   workspaceId: z.string().optional(),
   prompt: z.string(),
+  executionKind: z.enum(["agent", "docx"]).optional(),
   model: z.string().optional(),
   billingMode: z.string().optional(),
   timeoutSeconds: z.number().optional(),
@@ -70,6 +78,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   props
 ) => {
   const { user } = useAuth()
+  const isDocx = () => props.proposal.executionKind === "docx"
+  const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
 
   // Self-heal from live status when this card was left actionable: if the job
   // was approved/cancelled elsewhere (jobs pane, another device) since this
@@ -163,19 +173,41 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   return (
     <div class="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
       <div class="flex items-start gap-2 p-3">
-        <Terminal size={16} class="mt-0.5 text-amber-600 dark:text-amber-400" />
+        <Show
+          when={isDocx()}
+          fallback={
+            <Terminal
+              size={16}
+              class="mt-0.5 text-amber-600 dark:text-amber-400"
+            />
+          }
+        >
+          <FileText
+            size={16}
+            class="mt-0.5 text-amber-600 dark:text-amber-400"
+          />
+        </Show>
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
-            <Show when={local() === "applied"} fallback="Agent job">
-              Agent dispatched
+            <Show
+              when={local() === "applied"}
+              fallback={isDocx() ? "Word document" : "Agent job"}
+            >
+              {isDocx() ? "Document queued" : "Agent dispatched"}
             </Show>
           </div>
           <div class="text-xs text-muted-foreground">
             <Show
               when={local() === "applied"}
-              fallback="Ditto Code coding harness — review and approve to run"
+              fallback={
+                isDocx()
+                  ? "Design, compile, render, and visually inspect a real DOCX"
+                  : "Ditto Code coding harness — review and approve to run"
+              }
             >
-              Ditto Code is working on this task
+              {isDocx()
+                ? "DOCX Studio is building and checking this document"
+                : "Ditto Code is working on this task"}
             </Show>
           </div>
         </div>
@@ -223,7 +255,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           </span>
         </Show>
         <span>
-          agent: <span class="font-mono text-foreground">Ditto Code</span>
+          pipeline:{" "}
+          <span class="font-mono text-foreground">{agentLabel()}</span>
         </span>
         <Show when={props.proposal.model}>
           <span>

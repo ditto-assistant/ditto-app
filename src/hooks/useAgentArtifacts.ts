@@ -585,7 +585,10 @@ export function useCreateAgentArtifact() {
   const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
-    mutationFn: (input: CreateAgentArtifactInput) =>
+    mutationFn: ({
+      suppressErrorToast: _suppressErrorToast,
+      ...input
+    }: CreateAgentArtifactInput & { suppressErrorToast?: boolean }) =>
       createAgentArtifact({ ...input, kg: input.kg ?? activeKgID() }),
     onSuccess: (artifact) => {
       queryClient.setQueryData(
@@ -600,9 +603,12 @@ export function useCreateAgentArtifact() {
         queryKey: ["agent-artifacts"],
       })
     },
-    onError: (error) => {
+    onError: (
+      error,
+      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
+    ) => {
       console.error("Failed to create artifact:", error)
-      toast.error("Failed to create artifact")
+      if (!input.suppressErrorToast) toast.error("Failed to create artifact")
     },
   }))
 }

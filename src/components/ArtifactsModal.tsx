@@ -75,6 +75,7 @@ import {
   listAgentArtifactsPage,
   readAgentArtifact,
 } from "@/api/agentArtifacts"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import type {
   HippiusStorageBucket,
   HippiusStorageObject,
@@ -104,6 +105,10 @@ import { DittoHandleForm } from "@/components/DittoHandleForm"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import Modal from "@/components/modals/Modal"
 import PdfPreview from "@/components/PdfPreview"
+import DocxArtifactViewer from "@/components/DocxArtifactViewer"
+import DocxImportButton, {
+  type DocxImportPayload,
+} from "@/components/DocxImportButton"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -167,6 +172,7 @@ import {
 } from "@/hooks/useArtifactViewer"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useFeature } from "@/hooks/useFeatures"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
 import { useImageViewerHandler } from "@/hooks/useImageViewerHandler"
@@ -194,6 +200,7 @@ import {
   isAudioArtifact,
   isBookmarkArtifact,
   isCsvArtifact,
+  isDocxArtifact,
   isGeneratedPdfArtifact,
   isHtmlArtifact,
   isHtmlWrappedArtifact,
@@ -251,11 +258,18 @@ import { formatMediaTime } from "@/lib/time"
 import {
   cn,
   isAudioFile,
+  isDocxFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
+import {
+  DOCX_CONTENT_TYPE,
+  getDocxSession,
+  validateDocxFileAsync,
+  validateDocxFilename,
+} from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
@@ -290,7 +304,7 @@ type ArtifactAssistantMessage = {
 type UploadedArtifactAssistantDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown"
+  contentType: "application/pdf" | "text/markdown" | typeof DOCX_CONTENT_TYPE
 }
 
 const isMarkdownContentType = (contentType: string) => {
@@ -301,10 +315,12 @@ const isMarkdownContentType = (contentType: string) => {
 const artifactAssistantDocumentContentTypeFor = (
   file: File,
   responseContentType: string
-): UploadedArtifactAssistantDocument["contentType"] =>
-  isMarkdownContentType(responseContentType) || isMarkdownFile(file)
+): UploadedArtifactAssistantDocument["contentType"] => {
+  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
+  return isMarkdownContentType(responseContentType) || isMarkdownFile(file)
     ? "text/markdown"
     : "application/pdf"
+}
 
 const formatArtifactAssistantPasteFilename = (date = new Date()) => {
   const pad = (value: number) => String(value).padStart(2, "0")
@@ -365,6 +381,14 @@ const flatArtifactFilters = new Set<ArtifactFilter>([
 
 export const shouldUseFlatArtifactList = (filter: ArtifactFilter) =>
   flatArtifactFilters.has(filter)
+
+export const artifactForStableViewerMount = (
+  mountArtifact: AgentArtifact,
+  liveArtifact: AgentArtifact | null
+) =>
+  isDocxArtifact(mountArtifact) && liveArtifact?.id === mountArtifact.id
+    ? liveArtifact
+    : mountArtifact
 
 const artifactAutosaveDelayMs = 900
 const artifactAutosaveIdleTimeoutMs = 500
@@ -665,7 +689,8 @@ export const shouldShowArtifactInDocsTab = (artifact: AgentArtifact) =>
   !isProjectArtifactFile(artifact) &&
   (isMarkdownArtifact(artifact) ||
     isHtmlArtifact(artifact) ||
-    isPdfArtifact(artifact))
+    isPdfArtifact(artifact) ||
+    isDocxArtifact(artifact))
 
 const appProjectName = (artifact: AgentArtifact) => {
   const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -699,6 +724,7 @@ const getArtifactIcon = (artifact: AgentArtifact) => {
     return BookmarkCheck
   if (isAudioArtifact(artifact)) return Volume2
   if (isImageArtifact(artifact)) return FileImage
+  if (isDocxArtifact(artifact)) return FileText
   if (artifact.fileType === "markdown") return FileText
   return File
 }
@@ -709,6 +735,7 @@ const getArtifactKindLabel = (artifact: AgentArtifact) => {
   if (artifact.artifactType === "image_generation") return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
+  if (isDocxArtifact(artifact)) return "Word document"
   if (isAudioArtifact(artifact)) return "Audio"
   if (isCsvArtifact(artifact)) return "CSV"
   if (artifact.artifactType === "attachment") {
@@ -2140,6 +2167,7 @@ const ArtifactChatBox: Component<{
     attachments?: PromptV2Content[]
   ) => Promise<void>
 }> = (props) => {
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const [instruction, setInstruction] = createSignal("")
   const [images, setImages] = createSignal<File[]>([])
   const [documents, setDocuments] = createSignal<File[]>([])
@@ -2178,19 +2206,39 @@ const ArtifactChatBox: Component<{
     if (input) input.value = ""
   }
 
-  const addFiles = (files: FileList | File[]) => {
+  const addFiles = async (files: FileList | File[]) => {
     const nextImages: File[] = []
     const nextDocuments: File[] = []
     const nextAudios: File[] = []
     const unsupported: File[] = []
 
-    Array.from(files).forEach((file) => {
-      if (!validateFileSizeCallback(file)) return
+    for (const file of Array.from(files)) {
+      if (!validateFileSizeCallback(file)) continue
+      const wordFormatError = validateDocxFilename(file)
+      if (wordFormatError) {
+        toast.error(wordFormatError)
+        continue
+      }
       if (isImageFile(file)) nextImages.push(file)
-      else if (isPDFFile(file) || isMarkdownFile(file)) nextDocuments.push(file)
-      else if (isAudioFile(file)) nextAudios.push(file)
+      else if (isPDFFile(file) || isMarkdownFile(file) || isDocxFile(file)) {
+        if (isDocxFile(file)) {
+          if (!docxEnabled()) {
+            toast.error(
+              "Word document support is not enabled for this account yet."
+            )
+            continue
+          }
+          try {
+            await validateDocxFileAsync(file)
+          } catch (error) {
+            toast.error(getErrorMessage(error))
+            continue
+          }
+        }
+        nextDocuments.push(file)
+      } else if (isAudioFile(file)) nextAudios.push(file)
       else unsupported.push(file)
-    })
+    }
 
     if (nextImages.length > 0)
       setImages((current) => [...current, ...nextImages])
@@ -2200,7 +2248,9 @@ const ArtifactChatBox: Component<{
       setAudios((current) => [...current, ...nextAudios])
     if (unsupported.length > 0) {
       toast.error(
-        `${unsupported.length} file(s) not supported. Supported types: images, PDFs, Markdown files, and audio files.`
+        docxEnabled()
+          ? `${unsupported.length} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio.`
+          : `${unsupported.length} file(s) not supported. Supported types: images, PDF, Markdown, and audio.`
       )
     }
   }
@@ -2272,7 +2322,7 @@ const ArtifactChatBox: Component<{
         const blob = items[i]?.getAsFile()
         if (!blob) continue
         event.preventDefault()
-        addFiles([
+        void addFiles([
           new globalThis.File([blob], "pasted-image.png", {
             type: blob.type,
           }),
@@ -2284,7 +2334,7 @@ const ArtifactChatBox: Component<{
     const pastedText = event.clipboardData?.getData("text/plain") ?? ""
     if (pastedText.trim().length < 8000) return
     event.preventDefault()
-    addFiles([
+    void addFiles([
       new globalThis.File(
         [pastedText],
         formatArtifactAssistantPasteFilename(),
@@ -2302,7 +2352,7 @@ const ArtifactChatBox: Component<{
     event.stopPropagation()
     if (props.disabled || props.isBusy || isUploading()) return
     const files = event.dataTransfer?.files
-    if (files?.length) addFiles(files)
+    if (files?.length) void addFiles(files)
   }
 
   return (
@@ -2392,7 +2442,7 @@ const ArtifactChatBox: Component<{
               }}
             >
               <FileText class="mr-2 h-4 w-4" />
-              PDF or Markdown
+              {docxEnabled() ? "PDF, Markdown, or Word" : "PDF or Markdown"}
             </DropdownMenuItem>
             <DropdownMenuItem
               onSelect={() => {
@@ -2477,7 +2527,7 @@ const ArtifactChatBox: Component<{
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
-          if (files?.length) addFiles(files)
+          if (files?.length) void addFiles(files)
           resetFileInput(imageInputId)
         }}
         aria-label="Upload image"
@@ -2486,11 +2536,15 @@ const ArtifactChatBox: Component<{
         id={documentInputId}
         type="file"
         multiple
-        accept="application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+        accept={
+          docxEnabled()
+            ? "application/pdf,text/markdown,text/x-markdown,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.docx"
+            : "application/pdf,text/markdown,text/x-markdown,.pdf,.md,.markdown,.mdown"
+        }
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
-          if (files?.length) addFiles(files)
+          if (files?.length) void addFiles(files)
           resetFileInput(documentInputId)
         }}
         aria-label="Upload document"
@@ -2503,7 +2557,7 @@ const ArtifactChatBox: Component<{
         class="hidden"
         onInput={(event) => {
           const files = event.currentTarget.files
-          if (files?.length) addFiles(files)
+          if (files?.length) void addFiles(files)
           resetFileInput(audioInputId)
         }}
         aria-label="Upload audio"
@@ -4778,6 +4832,7 @@ export const ArtifactsWorkspace: Component<{
   hippiusBucket?: HippiusStorageBucket | null
 }> = (props) => {
   const { activeThreadId, sessions } = useThreads()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   // The active knowledge graph ("" = main). Scopes artifact reads + the artifact
   // assistant prompt to the active workspace, so a subscribed/shared graph reads
   // the OWNER's artifacts (read-only) just like SendMessage.
@@ -5400,6 +5455,10 @@ export const ArtifactsWorkspace: Component<{
       return previous?.id === artifact.id ? previous : artifact
     }
   )
+  const selectedArtifactMountKey = createMemo(() => {
+    const artifact = selectedArtifact()
+    return artifact ? `${artifact.agentId || "main"}/${artifact.id}` : ""
+  })
   const hasSelectedItem = createMemo(() => !!selectedArtifactId())
   const isReaderMode = () => props.variant === "reader"
   const isSidebarContext = () => props.context === "sidebar"
@@ -5689,6 +5748,29 @@ export const ArtifactsWorkspace: Component<{
     setEditorFocusToken((token) => token + 1)
   }
 
+  const importDocx = async (payload: DocxImportPayload) => {
+    if (!isGraphWritable()) {
+      throw new Error("You do not have permission to add files to this graph.")
+    }
+    if (pathExists(payload.path)) {
+      throw new Error("A document already exists at that path.")
+    }
+    const artifact = await createArtifact.mutateAsync({
+      agentId: newDocumentWriteAgentId(),
+      ...payload,
+      artifactType: "attachment",
+      metadata: { source: "ditto-app", imported: true },
+      suppressErrorToast: true,
+    })
+    track("artifacts", { action: "import", type: "docx" })
+    setFilter("markdown")
+    setSelectedArtifactId(artifact.id, artifact.agentId)
+    setConfirmDeleteId(null)
+    setViewMode("preview")
+    setWorkspaceScreen("viewer")
+    toast.success("Word document imported")
+  }
+
   const currentEditSnapshot = (): ArtifactEditSnapshot | null => {
     const artifact = selectedArtifact()
     if (!artifact?.editable) return null
@@ -5809,6 +5891,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const artifactMatchesFilter = (artifact: AgentArtifact) => {
+    if (isDocxArtifact(artifact) && !docxEnabled()) return false
     switch (filter()) {
       case "projects":
         return true
@@ -7120,6 +7203,78 @@ ${instruction}`
     }
   }
 
+  const submitDocxArtifactAssistantInstruction = async (
+    artifact: AgentArtifact,
+    instruction: string,
+    attachments: PromptV2Content[]
+  ) => {
+    const session = getDocxSession(artifact.id)
+    if (!session || artifactAssistantBusy()) {
+      toast.error("The Word document is still opening. Try again in a moment.")
+      return
+    }
+    setArtifactAssistantComposerOpen(true)
+    appendArtifactAssistantMessage("user", instruction)
+    const responseChunks: string[] = []
+    const toolOutputs: string[] = []
+    setArtifactAssistantBusy(true)
+    setArtifactAssistantStreamActive(true)
+    try {
+      const responseText = await prompt({
+        input: [
+          {
+            type: "text",
+            content: `You are in Ditto's document-aware Word artifact assistant. This is a real OOXML DOCX artifact, not Markdown.
+
+If the user asks a question, answer conversationally. You may call the artifacts tool with operation="read" and artifact_id="${artifact.id}" for the authoritative document-aware structure and revision. When they ask to change the document, call the artifacts tool with operation="replace_text", artifact_id="${artifact.id}", old set to unique current text, new set to the replacement, and base_revision=${session.revision}. Use replace_all only when the user explicitly wants every occurrence changed. The backend applies replacements inside the OOXML package, preserves styles, images, tables, relationships, and untouched parts, creates the next artifact revision, validates the resulting DOCX, and presents it. Do not return a client-side edit plan, do not rename Markdown to .docx, and do not claim success unless the tool succeeds.
+
+Artifact: ${JSON.stringify({ artifactId: artifact.id, path: artifact.path, title: artifact.title, baseRevision: session.revision })}
+Document text (for choosing exact replacements): ${session.plainText.slice(0, 100_000)}
+User request: ${instruction}`,
+          },
+          ...attachments,
+        ],
+        sessionId: artifact.agentId || selectedArtifactAgentId(),
+        kgID: activeKgID(),
+        source: "artifact_docx_edit",
+        inputSummary: [{ type: "text", content: instruction }],
+        textCallback: (chunk) => responseChunks.push(chunk),
+        onToolCalls: appendStreamingToolCalls,
+        onToolCallProgress: updateStreamingToolCallProgress,
+        onToolCallCompleted: completeStreamingToolCall,
+        onToolResult: (result) => toolOutputs.push(result.output),
+        onArtifactPresented: handleArtifactAssistantArtifactPresented,
+      })
+      const reply = (responseText || responseChunks.join("")).trim()
+      const toolFailed = toolOutputs.some((output) =>
+        /(?:"error"|failed|conflict|invalid)/i.test(output)
+      )
+      if (toolOutputs.length > 0 && !toolFailed) {
+        await readQuery.refetch()
+        queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+        queryClient.invalidateQueries({ queryKey: ["agent-artifact"] })
+      }
+      appendArtifactAssistantMessage(
+        "assistant",
+        toolFailed
+          ? reply || "Ditto could not safely apply that Word document edit."
+          : reply ||
+              (toolOutputs.length > 0
+                ? "Updated the Word document and loaded the new revision."
+                : "Tell me what text you want to change.")
+      )
+      if (toolOutputs.length > 0 && !toolFailed) {
+        track("artifacts", { action: "assistant_docx_edit" })
+      }
+    } catch (error) {
+      console.error("Failed to prepare Word artifact edit:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      setArtifactAssistantStreamActive(false)
+      setArtifactAssistantBusy(false)
+    }
+  }
+
   const submitArtifactAssistantInstruction = async (
     instruction: string,
     attachments: PromptV2Content[] = []
@@ -7128,6 +7283,14 @@ ${instruction}`
     if (!artifact || artifactAssistantBusy()) return
     if (isImageArtifact(artifact, selectedRead()?.attachment)) {
       await submitImageArtifactAssistantInstruction(
+        artifact,
+        instruction,
+        attachments
+      )
+      return
+    }
+    if (isDocxArtifact(artifact)) {
+      await submitDocxArtifactAssistantInstruction(
         artifact,
         instruction,
         attachments
@@ -7898,13 +8061,20 @@ ${instruction}`
               <button
                 type="button"
                 onClick={() => openNewDocumentPrompt()}
-                class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="New doc"
                 title={shortcuts.newDoc}
               >
                 <FilePlus2 class="h-4 w-4" />
                 <span>New doc</span>
               </button>
+              <Show when={docxEnabled() && !isHippiusWorkspace()}>
+                <DocxImportButton
+                  disabled={!isGraphWritable() || createArtifact.isPending}
+                  pathExists={pathExists}
+                  onImport={importDocx}
+                />
+              </Show>
               <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-primary z-10" />
@@ -8242,7 +8412,7 @@ ${instruction}`
     >
       <Show
         keyed
-        when={selectedArtifactMountAnchor()}
+        when={selectedArtifactMountKey()}
         fallback={
           <Show
             when={selectedArtifactId()}
@@ -8307,10 +8477,14 @@ ${instruction}`
           </Show>
         }
       >
-        {(artifact) => {
+        {(_mountKey) => {
+          const artifact = selectedArtifactMountAnchor()!
           const ArtifactIcon = getArtifactIcon(artifact)
           const artifactAssistantAvailable = () => {
             if (isReaderMode()) return false
+            if (isDocxArtifact(artifact)) {
+              return docxEnabled() && !selectedIsTruncated() && !readQuery.error
+            }
             if (isImageArtifact(artifact, selectedRead()?.attachment)) {
               const attachment = selectedRead()?.attachment
               return !!(
@@ -9516,7 +9690,10 @@ ${instruction}`
                 <div class="flex h-full min-h-0">
                   <div class="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                     <ArtifactBody
-                      artifact={artifact}
+                      artifact={artifactForStableViewerMount(
+                        artifact,
+                        selectedArtifact()
+                      )}
                       readLoading={artifactBodyReadLoading()}
                       readError={readQuery.error}
                       viewMode={
@@ -9545,7 +9722,8 @@ ${instruction}`
                         setSelectedArtifactId(version.id, version.agentId)
                       }}
                       canEdit={
-                        artifact.editable &&
+                        (artifact.editable ||
+                          (docxEnabled() && isDocxArtifact(artifact))) &&
                         !selectedIsTruncated() &&
                         !isReaderMode() &&
                         isGraphWritable()
@@ -11138,6 +11316,7 @@ const ArtifactBody: Component<{
   nativeBottomReachability?: boolean
 }> = (props) => {
   const { handleImageClick } = useImageViewerHandler()
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const displayKind = createMemo(() => {
     const kind = artifactDisplayKind(props.artifact, {
       attachment: props.attachment,
@@ -11176,6 +11355,24 @@ const ArtifactBody: Component<{
           artifact={props.artifact}
           class={nativeBottomReachabilityClass()}
         />
+      </Match>
+      <Match when={displayKind() === "document" && docxEnabled()}>
+        <DocxArtifactViewer
+          artifact={props.artifact}
+          attachment={props.attachment}
+          canEdit={props.canEdit}
+        />
+      </Match>
+      <Match when={displayKind() === "document"}>
+        <div class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-8 text-center">
+          <FileText class="h-8 w-8 text-muted-foreground" />
+          <div>
+            <p class="text-sm font-medium">Word preview is in early access</p>
+            <p class="mt-1 max-w-sm text-xs text-muted-foreground">
+              DOCX preview and editing are not enabled for this account yet.
+            </p>
+          </div>
+        </div>
       </Match>
       <Match when={displayKind() === "markdown" && props.readLoading}>
         <div class="flex h-full min-h-[360px] items-center justify-center gap-3 text-sm text-muted-foreground">
