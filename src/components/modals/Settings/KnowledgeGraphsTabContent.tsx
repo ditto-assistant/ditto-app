@@ -578,7 +578,7 @@ function SharedWithYouPanel() {
                   <Button
                     size="sm"
                     disabled={subscribe.isPending}
-                    onClick={() => subscribe.mutate(s.graphUsername)}
+                    onClick={() => subscribe.mutate(s)}
                   >
                     <Show
                       when={subscribe.isPending}
@@ -592,7 +592,7 @@ function SharedWithYouPanel() {
                     size="sm"
                     variant="outline"
                     disabled={dismiss.isPending}
-                    onClick={() => dismiss.mutate(s.graphUsername)}
+                    onClick={() => dismiss.mutate(s)}
                   >
                     Dismiss
                   </Button>

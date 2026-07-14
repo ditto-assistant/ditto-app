@@ -79,7 +79,7 @@ export async function updateKnowledgeGraphSharingSettings(
   })
 }
 
-export async function subscribeKnowledgeGraph(handle: string) {
+export async function subscribeKnowledgeGraph(handle: string, kgId?: string) {
   // Accept @owner (their main memory) or @owner/graph-slug (a dedicated graph).
   const normalized = handle.trim().replace(/^@/, "")
   const slashAt = normalized.indexOf("/")
@@ -88,7 +88,11 @@ export async function subscribeKnowledgeGraph(handle: string) {
   const url = (userId: string) => `/api/v4/users/${userId}/kg/subscriptions`
   return await fetchDittoAPIOrThrow(url, KnowledgeGraphSubscriptionSchema, {
     method: "POST",
-    body: graphSlug ? { username, graphSlug } : { username },
+    body: kgId
+      ? { username, kgId }
+      : graphSlug
+        ? { username, graphSlug }
+        : { username },
   })
 }
 
@@ -152,6 +156,7 @@ export async function revokeKnowledgeGraphFriendShare(
 export const KnowledgeGraphShareToMeSchema = z.object({
   id: z.number(),
   graphUserId: z.string(),
+  kgId: z.string(),
   graphUsername: z.string(),
   graphFirstName: z.string().optional().default(""),
   graphLastName: z.string().optional().default(""),
@@ -172,10 +177,13 @@ export async function listKnowledgeGraphSharesToMe() {
   return await fetchDittoAPIOrThrow(url, KnowledgeGraphSharesToMeSchema)
 }
 
-export async function dismissKnowledgeGraphShare(username: string) {
+export async function dismissKnowledgeGraphShare(
+  username: string,
+  kgId?: string
+) {
   const normalized = username.trim().replace(/^@/, "")
   const url = (userId: string) =>
-    `/api/v4/users/${userId}/kg/shared-with-me/${encodeURIComponent(normalized)}/dismiss`
+    `/api/v4/users/${userId}/kg/shared-with-me/${encodeURIComponent(normalized)}/dismiss${kgId ? `?kgId=${encodeURIComponent(kgId)}` : ""}`
   return await fetchDittoAPIOrThrow(url, z.void(), { method: "POST" })
 }
 
