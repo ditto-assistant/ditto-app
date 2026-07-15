@@ -1055,7 +1055,10 @@ vi.mock("lucide-solid", () => ({
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
-import SendMessage, { queueTargetBelongsToUser } from "./SendMessage"
+import SendMessage, {
+  queuedPromptMetadata,
+  queueTargetBelongsToUser,
+} from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -3347,6 +3350,22 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
+    it("serializes Personal Main as an explicit empty queue graph", () => {
+      const metadata = queuedPromptMetadata(
+        [{ type: "text", content: "personal" }],
+        ""
+      )
+      expect(metadata).toMatchObject({ kgID: "" })
+      expect(Object.hasOwn(metadata, "kgID")).toBe(true)
+    })
+
+    it("serializes the exact canonical company graph into the queue turn", () => {
+      const kgID = "app_omniaura-b6ea13_owner"
+      expect(
+        queuedPromptMetadata([{ type: "text", content: "company" }], kgID)
+      ).toMatchObject({ kgID })
+    })
+
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "owned-space",
@@ -4394,6 +4413,79 @@ describe("SendMessage", () => {
         "",
         { turnID: "turn-command-1" }
       )
+    })
+
+    it("submits the visible fresh-chat payload to the current graph instead of stale thread state", async () => {
+      mockCommandProtocolEnabled[1](true)
+      Object.assign(mockActiveGraph.state, {
+        alias: "ditto",
+        kgID: "app_ditto_owner",
+        status: "resolved",
+        label: "ditto",
+        canWrite: true,
+        ready: true,
+      })
+      mockActiveThreadId[1]("historical-agent")
+      mockBeforeSubmit.mockReturnValue(null)
+      mockMessage[1]("stale c163 request")
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-current-graph",
+            messageID: "turn-current-graph",
+            disposition: "starting",
+            revision: 1,
+            message: queueRow({
+              id: "turn-current-graph",
+              messageID: "turn-current-graph",
+              clientMessageID: command.payload.clientMessageID,
+              agentID: "main",
+              graphID: "app_ditto_owner",
+              content: "new 2824 request",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      const textarea = screen.getByPlaceholderText("Message Ditto")
+      // Production-shaped race: the visible controlled textarea has the new
+      // graph's payload while the draft signal still contains the old graph's
+      // value at the submit boundary.
+      Object.getOwnPropertyDescriptor(
+        HTMLTextAreaElement.prototype,
+        "value"
+      )?.set?.call(textarea, "new 2824 request")
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: "turn.submit",
+          target: expect.objectContaining({
+            graphID: "app_ditto_owner",
+            threadID: "main",
+          }),
+          payload: expect.objectContaining({
+            content: "new 2824 request",
+            metadata: expect.objectContaining({
+              kgID: "app_ditto_owner",
+              input: [{ type: "text", content: "new 2824 request" }],
+            }),
+          }),
+        })
+      )
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          target: expect.objectContaining({ threadID: "historical-agent" }),
+        })
+      )
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith(null, {
+        invalidateConversations: false,
+      })
     })
 
     it("leaves draining to the backend scheduler", async () => {

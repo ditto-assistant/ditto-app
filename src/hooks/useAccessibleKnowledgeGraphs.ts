@@ -1,8 +1,9 @@
-import { createMemo } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import { createMutation, useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import {
   type AccessibleKnowledgeGraph,
+  AccessibleKnowledgeGraphSchema,
   AccessibleKnowledgeGraphsResponseSchema,
   deleteAccessibleKnowledgeGraph,
 } from "@/api/accessibleKnowledgeGraphs"
@@ -37,6 +38,21 @@ export function useAccessibleKnowledgeGraphs() {
     // invalidation cannot observe them. Poll only while at least one visible
     // graph is read-only; promotion to editor stops the poll after it lands.
     refetchInterval: accessibleGraphAccessRefetchInterval,
+  })
+}
+
+export function useResolvedAccessibleKnowledgeGraphAlias(
+  alias: Accessor<string>,
+  enabled: Accessor<boolean>
+) {
+  return useDittoQuery({
+    queryKey: () => ["accessibleKnowledgeGraphAlias", alias()],
+    url: () =>
+      `/api/v5/knowledge-graphs/resolve?alias=${encodeURIComponent(alias())}`,
+    schema: AccessibleKnowledgeGraphSchema,
+    enabled,
+    cache: "no-store",
+    retry: false,
   })
 }
 

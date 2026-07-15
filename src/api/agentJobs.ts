@@ -18,6 +18,9 @@ export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
 export const AgentJobSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Persisted canonical execution scope. Personal Main is the explicit empty
+  // string sentinel; company/group jobs carry their exact non-empty KG.
+  kgId: z.string(),
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
@@ -133,6 +136,9 @@ export const AgentJobEventsResponseSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
 })
+export type AgentJobEventsResponse = z.infer<
+  typeof AgentJobEventsResponseSchema
+>
 
 // One row of the run's file manifest: every file a run produced and what
 // happened to it. `persisted` files also appear in `artifacts`; the others
@@ -360,16 +366,17 @@ export async function getAgentJobScope(userId: string, jobId: string) {
 export async function listAgentJobEvents(
   userId: string,
   jobId: string,
-  since?: number
-): Promise<AgentJobEvent[]> {
+  since = 0,
+  kgID = ""
+): Promise<AgentJobEventsResponse> {
   const params = new URLSearchParams()
-  if (since !== undefined) params.set("since", String(since))
+  if (since > 0) params.set("since", String(since))
+  if (kgID) params.set("kg", kgID)
   const qs = params.toString()
-  const res = await fetchDittoAPIOrThrow(
+  return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/events${qs ? `?${qs}` : ""}`,
     AgentJobEventsResponseSchema
   )
-  return res.events
 }
 
 /**
@@ -447,14 +454,15 @@ export interface RedeployResult {
 
 export async function redeployAgentApp(
   userId: string,
-  projectDir: string
+  projectDir: string,
+  kgID: string
 ): Promise<RedeployResult> {
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) throw new Error("Not authenticated")
   const token = await user.getIdToken()
   const resp = await fetch(
-    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
     {
       method: "POST",
       headers: {

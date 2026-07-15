@@ -8,21 +8,35 @@ import {
 
 const mocks = vi.hoisted(() => ({
   alias: "main",
+  setAlias: vi.fn(),
   query: {
     isLoading: false,
     isPending: false,
     data: { knowledgeGraphs: [] as Record<string, unknown>[] },
   },
+  resolvedQuery: {
+    isLoading: false,
+    isPending: false,
+    isSuccess: false,
+    data: undefined as Record<string, unknown> | undefined,
+  },
 }))
 
 vi.mock("@/hooks/activeGraphParam", () => ({
   activeGraphAlias: () => mocks.alias,
+  setActiveGraphAlias: mocks.setAlias,
   graphAliasMatches: (candidate: string, requested: string) =>
     candidate.replace(/^@/, "") === requested.replace(/^@/, ""),
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => mocks.query,
+  findKnowledgeGraphByAlias: (list: Record<string, unknown>[], alias: string) =>
+    list.find(
+      (graph) =>
+        String(graph.alias).replace(/^@/, "") === alias.replace(/^@/, "")
+    ),
+  useResolvedAccessibleKnowledgeGraphAlias: () => mocks.resolvedQuery,
 }))
 
 describe("useActiveGraphState", () => {
@@ -31,6 +45,11 @@ describe("useActiveGraphState", () => {
     mocks.query.isLoading = false
     mocks.query.isPending = false
     mocks.query.data = { knowledgeGraphs: [] }
+    mocks.resolvedQuery.isLoading = false
+    mocks.resolvedQuery.isPending = false
+    mocks.resolvedQuery.isSuccess = false
+    mocks.resolvedQuery.data = undefined
+    mocks.setAlias.mockReset()
   })
 
   it("keeps personal main authoritative even while graph discovery is pending", () => {
@@ -97,6 +116,41 @@ describe("useActiveGraphState", () => {
       canWrite: true,
       ready: true,
     })
+  })
+
+  it("keeps a redirected company path pending until the resolver answers", () => {
+    mocks.alias = "omniaura/old-engineering"
+    mocks.resolvedQuery.isPending = true
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toMatchObject({
+      alias: "omniaura/old-engineering",
+      status: "loading",
+      canWrite: false,
+      ready: false,
+    })
+  })
+
+  it("resolves a redirected company path without changing its durable KG", () => {
+    mocks.alias = "omniaura/old-engineering"
+    mocks.resolvedQuery.isSuccess = true
+    mocks.resolvedQuery.data = {
+      alias: "omniaura/engineering",
+      kgID: "app_engineering_company-owner",
+      name: "Engineering",
+      canWrite: true,
+    }
+    const { result } = renderHook(useActiveGraphState)
+
+    expect(result()).toEqual({
+      alias: "omniaura/old-engineering",
+      kgID: "app_engineering_company-owner",
+      status: "resolved",
+      label: "Engineering",
+      canWrite: true,
+      ready: true,
+    })
+    expect(mocks.setAlias).toHaveBeenCalledWith("omniaura/engineering")
   })
 
   it("refuses unresolved, invalid, and read-only artifact write targets", () => {

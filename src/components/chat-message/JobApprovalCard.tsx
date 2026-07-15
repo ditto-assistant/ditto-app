@@ -119,17 +119,11 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const isDocx = () => props.proposal.executionKind === "docx"
   const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
   const legacyScope = useAgentJobScope(() =>
-    isDocx() && props.proposal.kgID === undefined
-      ? props.proposal.jobId
-      : undefined
+    props.proposal.kgID === undefined ? props.proposal.jobId : undefined
   )
   const proposalKgID = () =>
     props.proposal.kgID ??
-    (isDocx()
-      ? legacyScope.isSuccess
-        ? legacyScope.data?.kgID
-        : undefined
-      : activeGraph().kgID)
+    (legacyScope.isSuccess ? legacyScope.data?.kgID : undefined)
   const scopeReady = () => {
     const graph = activeGraph()
     const kgID = proposalKgID()

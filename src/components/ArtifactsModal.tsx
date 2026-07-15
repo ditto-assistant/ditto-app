@@ -7885,7 +7885,7 @@ ${instruction}`
     const target = captureArtifactWriteTarget()
     if (!target) return
     try {
-      const result = await redeployAgentApp(uid, projectDir)
+      const result = await redeployAgentApp(uid, projectDir, target.kgID)
       if (!artifactWriteTargetStillActive(target)) return
       toast.success(`Published! ${result.serviceUrl}`)
       invalidateAllArtifactQueries()

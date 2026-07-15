@@ -18,6 +18,10 @@ const mockActiveGraph = vi.hoisted(() => ({
     ready: true,
   },
 }))
+const mockAgentTaskScope = vi.hoisted(() => ({
+  invalidate: vi.fn(),
+  request: vi.fn(),
+}))
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -107,6 +111,14 @@ vi.mock("@/hooks/useActiveGraph", () => ({
     target.kgID === graph.kgID,
 }))
 
+vi.mock("@/hooks/useAgentJobs", () => ({
+  invalidateAgentJobScope: mockAgentTaskScope.invalidate,
+}))
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTask: mockAgentTaskScope.request,
+}))
+
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { newAgent: 12 },
   useModal: () => ({
@@ -145,6 +157,9 @@ describe("NewAgentModal", () => {
     mockCloseHandler.mockClear()
     mockCreateCloseHandler.mockClear()
     mockWithScrollPreservationSync.mockClear()
+    mockAgentTaskScope.invalidate.mockReset()
+    mockAgentTaskScope.request.mockReset()
+    vi.mocked(createAgentJob).mockReset()
     Object.assign(mockActiveGraph.state, {
       alias: "main",
       kgID: "",
@@ -234,7 +249,75 @@ describe("NewAgentModal", () => {
     await vi.waitFor(() =>
       expect(screen.getByText(/task belongs to Space A/i)).toBeInTheDocument()
     )
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
+      "user-123",
+      "app_a_owner",
+      "job-1"
+    )
+    expect(mockAgentTaskScope.request).not.toHaveBeenCalled()
     expect(close).not.toHaveBeenCalled()
+  })
+
+  it("keeps the explicit personal-main sentinel through dispatch", async () => {
+    vi.mocked(createAgentJob).mockResolvedValue({ id: "job-main-1" } as never)
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Build my personal dashboard" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(createAgentJob).toHaveBeenCalledWith(
+      "user-123",
+      expect.objectContaining({ kgID: "" })
+    )
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
+      "user-123",
+      "",
+      "job-main-1"
+    )
+    expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
+      jobId: "job-main-1",
+      userId: "user-123",
+      kgID: "",
+    })
+  })
+
+  it("keeps the captured company scope through dispatch", async () => {
+    Object.assign(mockActiveGraph.state, {
+      alias: "acme",
+      kgID: "app_acme_company-owner",
+      status: "resolved",
+      label: "Acme",
+      canWrite: true,
+      ready: true,
+    })
+    vi.mocked(createAgentJob).mockResolvedValue({
+      id: "job-company-1",
+    } as never)
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Build the company dashboard" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(createAgentJob).toHaveBeenCalledWith(
+      "user-123",
+      expect.objectContaining({ kgID: "app_acme_company-owner" })
+    )
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
+      "user-123",
+      "app_acme_company-owner",
+      "job-company-1"
+    )
+    expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
+      jobId: "job-company-1",
+      userId: "user-123",
+      kgID: "app_acme_company-owner",
+    })
   })
 
   it("blocks workflow planning in a read-only workspace", () => {

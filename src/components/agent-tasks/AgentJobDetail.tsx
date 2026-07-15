@@ -186,7 +186,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     }
   }
 
-  const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+  const eventsQuery = useAgentJobEvents(
+    () => props.job.id,
+    () => props.job.kgId,
+    isRunning
+  )
   const docxArtifacts = useAgentJobArtifacts(
     () => props.job.id,
     () => isDocx() && props.job.status === "completed"

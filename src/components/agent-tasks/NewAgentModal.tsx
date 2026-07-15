@@ -136,7 +136,7 @@ export function SingleAgentTab(props: { close: () => void; userId?: string }) {
         prompt: prompt().trim(),
         billingMode: billingMode(),
         repoUrl: repo || undefined,
-        kgID: target.kgID || undefined,
+        kgID: target.kgID,
       })
       if (repo) {
         addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
@@ -272,7 +272,7 @@ export function WorkflowTab(props: { close: () => void; userId?: string }) {
       goal: goal().trim(),
       billingMode: billingMode(),
       maxParallel: maxParallel(),
-      kgID: target.kgID || undefined,
+      kgID: target.kgID,
     })
     if (res.err) {
       setErrorMsg(res.err.message)
