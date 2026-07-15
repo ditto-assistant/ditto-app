@@ -75,6 +75,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
   authorUID: z.string().optional(),
   source: z.string().optional(),
+  // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
+  // so pre-flag backend responses still validate.
+  agentSaved: z.boolean().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),

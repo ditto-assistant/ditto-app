@@ -1,7 +1,58 @@
 import { describe, expect, it } from "vitest"
 import type { ComprehensivePairDetails } from "@/api/kg"
 import type { ContentV2, Memory } from "@/api/getMemories"
-import { getMemoryText, memoryFromPairDetails } from "./memory-utils"
+import {
+  getMemoryText,
+  isAgentSavedMemoryPair,
+  memoryFromPairDetails,
+} from "./memory-utils"
+
+describe("isAgentSavedMemoryPair", () => {
+  it("trusts a backend agentSaved: true", () => {
+    expect(isAgentSavedMemoryPair({ agentSaved: true })).toBe(true)
+  })
+
+  it("trusts a backend agentSaved: false even when the heuristic would match", () => {
+    expect(
+      isAgentSavedMemoryPair({ agentSaved: false, source: "claude-code" })
+    ).toBe(false)
+  })
+
+  it("falls back to the heuristic when the flag is absent: sourced one-sided pair matches", () => {
+    expect(
+      isAgentSavedMemoryPair({
+        source: "claude-code",
+        input: [{ type: "text", content: "a durable fact" }] as ContentV2[],
+      })
+    ).toBe(true)
+  })
+
+  it("falls back to the heuristic: typed message without source does not match", () => {
+    expect(isAgentSavedMemoryPair({})).toBe(false)
+  })
+
+  it("falls back to the heuristic: sourced pair with output does not match", () => {
+    expect(
+      isAgentSavedMemoryPair({
+        source: "artifact_edit",
+        input: [{ type: "text", content: "edit this" }] as ContentV2[],
+      })
+    ).toBe(false)
+  })
+
+  it("falls back to the heuristic: sourced pair with seed memories does not match", () => {
+    expect(
+      isAgentSavedMemoryPair({
+        source: "realtime",
+        input: [{ type: "text", content: "transcript" }] as ContentV2[],
+      })
+    ).toBe(false)
+  })
+
+  it("does not decorate malformed source-only rows without memory content", () => {
+    expect(isAgentSavedMemoryPair({ source: "claude-code" })).toBe(false)
+  })
+})
 
 describe("getMemoryText", () => {
   describe("with text content", () => {

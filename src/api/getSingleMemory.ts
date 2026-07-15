@@ -10,6 +10,7 @@ const SingleMemorySchema = z.object({
   // app). The backend already returns these; the FE schema was dropping them.
   source: z.string().optional(),
   sourceContext: z.string().optional(),
+  agentSaved: z.boolean().optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
   seedMemories: z
