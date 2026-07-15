@@ -106,6 +106,13 @@ function setNavigatorOnline(value: boolean) {
   })
 }
 
+function setDocumentVisibility(value: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value,
+  })
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
@@ -115,11 +122,13 @@ beforeEach(() => {
     ticket: "rest-ticket",
     expiresAt: "",
   })
+  setDocumentVisibility("visible")
 })
 
 afterEach(() => {
   vi.useRealTimers()
   setNavigatorOnline(true)
+  setDocumentVisibility("visible")
 })
 
 describe("topics", () => {
@@ -432,6 +441,72 @@ describe("createChatSocketClient", () => {
 
     setNavigatorOnline(true)
     window.dispatchEvent(new Event("online"))
+    await flush()
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+    expect(sockets).toHaveLength(2)
+    client.close()
+  })
+
+  it("parks an idle socket in the background and resumes with replay state", async () => {
+    const { client, sockets, mintTicket } = makeClient({
+      replayActiveStreams: true,
+    })
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "message",
+      topic: userTopic("u1"),
+      eventID: "21",
+    })
+
+    setDocumentVisibility("hidden")
+    document.dispatchEvent(new Event("visibilitychange"))
+
+    expect(sockets[0].readyState).toBe(3)
+    expect(client.status()).toBe("degraded")
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(mintTicket).toHaveBeenCalledTimes(1)
+
+    setDocumentVisibility("visible")
+    document.dispatchEvent(new Event("visibilitychange"))
+    await flush()
+
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+    expect(sockets[1].url).toContain("sinceEventID=21")
+    expect(sockets[1].url).toContain("replayActive=true")
+    client.close()
+  })
+
+  it("keeps an active stream connected until its terminal frame", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({ type: "stream.start", streamID: "stream-1" })
+
+    setDocumentVisibility("hidden")
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(sockets[0].readyState).toBe(1)
+    expect(client.status()).toBe("open")
+
+    sockets[0].serverEvent({ type: "stream.done", streamID: "stream-1" })
+    expect(sockets[0].readyState).toBe(3)
+    expect(client.status()).toBe("degraded")
+    client.close()
+  })
+
+  it("parks and resumes across pagehide and pageshow", async () => {
+    const { client, sockets, mintTicket } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    window.dispatchEvent(new Event("pagehide"))
+    expect(sockets[0].readyState).toBe(3)
+
+    window.dispatchEvent(new Event("pageshow"))
     await flush()
     expect(mintTicket).toHaveBeenCalledTimes(2)
     expect(sockets).toHaveLength(2)
