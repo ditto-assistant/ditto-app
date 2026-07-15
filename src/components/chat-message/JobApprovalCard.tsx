@@ -122,6 +122,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
+  // The harness the job will actually run with, for post-approval display:
+  // the server-authoritative live value wins (it reflects an approve-time
+  // override), then the user's current pick, then the original proposal.
+  const effectiveHarness = createMemo(
+    () => (live.isPending ? undefined : live.data?.harness) || harness()
+  )
   // The selected harness needs its account connected before it can run: the
   // card swaps Approve for a Configure action rather than blocking silently.
   const needsConfig = createMemo(
@@ -237,8 +243,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               when={local() === "applied"}
               fallback={`${harnessOption(harness()).label} coding harness — review and approve to run`}
             >
-              {harnessOption(props.proposal.harness).label} is working on this
-              task
+              {harnessOption(effectiveHarness()).label} is working on this task
             </Show>
           </div>
         </div>
@@ -291,7 +296,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             <span>
               harness:{" "}
               <span class="font-mono text-foreground">
-                {harnessOption(props.proposal.harness).label}
+                {harnessOption(effectiveHarness()).label}
               </span>
             </span>
           }
