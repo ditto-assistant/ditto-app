@@ -321,7 +321,14 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </select>
           </label>
         </Show>
-        <Show when={props.proposal.model}>
+        {/* The model field only applies to Ditto Code — BYO harnesses use their
+            own account's model, so showing it (the Ditto Code default) is
+            misleading. Hide it whenever the effective harness isn't ditto-code. */}
+        <Show
+          when={
+            props.proposal.model && effectiveHarness() === HARNESS_DITTO_CODE
+          }
+        >
           <span>
             model:{" "}
             <span class="font-mono text-foreground">
