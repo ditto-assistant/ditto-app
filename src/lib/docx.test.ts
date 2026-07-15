@@ -1,0 +1,227 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from "fflate"
+import { describe, expect, it } from "vitest"
+import {
+  DocxValidationError,
+  editDocxParagraphs,
+  parseDocx,
+  parseDocxAsync,
+  preflightDocxZip,
+  validateDocxFileAsync,
+  validateDocxFilename,
+} from "./docx"
+
+const contentTypes = `<?xml version="1.0" encoding="UTF-8"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`
+
+const relationships = `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rLink" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/guide" TargetMode="External"/>
+  <Relationship Id="rImage" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/image1.png"/>
+</Relationships>`
+
+const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+  <w:body>
+    <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>Quarterly Report</w:t></w:r></w:p>
+    <w:p><w:r><w:t xml:space="preserve">Hello </w:t></w:r><w:hyperlink r:id="rLink"><w:r><w:rPr><w:u/></w:rPr><w:t>guide</w:t></w:r></w:hyperlink></w:p>
+    <w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested item</w:t></w:r></w:p>
+    <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Table cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+    <w:p><w:r><w:br w:type="page"/><w:t>Second page</w:t><w:drawing><a:blip r:embed="rImage"/></w:drawing></w:r></w:p>
+  </w:body>
+</w:document>`
+
+const fixture = (
+  overrides: Record<string, Uint8Array> = {},
+  xml = documentXml
+) =>
+  zipSync({
+    "[Content_Types].xml": strToU8(contentTypes),
+    "word/document.xml": strToU8(xml),
+    "word/styles.xml": strToU8("<styles>untouched</styles>"),
+    "word/numbering.xml": strToU8(
+      '<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="7"><w:lvl w:ilvl="1"><w:numFmt w:val="bullet"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="7"/></w:num></w:numbering>'
+    ),
+    "word/header1.xml": strToU8(
+      '<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:hdr>'
+    ),
+    "word/footer1.xml": strToU8(
+      '<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Footer</w:t></w:r></w:p></w:ftr>'
+    ),
+    "word/_rels/document.xml.rels": strToU8(relationships),
+    "word/media/image1.png": new Uint8Array([137, 80, 78, 71, 13, 10]),
+    ...overrides,
+  })
+
+describe("parseDocx", () => {
+  it("inflates through the cancellable async production path", async () => {
+    await expect(parseDocxAsync(fixture())).resolves.toMatchObject({
+      editable: true,
+    })
+    const controller = new AbortController()
+    controller.abort()
+    await expect(
+      parseDocxAsync(fixture(), controller.signal)
+    ).rejects.toMatchObject({ name: "AbortError" })
+  })
+
+  it("rejects unsafe central-directory sizes before inflating", () => {
+    const malicious = fixture().slice()
+    const view = new DataView(malicious.buffer)
+    let central = -1
+    for (let offset = 0; offset <= malicious.length - 4; offset += 1) {
+      if (view.getUint32(offset, true) === 0x02014b50) {
+        central = offset
+        break
+      }
+    }
+    expect(central).toBeGreaterThanOrEqual(0)
+    view.setUint32(central + 24, 21 * 1024 * 1024, true)
+    expect(() => preflightDocxZip(malicious)).toThrow(/per-part limit/)
+  })
+
+  it("shares async package validation with upload surfaces", async () => {
+    await expect(
+      validateDocxFileAsync(
+        new File([fixture().slice()], "safe.docx", {
+          type: "application/octet-stream",
+        })
+      )
+    ).resolves.toBeUndefined()
+    await expect(
+      validateDocxFileAsync(new File([new Uint8Array([1, 2, 3])], "bad.docx"))
+    ).rejects.toThrow(/OOXML ZIP package/)
+  })
+
+  it("builds a local render model for Word structure", () => {
+    const model = parseDocx(fixture())
+    expect(model.editable).toBe(true)
+    expect(model.headers[0]?.text).toBe("Header")
+    expect(model.footers[0]?.text).toBe("Footer")
+    expect(model.blocks.map((block) => block.type)).toEqual([
+      "paragraph",
+      "paragraph",
+      "paragraph",
+      "table",
+      "pageBreak",
+      "paragraph",
+    ])
+    const heading = model.blocks[0]
+    expect(heading.type === "paragraph" && heading.paragraph.headingLevel).toBe(
+      1
+    )
+    expect(
+      heading.type === "paragraph" && heading.paragraph.runs[0]?.bold
+    ).toBe(true)
+    const linked = model.blocks[1]
+    expect(linked.type === "paragraph" && linked.paragraph.runs[1]?.href).toBe(
+      "https://example.com/guide"
+    )
+    const list = model.blocks[2]
+    expect(list.type === "paragraph" && list.paragraph.listLevel).toBe(1)
+    expect(list.type === "paragraph" && list.paragraph.ordered).toBe(false)
+    const image = model.blocks.at(-1)
+    expect(
+      image?.type === "paragraph" && image.paragraph.image?.dataUrl
+    ).toMatch(/^data:image\/png;base64,/)
+  })
+
+  it("blocks unsafe external relationship protocols", () => {
+    const unsafeRels = relationships.replace(
+      "https://example.com/guide",
+      "javascript:alert(1)"
+    )
+    const model = parseDocx(
+      fixture({ "word/_rels/document.xml.rels": strToU8(unsafeRels) })
+    )
+    const linked = model.blocks[1]
+    expect(
+      linked.type === "paragraph" && linked.paragraph.runs[1]?.href
+    ).toBeUndefined()
+  })
+
+  it("rejects DTD and entity expansion before XML parsing", () => {
+    const malicious = documentXml.replace(
+      "<w:document",
+      '<!DOCTYPE x [<!ENTITY boom "expanded">]><w:document'
+    )
+    expect(() => parseDocx(fixture({}, malicious))).toThrow(/DTD or entity/)
+  })
+
+  it("rejects traversal paths and macro packages", () => {
+    expect(() =>
+      parseDocx(fixture({ "../escape.xml": strToU8("<x/>") }))
+    ).toThrow(/Unsafe DOCX package path/)
+    expect(() =>
+      parseDocx(fixture({ "word/vbaProject.bin": new Uint8Array([1]) }))
+    ).toThrow(/Macro-enabled/)
+  })
+
+  it("makes unsupported complex content explicitly view-only", () => {
+    const tracked = documentXml
+      .replace("<w:body>", "<w:body><w:ins>")
+      .replace("</w:body>", "</w:ins></w:body>")
+    const model = parseDocx(fixture({}, tracked))
+    expect(model.editable).toBe(false)
+    expect(model.editLimitation).toMatch(/tracked changes/)
+  })
+})
+
+describe("editDocxParagraphs", () => {
+  it("updates ordinary paragraph text and preserves untouched package parts", () => {
+    const before = fixture()
+    const beforeEntries = unzipSync(before)
+    const after = editDocxParagraphs(before, [
+      { paragraphId: "p-0", text: "Updated safely" },
+    ])
+    const afterEntries = unzipSync(after)
+    expect(strFromU8(afterEntries["word/document.xml"])).toContain(
+      "Updated safely"
+    )
+    expect(afterEntries["word/styles.xml"]).toEqual(
+      beforeEntries["word/styles.xml"]
+    )
+    expect(afterEntries["word/media/image1.png"]).toEqual(
+      beforeEntries["word/media/image1.png"]
+    )
+    expect(parseDocx(after).plainText).toContain("Updated safely")
+  })
+
+  it("refuses edits to a complex view-only package", () => {
+    const complex = fixture(
+      {},
+      documentXml.replace("<w:body>", "<w:body><w:sdt/>")
+    )
+    expect(() =>
+      editDocxParagraphs(complex, [{ paragraphId: "p-0", text: "No" }])
+    ).toThrow(DocxValidationError)
+  })
+
+  it("keeps mixed-run paragraphs read-only instead of flattening formatting", () => {
+    const mixed = fixture(
+      {},
+      documentXml.replace(
+        "<w:r><w:t>Nested item</w:t></w:r>",
+        "<w:r><w:t>Nested </w:t></w:r><w:r><w:t>item</w:t></w:r>"
+      )
+    )
+    expect(() =>
+      editDocxParagraphs(mixed, [{ paragraphId: "p-2", text: "Flattened" }])
+    ).toThrow(/outside the safe editor subset/)
+  })
+})
+
+describe("validateDocxFilename", () => {
+  it("rejects legacy and macro-enabled Word formats with actionable errors", () => {
+    expect(validateDocxFilename({ name: "legacy.doc", type: "" })).toMatch(
+      /Save the document as \.docx/
+    )
+    expect(validateDocxFilename({ name: "macro.docm", type: "" })).toMatch(
+      /Macro-enabled/
+    )
+    expect(validateDocxFilename({ name: "safe.docx", type: "" })).toBe("")
+  })
+})

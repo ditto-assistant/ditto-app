@@ -20,6 +20,8 @@ interface AgentEventLogProps {
   cloudRunStatus?: string | null
   /** Stamped when the agent emits its first work event — marks "agent ready". */
   firstEventAt?: string | null
+  /** Specialized Agent Tasks can replace coding-agent terminology/startup UI. */
+  executionKind?: "agent" | "docx"
 }
 
 type StepKind =
@@ -132,6 +134,7 @@ function isStatusChange(event: AgentJobEvent): boolean {
 }
 
 function isNoiseEvent(event: AgentJobEvent): boolean {
+  if (event.eventType.startsWith("docx_")) return false
   // Status/lifecycle changes (job started, relaunched, reaped, completed) are
   // exactly the signals users need to understand what happened — never noise,
   // even though their payloads carry no `content` field.
@@ -165,6 +168,9 @@ function classifyEvent(event: AgentJobEvent): StepKind {
     ((event.payload as Record<string, unknown>)?.content as string) ?? ""
 
   if (type === "iteration") return "iteration"
+  if (type === "docx_completed") return "output"
+  if (type === "docx_failed") return "status"
+  if (type === "docx_progress") return "iteration"
   if (type === "user_message") return "user"
   if (type === "status_change" || type === "status") return "status"
   if (type === "agent_observation") return "output"
@@ -211,6 +217,9 @@ function getEventContent(event: AgentJobEvent): string {
 function getEventLabel(event: AgentJobEvent): string {
   const p = event.payload as Record<string, unknown>
   if (isStatusChange(event)) return statusChangeDisplay(p).label
+  if (event.eventType === "docx_completed") return "Document ready"
+  if (event.eventType === "docx_failed") return "Document failed"
+  if (event.eventType === "docx_progress") return "DOCX Studio"
   if (p.label && typeof p.label === "string" && p.label.length > 0)
     return p.label
   const kind = classifyEvent(event)
@@ -746,7 +755,9 @@ export function AgentEventLog(props: AgentEventLogProps) {
           class={`h-2 w-2 rounded-full ${props.isRunning ? "bg-green-500 animate-pulse" : "bg-muted-foreground/40"}`}
         />
         <span class="text-[12px] font-medium text-muted-foreground">
-          Agent Activity
+          {props.executionKind === "docx"
+            ? "Document Activity"
+            : "Agent Activity"}
         </span>
         <Show when={props.isRunning}>
           <span class="ml-auto text-[10px] text-green-400/70 font-medium animate-pulse">
@@ -797,12 +808,24 @@ export function AgentEventLog(props: AgentEventLogProps) {
                     }
                   >
                     {(createdAt) => (
-                      <StartupProgress
-                        createdAt={createdAt()}
-                        cloudRunStatus={props.cloudRunStatus}
-                        firstEventAt={props.firstEventAt}
-                        events={seenEvents()}
-                      />
+                      <Show
+                        when={props.executionKind === "docx"}
+                        fallback={
+                          <StartupProgress
+                            createdAt={createdAt()}
+                            cloudRunStatus={props.cloudRunStatus}
+                            firstEventAt={props.firstEventAt}
+                            events={seenEvents()}
+                          />
+                        }
+                      >
+                        <div class="flex items-center gap-2">
+                          <div class="h-1.5 w-1.5 animate-pulse rounded-full bg-green-500" />
+                          <span class="text-sm">
+                            Preparing the document pipeline…
+                          </span>
+                        </div>
+                      </Show>
                     )}
                   </Show>
                 </Show>

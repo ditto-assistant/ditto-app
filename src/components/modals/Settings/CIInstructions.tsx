@@ -235,7 +235,7 @@ const CIInstructions: Component<{ apiKey: string; graphAlias?: string }> = (
         <div class="space-y-2">
           <p class="text-[11px] text-muted-foreground">
             Point any MCP client at Ditto with bearer auth. This key is scoped
-            to this graph only.
+            to this workspace only.
           </p>
           <CopyBlock label="Server URL" text={mcpURL} />
           <CopyBlock

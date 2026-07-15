@@ -16,6 +16,7 @@ import {
   Mic,
   Paperclip,
   Pencil,
+  PhoneCall,
   SendHorizonal,
   Sparkles,
   Square,
@@ -38,6 +39,7 @@ import {
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
+import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import {
   type ChatSocketClient,
   type ChatSocketEvent,
@@ -88,6 +90,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useFusionModels } from "@/hooks/useFusionModels"
+import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
@@ -124,17 +127,24 @@ import {
   cn,
   isAudioFile,
   isCsvFile,
+  isDocxFile,
   isImageFile,
   isMarkdownFile,
   isPDFFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
+import {
+  DOCX_CONTENT_TYPE,
+  validateDocxFileAsync,
+  validateDocxFilename,
+} from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
+  getErrorMessage,
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
@@ -161,7 +171,11 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
-  contentType: "application/pdf" | "text/markdown" | "text/csv"
+  contentType:
+    | "application/pdf"
+    | "text/markdown"
+    | "text/csv"
+    | typeof DOCX_CONTENT_TYPE
 }
 
 type UploadedAudio = {
@@ -211,6 +225,7 @@ function documentContentTypeFor(
   if (normalizedResponseType === "text/csv" || isCsvFile(file)) {
     return "text/csv"
   }
+  if (isDocxFile(file)) return DOCX_CONTENT_TYPE
   return "application/pdf"
 }
 
@@ -407,6 +422,7 @@ interface SendMessageProps {
 }
 
 export default function SendMessage(props: SendMessageProps) {
+  const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
@@ -1380,7 +1396,7 @@ export default function SendMessage(props: SendMessageProps) {
       const ackPromise = waitForEnqueueAck(client, clientMessageID)
       const topic = activeThreadTopic()
       if (!topic) {
-        toast.info("Loading your graph — try again in a moment.")
+        toast.info("Loading your workspace — try again in a moment.")
         return
       }
       const enqueued = client.enqueue(topic, {
@@ -1585,10 +1601,10 @@ export default function SendMessage(props: SendMessageProps) {
     const graph = activeGraph()
     if (!graph.ready) {
       if (graph.status === "loading") {
-        toast.info("Loading your graph — try again in a moment.")
+        toast.info("Loading your workspace — try again in a moment.")
       } else {
         toast.error(
-          "That graph isn't available right now. Switch graphs and try again."
+          "That workspace isn't available right now. Switch workspaces and try again."
         )
       }
       return
@@ -2094,14 +2110,36 @@ export default function SendMessage(props: SendMessageProps) {
     }
   }
 
-  const handleDocumentUpload = (
+  const handleDocumentUpload = async (
     event: Event & { currentTarget: HTMLInputElement }
   ) => {
     const files = event.currentTarget.files
     if (!files || files.length === 0) return
 
-    // Validate file sizes before adding
-    const validFiles = Array.from(files).filter(validateFileSizeCallback)
+    const validFiles: File[] = []
+    for (const file of Array.from(files)) {
+      if (!validateFileSizeCallback(file)) continue
+      const filenameError = validateDocxFilename(file)
+      if (filenameError) {
+        toast.error(filenameError)
+        continue
+      }
+      if (isDocxFile(file)) {
+        if (!docxEnabled()) {
+          toast.error(
+            "Word document support is not enabled for this account yet."
+          )
+          continue
+        }
+        try {
+          await validateDocxFileAsync(file)
+        } catch (error) {
+          toast.error(getErrorMessage(error))
+          continue
+        }
+      }
+      validFiles.push(file)
+    }
     if (validFiles.length > 0) {
       track("compose", { action: "attach", context: "document" })
       setDocuments((prev) => [...prev, ...validFiles])
@@ -2349,7 +2387,7 @@ export default function SendMessage(props: SendMessageProps) {
     setIsDragOver(false)
   }
 
-  const handleDrop = (event: DragEvent) => {
+  const handleDrop = async (event: DragEvent) => {
     if (isInternalDragActive()) {
       event.preventDefault()
       event.stopPropagation()
@@ -2381,9 +2419,15 @@ export default function SendMessage(props: SendMessageProps) {
     let unsupportedDocumentCount = 0
     let unsupportedAudioCount = 0
 
-    Array.from(files).forEach((file) => {
+    for (const file of Array.from(files)) {
       if (!validateFileSizeCallback(file)) {
-        return // Skip files that are too large
+        continue // Skip files that are too large
+      }
+
+      const wordFormatError = validateDocxFilename(file)
+      if (wordFormatError) {
+        toast.error(wordFormatError)
+        continue
       }
 
       if (isImageFile(file)) {
@@ -2392,10 +2436,23 @@ export default function SendMessage(props: SendMessageProps) {
         } else {
           unsupportedImageCount += 1
         }
-      } else if (isPDFFile(file) || isMarkdownFile(file) || isCsvFile(file)) {
+      } else if (
+        isPDFFile(file) ||
+        isMarkdownFile(file) ||
+        isCsvFile(file) ||
+        isDocxFile(file)
+      ) {
         if (!supportsFileInput()) {
           unsupportedDocumentCount += 1
-          return
+          continue
+        }
+        if (isDocxFile(file)) {
+          try {
+            await validateDocxFileAsync(file)
+          } catch (error) {
+            toast.error(getErrorMessage(error))
+            continue
+          }
         }
         documentFiles.push(file)
       } else if (isAudioFile(file)) {
@@ -2407,7 +2464,7 @@ export default function SendMessage(props: SendMessageProps) {
       } else {
         unsupportedFiles.push(file)
       }
-    })
+    }
 
     // Add valid files to their respective lists
     if (imageFiles.length > 0) {
@@ -3429,7 +3486,7 @@ export default function SendMessage(props: SendMessageProps) {
                                     class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                     onPointerDown={vibrateLight}
                                   >
-                                    <AudioLines class="h-5 w-5" />
+                                    <PhoneCall class="h-5 w-5" />
                                   </Button>
                                 </TooltipTrigger>
                                 <TooltipContent>
@@ -3490,7 +3547,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 onPointerDown={vibrateLight}
                                 class="h-12"
                               >
-                                <AudioLines class="mr-2 h-4 w-4" />
+                                <PhoneCall class="mr-2 h-4 w-4" />
                                 <span>Live Mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
@@ -3600,10 +3657,14 @@ export default function SendMessage(props: SendMessageProps) {
                   id="pdf-upload"
                   type="file"
                   multiple
-                  accept="application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
+                  accept={
+                    docxEnabled()
+                      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
+                      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv"
+                  }
                   style={{ display: "none" }}
                   disabled={!!fileInputDisabledReason()}
-                  onInput={handleDocumentUpload}
+                  onInput={(event) => void handleDocumentUpload(event)}
                   aria-label="Upload document"
                 />
                 <input

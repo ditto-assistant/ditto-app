@@ -585,7 +585,10 @@ export function useCreateAgentArtifact() {
   const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
-    mutationFn: (input: CreateAgentArtifactInput) =>
+    mutationFn: ({
+      suppressErrorToast: _suppressErrorToast,
+      ...input
+    }: CreateAgentArtifactInput & { suppressErrorToast?: boolean }) =>
       createAgentArtifact({ ...input, kg: input.kg ?? activeKgID() }),
     onSuccess: (artifact) => {
       queryClient.setQueryData(
@@ -600,9 +603,12 @@ export function useCreateAgentArtifact() {
         queryKey: ["agent-artifacts"],
       })
     },
-    onError: (error) => {
+    onError: (
+      error,
+      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
+    ) => {
       console.error("Failed to create artifact:", error)
-      toast.error("Failed to create artifact")
+      if (!input.suppressErrorToast) toast.error("Failed to create artifact")
     },
   }))
 }
@@ -958,8 +964,15 @@ export function useGrantShareAccess() {
   const { user: authUser } = useAuth()
 
   return createMutation(() => ({
-    mutationFn: (input: { shareId: string; username: string }) =>
-      grantShareAccess(input.shareId, input.username),
+    mutationFn: (input: {
+      shareId: string
+      username?: string
+      groupId?: string
+    }) =>
+      grantShareAccess(input.shareId, {
+        username: input.username,
+        groupId: input.groupId,
+      }),
     onSuccess: (_, input) => {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
@@ -967,7 +980,7 @@ export function useGrantShareAccess() {
     },
     onError: (error) => {
       console.error("Failed to grant share access:", error)
-      toast.error("Failed to share with friend")
+      toast.error("Failed to update access")
     },
   }))
 }

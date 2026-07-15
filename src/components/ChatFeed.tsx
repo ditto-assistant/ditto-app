@@ -48,6 +48,7 @@ import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
+import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   generateStarterPrompts,
@@ -1122,7 +1123,7 @@ const OnboardingEmptyState: Component = () => {
             <span class="onboarding-passport-title">Bring your memory in</span>
             <span class="onboarding-passport-sub">
               Drop your ChatGPT export and Ditto will index everything it knows
-              about you, making it searchable in your graph.
+              about you and make it searchable in your workspace.
             </span>
           </div>
         </button>
@@ -1633,17 +1634,13 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     () => props.message.id === props.latestMessageId && !isPending()
   )
 
-  // A finalized one-sided pair stamped with a source is an agent-saved memory
-  // (e.g. MCP save_memory from claude-code/cursor, or a passport import) — the
-  // user never typed it, so the bubble gets provenance decoration instead of
-  // masquerading as a sent message. Typed messages carry no source; realtime
-  // and artifact_edit pairs carry outputs, so neither matches.
+  // An agent-saved memory (e.g. MCP save_memory from claude-code/cursor, or a
+  // passport import) — the user never typed it, so the bubble gets provenance
+  // decoration instead of masquerading as a sent message. Backend-computed
+  // (v2 conversations `agentSaved`) with a local-heuristic fallback; see
+  // isAgentSavedMemoryPair.
   const isAgentSavedMemory = createMemo(
-    () =>
-      !!props.message.source &&
-      !isPending() &&
-      !(props.message.output && props.message.output.length > 0) &&
-      !(props.message.seedMemories && props.message.seedMemories.length > 0)
+    () => !isPending() && isAgentSavedMemoryPair(props.message)
   )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a

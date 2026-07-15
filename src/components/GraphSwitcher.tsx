@@ -324,8 +324,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
               ref={triggerRef}
               type="button"
               onClick={openPalette}
-              aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
-              title="Switch or create a graph"
+              aria-label={`Group: ${triggerLabel()}. Activate to switch or create a group.`}
+              title="Switch or create a group"
               aria-haspopup="dialog"
               class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             >
@@ -356,8 +356,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
           ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
-          title="Switch or create a graph"
+          aria-label={`Group: ${triggerLabel()}. Activate to switch or create a group.`}
+          title="Switch or create a group"
           aria-haspopup="dialog"
           class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -376,7 +376,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
             {/* Scrim */}
             <button
               type="button"
-              aria-label="Close graph switcher"
+              aria-label="Close group switcher"
               class="absolute inset-0 bg-foreground/20 backdrop-blur-[1px]"
               onClick={close}
             />
@@ -385,7 +385,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Switch graph"
+              aria-label="Switch group"
               class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
@@ -395,11 +395,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                   // Inline "name your new graph" step
                   <div class="p-4">
                     <h2 class="mb-1 text-sm font-semibold text-foreground">
-                      New graph
+                      New group
                     </h2>
                     <p class="mb-3 text-xs text-muted-foreground">
-                      A standalone knowledge graph you own — perfect for an
-                      agent or a project workspace.
+                      A private knowledge group you own. Nest groups to model
+                      teams, projects, and access boundaries.
                     </p>
                     <input
                       ref={nameRef}
@@ -421,7 +421,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                           queueMicrotask(() => inputRef?.focus())
                         }
                       }}
-                      placeholder="Graph name (e.g. feedback-triager)"
+                      placeholder="Group name (e.g. engineering)"
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">
@@ -441,7 +441,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                         class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                         onClick={() => void submitNewGraph()}
                       >
-                        {createGraph.isPending ? "Creating…" : "Create graph"}
+                        {createGraph.isPending ? "Creating…" : "Create group"}
                       </button>
                     </div>
                   </div>
@@ -457,7 +457,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                       setQuery(e.currentTarget.value)
                       setActiveIndex(0)
                     }}
-                    placeholder="Search graphs…"
+                    placeholder="Search workspaces…"
                     class="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
                 </div>
@@ -468,7 +468,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                     when={groups().length > 0}
                     fallback={
                       <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                        No graphs match “{query()}”
+                        No workspaces match “{query()}”
                       </div>
                     }
                   >
@@ -583,12 +583,12 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                             <span class="min-w-0 flex-1">
                               <span class="block truncate text-sm text-foreground">
                                 {it.kind === "new-graph"
-                                  ? "New graph"
+                                  ? "New workspace"
                                   : "New company"}
                               </span>
                               <span class="block truncate text-xs text-muted-foreground">
                                 {it.kind === "new-graph"
-                                  ? "A standalone knowledge graph you own"
+                                  ? "A standalone workspace you own"
                                   : locked
                                     ? "Upgrade to Hero to create a company"
                                     : "A shared workspace for your team"}
@@ -622,7 +622,9 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                   </span>
                   <span>
                     {list().filter(matches).length}{" "}
-                    {list().filter(matches).length === 1 ? "graph" : "graphs"}
+                    {list().filter(matches).length === 1
+                      ? "workspace"
+                      : "workspaces"}
                   </span>
                 </div>
               </Show>

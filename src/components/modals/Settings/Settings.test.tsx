@@ -172,7 +172,7 @@ vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
-  default: () => <div>Graphs settings content</div>,
+  default: () => <div>Groups settings content</div>,
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -225,14 +225,14 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.getByText("Archived settings content")).toBeInTheDocument()
   })
 
-  // Regression for audit E1: the graphs tab must have its own <Match> in the
+  // Regression for audit E1: the groups tab must have its own <Match> in the
   // render Switch, otherwise it silently falls through to Account content and
   // the entire KG-sharing UI is unreachable.
-  it("renders the Graphs tab content when the graphs tab is active", () => {
-    mocks.settingsTab = "graphs"
+  it("renders the Groups tab content when the groups tab is active", () => {
+    mocks.settingsTab = "groups"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
-    expect(screen.getByText("Graphs settings content")).toBeInTheDocument()
+    expect(screen.getByText("Groups settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 

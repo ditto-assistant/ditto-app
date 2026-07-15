@@ -328,7 +328,7 @@ function SettingsSidebarNav(props: {
   const sectionOrder: SettingsSection[] = [
     "Account",
     "Personalization",
-    "Memory & Graphs",
+    "Memory & Groups",
     "Workflows",
     "Integrations & Developer",
     "Advanced",

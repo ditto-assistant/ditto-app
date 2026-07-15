@@ -13,13 +13,16 @@ const UsageTabContent: Component = () => (
             Usage
           </h2>
           <p class="mt-1 max-w-3xl text-sm text-muted-foreground">
-            Bring your own provider key first, or let Ditto handle provider
-            access through billing.
+            A matching key takes priority for each supported provider operation.
+            Your provider&apos;s rates, quotas, and charges apply; Ditto adds no
+            markup or token charge. Operations handled by Ditto, including
+            available fallbacks, use your balance at the listed price with the
+            standard 15% service markup.
           </p>
         </div>
         <div class="flex shrink-0 items-center gap-2 rounded-md border bg-background/60 px-3 py-2 text-xs text-muted-foreground">
           <CreditCard class="h-4 w-4" />
-          API keys take priority when enabled.
+          BYOK applies per provider operation.
         </div>
       </div>
     </div>

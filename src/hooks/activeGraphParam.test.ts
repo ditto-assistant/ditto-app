@@ -42,7 +42,7 @@ describe("graph alias matching", () => {
     expect(graphSwitchPathname("/chat")).toBe("/chat")
     expect(graphSwitchPathname("/files")).toBe("/files")
     expect(graphSwitchPathname("/memories/subjects")).toBe("/memories/subjects")
-    expect(graphSwitchPathname("/settings/graphs")).toBe("/settings/graphs")
+    expect(graphSwitchPathname("/settings/groups")).toBe("/settings/groups")
   })
 
   it("changes the graph and thread route in one navigation", () => {

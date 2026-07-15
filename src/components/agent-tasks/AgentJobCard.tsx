@@ -69,6 +69,10 @@ export function AgentJobCard(props: AgentJobCardProps) {
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isLive = () => props.job.status === "running"
+  const pipelineLabel = () =>
+    props.job.executionKind === "docx"
+      ? "DOCX Studio"
+      : harnessLabel(props.job.harness)
 
   const handleAction = async (
     e: MouseEvent,
@@ -137,7 +141,7 @@ export function AgentJobCard(props: AgentJobCardProps) {
       </p>
       <div class="mt-2 flex items-center gap-2">
         <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          {harnessLabel(props.job.harness)}
+          {pipelineLabel()}
         </span>
       </div>
     </div>

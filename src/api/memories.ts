@@ -75,6 +75,9 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
   authorUID: z.string().optional(),
   source: z.string().optional(),
+  // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
+  // so pre-flag backend responses still validate.
+  agentSaved: z.boolean().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -132,6 +135,43 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       billed: z.boolean(),
       costAvailable: z.boolean(),
       byok: z.boolean().optional(),
+      execution: z
+        .object({
+          requestID: z.string().optional(),
+          requestedModel: z.string(),
+          finalModel: z.string().optional(),
+          finalProvider: z.string().optional(),
+          receiptID: z.string().optional(),
+          receiptCost: z.number().optional(),
+          totalAttempts: z.number(),
+          attempts: z.array(
+            z.object({
+              ordinal: z.number(),
+              routeKind: z.string(),
+              requestedModel: z.string(),
+              canonicalModel: z.string(),
+              providerModel: z.string().optional(),
+              provider: z.string(),
+              apiSurface: z.string().optional(),
+              reasoningEffort: z.string().optional(),
+              toolCapable: z.boolean().optional(),
+              toolUsed: z.boolean().optional(),
+              startedAt: z.string().optional(),
+              endedAt: z.string().optional(),
+              durationMs: z.number().optional(),
+              outcome: z.string(),
+              errorCategory: z.string().optional(),
+              errorCode: z.string().optional(),
+              errorStatus: z.number().optional(),
+              errorSummary: z.string().optional(),
+              fallbackReason: z.string().optional(),
+              preFirstToken: z.boolean().optional(),
+              finalBilled: z.boolean().optional(),
+              byok: z.boolean().optional(),
+            })
+          ),
+        })
+        .optional(),
       estimatedInputBreakdown: z
         .object({
           systemPromptTokens: z.number(),

@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   Check,
   ExternalLink,
+  FileText,
   KeyRound,
   Loader2,
   Terminal,
@@ -48,6 +49,7 @@ export const JobApprovalProposalSchema = z.object({
   jobId: z.string(),
   workspaceId: z.string().optional(),
   prompt: z.string(),
+  executionKind: z.enum(["agent", "docx"]).optional(),
   model: z.string().optional(),
   billingMode: z.string().optional(),
   // Execution harness the job will run with (#1962). Absent on older
@@ -89,6 +91,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   props
 ) => {
   const { user } = useAuth()
+  const isDocx = () => props.proposal.executionKind === "docx"
+  const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
 
   // Self-heal from live status when this card was left actionable: if the job
   // was approved/cancelled elsewhere (jobs pane, another device) since this
@@ -244,19 +248,41 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   return (
     <div class="rounded-md border border-amber-200 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/20">
       <div class="flex items-start gap-2 p-3">
-        <Terminal size={16} class="mt-0.5 text-amber-600 dark:text-amber-400" />
+        <Show
+          when={isDocx()}
+          fallback={
+            <Terminal
+              size={16}
+              class="mt-0.5 text-amber-600 dark:text-amber-400"
+            />
+          }
+        >
+          <FileText
+            size={16}
+            class="mt-0.5 text-amber-600 dark:text-amber-400"
+          />
+        </Show>
         <div class="min-w-0 flex-1 text-left">
           <div class="text-sm font-medium text-amber-700 dark:text-amber-300">
-            <Show when={local() === "applied"} fallback="Agent job">
-              Agent dispatched
+            <Show
+              when={local() === "applied"}
+              fallback={isDocx() ? "Word document" : "Agent job"}
+            >
+              {isDocx() ? "Document queued" : "Agent dispatched"}
             </Show>
           </div>
           <div class="text-xs text-muted-foreground">
             <Show
               when={local() === "applied"}
-              fallback={`${harnessOption(harness()).label} coding harness — review and approve to run`}
+              fallback={
+                isDocx()
+                  ? "Design, compile, render, and visually inspect a real DOCX"
+                  : `${harnessOption(harness()).label} coding harness — review and approve to run`
+              }
             >
-              {harnessOption(effectiveHarness()).label} is working on this task
+              {isDocx()
+                ? "DOCX Studio is building and checking this document"
+                : `${harnessOption(effectiveHarness()).label} is working on this task`}
             </Show>
           </div>
         </div>
@@ -303,43 +329,58 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </span>
           </span>
         </Show>
+        {/* DOCX Studio jobs show a fixed pipeline; agent (code) jobs show the
+            execution-harness dropdown so the user can switch before approving. */}
         <Show
-          when={local() === "pending"}
+          when={isDocx()}
           fallback={
-            <span>
-              harness:{" "}
-              <span class="font-mono text-foreground">
-                {harnessOption(effectiveHarness()).label}
-              </span>
-            </span>
+            <Show
+              when={local() === "pending"}
+              fallback={
+                <span>
+                  harness:{" "}
+                  <span class="font-mono text-foreground">
+                    {harnessOption(effectiveHarness()).label}
+                  </span>
+                </span>
+              }
+            >
+              <label class="flex items-center gap-1">
+                <span>harness:</span>
+                <select
+                  class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
+                  aria-label="Execution harness"
+                  value={harness()}
+                  onChange={(e) =>
+                    setHarness(e.currentTarget.value as HarnessId)
+                  }
+                >
+                  <For each={HARNESSES}>
+                    {(h) => (
+                      <option value={h.id}>
+                        {h.label}
+                        {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
+                        {!harnessAvailable(h.id) ? " — needs setup" : ""}
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </label>
+            </Show>
           }
         >
-          <label class="flex items-center gap-1">
-            <span>harness:</span>
-            <select
-              class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
-              aria-label="Execution harness"
-              value={harness()}
-              onChange={(e) => setHarness(e.currentTarget.value as HarnessId)}
-            >
-              <For each={HARNESSES}>
-                {(h) => (
-                  <option value={h.id}>
-                    {h.label}
-                    {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
-                    {!harnessAvailable(h.id) ? " — needs setup" : ""}
-                  </option>
-                )}
-              </For>
-            </select>
-          </label>
+          <span>
+            pipeline:{" "}
+            <span class="font-mono text-foreground">{agentLabel()}</span>
+          </span>
         </Show>
-        {/* The model field only applies to Ditto Code — BYO harnesses use their
-            own account's model, so showing it (the Ditto Code default) is
-            misleading. Hide it whenever the effective harness isn't ditto-code. */}
+        {/* The model field only applies to Ditto Code (or DOCX Studio) — BYO
+            harnesses use their own account's model, so showing the Ditto Code
+            default is misleading; hide it for a non-ditto-code harness. */}
         <Show
           when={
-            props.proposal.model && effectiveHarness() === HARNESS_DITTO_CODE
+            props.proposal.model &&
+            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
           }
         >
           <span>

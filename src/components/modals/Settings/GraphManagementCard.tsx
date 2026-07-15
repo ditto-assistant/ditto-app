@@ -47,7 +47,7 @@ export interface GraphManagementCardProps {
   name: string
   kind: string
   archived?: boolean
-  // "in {parentName}" badge for a graph owned by an app (dedicated list).
+  // "in {parentName}" badge for a nested group.
   parentName?: string
   // Company main graph badge (the company's primary KG).
   isMain?: boolean
@@ -100,13 +100,13 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       title: `Delete ${props.name || props.appID}?`,
       content: (
         <span>
-          This permanently deletes the graph{" "}
+          This permanently deletes the workspace{" "}
           <span class="font-mono">{props.appID}</span>, including all of its
-          memories and content, plus its CI/agent keys. This can't be undone.
-          Your other graphs (including your main Memories) are unaffected.
+          memories and content plus its CI/agent keys. This can't be undone.
+          Your other workspaces (including your main Memories) are unaffected.
         </span>
       ),
-      confirmLabel: "Delete graph",
+      confirmLabel: "Delete workspace",
       cancelLabel: "Cancel",
       variant: "destructive",
       onConfirm: () => deleteApp.mutate(props.appID),
@@ -223,7 +223,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
     })
   }
 
-  // Inline "new graph in this app" form (an app owns many graphs).
+  // Inline nested-group form.
   const [newGraphOpen, setNewGraphOpen] = createSignal(false)
   const [newGraphName, setNewGraphName] = createSignal("")
   const toggleNewGraph = () => {
@@ -234,7 +234,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
     const n = newGraphName().trim()
     if (!n) return
     createGraph.mutate(
-      { name: n, parentAppID: props.appID },
+      { name: n, parentGroupId: props.appID },
       { onSuccess: () => setNewGraphOpen(false) }
     )
   }
@@ -303,7 +303,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             size="sm"
             disabled={mintKey.isPending}
             onClick={onMint}
-            title="Generate a CI/agent key scoped to this graph"
+            title="Generate a CI/agent key scoped to this workspace"
           >
             <KeyRound class="h-3.5 w-3.5" />
             Generate key
@@ -314,23 +314,23 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={transferOpen()}
               onClick={toggleTransfer}
-              title="Transfer this graph to another Ditto account"
+              title="Transfer this workspace to another Ditto account"
             >
               <ArrowLeftRight class="h-3.5 w-3.5" />
               Transfer
             </Button>
           </Show>
-          {/* An app owns graphs: add one here. */}
+          {/* Groups can contain nested groups. */}
           <Show when={props.canCreateChildGraph}>
             <Button
               variant="ghost"
               size="sm"
               aria-pressed={newGraphOpen()}
               onClick={toggleNewGraph}
-              title="Create a new graph owned by this app"
+              title="Create a nested group"
             >
               <Plus class="h-3.5 w-3.5" />
-              New graph
+              New group
             </Button>
           </Show>
           {/* Only a standalone graph can be turned into an app (additive —
@@ -341,7 +341,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               size="sm"
               aria-pressed={promoteOpen()}
               onClick={togglePromote}
-              title="Give this graph app powers while keeping it a graph, so it can own more graphs and be published"
+              title="Give this workspace app powers while it stays a workspace, owns more workspaces, and can be published"
             >
               <Rocket class="h-3.5 w-3.5" />
               Make it an app
@@ -358,7 +358,9 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
                   archived: !props.archived,
                 })
               }
-              title={props.archived ? "Unarchive graph" : "Archive graph"}
+              title={
+                props.archived ? "Unarchive workspace" : "Archive workspace"
+              }
             >
               <Archive class="h-3.5 w-3.5" />
               {props.archived ? "Unarchive" : "Archive"}
@@ -371,8 +373,8 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               class="text-muted-foreground hover:text-destructive"
               disabled={deleteApp.isPending}
               onClick={confirmDelete}
-              aria-label="Delete graph"
-              title="Permanently delete this graph"
+              aria-label="Delete workspace"
+              title="Permanently delete this workspace"
             >
               <Trash2 class="h-3.5 w-3.5" />
             </Button>
@@ -416,7 +418,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </div>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
-            The agent's memories write only to this graph.
+            The agent's memories write only to this workspace.
           </p>
           <div class="mt-3 border-t border-border/60 pt-3">
             <CIInstructions
@@ -498,13 +500,13 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
               fallback={
                 <>
                   They'll get an approve/deny request in their Ditto (and an
-                  email). On approval, this graph's memories + ownership move to
-                  them and your keys for it stop working.
+                  email). On approval, this workspace's memories + ownership
+                  move to them and your keys for it stop working.
                 </>
               }
             >
               A company manager approves it in Settings → Companies. On approval
-              the company co-owns this graph (no data moves; your keys keep
+              the company co-owns this workspace (no data moves; your keys keep
               working).
             </Show>
           </p>
@@ -513,7 +515,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             class="mt-1 text-[11px] text-muted-foreground hover:text-destructive hover:underline"
             onClick={cancelTransfer}
           >
-            Cancel any pending transfer for this graph
+            Cancel any pending transfer for this workspace
           </button>
         </div>
       </Show>
@@ -522,7 +524,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       <Show when={newGraphOpen()}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
           <p class="mb-1.5 text-xs font-medium">
-            New graph in {props.name || props.appID}
+            New workspace in {props.name || props.appID}
           </p>
           <form
             class="flex gap-2"
@@ -532,11 +534,11 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             }}
           >
             <Input
-              placeholder="Graph name (e.g. incidents)"
+              placeholder="Workspace name (e.g. incidents)"
               value={newGraphName()}
               onInput={(e) => setNewGraphName(e.currentTarget.value)}
               class="h-8 text-xs"
-              aria-label="New graph name"
+              aria-label="New workspace name"
             />
             <Button
               type="submit"
@@ -548,7 +550,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
             </Button>
           </form>
           <p class="mt-1.5 text-[11px] text-muted-foreground">
-            Its own KG with its own scoped keys, owned by this app.
+            Its own workspace with its own scoped keys, owned by this app.
           </p>
         </div>
       </Show>
@@ -556,11 +558,13 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       {/* Promote into an existing company. app_id/kg_id stay unchanged. */}
       <Show when={promoteOpen()}>
         <div class="mt-2 rounded-md border border-primary/40 bg-primary/5 p-2.5">
-          <p class="mb-1.5 text-xs font-medium">Give this graph app powers</p>
+          <p class="mb-1.5 text-xs font-medium">
+            Give this workspace app powers
+          </p>
           <p class="mb-2 text-[11px] text-muted-foreground">
-            It stays right here as a graph and also becomes an app you can
-            publish, with the ability to own more graphs. Nothing is moved or
-            lost. Its memories and keys are untouched.
+            It stays right here as a workspace and additionally becomes an app
+            you can publish that can own more workspaces. Nothing is moved or
+            lost; its memories and keys are untouched.
           </p>
           <form
             class="space-y-2"

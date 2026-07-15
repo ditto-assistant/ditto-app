@@ -296,6 +296,20 @@ let simulatorBookmarks = [
   },
 ]
 
+let simulatorGraphPublic = false
+let simulatorGraphShareCounter = 2
+let simulatorGraphShares = [
+  {
+    id: "sim-guest-share-1",
+    subjectType: "user",
+    subjectId: "sim-external-guest",
+    role: "viewer",
+    subjectEmail: "maya@example.com",
+    subjectUsername: "maya",
+    subjectName: "Maya Rivera",
+  },
+]
+
 type SimulatorFeatureFlag = {
   key: string
   description: string
@@ -1969,6 +1983,84 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Group sharing fixture: a company-owned group with one external guest. This
+  // keeps Settings -> Groups testable without Firebase or a staging backend.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/sharing-settings/.test(path)) {
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        publicSubscriptionsEnabled?: boolean
+      }
+      simulatorGraphPublic = body.publicSubscriptionsEnabled === true
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        userId: SIMULATOR_USER_ID,
+        publicSubscriptionsEnabled: simulatorGraphPublic,
+        title: "Omni Aura graph",
+        description: "",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/(friend-shares|subscribers)/.test(path)) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/kg\/subscriptions/.test(path)
+  ) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (path === "/api/v5/graphs/omniaura/shares") {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { shares: simulatorGraphShares },
+      }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        userUid?: string
+        userEmail?: string
+        userUsername?: string
+        role?: string
+      }
+      const existing = body.userUid
+        ? simulatorGraphShares.find((share) => share.subjectId === body.userUid)
+        : undefined
+      const next = {
+        id: existing?.id ?? `sim-guest-share-${simulatorGraphShareCounter++}`,
+        subjectType: "user",
+        subjectId: body.userUid ?? `sim-guest-${simulatorGraphShareCounter}`,
+        role: body.role ?? "viewer",
+        subjectEmail: body.userEmail ?? existing?.subjectEmail ?? "",
+        subjectUsername: body.userUsername ?? existing?.subjectUsername ?? "",
+        subjectName: existing?.subjectName ?? "Simulator guest",
+      }
+      simulatorGraphShares = [
+        ...simulatorGraphShares.filter((share) => share.id !== next.id),
+        next,
+      ]
+      return { handled: true, status: 200, body: next }
+    }
+  }
+  const graphShareDelete = path.match(
+    /^\/api\/v5\/graphs\/omniaura\/shares\/([^/?]+)$/
+  )
+  if (method === "DELETE" && graphShareDelete) {
+    simulatorGraphShares = simulatorGraphShares.filter(
+      (share) => share.id !== decodeURIComponent(graphShareDelete[1] ?? "")
+    )
+    return { handled: true, status: 204 }
+  }
+
   // Companies + member roster — the chat feed's sender-tag resolver (group-chat
   // attribution on shared graphs) mounts these on the chat hot path. The
   // simulator user has no companies, so sender tags stay off and the scroll
@@ -1978,7 +2070,65 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { members: [] } }
   }
   if (method === "GET" && path === "/api/v5/companies") {
-    return { handled: true, status: 200, body: { companies: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        companies: [
+          {
+            id: "sim-company",
+            slug: "omniaura",
+            name: "Omni Aura",
+            description: "",
+            createdAt: simulatorTimestamp,
+            kind: "company",
+            mainKgID: "app_omniaura_simulator",
+            role: "owner",
+          },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/companies/sim-company/graphs") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        graphs: [
+          {
+            appID: "omniaura",
+            kgID: "app_omniaura_simulator",
+            name: "Omni Aura graph",
+            kind: "graph",
+            role: "owner",
+            slug: "",
+            path: "",
+            isMain: true,
+          },
+        ],
+      },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/graphs") {
+    return { handled: true, status: 200, body: { graphs: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/graph-transfers/incoming") {
+    return { handled: true, status: 200, body: { transfers: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/entitlements") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tier: 3,
+        entitlements: [
+          { resource: "dedicated_graph", limit: 10, used: 1 },
+          { resource: "company", limit: 1, used: 1 },
+          { resource: "app", limit: 10, used: 0 },
+        ],
+      },
+    }
   }
 
   // App Store surfaces — the simulator has no apps/invites, so these render

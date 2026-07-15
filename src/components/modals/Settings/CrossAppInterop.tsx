@@ -82,11 +82,11 @@ const CrossAppInterop: Component = () => {
     if (isAllowAll) {
       // Allow-all is broad and de-emphasized: confirm deliberately.
       showConfirmationDialog({
-        title: "Allow access to ALL your app graphs?",
+        title: "Allow access to ALL your app workspaces?",
         content: (
           <span>
             <span class="font-medium">{appName(grantee)}</span> will be able to
-            read every one of your other apps' graphs, including apps you
+            read every one of your other apps' workspaces, including apps you
             connect in the future. Granting a specific app instead is safer. You
             can revoke this anytime.
           </span>
@@ -109,7 +109,7 @@ const CrossAppInterop: Component = () => {
           <span class="font-medium">{appName(g.granteeAppID)}</span> will no
           longer be able to read{" "}
           {g.allowAll ? (
-            "your other apps' graphs"
+            "your other apps' workspaces"
           ) : (
             <span class="font-medium">{appName(g.granterAppID)}</span>
           )}
@@ -133,7 +133,7 @@ const CrossAppInterop: Component = () => {
       <div>
         <h3 class="flex items-center gap-2 text-sm font-medium">
           <Network class="h-4 w-4" />
-          Apps that can read your other apps' graphs
+          Apps that can read your other apps' workspaces
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           Let one approved app read another app's isolated memory it keeps for
@@ -156,7 +156,7 @@ const CrossAppInterop: Component = () => {
             when={activeGrants().length > 0}
             fallback={
               <p class="text-sm text-muted-foreground">
-                No apps can read your other apps' graphs.
+                No apps can read your other apps' workspaces.
               </p>
             }
           >
@@ -216,8 +216,8 @@ const CrossAppInterop: Component = () => {
             when={approvedApps().length >= 2}
             fallback={
               <p class="text-sm text-muted-foreground">
-                You need at least two approved apps before you can share graphs
-                between them.
+                You need at least two approved apps before you can share
+                workspaces between them.
               </p>
             }
           >
@@ -242,15 +242,15 @@ const CrossAppInterop: Component = () => {
               </label>
 
               <label class="block space-y-1">
-                <span class="text-sm font-medium">Graph it can read</span>
+                <span class="text-sm font-medium">Workspace it can read</span>
                 <select
                   value={granterAppID()}
                   onChange={(e) => setGranterAppID(e.currentTarget.value)}
                   disabled={!granteeAppID()}
                   class="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm disabled:opacity-50"
-                  aria-label="Graph the app can read"
+                  aria-label="Workspace the app can read"
                 >
-                  <option value="">Select an app's graph…</option>
+                  <option value="">Select an app's workspace…</option>
                   <For each={granterOptions()}>
                     {(a) => (
                       <option value={a.appId}>{a.name || a.appId}</option>

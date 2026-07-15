@@ -126,12 +126,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     "Task"
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  const isDocx = () => props.job.executionKind === "docx"
+  const pipelineLabel = () =>
+    isDocx() ? "DOCX Studio" : harnessLabel(props.job.harness)
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
   // The agent can only receive a steer/ask message once it has booted and
   // started producing events (its OpenHands event store exists). Before that,
   // firstEventAt is null and a message would be lost — so gate the input on it.
-  const agentReady = () => isLive() && !!props.job.firstEventAt
+  const agentReady = () => isLive() && !isDocx() && !!props.job.firstEventAt
   const startISO = () => props.job.startedAt ?? props.job.createdAt
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
   // A run's files are uploaded when it ends (success, failure, or timeout-backup
@@ -249,14 +252,14 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         <div class="flex flex-1 items-center gap-2">
           <StatusBadge status={props.job.status} />
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            {harnessLabel(props.job.harness)}
+            {pipelineLabel()}
           </span>
           <Show when={isLive()}>
             <TimeRemaining
               startISO={startISO()}
               timeoutSeconds={props.job.timeoutSeconds}
             />
-            <Show when={paused()}>
+            <Show when={!isDocx() && paused()}>
               <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
                 Paused
               </span>
@@ -289,7 +292,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               Approve &amp; run
             </button>
           </Show>
-          <Show when={isLive()}>
+          <Show when={isLive() && !isDocx()}>
             <button
               type="button"
               onClick={handlePauseResume}
@@ -396,6 +399,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         jobCreatedAt={props.job.createdAt}
         cloudRunStatus={props.job.cloudRunStatus}
         firstEventAt={props.job.firstEventAt}
+        executionKind={props.job.executionKind}
       />
 
       {/* Error */}
@@ -458,7 +462,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </Show>
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
-      <Show when={isLive()}>
+      <Show when={isLive() && !isDocx()}>
         <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
           <div class="mx-auto flex max-w-3xl items-center gap-1.5">
             <button

@@ -13,9 +13,17 @@ const GitHubConnectionSchema = z.object({
 
 export type GitHubConnection = z.infer<typeof GitHubConnectionSchema>
 
+const GitHubDittoAccountSchema = z.object({
+  username: z.string().optional().default(""),
+  current: z.boolean(),
+})
+
+export type GitHubDittoAccount = z.infer<typeof GitHubDittoAccountSchema>
+
 const GitHubStatusSchema = z.object({
   connected: z.boolean(),
   connection: GitHubConnectionSchema.nullable().optional(),
+  dittoAccounts: z.array(GitHubDittoAccountSchema).optional().default([]),
 })
 
 export type GitHubStatus = z.infer<typeof GitHubStatusSchema>
@@ -72,7 +80,7 @@ export async function exchangeGitHubCode(
 
 export async function getGitHubStatus(userId: string): Promise<GitHubStatus> {
   if (import.meta.env.VITE_SIMULATOR) {
-    return { connected: false, connection: null }
+    return { connected: false, connection: null, dittoAccounts: [] }
   }
 
   const res = await fetchWithDittoHeaders(

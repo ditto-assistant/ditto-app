@@ -33,6 +33,7 @@ export type PromptContentType =
   | "text/csv"
   | "image"
   | "application/pdf"
+  | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   | AudioMimeType
 
 /**
