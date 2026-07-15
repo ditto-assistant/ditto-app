@@ -122,15 +122,23 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
+  // Whether this job has been dispatched (approved), so the live row is
+  // authoritative. Reads the optimistic override + live status directly (not the
+  // `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
+  const isDispatched = createMemo(() => {
+    const o = override()
+    if (o === "applied" || o === "applying") return true
+    const s = live.isPending ? undefined : live.data?.status
+    return !!s && s !== "awaiting_approval"
+  })
   // The harness the job will actually run with.
-  //   - While the card is still actionable, the user's current dropdown pick
-  //     (harness()) is the source of truth — the live job row hasn't been
-  //     updated to the switched harness yet, so it must NOT win here (a truthy
-  //     "ditto-code" would short-circuit and hide the user's Claude Code pick).
-  //   - Once dispatched, the server-authoritative job harness wins (it reflects
-  //     the approve-time override, incl. one made on another device).
+  //   - While still actionable, the user's dropdown pick (harness()) is truth —
+  //     the live job row hasn't been updated to the switched harness yet, so a
+  //     truthy live "ditto-code" must NOT short-circuit and hide the pick.
+  //   - Once dispatched, the server-authoritative job harness wins (reflecting
+  //     an approve-time override, incl. one made on another device).
   const effectiveHarness = createMemo(() => {
-    if (local() === "pending") return harness()
+    if (!isDispatched()) return harness()
     return (live.isPending ? undefined : live.data?.harness) || harness()
   })
   // The selected harness needs its account connected before it can run: the
