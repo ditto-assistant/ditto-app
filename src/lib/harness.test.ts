@@ -36,6 +36,7 @@ describe("harness catalog", () => {
     expect(byProvider["claude-code"]).toBe("claude")
     expect(byProvider["codex"]).toBe("openai")
     expect(byProvider["cursor"]).toBe("cursor")
+    expect(byProvider["antigravity"]).toBe("google-ai")
   })
 
   it("gives every BYO harness a key-docs URL and Ditto Code none", () => {

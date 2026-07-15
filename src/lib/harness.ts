@@ -6,12 +6,14 @@ export const HARNESS_DITTO_CODE = "ditto-code"
 export const HARNESS_CLAUDE_CODE = "claude-code"
 export const HARNESS_CODEX = "codex"
 export const HARNESS_CURSOR = "cursor"
+export const HARNESS_ANTIGRAVITY = "antigravity"
 
 export type HarnessId =
   | typeof HARNESS_DITTO_CODE
   | typeof HARNESS_CLAUDE_CODE
   | typeof HARNESS_CODEX
   | typeof HARNESS_CURSOR
+  | typeof HARNESS_ANTIGRAVITY
 
 export interface HarnessOption {
   id: HarnessId
@@ -58,6 +60,13 @@ export const HARNESSES: HarnessOption[] = [
     description: "Runs on your Cursor account",
     keyProvider: "cursor",
     keyDocsUrl: "https://cursor.com/settings",
+  },
+  {
+    id: HARNESS_ANTIGRAVITY,
+    label: "Antigravity",
+    description: "Google's agent — runs on your Google AI Studio key",
+    keyProvider: "google-ai",
+    keyDocsUrl: "https://aistudio.google.com/apikey",
   },
 ]
 
