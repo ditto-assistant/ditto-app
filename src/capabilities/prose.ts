@@ -484,10 +484,10 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "can you write and run code",
     ],
     howTo: [
-      "Ask in chat (e.g. 'refactor this folder') or open the Agent Tasks panel",
+      "Ask in chat (e.g. 'refactor this folder') or open Tasks",
       "Describe the task; optionally pick a GitHub repo to work in",
       "Ditto returns an approval card with the plan and an estimated cost",
-      "Click Approve to start it, then watch live progress in Agent Tasks",
+      "Click Approve to start it, then watch live progress in Tasks",
     ],
     keywords: ["coding", "agent", "refactor", "build app", "tests", "github"],
   },
@@ -503,7 +503,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "build an app with multiple workers",
       "research this from several angles",
     ],
-    howTo: ["Start an agent workflow from the agent tasks surface"],
+    howTo: ["Start an agent workflow from Tasks"],
     keywords: ["parallel", "multi-agent", "orchestrate", "audit"],
   },
   {
@@ -1103,18 +1103,18 @@ export const curatedCapabilities: AuthoredCapability[] = [
   // --- Agents & tasks (uncovered) ---
   {
     id: "code.agent-tasks",
-    title: "Agent Tasks panel",
+    title: "Tasks",
     summary:
       "Queue, watch, and review Ditto Code jobs — live progress, event logs, and approval cards all in one place.",
     category: "code",
     kind: "screen",
     exampleQueries: [
-      "show my agent tasks",
+      "show my tasks",
       "check on my coding job",
       "where do I see running tasks",
     ],
     howTo: [
-      "Open the Agent Tasks surface",
+      "Open Tasks",
       "Approve queued jobs, then watch step-by-step progress and logs",
     ],
     keywords: ["agent tasks", "jobs", "progress", "queue", "logs"],

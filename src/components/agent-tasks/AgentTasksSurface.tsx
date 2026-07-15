@@ -5,14 +5,14 @@ export function AgentTasksSurface() {
   return (
     <section
       class="main-surface-shell"
-      aria-label="Agent Tasks"
+      aria-label="Tasks"
       data-main-surface="agent-tasks"
     >
       <div class="main-surface-header">
         <div class="main-surface-title flex items-center gap-2.5 min-w-0">
           <Terminal class="h-4 w-4 shrink-0 text-primary" />
           <h1 class="truncate font-serif text-lg font-bold leading-tight text-foreground">
-            Agent Tasks
+            Tasks
           </h1>
         </div>
       </div>
