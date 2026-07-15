@@ -122,12 +122,17 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     const provider = harnessOption(id).keyProvider
     return provider === null || enabledProviders().has(provider)
   }
-  // The harness the job will actually run with, for post-approval display:
-  // the server-authoritative live value wins (it reflects an approve-time
-  // override), then the user's current pick, then the original proposal.
-  const effectiveHarness = createMemo(
-    () => (live.isPending ? undefined : live.data?.harness) || harness()
-  )
+  // The harness the job will actually run with.
+  //   - While the card is still actionable, the user's current dropdown pick
+  //     (harness()) is the source of truth — the live job row hasn't been
+  //     updated to the switched harness yet, so it must NOT win here (a truthy
+  //     "ditto-code" would short-circuit and hide the user's Claude Code pick).
+  //   - Once dispatched, the server-authoritative job harness wins (it reflects
+  //     the approve-time override, incl. one made on another device).
+  const effectiveHarness = createMemo(() => {
+    if (local() === "pending") return harness()
+    return (live.isPending ? undefined : live.data?.harness) || harness()
+  })
   // The selected harness needs its account connected before it can run: the
   // card swaps Approve for a Configure action rather than blocking silently.
   const needsConfig = createMemo(
