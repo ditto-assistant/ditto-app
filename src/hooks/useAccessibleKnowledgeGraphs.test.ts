@@ -4,13 +4,18 @@ import {
   ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS,
   accessibleGraphAccessRefetchInterval,
   findKnowledgeGraphByAlias,
+  selectedKgWritable,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 
 const graph = (alias: string, canWrite: boolean): AccessibleKnowledgeGraph => ({
   alias,
   kgID: `user_memories_${alias.replace(/^@/, "")}`,
   isMain: false,
+  isCompanyMain: false,
   appID: "",
+  graphSlug: "",
+  mode: canWrite ? "personal" : "shared",
+  role: canWrite ? "owner" : "viewer",
   canRead: true,
   canWrite,
   name: alias,
@@ -55,5 +60,46 @@ describe("accessibleGraphAccessRefetchInterval", () => {
 
   it("does not poll before the first response", () => {
     expect(accessibleGraphAccessRefetchInterval({ state: {} })).toBe(false)
+  })
+})
+
+describe("selectedKgWritable", () => {
+  it("fails closed while authoritative access is pending", () => {
+    expect(
+      selectedKgWritable(
+        { isPending: true, data: { knowledgeGraphs: [graph("main", true)] } },
+        "main"
+      )
+    ).toBe(false)
+  })
+
+  it("fails closed for an unresolved alias", () => {
+    expect(
+      selectedKgWritable(
+        { isPending: false, data: { knowledgeGraphs: [graph("main", true)] } },
+        "@missing"
+      )
+    ).toBe(false)
+  })
+
+  it("uses retained authoritative data after a background error", () => {
+    expect(
+      selectedKgWritable(
+        {
+          isPending: false,
+          data: { knowledgeGraphs: [graph("@shared", false)] },
+        },
+        "shared"
+      )
+    ).toBe(false)
+    expect(
+      selectedKgWritable(
+        {
+          isPending: false,
+          data: { knowledgeGraphs: [graph("owned", true)] },
+        },
+        "owned"
+      )
+    ).toBe(true)
   })
 })

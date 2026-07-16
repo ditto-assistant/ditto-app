@@ -2,7 +2,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import type { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { AppResponse } from "@/api/appStore"
 
 // Minimal query shapes: only the fields the component reads. Mutable module
 // state, reset in beforeEach and configured per test before render.
@@ -178,7 +177,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import {
   canEditVisibility,
   GraphSharingPanel,
-  retainedOwnedGraphs,
 } from "@/components/modals/Settings/KnowledgeGraphsTabContent"
 
 const renderPanel = (kg = "") => {
@@ -187,61 +185,25 @@ const renderPanel = (kg = "") => {
   })
   return render(() => (
     <QueryClientProvider client={queryClient}>
-      <GraphSharingPanel kg={() => kg} />
+      <GraphSharingPanel kg={() => kg} ownerCompanyId={() => ""} />
     </QueryClientProvider>
   ))
 }
-
-describe("retainedOwnedGraphs", () => {
-  const graphs = [
-    { appID: "a", archived: false },
-    { appID: "b", archived: true },
-  ] as AppResponse[]
-
-  it("returns [] while pending without touching data", () => {
-    expect(retainedOwnedGraphs({ isPending: true, data: undefined })).toEqual(
-      []
-    )
-  })
-
-  it("filters archived graphs on success", () => {
-    expect(
-      retainedOwnedGraphs({ isPending: false, data: { graphs } }).map(
-        (g) => g.appID
-      )
-    ).toEqual(["a"])
-  })
-
-  it("keeps retained data when a background refetch fails (error status)", () => {
-    // TanStack retains .data on a failed refetch; isPending stays false.
-    expect(
-      retainedOwnedGraphs({ isPending: false, data: { graphs } }).map(
-        (g) => g.appID
-      )
-    ).toEqual(["a"])
-  })
-
-  it("returns [] on a cold error with no data", () => {
-    expect(retainedOwnedGraphs({ isPending: false, data: undefined })).toEqual(
-      []
-    )
-  })
-})
 
 describe("canEditVisibility", () => {
   it("blocks all writes until the sharing-settings read succeeds", () => {
     expect(
       canEditVisibility({
         kg: "",
-        settingsSucceeded: false,
-        sharesSucceeded: true,
+        settingsReady: false,
+        sharesReady: true,
       })
     ).toBe(false)
     expect(
       canEditVisibility({
         kg: "app-1",
-        settingsSucceeded: false,
-        sharesSucceeded: true,
+        settingsReady: false,
+        sharesReady: true,
       })
     ).toBe(false)
   })
@@ -250,15 +212,15 @@ describe("canEditVisibility", () => {
     expect(
       canEditVisibility({
         kg: "",
-        settingsSucceeded: true,
-        sharesSucceeded: false,
+        settingsReady: true,
+        sharesReady: false,
       })
     ).toBe(false)
     expect(
       canEditVisibility({
         kg: "",
-        settingsSucceeded: true,
-        sharesSucceeded: true,
+        settingsReady: true,
+        sharesReady: true,
       })
     ).toBe(true)
   })
@@ -267,8 +229,8 @@ describe("canEditVisibility", () => {
     expect(
       canEditVisibility({
         kg: "app-1",
-        settingsSucceeded: true,
-        sharesSucceeded: false,
+        settingsReady: true,
+        sharesReady: false,
       })
     ).toBe(true)
   })
@@ -307,6 +269,27 @@ describe("GraphSharingPanel", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Public" }))
 
     expect(mockUpdateSettingsMutate).not.toHaveBeenCalled()
+  })
+
+  it("keeps retained settings usable after a background refetch error", () => {
+    state.settings = errorQuery<SharingSettings>({
+      publicSubscriptionsEnabled: false,
+      title: "Retained title",
+      description: "Retained description",
+    })
+    state.friendShares = errorQuery<FriendShare[]>([])
+
+    renderPanel("")
+
+    const publicRadio = screen.getByRole("radio", { name: "Public" })
+    expect(publicRadio).not.toBeDisabled()
+    fireEvent.click(publicRadio)
+
+    expect(mockUpdateSettingsMutate).toHaveBeenCalledWith({
+      publicSubscriptionsEnabled: true,
+      title: "Retained title",
+      description: "Retained description",
+    })
   })
 
   it("blocks the make-private flow (and any settings write) before friend shares load", () => {

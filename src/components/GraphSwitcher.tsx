@@ -40,10 +40,7 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { cn } from "@/lib/utils"
-import {
-  groupGraphSwitcherGraphs,
-  withCompanyMainGraphs,
-} from "@/components/graphSwitcherGraphs"
+import { groupGraphSwitcherGraphs } from "@/components/graphSwitcherGraphs"
 
 const HERO_TIER = 3
 
@@ -99,16 +96,10 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   // close (a11y requirement for modal dialogs).
   let previouslyFocused: HTMLElement | null = null
 
-  const list = createMemo<AccessibleKnowledgeGraph[]>(() => {
-    const graphs =
-      accessible.isLoading || accessible.isPending
-        ? []
-        : (accessible.data?.knowledgeGraphs ?? [])
-    const companyList =
-      companies.isLoading || companies.isPending
-        ? []
-        : (companies.data?.companies ?? [])
-    return withCompanyMainGraphs(graphs, companyList)
+  const list = createMemo<readonly AccessibleKnowledgeGraph[]>(() => {
+    return accessible.isLoading || accessible.isPending
+      ? []
+      : (accessible.data?.knowledgeGraphs ?? [])
   })
 
   // Company create normally requires Hero, with an explicit per-user whitelist
