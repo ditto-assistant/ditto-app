@@ -922,6 +922,20 @@ const simulatorMainModel = {
   zeroDataRetentionSupported: true,
 }
 
+const simulatorPassportVendors = [
+  { id: "paste", label: "Paste into any LLM" },
+  { id: "chatgpt", label: "ChatGPT export (.zip)" },
+  { id: "claude", label: "Claude export (.zip)" },
+  { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "perplexity", label: "Perplexity (threads .json)" },
+  { id: "ditto", label: "Ditto passport" },
+  { id: "obsidian", label: "Obsidian vault (folder)" },
+  { id: "joplin", label: "Joplin (.jex or folder)" },
+  { id: "markdown", label: "Markdown / notes (.zip)" },
+  { id: "google_keep", label: "Google Keep (Google Takeout)" },
+  { id: "apple_notes", label: "Apple Notes (folder)" },
+]
+
 const requestPathFor = (url: string | ((userId: string) => string)) => {
   const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
   if (rawURL.startsWith("http")) {
@@ -1963,6 +1977,14 @@ const handleSimulatorRequest = (
           },
         ],
       },
+    }
+  }
+
+  if (method === "GET" && path === "/api/v5/passport/vendors") {
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorPassportVendors,
     }
   }
 
