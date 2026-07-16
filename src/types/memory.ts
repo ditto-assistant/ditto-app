@@ -71,6 +71,11 @@ export interface Memory {
   source?: string
   // Additional provenance context for the source (e.g. an MCP sourceContext like a CI run or app)
   sourceContext?: string
+  // Backend-computed provenance: true when this pair was written by an
+  // agent/import save path (MCP save_memory, automation, passport import)
+  // rather than typed chat. Always present on new backends (false is
+  // authoritative); absent only on pre-flag backends.
+  agentSaved?: boolean
   // Content arrays - use getMemoryText() from @/lib/memory-utils to extract text
   input?: ContentV2[]
   output?: ContentV2[]

@@ -64,7 +64,7 @@ export const FilesSkeleton: Component = () => (
 export const AgentTasksSkeleton: Component = () => (
   <section
     class="main-surface-shell"
-    aria-label="Loading agent tasks"
+    aria-label="Loading tasks"
     aria-busy="true"
   >
     <div class="main-surface-header flex items-center gap-2.5">

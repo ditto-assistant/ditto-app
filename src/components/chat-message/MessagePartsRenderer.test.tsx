@@ -207,6 +207,31 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Searching the web...")).toBeInTheDocument()
     expect(screen.getByText("1 action")).toBeInTheDocument()
   })
+
+  it("uses document-specific metadata for DOCX generation", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-docx",
+          name: "generate_docx",
+          args: `{"prompt":"Create a decision memo"}`,
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="generate-docx" />
+    ))
+
+    openActivity()
+    expect(
+      screen.getAllByText("Generating Word document...").length
+    ).toBeGreaterThan(0)
+    expect(container.querySelector(".lucide-file-text")).toBeInTheDocument()
+    expect(container.querySelector(".lucide-plug")).not.toBeInTheDocument()
+  })
 })
 
 describe("MessagePartsRenderer Android explicit content placeholder", () => {
