@@ -209,12 +209,26 @@ vi.mock("@/lib/nativeSubscriptionManagement", () => ({
 vi.mock("@/lib/revenueCatPurchases", () => ({
   getRevenueCatEntitlementId: () => "pro",
   hasRevenueCatCancelledRenewal: mocks.hasRevenueCatCancelledRenewal,
+  isRevenueCatOwnershipConflict: (error: unknown) => {
+    const candidate = error as {
+      code?: string
+      payload?: { code?: string }
+      userInfo?: { errorCode?: string | number }
+    }
+    return (
+      candidate?.code === "7" ||
+      String(candidate?.userInfo?.errorCode ?? "") === "7" ||
+      candidate?.payload?.code === "revenuecat_ownership_conflict"
+    )
+  },
   isRevenueCatPurchaseCancelled: () => false,
   loadRevenueCatCreditProducts: vi.fn(),
   loadRevenueCatCustomerInfo: vi.fn(),
   loadRevenueCatPlans: vi.fn(),
   purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan: mocks.purchaseRevenueCatPlan,
+  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE:
+    "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
   restoreRevenueCatPurchases: mocks.restoreRevenueCatPurchases,
   syncRevenueCatCustomerInfo: mocks.syncRevenueCatCustomerInfo,
 }))
@@ -365,6 +379,64 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(screen.getByText("$4.99")).toBeInTheDocument()
     expect(screen.getByText("10.000B tokens")).toBeInTheDocument()
     expect(screen.queryByText("$10 credit pack")).not.toBeInTheDocument()
+  })
+
+  it("shows original-account guidance when RevenueCat rejects an Apple purchase", async () => {
+    mocks.purchaseRevenueCatPlan.mockRejectedValue({
+      code: "7",
+      message: "Receipt already in use",
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
+      )
+    )
+    expect(mocks.refreshRevenueCatSubscription).not.toHaveBeenCalled()
+  })
+
+  it("stops reconciliation immediately when the backend rejects receipt ownership", async () => {
+    mocks.refreshRevenueCatSubscription.mockRejectedValue(
+      Object.assign(new Error("HTTP 409: receipt belongs to another account"), {
+        payload: { code: "revenuecat_ownership_conflict" },
+      })
+    )
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    )
+
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
+      )
+    )
+    expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
+  })
+
+  it("shows original-account guidance when restore finds another account's receipt", async () => {
+    mocks.restoreRevenueCatPurchases.mockRejectedValue({
+      userInfo: { errorCode: "7" },
+    })
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
+      )
+    )
+    expect(mocks.refreshRevenueCatSubscription).not.toHaveBeenCalled()
   })
 
   it("shows native subscription legal links", () => {

@@ -3,7 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   hasRevenueCatCancelledRenewal,
   initRevenueCatPurchases,
+  isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
+  isRevenueCatReceiptAlreadyInUse,
   loadRevenueCatCreditProducts,
   loadRevenueCatPlans,
   logOutRevenueCatPurchases,
@@ -162,6 +164,18 @@ describe("revenueCatPurchases", () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it("recognizes RevenueCat receipt-already-in-use errors as ownership conflicts", () => {
+    const error = {
+      userInfo: {
+        errorCode: 7,
+        localizedDescription: "Receipt already in use",
+      },
+    }
+
+    expect(isRevenueCatReceiptAlreadyInUse(error)).toBe(true)
+    expect(isRevenueCatOwnershipConflict(error)).toBe(true)
   })
 
   it("does not configure RevenueCat outside native iOS", async () => {

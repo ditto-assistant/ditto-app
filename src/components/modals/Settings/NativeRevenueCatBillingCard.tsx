@@ -49,6 +49,7 @@ import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManage
 import {
   getRevenueCatEntitlementId,
   hasRevenueCatCancelledRenewal,
+  isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatCustomerInfo,
   loadRevenueCatPlans,
@@ -56,6 +57,7 @@ import {
   type NativePurchasePlan,
   purchaseRevenueCatPlan,
   restoreRevenueCatPurchases,
+  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
   syncRevenueCatCustomerInfo,
 } from "@/lib/revenueCatPurchases"
 import { formatSubscriptionTokenGrant } from "@/lib/subscriptionTokenGrants"
@@ -95,6 +97,13 @@ type AccountPatch = Partial<Account>
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+function revenueCatBillingErrorMessage(error: unknown, fallback: string) {
+  if (isRevenueCatOwnershipConflict(error)) {
+    return REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+  }
+  return error instanceof Error ? error.message : fallback
 }
 
 function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
@@ -671,6 +680,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
               options.syncRevenueCatReason ?? "purchase confirmation"
             )
           } catch (error) {
+            if (isRevenueCatOwnershipConflict(error)) throw error
             lastError = error
           }
         }
@@ -686,6 +696,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           }
           sawSuccessfulRefresh = true
         } catch (error) {
+          if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
         }
 
@@ -736,6 +747,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             }))
           }
         } catch (error) {
+          if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
         }
 
@@ -855,9 +867,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) return
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to complete subscription"
+        revenueCatBillingErrorMessage(error, "Unable to complete subscription")
       )
     } finally {
       setPurchasePlanId(null)
@@ -884,7 +894,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       }
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Unable to restore purchases"
+        revenueCatBillingErrorMessage(error, "Unable to restore purchases")
       )
     } finally {
       setIsRestoring(false)
@@ -919,9 +929,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       }
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to show subscription management"
+        revenueCatBillingErrorMessage(
+          error,
+          "Unable to show subscription management"
+        )
       )
     } finally {
       setIsManaging(false)
