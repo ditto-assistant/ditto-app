@@ -9,6 +9,7 @@ import {
   Network,
   Plus,
   Search,
+  X,
 } from "lucide-solid"
 import {
   createEffect,
@@ -20,6 +21,7 @@ import {
   Show,
 } from "solid-js"
 import { Portal } from "solid-js/web"
+import { toast } from "sonner-solid"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   activeGraphAlias,
@@ -51,6 +53,20 @@ type PaletteItem =
   | { kind: "new-graph" }
   | { kind: "new-company"; locked: boolean }
 
+/**
+ * iOS Safari can dispatch a compatibility click to content below a backdrop
+ * when the backdrop disappears during a touch. Consume pointer-down before
+ * closing so dismissal never activates the underlying page.
+ */
+export function dismissGraphSwitcherFromBackdrop(
+  event: Pick<PointerEvent, "preventDefault" | "stopPropagation">,
+  close: () => void
+): void {
+  event.preventDefault()
+  event.stopPropagation()
+  close()
+}
+
 function graphLabel(g: AccessibleKnowledgeGraph): string {
   if (g.isMain) return "Main memory"
   return g.name || g.alias
@@ -67,7 +83,10 @@ function graphSubtitle(g: AccessibleKnowledgeGraph): string {
 // + groups every graph you can reach (your graphs, shared/company graphs, and
 // read-only subscriptions) and can create a new graph or company. Writes the
 // ?graph= URL param (single source of truth) via setActiveGraphAlias.
-export default function GraphSwitcher(props: { collapsed?: boolean }) {
+export default function GraphSwitcher(props: {
+  collapsed?: boolean
+  onBeforeOpen?: () => void
+}) {
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
@@ -170,12 +189,19 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   })
   const triggerLabel = createMemo(() => {
     const g = activeGraph()
-    return g ? graphLabel(g) : "Main memory"
+    if (g) return graphLabel(g)
+    const alias = activeGraphAlias()
+    if (!alias || alias === "main") return "Main memory"
+    return accessible.isLoading || accessible.isPending
+      ? "Loading workspace…"
+      : "Unavailable workspace"
   })
 
   const openPalette = () => {
+    const focused = document.activeElement as HTMLElement | null
     previouslyFocused =
-      (document.activeElement as HTMLElement | null) ?? triggerRef ?? null
+      focused && focused !== document.body ? focused : (triggerRef ?? null)
+    props.onBeforeOpen?.()
     setQuery("")
     setMode("list")
     setActiveIndex(0)
@@ -188,7 +214,13 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     setMode("list")
     setNewName("")
     // Restore focus to whatever opened the palette (trigger button or composer).
-    const target = previouslyFocused ?? triggerRef
+    const preferredTarget = previouslyFocused ?? triggerRef
+    const target =
+      preferredTarget?.isConnected && !preferredTarget.closest("[inert]")
+        ? preferredTarget
+        : document.querySelector<HTMLElement>(
+            "[data-modal-return-focus-default='true']"
+          )
     queueMicrotask(() => target?.focus())
     previouslyFocused = null
   }
@@ -196,6 +228,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
     setActiveGraphAlias(g.isMain ? "main" : g.alias)
     track("graph_switcher", { action: "switch", readonly: !g.canWrite })
+    toast.success(`Switched to ${graphLabel(g)}`)
     close()
   }
 
@@ -365,11 +398,13 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
         <Portal>
           <div class="fixed inset-0 z-[300] flex items-start justify-center">
             {/* Scrim */}
-            <button
-              type="button"
-              aria-label="Close group switcher"
-              class="absolute inset-0 bg-foreground/20 backdrop-blur-[1px]"
-              onClick={close}
+            <div
+              aria-hidden="true"
+              data-testid="graph-switcher-backdrop"
+              class="absolute inset-0 touch-none bg-foreground/20 backdrop-blur-[1px]"
+              onPointerDown={(event) =>
+                dismissGraphSwitcherFromBackdrop(event, close)
+              }
             />
             {/* Panel */}
             <div
@@ -449,8 +484,16 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                       setActiveIndex(0)
                     }}
                     placeholder="Search workspaces…"
-                    class="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    class="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    aria-label="Close group switcher"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                    onClick={close}
+                  >
+                    <X class="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
 
                 {/* Results */}

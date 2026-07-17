@@ -1,6 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  activeGraphTargetMatches,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
   AudioLines,
@@ -16,6 +20,7 @@ import {
   Layers,
   Loader2,
   Mic,
+  Network,
   Paperclip,
   Pencil,
   PhoneCall,
@@ -256,6 +261,22 @@ class MessageEditDeletionError extends Error {
   }
 }
 
+class WorkspaceChangedDuringSubmitError extends Error {
+  constructor() {
+    super(
+      "Workspace changed before the message was sent. Your draft was restored; review it and send again."
+    )
+    this.name = "WorkspaceChangedDuringSubmitError"
+  }
+}
+
+export function queueTargetBelongsToUser(
+  kgID: string,
+  userID: string
+): boolean {
+  return kgID === "" || kgID.endsWith(`_${userID}`)
+}
+
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
@@ -494,6 +515,16 @@ export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
+  const composerWorkspaceLabel = () =>
+    activeGraph().label ||
+    (activeGraph().status === "main" ? "Main memory" : activeGraph().alias)
+  const composerWriteBlockedReason = () => {
+    const graph = activeGraph()
+    if (graph.status === "loading") return "Workspace is still loading"
+    if (graph.status === "missing") return "Workspace is unavailable"
+    if (!graph.canWrite) return "Read-only workspace"
+    return null
+  }
   // images/documents/audios are provided by ComposeContext (not local signals)
   // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
   // on a viewport/scroll change — no longer discards pending attachments.
@@ -759,7 +790,26 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
-  const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
+  const canUseThreadQueue = () => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    return !!uid && graph.ready && queueTargetBelongsToUser(graph.kgID, uid)
+  }
+  const queueUnavailableReason = () => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    if (!uid || !graph.ready || queueTargetBelongsToUser(graph.kgID, uid)) {
+      return null
+    }
+    return "Queue controls are unavailable in this shared workspace"
+  }
+  const requireQueueWriteTarget = () => {
+    if (canUseThreadQueue()) return true
+    toast.error(
+      "Queue controls are unavailable in this shared workspace. Wait for the current response to finish."
+    )
+    return false
+  }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
@@ -2253,10 +2303,24 @@ export default function SendMessage(props: SendMessageProps) {
       audios().length === 0
     )
       return
-    const agentID = activeAgentId()
-    const topic = activeThreadTopic()
-    if (!topic) {
-      toast.info("Loading your graph — try again in a moment.")
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      toast.error(
+        "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
+      )
+      return
+    }
+    if (!queueTargetBelongsToUser(target.kgID, userID)) {
+      toast.error(
+        "Queued follow-ups are unavailable in this shared workspace. Wait for the current response to finish, then send normally."
+      )
+      return
+    }
+    const targetAgentID = activeAgentId()
+    const targetThreadID = activeThreadId()
+    const targetTopic = activeThreadTopic()
+    if (!targetTopic) {
+      toast.info("Loading your workspace — try again in a moment.")
       return
     }
     const messageText = message()
@@ -2271,7 +2335,7 @@ export default function SendMessage(props: SendMessageProps) {
           images: images(),
           documents: documents(),
           audios: audios(),
-          sessionId: agentID,
+          sessionId: targetThreadID ?? MAIN_SESSION_ID,
         })
       const hasAttachments =
         uploadedImageURIs.length > 0 ||
@@ -2302,11 +2366,19 @@ export default function SendMessage(props: SendMessageProps) {
       )
       const content =
         input.find((item) => item.type === "text")?.content ?? messageText
+      if (
+        !activeGraphTargetMatches(target, activeGraph()) ||
+        activeAgentId() !== targetAgentID ||
+        activeThreadId() !== targetThreadID ||
+        activeThreadTopic() !== targetTopic
+      ) {
+        throw new WorkspaceChangedDuringSubmitError()
+      }
       const result = await enqueueChatQueueMessage({
         client: chatSocket.client(),
-        topic,
-        agentID,
-        graphID: activeKgID(),
+        topic: targetTopic,
+        agentID: targetAgentID,
+        graphID: target.kgID,
         allowRestFallback: isNativeApp,
         waitForSocketAck: waitForEnqueueAck,
         input: {
@@ -2490,6 +2562,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const saveQueuedMessageEdit = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const content = editingQueueMessageText().trim()
     if (!content) {
       toast.error("Queued message can't be empty")
@@ -2529,6 +2602,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const cancelQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
     if (!topic) return
     const messageID = queueRowID(row)
@@ -2558,6 +2632,7 @@ export default function SendMessage(props: SendMessageProps) {
   // Interrupt the running turn and run THIS queued message now (the `steer`
   // verb). Only valid on a queued row; the running turn is preempted server-side.
   const promoteQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
     const messageID = queueRowID(row)
     if (!topic || !messageID) return
@@ -2582,6 +2657,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const steerQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
     if (!topic) return
     const agentID = activeAgentId()
@@ -2645,6 +2721,9 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) return
     const topic = activeThreadTopic()
     if (!topic || submitInFlight || isPromptBusyForQueueing()) return
     const agentID = activeAgentId()
@@ -2674,6 +2753,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       if (submitCancelled) return
+      if (!activeGraphTargetMatches(target, activeGraph())) {
+        throw new WorkspaceChangedDuringSubmitError()
+      }
 
       const input = queuedPromptInput(claimedPromptRow)
       const messageText =
@@ -2701,7 +2783,7 @@ export default function SendMessage(props: SendMessageProps) {
       await prompt({
         input,
         sessionId: targetThreadId,
-        kgID: activeKgID(),
+        kgID: target.kgID,
         clientMessageID,
         textCallback: (chunk) => {
           updateOptimisticResponse(chunk)
@@ -2853,6 +2935,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const refreshQueue = () => {
+    if (!requireQueueWriteTarget()) return
     const client = chatSocket.client()
     // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
     // refetch pulls the authoritative REST state in parallel.
@@ -2943,9 +3026,12 @@ export default function SendMessage(props: SendMessageProps) {
     // MAIN graph instead of the company/dedicated graph they're viewing. Block
     // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
     const graph = activeGraph()
-    if (!graph.ready) {
+    const target = writableActiveGraphTarget(graph)
+    if (!target) {
       if (graph.status === "loading") {
         toast.info("Loading your workspace — try again in a moment.")
+      } else if (graph.ready && !graph.canWrite) {
+        toast.error("This workspace is read-only. Switch workspaces to send.")
       } else {
         toast.error(
           "That workspace isn't available right now. Switch workspaces and try again."
@@ -3021,6 +3107,13 @@ export default function SendMessage(props: SendMessageProps) {
           clearLocalPromptStream()
           setIsWaitingForResponse(false)
           return
+        }
+
+        // Consent and uploads may take seconds. Never consult the live kgID for
+        // the eventual write: either the captured target is still active, or
+        // abort before deleting an edited pair / clearing the draft / sending.
+        if (!activeGraphTargetMatches(target, activeGraph())) {
+          throw new WorkspaceChangedDuringSubmitError()
         }
 
         if (messageEdit) {
@@ -3157,7 +3250,7 @@ export default function SendMessage(props: SendMessageProps) {
             client: chatSocket.client(),
             topic: targetTopic,
             agentID: targetAgentID,
-            graphID: activeKgID(),
+            graphID: target.kgID,
             allowRestFallback: true,
             waitForSocketAck: waitForEnqueueAck,
             input: {
@@ -3174,7 +3267,7 @@ export default function SendMessage(props: SendMessageProps) {
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)
-            startRemoteStream(targetAgentID, content, activeKgID(), {
+            startRemoteStream(targetAgentID, content, target.kgID, {
               turnID: result.command.turnID,
             })
           } else {
@@ -3189,7 +3282,7 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
-          kgID: activeKgID(),
+          kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
           textCallback: (chunk) => {
@@ -3275,7 +3368,12 @@ export default function SendMessage(props: SendMessageProps) {
           return
         }
 
-        if (error instanceof MessageEditDeletionError) {
+        if (error instanceof WorkspaceChangedDuringSubmitError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (error instanceof MessageEditDeletionError) {
           toast.error(error.message)
           restoreInputAfterError()
           setIsLocalStreamActive(false)
@@ -4352,7 +4450,7 @@ export default function SendMessage(props: SendMessageProps) {
                   ChatFeed boundary where it would tear down and remount the
                   textarea sibling below (dropping focus + keystrokes mid-type). */}
               <Suspense fallback={null}>
-                <Show when={activeQueuedCount() > 0}>
+                <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
                   <div
                     data-testid="chat-queue-panel"
                     class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
@@ -4630,6 +4728,33 @@ export default function SendMessage(props: SendMessageProps) {
                   (message text, upload/streaming flags), so it stays mounted —
                   and keeps focus + in-flight keystrokes — across ANY transient
                   suspend in the surrounding model/queue chrome. */}
+              <div
+                data-testid="composer-workspace-context"
+                class="mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
+                aria-live="polite"
+                id="composer-workspace-status"
+              >
+                <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span class="shrink-0">Workspace</span>
+                <span aria-hidden="true">·</span>
+                <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
+                  {composerWorkspaceLabel()}
+                </span>
+                <Show when={composerWriteBlockedReason()}>
+                  {(reason) => (
+                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                      · {reason()}
+                    </span>
+                  )}
+                </Show>
+                <Show when={queueUnavailableReason()}>
+                  {(reason) => (
+                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                      · {reason()}
+                    </span>
+                  )}
+                </Show>
+              </div>
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
@@ -4646,7 +4771,9 @@ export default function SendMessage(props: SendMessageProps) {
                   onKeyDown={handleKeyDown}
                   value={message()}
                   aria-describedby={
-                    editingMessage() ? "message-edit-status" : undefined
+                    editingMessage()
+                      ? "composer-workspace-status message-edit-status"
+                      : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
                   onFocus={() => {
@@ -5072,18 +5199,21 @@ export default function SendMessage(props: SendMessageProps) {
                                 disabled={
                                   showSalesPitch() ||
                                   isUploading() ||
-                                  isAuthLoading()
+                                  isAuthLoading() ||
+                                  !!composerWriteBlockedReason()
                                 }
                                 aria-label={
                                   isAuthLoading()
                                     ? "Signing in..."
                                     : isUploading()
                                       ? "Uploading files..."
-                                      : shouldQueueSubmit()
-                                        ? "Queue message"
-                                        : editingMessage()
-                                          ? "Save message edit"
-                                          : "Send message"
+                                      : composerWriteBlockedReason()
+                                        ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                        : shouldQueueSubmit()
+                                          ? "Queue message"
+                                          : editingMessage()
+                                            ? "Save message edit"
+                                            : "Send message"
                                 }
                                 class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                                 onPointerDown={handleSendPointerDown}
@@ -5112,6 +5242,10 @@ export default function SendMessage(props: SendMessageProps) {
                             <Match when={isAuthLoading()}>Signing in...</Match>
                             <Match when={isUploading()}>
                               Uploading files...
+                            </Match>
+                            <Match when={composerWriteBlockedReason()}>
+                              {composerWriteBlockedReason()}. Switch workspaces
+                              to send.
                             </Match>
                             <Match
                               when={

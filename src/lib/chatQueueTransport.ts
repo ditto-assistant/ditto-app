@@ -34,6 +34,7 @@ interface ChatQueueTransportBase {
 }
 
 interface EnqueueChatQueueMessageOptions extends ChatQueueTransportBase {
+  graphID: string
   input: EnqueueChatMessageInput
   waitForSocketAck: (
     client: ChatSocketClient,
@@ -185,7 +186,7 @@ export async function enqueueChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await enqueueChatMessageREST(agentID, input)
+  const event = await enqueueChatMessageREST(agentID, input, options.graphID)
   return { event, command: null, transport: "rest" }
 }
 

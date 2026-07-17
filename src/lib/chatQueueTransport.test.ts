@@ -84,6 +84,7 @@ describe("chatQueueTransport", () => {
       client,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "",
       allowRestFallback: true,
       waitForSocketAck,
       input: {
@@ -95,10 +96,14 @@ describe("chatQueueTransport", () => {
     expect(result.transport).toBe("rest")
     expect(client.enqueue).not.toHaveBeenCalled()
     expect(waitForSocketAck).not.toHaveBeenCalled()
-    expect(enqueueChatMessageREST).toHaveBeenCalledWith("main", {
-      clientMessageID: "cm-1",
-      content: "hello",
-    })
+    expect(enqueueChatMessageREST).toHaveBeenCalledWith(
+      "main",
+      {
+        clientMessageID: "cm-1",
+        content: "hello",
+      },
+      ""
+    )
   })
 
   it("uses REST for native fallback when the socket is degraded", async () => {
@@ -108,6 +113,7 @@ describe("chatQueueTransport", () => {
       client,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "app_company_owner",
       allowRestFallback: true,
       waitForSocketAck: vi.fn(() => makeAck()),
       input: {
@@ -118,10 +124,14 @@ describe("chatQueueTransport", () => {
 
     expect(result.transport).toBe("rest")
     expect(client.enqueue).not.toHaveBeenCalled()
-    expect(enqueueChatMessageREST).toHaveBeenCalledWith("main", {
-      clientMessageID: "cm-1",
-      content: "hello",
-    })
+    expect(enqueueChatMessageREST).toHaveBeenCalledWith(
+      "main",
+      {
+        clientMessageID: "cm-1",
+        content: "hello",
+      },
+      "app_company_owner"
+    )
   })
 
   it("does not create a native socket ack that could later reject after REST succeeds", async () => {
@@ -134,6 +144,7 @@ describe("chatQueueTransport", () => {
       client,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "",
       allowRestFallback: true,
       waitForSocketAck,
       input: {
@@ -156,6 +167,7 @@ describe("chatQueueTransport", () => {
       client,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "",
       allowRestFallback: false,
       waitForSocketAck: vi.fn(() => makeAck()),
       input: {

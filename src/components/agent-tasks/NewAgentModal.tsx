@@ -1,4 +1,4 @@
-import { Layers, Loader2, Terminal } from "lucide-solid"
+import { AlertTriangle, Layers, Loader2, Terminal } from "lucide-solid"
 import { createSignal, For, JSX, Match, Show, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import { createAgentJob } from "@/api/agentJobs"
@@ -11,7 +11,13 @@ import {
 import { RepoPicker } from "@/components/agent-tasks/RepoPicker"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  type ActiveGraphState,
+  type ActiveGraphTarget,
+  activeGraphTargetMatches,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import { invalidateAgentJobScope } from "@/hooks/useAgentJobs"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
@@ -98,7 +104,7 @@ export function NewAgentModal() {
   )
 }
 
-function SingleAgentTab(props: { close: () => void; userId?: string }) {
+export function SingleAgentTab(props: { close: () => void; userId?: string }) {
   const [prompt, setPrompt] = createSignal("")
   const [repoUrl, setRepoUrl] = createSignal("")
   const [billingMode, setBillingMode] = createSignal<
@@ -108,32 +114,47 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
   const [errorMsg, setErrorMsg] = createSignal("")
   // Run the job in the active graph ("" = main). The server gates write access
   // and tags the job + its artifacts so they stay scoped to that workspace.
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const graphBlockedReason = () => activeGraphWriteBlockedReason(activeGraph())
 
-  const canSubmit = () => prompt().trim().length > 0 && !!props.userId
+  const canSubmit = () =>
+    prompt().trim().length > 0 && !!props.userId && !graphBlockedReason()
 
   const onSubmit = async () => {
     if (!canSubmit() || submitting()) return
     setSubmitting(true)
     setErrorMsg("")
     const repo = repoUrl().trim()
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      setSubmitting(false)
+      setErrorMsg(graphBlockedReason() ?? "Choose a writable workspace.")
+      return
+    }
     try {
       const job = await createAgentJob(props.userId!, {
         prompt: prompt().trim(),
         billingMode: billingMode(),
         repoUrl: repo || undefined,
-        kgID: activeKgID() || undefined,
+        kgID: target.kgID || undefined,
       })
       if (repo) {
         addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
       }
-      toast.success("Task dispatched")
-      invalidateAgentJobScope(props.userId!, activeKgID(), job.id)
+      invalidateAgentJobScope(props.userId!, target.kgID, job.id)
+      if (!activeGraphTargetMatches(target, activeGraph())) {
+        toast.success(`Task dispatched to ${target.label}`)
+        setErrorMsg(
+          `This task belongs to ${target.label}. Switch back to open it.`
+        )
+        return
+      }
+      toast.success(`Task dispatched to ${target.label}`)
       props.close()
       requestAgentTask({
         jobId: job.id,
         userId: props.userId!,
-        kgID: activeKgID(),
+        kgID: target.kgID,
       })
     } catch (err) {
       setErrorMsg(
@@ -198,6 +219,8 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
         </div>
       </Show>
 
+      <WorkspaceWriteState reason={graphBlockedReason()} />
+
       <div class="mt-auto flex items-center justify-end gap-2 pt-2">
         <Button variant="outline" onClick={props.close} disabled={submitting()}>
           Cancel
@@ -212,7 +235,7 @@ function SingleAgentTab(props: { close: () => void; userId?: string }) {
   )
 }
 
-function WorkflowTab(props: { close: () => void; userId?: string }) {
+export function WorkflowTab(props: { close: () => void; userId?: string }) {
   type Stage = "compose" | "planning" | "planned" | "approving"
   const [stage, setStage] = createSignal<Stage>("compose")
   const [goal, setGoal] = createSignal("")
@@ -224,26 +247,39 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
   const [errorMsg, setErrorMsg] = createSignal("")
   // Run the workflow in the active graph ("" = main). The server gates write
   // access and tags the workflow + child jobs so they stay scoped to it.
-  const activeKgID = useActiveGraphKgID()
+  const activeGraph = useActiveGraphState()
+  const graphBlockedReason = () => activeGraphWriteBlockedReason(activeGraph())
+  const [plannedTarget, setPlannedTarget] =
+    createSignal<ActiveGraphTarget | null>(null)
 
   const canPlan = () =>
-    goal().trim().length > 0 && !!props.userId && stage() === "compose"
+    goal().trim().length > 0 &&
+    !!props.userId &&
+    stage() === "compose" &&
+    !graphBlockedReason()
 
   const onPlan = async () => {
     if (!canPlan()) return
     setStage("planning")
     setErrorMsg("")
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      setErrorMsg(graphBlockedReason() ?? "Choose a writable workspace.")
+      setStage("compose")
+      return
+    }
     const res = await createAgentWorkflow(props.userId!, {
       goal: goal().trim(),
       billingMode: billingMode(),
       maxParallel: maxParallel(),
-      kgID: activeKgID() || undefined,
+      kgID: target.kgID || undefined,
     })
     if (res.err) {
       setErrorMsg(res.err.message)
       setStage("compose")
       return
     }
+    setPlannedTarget(target)
     setPlanned(res.ok)
     setStage("planned")
     queryClient.invalidateQueries({ queryKey: ["agent-workflows"] })
@@ -251,7 +287,14 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
 
   const onApprove = async () => {
     const wf = planned()
-    if (!wf || !props.userId) return
+    const target = plannedTarget()
+    if (!wf || !props.userId || !target) return
+    if (!activeGraphTargetMatches(target, activeGraph())) {
+      setErrorMsg(
+        `This plan belongs to ${target.label}. Switch back before approving it.`
+      )
+      return
+    }
     setStage("approving")
     setErrorMsg("")
     const res = await approveAgentWorkflow(props.userId, wf.id)
@@ -351,6 +394,8 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
             </div>
           </Show>
 
+          <WorkspaceWriteState reason={graphBlockedReason()} />
+
           <div class="mt-auto flex items-center justify-end gap-2 pt-2">
             <Button
               variant="outline"
@@ -370,6 +415,14 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
         <Match when={stage() === "planned" || stage() === "approving"}>
           <PlannedPreview workflow={planned()!} />
 
+          <Show when={plannedTarget()}>
+            {(target) => (
+              <p class="text-xs text-muted-foreground" role="status">
+                Planned for {target().label}
+              </p>
+            )}
+          </Show>
+
           <Show when={errorMsg()}>
             <div class="rounded-md border border-red-400/30 bg-red-400/10 px-3 py-2 text-sm text-red-500">
               {errorMsg()}
@@ -384,7 +437,14 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
             >
               Discard plan
             </Button>
-            <Button onClick={onApprove} disabled={stage() === "approving"}>
+            <Button
+              onClick={onApprove}
+              disabled={
+                stage() === "approving" ||
+                !plannedTarget() ||
+                !activeGraphTargetMatches(plannedTarget()!, activeGraph())
+              }
+            >
               <Show
                 when={stage() === "approving"}
                 fallback={<>Approve &amp; run</>}
@@ -397,6 +457,34 @@ function WorkflowTab(props: { close: () => void; userId?: string }) {
         </Match>
       </Switch>
     </div>
+  )
+}
+
+function activeGraphWriteBlockedReason(graph: ActiveGraphState): string | null {
+  if (graph.status === "loading") return "Loading workspace details…"
+  if (graph.status === "missing") {
+    return "This workspace is unavailable. Choose another workspace."
+  }
+  if (!graph.canWrite) return `${graph.label} is read-only.`
+  return null
+}
+
+function WorkspaceWriteState(props: { reason: string | null }) {
+  return (
+    <Show when={props.reason}>
+      {(reason) => (
+        <p
+          class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+          role="status"
+        >
+          <AlertTriangle
+            class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+            aria-hidden="true"
+          />
+          {reason()}
+        </p>
+      )}
+    </Show>
   )
 }
 

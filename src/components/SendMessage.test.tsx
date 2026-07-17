@@ -46,6 +46,16 @@ const mockEditingMessage = createSignal<{
   originalText: string
   agentID: string
 } | null>(null)
+const mockActiveGraph = vi.hoisted(() => ({
+  state: {
+    alias: "main",
+    kgID: "",
+    status: "main" as "main" | "resolved" | "loading" | "missing",
+    label: "Main memory",
+    canWrite: true,
+    ready: true,
+  },
+}))
 
 const mockSetMessage = vi.fn((msg: string) => mockMessage[1](msg))
 const mockAppendToMessage = vi.fn((text: string) =>
@@ -717,6 +727,22 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => mockActiveGraph.state,
+  writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
+    graph.ready && graph.canWrite
+      ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
+      : null,
+  activeGraphTargetMatches: (
+    target: { alias: string; kgID: string },
+    graph: typeof mockActiveGraph.state
+  ) =>
+    graph.ready &&
+    graph.canWrite &&
+    graph.alias === target.alias &&
+    graph.kgID === target.kgID,
+}))
+
 // Mock child components to avoid deep dependency chains
 type MockUseGitHubReposOptions = {
   enabled?: () => boolean
@@ -1011,6 +1037,7 @@ vi.mock("lucide-solid", () => ({
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
   Mic: () => <span data-testid="icon-mic" />,
+  Network: () => <span data-testid="icon-network" />,
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
   PhoneCall: () => <span data-testid="icon-phone-call" />,
@@ -1028,7 +1055,7 @@ vi.mock("lucide-solid", () => ({
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
-import SendMessage from "./SendMessage"
+import SendMessage, { queueTargetBelongsToUser } from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -1112,6 +1139,14 @@ beforeEach(() => {
   mockIsWaitingForResponse[1](false)
   mockIsOpen[1](false)
   mockEditingMessage[1](null)
+  Object.assign(mockActiveGraph.state, {
+    alias: "main",
+    kgID: "",
+    status: "main",
+    label: "Main memory",
+    canWrite: true,
+    ready: true,
+  })
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
   mockUserDataVersion[1](0)
@@ -1283,6 +1318,30 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("wraps and truncates workspace context safely at phone width", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "long-space",
+        kgID: "app_long_test-user-123",
+        status: "resolved",
+        label:
+          "A very long company workspace name that must not overflow the composer",
+        canWrite: true,
+        ready: true,
+      })
+      Object.assign(mockPlatformInfo, { isMobile: true })
+      Object.defineProperty(window, "innerWidth", {
+        configurable: true,
+        value: 390,
+      })
+      renderSendMessage()
+
+      const context = screen.getByTestId("composer-workspace-context")
+      expect(context).toHaveClass("flex-wrap", "max-w-full", "overflow-hidden")
+      expect(screen.getByText(/A very long company workspace/)).toHaveClass(
+        "truncate"
+      )
     })
 
     it("shows an accessible edit state and lets Cancel leave edit mode", () => {
@@ -3194,6 +3253,80 @@ describe("SendMessage", () => {
         "placeholder",
         "Queue a follow-up..."
       )
+    })
+
+    it("never exposes or sends queue writes for another owner's workspace", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company-space",
+        kgID: "app_company_original-owner",
+        status: "resolved",
+        label: "Company Space",
+        canWrite: true,
+        ready: true,
+      })
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("must not shadow into main")
+      renderSendMessage()
+
+      expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
+      expect(queueTargetBelongsToUser("", "test-user-123")).toBe(true)
+      expect(
+        queueTargetBelongsToUser("app_company_original-owner", "test-user-123")
+      ).toBe(false)
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("does not enqueue when the thread changes during a same-workspace upload", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "owned-space",
+        kgID: "app_owned_test-user-123",
+        status: "resolved",
+        label: "Owned Space",
+        canWrite: true,
+        ready: true,
+      })
+      mockActiveThreadId[1]("thread-a")
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockMessage[1]("keep this queued draft")
+      const upload = createDeferred<
+        | {
+            downloadURL: string
+            filename: string
+            contentType: string
+          }
+        | Error
+      >()
+      mockUploadFile.mockImplementation(() => upload.promise)
+      const { container } = renderSendMessage()
+      const documentInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const file = createTestFile("queued-race.pdf", "application/pdf")
+      Object.defineProperty(documentInput, "files", {
+        value: createMockFileList([file]),
+        writable: true,
+      })
+      fireEvent.input(documentInput)
+      fireEvent.click(screen.getByLabelText("Queue message"))
+      await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+
+      mockActiveThreadId[1]("thread-b")
+      upload.resolve({
+        downloadURL: "https://example.com/queued-race.pdf",
+        filename: "queued-race.pdf",
+        contentType: "application/pdf",
+      })
+
+      await vi.waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          expect.stringContaining("Workspace changed")
+        )
+      )
+      expect(mockSocketEnqueue).not.toHaveBeenCalled()
+      expect(mockMessage[0]()).toBe("keep this queued draft")
+      expect(mockDocuments[0]()).toContain(file)
     })
 
     it("shows Stop (not Queue) when streaming with an empty composer", () => {
@@ -5201,6 +5334,64 @@ describe("SendMessage", () => {
         expect(screen.queryByRole("status")).not.toBeInTheDocument()
         expect(mockPrompt).not.toHaveBeenCalled()
       })
+    })
+
+    it("restores the draft and never sends when workspace changes during upload", async () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "workspace-a",
+        kgID: "app_a_owner",
+        status: "resolved",
+        label: "Workspace A",
+        canWrite: true,
+        ready: true,
+      })
+      mockMessage[1]("Keep this draft")
+      const { container } = renderSendMessage()
+      const pdfInput = container.querySelector(
+        'input[aria-label="Upload document"]'
+      ) as HTMLInputElement
+      const pendingFile = createTestFile("race.pdf", "application/pdf")
+      const deferred = createDeferred<
+        | {
+            downloadURL: string
+            filename: string
+            contentType: string
+          }
+        | Error
+      >()
+      mockUploadFile.mockImplementation(() => deferred.promise)
+
+      Object.defineProperty(pdfInput, "files", {
+        value: createMockFileList([pendingFile]),
+        writable: true,
+      })
+      fireEvent.input(pdfInput)
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => expect(mockUploadFile).toHaveBeenCalledOnce())
+      Object.assign(mockActiveGraph.state, {
+        alias: "workspace-b",
+        kgID: "app_b_owner",
+        label: "Workspace B",
+      })
+      deferred.resolve({
+        downloadURL: "https://example.com/race.pdf",
+        filename: "race.pdf",
+        contentType: "application/pdf",
+      })
+
+      await vi.waitFor(() => {
+        expect(toast.error).toHaveBeenCalledWith(
+          expect.stringContaining("Workspace changed")
+        )
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockDeleteConversation).not.toHaveBeenCalled()
+      expect(mockMessage[0]()).toBe("Keep this draft")
+      expect(mockDocuments[0]()).toContain(pendingFile)
+      expect(mockSetRollbackData).toHaveBeenCalledWith(
+        expect.objectContaining({ messageText: "Keep this draft" })
+      )
     })
 
     it("rolls back when every upload fails", async () => {

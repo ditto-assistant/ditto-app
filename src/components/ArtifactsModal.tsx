@@ -175,7 +175,21 @@ import {
   setRequestedEditWithDitto,
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
-import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  type ActiveGraphState,
+  type ActiveGraphTarget,
+  activeGraphTargetMatches,
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
+
+export function artifactProjectActionAvailability(
+  graph: Pick<ActiveGraphState, "ready" | "canWrite">
+) {
+  const enabled = graph.ready && graph.canWrite
+  return { publish: enabled, takeOffline: enabled }
+}
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -278,7 +292,6 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
-import { resolvedDocxWriteKgID } from "@/lib/docxProposalScope"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 type ArtifactSourceFilter = "all" | "generated" | "uploaded"
@@ -4863,6 +4876,27 @@ export const ArtifactsWorkspace: Component<{
   const activeKgID = useActiveGraphKgID()
   const { user: authUser } = useAuth()
   const activeGraph = useActiveGraphState()
+  const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      const graph = activeGraph()
+      toast.error(
+        graph.status === "loading"
+          ? "Wait for the active workspace to load before changing files."
+          : graph.status === "missing"
+            ? "This workspace is unavailable. Choose another workspace."
+            : "This workspace is read-only."
+      )
+    }
+    return target
+  }
+  const artifactWriteTargetStillActive = (target: ActiveGraphTarget) => {
+    if (activeGraphTargetMatches(target, activeGraph())) return true
+    toast.error(
+      `Workspace changed. Switch back to ${target.label} and try again.`
+    )
+    return false
+  }
   const userQuery = useUser()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
@@ -5550,6 +5584,8 @@ export const ArtifactsWorkspace: Component<{
   // artifacts but must not publish/share them — they're another user's. Gate the
   // publish controls on graph writability (the backend also rejects the write).
   const isGraphWritable = useSelectedKgWritable()
+  const projectActionAvailability = () =>
+    artifactProjectActionAvailability(activeGraph())
   const canPublishHere = (artifact: AgentArtifact) =>
     canPublishArtifact(artifact) && isGraphWritable()
 
@@ -7173,6 +7209,8 @@ ${instruction}`
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
     if (!imageURL || artifactAssistantBusy()) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
 
     setArtifactAssistantComposerOpen(true)
     setArtifactAssistantJobProposal(null)
@@ -7206,7 +7244,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || agentId(),
-        kgID: activeKgID(),
+        kgID: target.kgID,
         source: "artifact_image_edit",
         inputSummary: [
           {
@@ -7220,6 +7258,7 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (!artifactWriteTargetStillActive(target)) return
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
@@ -7248,12 +7287,8 @@ ${instruction}`
       return
     }
     const userId = authUser()?.uid
-    const graph = activeGraph()
-    const kgID = resolvedDocxWriteKgID(graph)
-    if (!userId || kgID === undefined) {
-      toast.error("Wait for the active workspace to load before editing.")
-      return
-    }
+    const target = captureArtifactWriteTarget()
+    if (!userId || !target) return
     setArtifactAssistantComposerOpen(true)
     setArtifactAssistantJobProposal(null)
     appendArtifactAssistantMessage("user", instruction)
@@ -7265,8 +7300,9 @@ ${instruction}`
         artifactId: artifact.id,
         path: artifact.path,
         baseRevision: session.revision,
-        kgID,
+        kgID: target.kgID,
       })
+      if (!artifactWriteTargetStillActive(target)) return
       setArtifactAssistantJobProposal(proposal)
       appendArtifactAssistantMessage(
         "assistant",
@@ -7307,6 +7343,8 @@ ${instruction}`
     if (!read) return
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
       return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
 
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
@@ -7346,7 +7384,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
-        kgID: activeKgID(),
+        kgID: target.kgID,
         source: isGeneratedPdfArtifact(artifact)
           ? "artifact_pdf_source_edit"
           : "artifact_edit",
@@ -7363,6 +7401,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (!artifactWriteTargetStillActive(target)) return
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,
@@ -7525,11 +7564,14 @@ ${instruction}`
   }
 
   const performDelete = async (artifact: AgentArtifact) => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
+    if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
     setConfirmDeleteId(null)
     setSelectedArtifactId(null)
@@ -7548,6 +7590,8 @@ ${instruction}`
   }
 
   const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
+    const writeTarget = captureArtifactWriteTarget()
+    if (!writeTarget) return
     const folderPath = target.path
     const targetAgentId = target.agentId
       ? normalizeArtifactAgentId(target.agentId)
@@ -7587,6 +7631,7 @@ ${instruction}`
     }
 
     for (const artifact of artifacts) {
+      if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
         deleted++
@@ -7617,6 +7662,8 @@ ${instruction}`
 
   const handleDeleteProject = async (project: ProjectGroup) => {
     if (deletingProjectKeys().has(project.key)) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     setDeletingProjectKeys((prev) => new Set(prev).add(project.key))
     try {
       const uid = authUser()?.uid
@@ -7639,8 +7686,9 @@ ${instruction}`
       const res = await deleteAgentProject(
         projectAgentId(project),
         project.projectDir,
-        activeKgID()
+        target.kgID
       )
+      if (!artifactWriteTargetStillActive(target)) return
       invalidateAllArtifactQueries()
       setSelectedArtifactId(null)
       setWorkspaceScreen("browser")
@@ -7834,8 +7882,11 @@ ${instruction}`
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     try {
       const result = await redeployAgentApp(uid, projectDir)
+      if (!artifactWriteTargetStillActive(target)) return
       toast.success(`Published! ${result.serviceUrl}`)
       invalidateAllArtifactQueries()
     } catch (err) {
@@ -7852,6 +7903,8 @@ ${instruction}`
   ) => {
     const uid = authUser()?.uid
     if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
     if (!match) {
       toast.error("Could not determine service name")
@@ -7859,6 +7912,7 @@ ${instruction}`
     }
     try {
       await deleteAgentApp(uid, match[1])
+      if (!artifactWriteTargetStillActive(target)) return
       toast.success("App taken offline")
       // Clear serviceUrl from cached artifact metadata so Live badge disappears
       queryClient.setQueriesData<
@@ -7911,6 +7965,8 @@ ${instruction}`
     artifact: AgentArtifact,
     options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
   ): Promise<AgentArtifactShareState | null> => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return null
     if (!canPublishHere(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
       return null
@@ -7928,6 +7984,7 @@ ${instruction}`
         artifactId: artifact.id,
         ...(visibility ? { visibility } : {}),
       })
+      if (!artifactWriteTargetStillActive(target)) return null
       setHandlePromptArtifactId(null)
       setPendingPublishVisibility(undefined)
       if (visibility === "friends") {
@@ -7960,11 +8017,14 @@ ${instruction}`
   }
 
   const unpublishArtifact = async (artifact: AgentArtifact) => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     try {
       await unpublishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
       })
+      if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
       toast.success("Public link turned off")
       track("artifacts", {
@@ -8194,6 +8254,9 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      projectActionsDisabled={
+                        !projectActionAvailability().publish
+                      }
                       deletingProjects={deletingProjectKeys()}
                     />
                   </Match>
@@ -8800,25 +8863,14 @@ ${instruction}`
                                         size="sm"
                                         variant="outline"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                        onClick={async () => {
-                                          const uid = authUser()?.uid
-                                          if (!uid) return
-                                          try {
-                                            const result =
-                                              await redeployAgentApp(
-                                                uid,
-                                                project().projectDir
-                                              )
-                                            toast.success(
-                                              `Published! ${result.serviceUrl}`
-                                            )
-                                            invalidateAllArtifactQueries()
-                                          } catch (err) {
-                                            toast.error(
-                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                            )
-                                          }
-                                        }}
+                                        disabled={
+                                          !projectActionAvailability().publish
+                                        }
+                                        onClick={() =>
+                                          void handleRedeployProject(
+                                            project().projectDir
+                                          )
+                                        }
                                       >
                                         <Globe class="h-4 w-4 text-muted-foreground" />
                                         <span class="hidden md:inline">
@@ -8860,25 +8912,15 @@ ${instruction}`
                                           </DropdownMenuTrigger>
                                           <DropdownMenuContent>
                                             <DropdownMenuItem
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                try {
-                                                  const result =
-                                                    await redeployAgentApp(
-                                                      uid,
-                                                      project().projectDir
-                                                    )
-                                                  toast.success(
-                                                    `Re-published! ${result.serviceUrl}`
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
+                                              disabled={
+                                                !projectActionAvailability()
+                                                  .publish
+                                              }
+                                              onSelect={() =>
+                                                void handleRedeployProject(
+                                                  project().projectDir
+                                                )
+                                              }
                                             >
                                               <RefreshCw class="h-4 w-4" />
                                               Publish changes
@@ -8886,33 +8928,16 @@ ${instruction}`
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                const match = url().match(
-                                                  /(ditto-app-[a-f0-9]+)/
+                                              disabled={
+                                                !projectActionAvailability()
+                                                  .takeOffline
+                                              }
+                                              onSelect={() =>
+                                                void handleUnpublishProject(
+                                                  project().projectDir,
+                                                  url()
                                                 )
-                                                if (!match) {
-                                                  toast.error(
-                                                    "Could not extract service name from URL"
-                                                  )
-                                                  return
-                                                }
-                                                try {
-                                                  await deleteAgentApp(
-                                                    uid,
-                                                    match[1]
-                                                  )
-                                                  toast.success(
-                                                    "App taken offline"
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
+                                              }
                                             >
                                               <X class="h-4 w-4" />
                                               Take offline
@@ -9305,24 +9330,14 @@ ${instruction}`
                                       size="sm"
                                       variant="outline"
                                       class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                      onClick={async () => {
-                                        const uid = authUser()?.uid
-                                        if (!uid) return
-                                        try {
-                                          const result = await redeployAgentApp(
-                                            uid,
-                                            project().projectDir
-                                          )
-                                          toast.success(
-                                            `Published! ${result.serviceUrl}`
-                                          )
-                                          invalidateAllArtifactQueries()
-                                        } catch (err) {
-                                          toast.error(
-                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                          )
-                                        }
-                                      }}
+                                      disabled={
+                                        !projectActionAvailability().publish
+                                      }
+                                      onClick={() =>
+                                        void handleRedeployProject(
+                                          project().projectDir
+                                        )
+                                      }
                                     >
                                       <Globe class="h-4 w-4 text-muted-foreground" />
                                       <span class="hidden md:inline">
@@ -9364,25 +9379,15 @@ ${instruction}`
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent>
                                           <DropdownMenuItem
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              try {
-                                                const result =
-                                                  await redeployAgentApp(
-                                                    uid,
-                                                    project().projectDir
-                                                  )
-                                                toast.success(
-                                                  `Re-published! ${result.serviceUrl}`
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
+                                            disabled={
+                                              !projectActionAvailability()
+                                                .publish
+                                            }
+                                            onSelect={() =>
+                                              void handleRedeployProject(
+                                                project().projectDir
+                                              )
+                                            }
                                           >
                                             <RefreshCw class="h-4 w-4" />
                                             Publish changes
@@ -9390,33 +9395,16 @@ ${instruction}`
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              const match = url().match(
-                                                /(ditto-app-[a-f0-9]+)/
+                                            disabled={
+                                              !projectActionAvailability()
+                                                .takeOffline
+                                            }
+                                            onSelect={() =>
+                                              void handleUnpublishProject(
+                                                project().projectDir,
+                                                url()
                                               )
-                                              if (!match) {
-                                                toast.error(
-                                                  "Could not extract service name from URL"
-                                                )
-                                                return
-                                              }
-                                              try {
-                                                await deleteAgentApp(
-                                                  uid,
-                                                  match[1]
-                                                )
-                                                toast.success(
-                                                  "App taken offline"
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
+                                            }
                                           >
                                             <X class="h-4 w-4" />
                                             Take offline
@@ -9727,6 +9715,11 @@ ${instruction}`
                         setFilter("image_generation")
                         setSelectedArtifactId(version.id, version.agentId)
                       }}
+                      onRedeployProject={handleRedeployProject}
+                      onUnpublishProject={handleUnpublishProject}
+                      projectActionsDisabled={
+                        !projectActionAvailability().publish
+                      }
                       canEdit={
                         (artifact.editable ||
                           (docxEnabled() && isDocxArtifact(artifact))) &&
@@ -11323,6 +11316,9 @@ const ArtifactBody: Component<{
   imageVersions?: AgentArtifact[]
   selectedImageVersionId?: string
   onSelectImageVersion?: (artifact: AgentArtifact) => void
+  onRedeployProject?: (projectDir: string) => Promise<void>
+  onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  projectActionsDisabled?: boolean
   twoPane: boolean
   readerMode?: boolean
   nativeBottomReachability?: boolean
@@ -11434,7 +11430,6 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          const { user: bodyAuthUser } = useAuth()
           // Memoize serviceUrl so iframe doesn't reload on every query refetch
           const serviceUrl = createMemo(() => {
             const m = props.artifact.metadata as
@@ -11474,100 +11469,41 @@ const ArtifactBody: Component<{
                           <ExternalLink class="h-4 w-4" />
                           Copy app URL
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={async () => {
-                            const uid = bodyAuthUser()?.uid
-                            const projectDir = meta()?.projectDir as
-                              | string
-                              | undefined
-                            if (!uid || !projectDir) return
-                            try {
-                              const result = await redeployAgentApp(
-                                uid,
-                                projectDir
-                              )
-                              toast.success(`Published! ${result.serviceUrl}`)
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifacts"],
-                              })
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
-                            } catch (err) {
-                              toast.error(
-                                `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                              )
-                            }
-                          }}
-                        >
-                          <RefreshCw class="h-4 w-4" />
-                          Publish changes
-                        </DropdownMenuItem>
+                        <Show when={props.onRedeployProject}>
+                          <DropdownMenuItem
+                            disabled={props.projectActionsDisabled}
+                            onClick={() => {
+                              const projectDir = meta()?.projectDir as
+                                | string
+                                | undefined
+                              if (!projectDir) return
+                              void props.onRedeployProject!(projectDir)
+                            }}
+                          >
+                            <RefreshCw class="h-4 w-4" />
+                            Publish changes
+                          </DropdownMenuItem>
+                        </Show>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={async () => {
-                            const uid = bodyAuthUser()?.uid
-                            if (!uid) return
-                            const match = serviceUrl()!.match(
-                              /(ditto-app-[a-f0-9]+)/
-                            )
-                            if (!match) return
-                            const pDir = meta()?.projectDir as
-                              | string
-                              | undefined
-                            try {
-                              await deleteAgentApp(uid, match[1])
-                              toast.success("App taken offline")
-                              // Clear serviceUrl from cache
-                              queryClient.setQueriesData<
-                                | AgentArtifactListResult
-                                | InfiniteData<AgentArtifactListResult>
-                              >(
-                                {
-                                  queryKey: ["agent-artifacts"],
-                                  exact: false,
-                                },
-                                (current) => {
-                                  if (!current) return current
-                                  const clear = (
-                                    page: AgentArtifactListResult
-                                  ) => ({
-                                    ...page,
-                                    items: page.items.map((a) => {
-                                      const m = a.metadata as
-                                        | Record<string, unknown>
-                                        | undefined
-                                      if (pDir && m?.projectDir !== pDir)
-                                        return a
-                                      if (!m?.serviceUrl) return a
-                                      const { serviceUrl: _removed, ...rest } =
-                                        m
-                                      return { ...a, metadata: rest }
-                                    }),
-                                  })
-                                  if ("pages" in current) {
-                                    return {
-                                      ...current,
-                                      pages: current.pages.map(clear),
-                                    }
-                                  }
-                                  return clear(current)
-                                }
+                        <Show when={props.onUnpublishProject}>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            disabled={props.projectActionsDisabled}
+                            onClick={() => {
+                              const projectDir = meta()?.projectDir as
+                                | string
+                                | undefined
+                              if (!projectDir || !serviceUrl()) return
+                              void props.onUnpublishProject!(
+                                projectDir,
+                                serviceUrl()!
                               )
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
-                            } catch (err) {
-                              toast.error(
-                                `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                              )
-                            }
-                          }}
-                        >
-                          <X class="h-4 w-4" />
-                          Take offline
-                        </DropdownMenuItem>
+                            }}
+                          >
+                            <X class="h-4 w-4" />
+                            Take offline
+                          </DropdownMenuItem>
+                        </Show>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
@@ -11865,6 +11801,7 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  projectActionsDisabled?: boolean
   // Keys of projects whose deletion is in flight (owned by the parent so the
   // state survives list re-renders); their cards show a "Deleting…" status.
   deletingProjects?: ReadonlySet<string>
@@ -12184,7 +12121,9 @@ function ProjectCardList(props: {
                     <Show when={props.onRedeployProject}>
                       <DropdownMenuItem
                         disabled={
-                          redeploying() !== null || unpublishing() !== null
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
                         }
                         onSelect={async () => {
                           setRedeploying(project.projectDir)
@@ -12203,7 +12142,9 @@ function ProjectCardList(props: {
                       <DropdownMenuItem
                         variant="destructive"
                         disabled={
-                          redeploying() !== null || unpublishing() !== null
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
                         }
                         onSelect={async () => {
                           setUnpublishing(project.projectDir)
