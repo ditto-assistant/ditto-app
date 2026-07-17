@@ -55,6 +55,7 @@ import {
   loadRevenueCatPlans,
   type NativeBillingPeriod,
   type NativePurchasePlan,
+  preflightRevenueCatSubscriptionPurchase,
   purchaseRevenueCatPlan,
   restoreRevenueCatPurchases,
   REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
@@ -838,9 +839,42 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
     const startingAccount = account()
     const wasSubscribed = hasAppleManagedSubscription()
+    const requiresOwnershipPreflight =
+      !hasSubscription() &&
+      !hasActiveTestFlightSubscription(account(), billingEnvironment())
     const potentialScheduledPlanChange = isPotentialScheduledPlanChange(plan)
     setPurchasePlanId(plan.id)
     try {
+      if (requiresOwnershipPreflight) {
+        await preflightRevenueCatSubscriptionPurchase(appUserID)
+        const preflightRefresh = await refreshRevenueCatSubscription()
+        const preflightPatch =
+          accountPatchFromRevenueCatRefresh(preflightRefresh)
+        if (preflightPatch) {
+          setRefreshAccountPatch((current) => ({
+            ...(current ?? {}),
+            ...preflightPatch,
+          }))
+        }
+
+        const preflightAccount = applyAccountPatch(
+          startingAccount,
+          preflightPatch
+        )
+        if (
+          isSubscribed(preflightAccount) ||
+          hasActiveTestFlightSubscription(
+            preflightAccount,
+            billingEnvironment()
+          )
+        ) {
+          clearRevenueCatOwnershipConflict(appUserID)
+          await Promise.all([customerInfoQuery.refetch(), userQuery.refetch()])
+          toast.success("Existing Apple subscription restored")
+          return
+        }
+      }
+
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
       const scheduledPlanChange = potentialScheduledPlanChange
       if (scheduledPlanChange) setScheduledPlanId(plan.id)

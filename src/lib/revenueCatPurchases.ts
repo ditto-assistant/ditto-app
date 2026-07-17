@@ -59,6 +59,7 @@ type RevenueCatPurchases = Awaited<
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
 const RECEIPT_ALREADY_IN_USE_ERROR_CODE = "7"
+const MISSING_RECEIPT_FILE_ERROR_CODE = "9"
 export const REVENUECAT_OWNERSHIP_CONFLICT_CODE =
   "revenuecat_ownership_conflict"
 export const REVENUECAT_TRANSACTION_PENDING_CODE =
@@ -798,6 +799,27 @@ export async function syncRevenueCatCustomerInfo(
     fallback.customerInfo
   )
   return fallback.customerInfo
+}
+
+export async function preflightRevenueCatSubscriptionPurchase(
+  appUserID: string | undefined
+): Promise<void> {
+  if (!appUserID) {
+    throw new Error("A signed-in Ditto account is required to subscribe.")
+  }
+
+  await initRevenueCatPurchases(appUserID)
+  requireIOSPurchaseSupport()
+
+  const { Purchases } = await getRevenueCatModule()
+  logRevenueCatDebug("checking Apple receipt ownership before subscription")
+  try {
+    await Purchases.syncPurchases()
+  } catch (error) {
+    logRevenueCatDebug("subscription ownership preflight failed", error)
+    if (revenueCatErrorCode(error) === MISSING_RECEIPT_FILE_ERROR_CODE) return
+    throw error
+  }
 }
 
 export async function purchaseRevenueCatPlan(

@@ -9,6 +9,7 @@ import {
   loadRevenueCatCreditProducts,
   loadRevenueCatPlans,
   logOutRevenueCatPurchases,
+  preflightRevenueCatSubscriptionPurchase,
   purchaseRevenueCatCreditProduct,
   purchaseRevenueCatPlan,
   resetRevenueCatPurchasesForTests,
@@ -630,6 +631,47 @@ describe("revenueCatPurchases", () => {
     expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
     expect(mocks.purchases.invalidateCustomerInfoCache).toHaveBeenCalledOnce()
     expect(result).toBe(syncedCustomerInfo)
+  })
+
+  it("fails subscription preflight when the Apple receipt belongs to another account", async () => {
+    const ownershipConflict = {
+      code: "7",
+      message: "Receipt already in use",
+    }
+    mocks.purchases.syncPurchases.mockRejectedValueOnce(ownershipConflict)
+
+    await expect(
+      preflightRevenueCatSubscriptionPurchase("user-1")
+    ).rejects.toBe(ownershipConflict)
+
+    expect(mocks.purchases.invalidateCustomerInfoCache).not.toHaveBeenCalled()
+    expect(mocks.purchases.getCustomerInfo).toHaveBeenCalledOnce()
+  })
+
+  it("allows subscription preflight to continue when a fresh sandbox account has no receipt", async () => {
+    mocks.purchases.syncPurchases.mockRejectedValueOnce({
+      code: "9",
+      message: "Missing receipt file",
+    })
+
+    await expect(
+      preflightRevenueCatSubscriptionPurchase("user-1")
+    ).resolves.toBeUndefined()
+
+    expect(mocks.purchases.syncPurchases).toHaveBeenCalledOnce()
+    expect(mocks.purchases.invalidateCustomerInfoCache).not.toHaveBeenCalled()
+  })
+
+  it("fails subscription preflight closed when receipt ownership cannot be checked", async () => {
+    const networkError = {
+      code: "10",
+      message: "Network error",
+    }
+    mocks.purchases.syncPurchases.mockRejectedValueOnce(networkError)
+
+    await expect(
+      preflightRevenueCatSubscriptionPurchase("user-1")
+    ).rejects.toBe(networkError)
   })
 
   it("detects an active RevenueCat subscription with renewal disabled", () => {
