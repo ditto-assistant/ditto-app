@@ -16,6 +16,7 @@ import {
   Show,
   useContext,
 } from "solid-js"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 
 // ---------------------------------------------------------------------------
 // Context
@@ -68,19 +69,7 @@ export const SimulatorGateProvider: Component<SimulatorGateProviderProps> = (
   _showGate = showGate
 
   const handleTryDitto = () => {
-    // If we are inside an iframe, try to navigate the parent. Otherwise open
-    // a new tab so we don't lose the simulator session.
-    const url = "https://assistant.heyditto.ai"
-    try {
-      if (window.self !== window.top) {
-        window.open(url, "_blank")
-      } else {
-        window.open(url, "_blank")
-      }
-    } catch {
-      // Cross-origin restriction — fall back to new tab
-      window.open(url, "_blank")
-    }
+    openSafeExternalURL("https://assistant.heyditto.ai")
     hideGate()
   }
 

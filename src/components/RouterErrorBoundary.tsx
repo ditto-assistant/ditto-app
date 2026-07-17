@@ -3,6 +3,7 @@ import { createSignal, ErrorBoundary, For, JSX, onMount } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 import { applyUpdate, isOutdatedChunkError } from "@/lib/updateService"
 import { cn } from "@/lib/utils"
 
@@ -139,7 +140,7 @@ The routing failed with the error shown above.`
       )
 
       const issueURL = `https://github.com/ditto-assistant/ditto-app/issues/new?title=${issueTitle}&body=${issueBody}&labels=bug,routing`
-      window.open(issueURL, "_blank", "noopener,noreferrer")
+      openSafeExternalURL(issueURL)
     }
 
     console.error("Router error caught:", error)

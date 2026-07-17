@@ -18,6 +18,7 @@ import {
   useRevokeAppGrants,
 } from "@/hooks/useAppGrants"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 import { cn } from "@/lib/utils"
 
 function groupByApp(grants: AppGrant[]): Map<string, AppGrant[]> {
@@ -205,9 +206,9 @@ const ConnectedAppCard: Component<{
             <Button
               size="sm"
               variant="outline"
-              onClick={() =>
-                window.open(props.launchURL, "_blank", "noopener,noreferrer")
-              }
+              onClick={() => {
+                if (props.launchURL) openSafeExternalURL(props.launchURL)
+              }}
               title={`Open ${displayName()} — signs you in with Ditto`}
             >
               <ExternalLink class="mr-1.5 h-4 w-4" />

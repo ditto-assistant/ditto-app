@@ -21,6 +21,7 @@ import {
   GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 
 export function useGitHubStatus() {
   const { user } = useAuth()
@@ -209,7 +210,7 @@ export function useGitHubOAuth() {
     const height = 700
     const left = window.screenX + (window.outerWidth - width) / 2
     const top = window.screenY + (window.outerHeight - height) / 2
-    const popup = window.open(
+    const popup = openSafeExternalURL(
       url,
       "github-oauth",
       `width=${width},height=${height},left=${left},top=${top},popup=1`

@@ -12,6 +12,7 @@ import {
 } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { fetchPdfPreviewBlob } from "@/lib/pdfPreview"
+import { openSafeExternalURL } from "@/lib/safeOpenURL"
 import { cn } from "@/lib/utils"
 
 pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerURL
@@ -149,7 +150,7 @@ const PdfPreview: Component<{
   })
 
   const openPDF = () => {
-    window.open(props.url, "_blank", "noopener,noreferrer")
+    openSafeExternalURL(props.url)
   }
 
   return (
