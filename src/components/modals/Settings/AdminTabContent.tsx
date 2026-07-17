@@ -20,7 +20,9 @@ import {
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
@@ -30,6 +32,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import { AppOAuthConfig } from "@/components/modals/Settings/AppOAuthConfig"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -528,18 +531,32 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
         </div>
         <div class="space-y-2">
           <Label>Access</Label>
-          <Show
-            when={catalog().length > 0}
-            fallback={
+          <Switch>
+            <Match when={scopeCatalog.isError && catalog().length === 0}>
+              <div class="space-y-2">
+                <p class="text-xs text-destructive">
+                  Failed to load scopes. Keys can't be created until they load.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => scopeCatalog.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            </Match>
+            <Match when={scopeCatalog.isPending}>
               <p class="text-xs text-muted-foreground">Loading scopes…</p>
-            }
-          >
-            <ScopeSelector
-              catalog={catalog()}
-              selected={newScopes()}
-              onChange={setNewScopes}
-            />
-          </Show>
+            </Match>
+            <Match when={catalog().length > 0}>
+              <ScopeSelector
+                catalog={catalog()}
+                selected={newScopes()}
+                onChange={setNewScopes}
+              />
+            </Match>
+          </Switch>
         </div>
         <Button
           onClick={submitCreate}
@@ -553,14 +570,21 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
       {/* Existing keys */}
       <div class="space-y-3">
         <h3 class="text-sm font-medium">Your keys</h3>
-        <Show
-          when={!keysQuery.isLoading && !keysQuery.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading keys…</p>}
-        >
-          <Show
-            when={keys().length > 0}
-            fallback={<p class="text-sm text-muted-foreground">No keys yet.</p>}
-          >
+        <Switch>
+          <Match when={keysQuery.isError && keys().length === 0}>
+            <ErrorState
+              title="Couldn't load keys"
+              message="Something went wrong loading your API keys."
+              onRetry={() => keysQuery.refetch()}
+            />
+          </Match>
+          <Match when={keysQuery.isLoading || keysQuery.isPending}>
+            <p class="text-sm text-muted-foreground">Loading keys…</p>
+          </Match>
+          <Match when={keys().length === 0}>
+            <p class="text-sm text-muted-foreground">No keys yet.</p>
+          </Match>
+          <Match when={keys().length > 0}>
             <div class="space-y-3">
               <For each={keys()}>
                 {(key) => (
@@ -578,8 +602,8 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
                 )}
               </For>
             </div>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )
@@ -1060,136 +1084,146 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
         </p>
       </Show>
 
-      <Show
-        when={list().length > 0}
+      <Switch
         fallback={
           <p class="text-sm text-muted-foreground">
             Create your first app to publish, invite testers, and mint API keys.
           </p>
         }
       >
-        <div class="space-y-3">
-          <For each={list()}>
-            {(app) => {
-              const expanded = () => expandedAppId() === app.appID
-              const [renameVal, setRenameVal] = createSignal(app.name || "")
-              return (
-                <div class="rounded-lg border border-border/60">
-                  <button
-                    type="button"
-                    class="flex w-full items-center justify-between gap-3 p-4 text-left"
-                    aria-expanded={expanded()}
-                    onClick={() =>
-                      setExpandedAppId(expanded() ? "" : app.appID)
-                    }
-                  >
-                    <span class="flex items-center gap-2">
-                      <span class="font-medium">{app.name || app.appID}</span>
-                      <Show when={app.archived}>
-                        <Badge variant="outline" class="text-amber-500">
-                          Archived
+        <Match when={apps.isError && list().length === 0}>
+          <ErrorState
+            title="Couldn't load apps"
+            message="Something went wrong loading your apps."
+            onRetry={() => apps.refetch()}
+          />
+        </Match>
+        <Match when={list().length > 0}>
+          <div class="space-y-3">
+            <For each={list()}>
+              {(app) => {
+                const expanded = () => expandedAppId() === app.appID
+                const [renameVal, setRenameVal] = createSignal(app.name || "")
+                return (
+                  <div class="rounded-lg border border-border/60">
+                    <button
+                      type="button"
+                      class="flex w-full items-center justify-between gap-3 p-4 text-left"
+                      aria-expanded={expanded()}
+                      onClick={() =>
+                        setExpandedAppId(expanded() ? "" : app.appID)
+                      }
+                    >
+                      <span class="flex items-center gap-2">
+                        <span class="font-medium">{app.name || app.appID}</span>
+                        <Show when={app.archived}>
+                          <Badge variant="outline" class="text-amber-500">
+                            Archived
+                          </Badge>
+                        </Show>
+                        <Badge variant={app.enabled ? "secondary" : "outline"}>
+                          {app.enabled ? "Enabled" : "Disabled"}
                         </Badge>
-                      </Show>
-                      <Badge variant={app.enabled ? "secondary" : "outline"}>
-                        {app.enabled ? "Enabled" : "Disabled"}
-                      </Badge>
-                    </span>
-                    <ChevronDown
-                      class={cn(
-                        "h-4 w-4 shrink-0 transition-transform",
-                        expanded() && "rotate-180"
-                      )}
-                    />
-                  </button>
-                  {/* Per-app hooks (usePublishRequest / useTryoutLink /
+                      </span>
+                      <ChevronDown
+                        class={cn(
+                          "h-4 w-4 shrink-0 transition-transform",
+                          expanded() && "rotate-180"
+                        )}
+                      />
+                    </button>
+                    {/* Per-app hooks (usePublishRequest / useTryoutLink /
                       useAdminKeysList) mount ONLY inside this <Show>, where
                       app.appID is always truthy, so each row gets a fresh hook
                       instance with an appId()-scoped queryKey. Do not hoist them
                       above this <Show> or two apps would share one cache entry
                       (cross-app key/tryout-link/publish bleed). */}
-                  <Show when={expanded()}>
-                    <div class="space-y-6 border-t border-border/60 p-4">
-                      {/* App name — the single, editable name (used as the
+                    <Show when={expanded()}>
+                      <div class="space-y-6 border-t border-border/60 p-4">
+                        {/* App name — the single, editable name (used as the
                           public store-listing name too). */}
-                      <div class="space-y-1">
-                        <label class="text-xs font-medium text-muted-foreground">
-                          App name
-                        </label>
-                        <div class="flex gap-2">
-                          <Input
-                            value={renameVal()}
-                            onInput={(e) => setRenameVal(e.currentTarget.value)}
-                          />
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                              updateApp.isPending ||
-                              renameVal().trim() === "" ||
-                              renameVal().trim() === app.name
-                            }
-                            onClick={() =>
-                              updateApp.mutate({
-                                appId: app.appID,
-                                name: renameVal().trim(),
-                              })
-                            }
-                          >
-                            Rename
-                          </Button>
+                        <div class="space-y-1">
+                          <label class="text-xs font-medium text-muted-foreground">
+                            App name
+                          </label>
+                          <div class="flex gap-2">
+                            <Input
+                              value={renameVal()}
+                              onInput={(e) =>
+                                setRenameVal(e.currentTarget.value)
+                              }
+                            />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                updateApp.isPending ||
+                                renameVal().trim() === "" ||
+                                renameVal().trim() === app.name
+                              }
+                              onClick={() =>
+                                updateApp.mutate({
+                                  appId: app.appID,
+                                  name: renameVal().trim(),
+                                })
+                              }
+                            >
+                              Rename
+                            </Button>
+                          </div>
+                        </div>
+                        <AppMetadataEditor app={app} />
+                        <AppOAuthConfig app={app} />
+                        <PublishSection
+                          appId={app.appID}
+                          appName={app.name || app.appID}
+                        />
+                        <AdminKeysManager appId={app.appID} />
+                        {/* App lifecycle: archive (delist, keep working) + delete. */}
+                        <div class="space-y-2 border-t border-border/60 pt-4">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={updateApp.isPending}
+                              onClick={() =>
+                                updateApp.mutate({
+                                  appId: app.appID,
+                                  archived: !app.archived,
+                                })
+                              }
+                            >
+                              <Archive class="mr-1.5 h-4 w-4" />
+                              {app.archived ? "Unarchive" : "Archive app"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              class="text-destructive"
+                              disabled={deleteApp.isPending}
+                              onClick={() => confirmDelete(app)}
+                            >
+                              <Trash2 class="mr-1.5 h-4 w-4" />
+                              Delete app
+                            </Button>
+                          </div>
+                          <p class="text-xs text-muted-foreground">
+                            Archiving delists the app from the public store and
+                            flags it as no longer maintained, but its keys keep
+                            working for existing users. Deleting removes the app
+                            permanently — your users keep their app memory
+                            either way.
+                          </p>
                         </div>
                       </div>
-                      <AppMetadataEditor app={app} />
-                      <AppOAuthConfig app={app} />
-                      <PublishSection
-                        appId={app.appID}
-                        appName={app.name || app.appID}
-                      />
-                      <AdminKeysManager appId={app.appID} />
-                      {/* App lifecycle: archive (delist, keep working) + delete. */}
-                      <div class="space-y-2 border-t border-border/60 pt-4">
-                        <div class="flex flex-wrap items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={updateApp.isPending}
-                            onClick={() =>
-                              updateApp.mutate({
-                                appId: app.appID,
-                                archived: !app.archived,
-                              })
-                            }
-                          >
-                            <Archive class="mr-1.5 h-4 w-4" />
-                            {app.archived ? "Unarchive" : "Archive app"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="text-destructive"
-                            disabled={deleteApp.isPending}
-                            onClick={() => confirmDelete(app)}
-                          >
-                            <Trash2 class="mr-1.5 h-4 w-4" />
-                            Delete app
-                          </Button>
-                        </div>
-                        <p class="text-xs text-muted-foreground">
-                          Archiving delists the app from the public store and
-                          flags it as no longer maintained, but its keys keep
-                          working for existing users. Deleting removes the app
-                          permanently — your users keep their app memory either
-                          way.
-                        </p>
-                      </div>
-                    </div>
-                  </Show>
-                </div>
-              )
-            }}
-          </For>
-        </div>
-      </Show>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+        </Match>
+      </Switch>
     </section>
   )
 }

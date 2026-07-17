@@ -1,7 +1,16 @@
 import { Check, Loader2, RotateCcw, Search, Star } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { LLMModel } from "@/api/services"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { cn } from "@/lib/utils"
@@ -160,27 +169,35 @@ export const ModelPicker: Component<{
         />
       </div>
 
-      <Show
-        when={!models.isLoading()}
-        fallback={
+      <Switch>
+        <Match when={models.isError() && models.allModels().length === 0}>
+          <ErrorState
+            title="Failed to load models"
+            message="Could not load the model catalog. Check your connection and try again."
+            onRetry={() => models.refetch()}
+            class="py-4"
+          />
+        </Match>
+        <Match when={models.isLoading()}>
           <div class="flex items-center gap-2 px-1 py-4 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
             Loading models…
           </div>
-        }
-      >
-        <div class="flex max-h-72 flex-col gap-1.5 overflow-auto pr-1">
-          <For each={visible()}>
-            {(model) => (
-              <ModelPickRow
-                model={model}
-                selected={props.value === model.name}
-                onSelect={() => props.onSelect(model.name)}
-              />
-            )}
-          </For>
-        </div>
-      </Show>
+        </Match>
+        <Match when={true}>
+          <div class="flex max-h-72 flex-col gap-1.5 overflow-auto pr-1">
+            <For each={visible()}>
+              {(model) => (
+                <ModelPickRow
+                  model={model}
+                  selected={props.value === model.name}
+                  onSelect={() => props.onSelect(model.name)}
+                />
+              )}
+            </For>
+          </div>
+        </Match>
+      </Switch>
     </div>
   )
 }

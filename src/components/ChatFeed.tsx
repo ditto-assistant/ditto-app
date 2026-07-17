@@ -46,6 +46,7 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import ErrorState from "@/components/ui/ErrorState"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
@@ -599,6 +600,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
                 <Match when={showHome() && !activeThreadId()}>
                   <NewChat />
+                </Match>
+
+                {/* Failed cold load: no rendered messages to fall back on, so
+                    surface a retryable error instead of an empty state. Gated
+                    on !hasContent() so a failed BACKGROUND refetch never
+                    clears an already-rendered message list. */}
+                <Match when={conversationHistory.isError() && !hasContent()}>
+                  <ErrorState
+                    class="flex-1"
+                    title="Couldn't load this conversation"
+                    message="Something went wrong while loading your messages. Check your connection and try again."
+                    onRetry={() => void conversationHistory.refetch()}
+                  />
                 </Match>
 
                 <Match when={!hasContent() && activeThreadId()}>

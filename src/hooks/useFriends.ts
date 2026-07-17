@@ -15,24 +15,22 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 export const friendsQueryKey = ["friends"] as const
 export const friendRequestsQueryKey = ["friend-requests"] as const
 
-/** Accepted friendships for the current user. Data is always an array. */
+/** Accepted friendships for the current user. Data is undefined until success. */
 export function useFriends() {
   return useDittoQuery({
     queryKey: friendsQueryKey,
     url: (userId) => `/api/v4/users/${userId}/friends`,
     schema: FriendshipsSchema,
-    fallback: [],
     staleTime: 60 * 1000,
   })
 }
 
-/** Pending friend requests (incoming + outgoing). Data is always an array. */
+/** Pending friend requests (incoming + outgoing). Data is undefined until success. */
 export function useFriendRequests() {
   return useDittoQuery({
     queryKey: friendRequestsQueryKey,
     url: (userId) => `/api/v4/users/${userId}/friends/requests?direction=all`,
     schema: FriendshipsSchema,
-    fallback: [],
     staleTime: 30 * 1000,
   })
 }

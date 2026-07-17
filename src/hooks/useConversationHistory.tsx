@@ -143,6 +143,8 @@ interface ConversationContextType {
   hasActivePendingMessage: Accessor<boolean>
   /** First load with no cached data, actively fetching */
   isLoading: Accessor<boolean>
+  /** The conversation query is in an error state (cold-load fetch failed) */
+  isError: Accessor<boolean>
   /** Currently fetching the next page of older messages */
   isFetchingNextPage: Accessor<boolean>
   /** Has more pages to load (cached or from server) */
@@ -1721,6 +1723,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     hasActivePendingMessage,
     isLoading: () =>
       (query.isLoading || query.isPending) && !hasActivePendingMessage(),
+    isError: () => query.isError,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => {
       // Has unrevealed cached pages OR has more on server

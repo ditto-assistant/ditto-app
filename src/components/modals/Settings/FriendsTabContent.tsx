@@ -314,6 +314,12 @@ export default function FriendsTabContent() {
         <AddFriendCombobox />
       </section>
 
+      <Show when={requestsQuery.isError && requests().length === 0}>
+        <p class="text-sm text-destructive">
+          Could not load friend requests. Please try again.
+        </p>
+      </Show>
+
       <Show when={requests().length > 0}>
         <section aria-labelledby="friends-requests-heading" class="space-y-3">
           <h3 id="friends-requests-heading" class="text-sm font-semibold">

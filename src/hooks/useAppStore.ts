@@ -7,10 +7,8 @@ import {
   acceptGraphTransfer,
   acceptTryout,
   AppInvitesResponseSchema,
-  type AppResponse,
   AppsListResponseSchema,
   cancelGraphTransfer,
-  type CompanyGraph,
   CompanyGraphsListSchema,
   CompanySearchResultsSchema,
   createApp,
@@ -18,14 +16,10 @@ import {
   createGraphTransfer,
   declineGraphTransfer,
   deleteApp,
-  type GraphKey,
   GraphKeysListSchema,
-  type GraphKeyThread,
   GraphKeyThreadsListSchema,
-  type GraphShare,
   GraphSharesListSchema,
   GraphsListResponseSchema,
-  type IncomingGraphTransfer,
   IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
@@ -79,7 +73,6 @@ export function useApps(companyId: Accessor<string>) {
     schema: AppsListResponseSchema,
     enabled: () => companyId().length > 0,
     staleTime: 30 * 1000,
-    fallback: { apps: [] as AppResponse[] },
   })
 }
 
@@ -113,7 +106,6 @@ export function useGraphs() {
     url: "/api/v5/graphs",
     schema: GraphsListResponseSchema,
     staleTime: 30 * 1000,
-    fallback: { graphs: [] as AppResponse[] },
   })
 }
 
@@ -173,7 +165,6 @@ export function useCompanyGraphs(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/graphs`,
     schema: CompanyGraphsListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { graphs: [] as CompanyGraph[] },
     staleTime: 15 * 1000,
   })
 }
@@ -207,7 +198,6 @@ export function useGraphShares(appId: Accessor<string>) {
     url: `/api/v5/graphs/${encodeURIComponent(appId())}/shares`,
     schema: GraphSharesListSchema,
     enabled: () => appId().length > 0,
-    fallback: { shares: [] as GraphShare[] },
     staleTime: 15 * 1000,
   })
 }
@@ -306,7 +296,6 @@ export function useGraphKeys(appId: Accessor<string>) {
     url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
     schema: GraphKeysListSchema,
     staleTime: 15 * 1000,
-    fallback: { keys: [] as GraphKey[] },
   })
 }
 
@@ -358,7 +347,6 @@ export function useGraphKeyThreads(
     url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys/${keyId()}/threads`,
     schema: GraphKeyThreadsListSchema,
     enabled: () => appId().length > 0 && keyId() > 0,
-    fallback: { threads: [] as GraphKeyThread[] },
     staleTime: 15 * 1000,
   })
 }
@@ -497,7 +485,6 @@ export function useIncomingGraphTransfers() {
     url: "/api/v5/graph-transfers/incoming",
     schema: IncomingGraphTransfersSchema,
     staleTime: 30 * 1000,
-    fallback: { transfers: [] as IncomingGraphTransfer[] },
   })
 }
 

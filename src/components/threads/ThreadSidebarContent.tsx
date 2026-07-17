@@ -9,6 +9,7 @@ import {
 import type { Session } from "@/api/sessions"
 import { AgentIconBadge, agentStreamSubtitle, ThreadItem } from "./ThreadItem"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
   Tooltip,
@@ -52,6 +53,8 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
     isLoading,
     isFetching,
     isFetchingNextPage,
+    isError,
+    refetchThreads,
     updateThread,
   } = useThreads()
   const modal = useModal()
@@ -243,9 +246,24 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           </div>
         </Show>
 
+        {/* Error state — only when the fetch failed and there's nothing to
+            show. A failed background refetch keeps rendering the last list. */}
+        <Show when={isError() && namedSessions().length === 0}>
+          <ErrorState
+            title="Couldn't load agents"
+            message="Something went wrong fetching your agents. Check your connection and try again."
+            onRetry={() => void refetchThreads()}
+          />
+        </Show>
+
         {/* Empty state — only after fetch completes with 0 agents */}
         <Show
-          when={!isPending() && !isFetching() && namedSessions().length === 0}
+          when={
+            !isPending() &&
+            !isFetching() &&
+            !isError() &&
+            namedSessions().length === 0
+          }
         >
           <EmptyAgentsState
             compact={props.compact}

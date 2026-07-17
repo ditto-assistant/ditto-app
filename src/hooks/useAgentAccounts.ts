@@ -56,7 +56,6 @@ export function useAgentAccountsList() {
     url: "/api/v5/agents",
     schema: AgentAccountListResponseSchema,
     staleTime: 60 * 1000,
-    fallback: { agents: [] },
   })
 }
 
@@ -142,7 +141,6 @@ export function useAgentThreads(agentId: Accessor<string | null | undefined>) {
     url: `/api/v5/agents/${agentId()}/threads`,
     schema: AgentThreadsResponseSchema,
     enabled: () => !!agentId(),
-    fallback: { threadIds: [] },
   })
 }
 
