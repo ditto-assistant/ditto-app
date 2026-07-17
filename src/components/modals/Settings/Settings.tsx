@@ -46,6 +46,7 @@ import {
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
+import { isDevSettingsTabVisible } from "@/lib/apiBase"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
@@ -442,7 +443,9 @@ export function SettingsSurfaceContent(props: {
             <Match when={settingsSurfaceTab() === "passport"}>
               {content.tabContent("passport")}
             </Match>
-            <Match when={settingsSurfaceTab() === "dev"}>
+            <Match
+              when={settingsSurfaceTab() === "dev" && isDevSettingsTabVisible()}
+            >
               {content.tabContent("dev")}
             </Match>
             <Match when={settingsSurfaceTab() === "about"}>
