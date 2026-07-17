@@ -165,11 +165,14 @@ const ChatSocketTicketSchema = z.object({
 
 export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
 export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
+export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
 
 export const CHAT_COMMAND_NAMES = [
   "turn.submit",
   "turn.cancel",
   "turn.promote",
+  "turn.reorder",
+  "queue.pause",
   "turn.edit.begin",
   "turn.edit.renew",
   "turn.edit.commit",
@@ -201,6 +204,7 @@ export const ChatCommandResultSchema = z.object({
   disposition: z.string().optional().default(""),
   leaseID: z.string().optional().default(""),
   message: ChatSocketEventSchema,
+  messages: z.array(ChatSocketEventSchema).optional().default([]),
   revision: z.number().optional().default(0),
   queuePosition: z.number().optional().default(0),
 })
@@ -800,7 +804,12 @@ export function createChatSocketClient(
   ): Promise<ChatSocketEvent> {
     const event = await executeChatCommandREST(command)
     const result = chatCommandResult(event)
-    if (result?.message) handleServerEvent(result.message)
+    const messages = result?.messages ?? []
+    if (messages.length > 0) {
+      for (const message of messages) handleServerEvent(message)
+    } else if (result?.message) {
+      handleServerEvent(result.message)
+    }
     if (
       result?.turnID &&
       (command.name === "turn.submit" || command.name === "turn.promote")

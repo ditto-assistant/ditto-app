@@ -10,6 +10,7 @@ import {
   Coins,
   CornerDownRight,
   FileText,
+  GripVertical,
   Image,
   KeyRound,
   Layers,
@@ -43,6 +44,7 @@ import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import { FLAG_DOCX_ARTIFACTS } from "@/api/features"
 import {
   CHAT_COMMAND_CAPABILITY,
+  CHAT_QUEUE_REORDER_CAPABILITY,
   type ChatSocketClient,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -128,8 +130,10 @@ import {
   claimChatQueueMessage,
   editChatQueueMessage,
   enqueueChatQueueMessage,
+  pauseChatQueue,
   releaseChatQueueEdit,
   renewChatQueueEdit,
+  reorderChatQueueMessage,
   steerChatQueueMessage,
 } from "@/lib/chatQueueTransport"
 import { parseDittoLink } from "@/lib/ditto-links"
@@ -177,6 +181,27 @@ declare global {
 }
 
 const QUEUE_AUTO_RUN_DELAY_MS = 1000
+const QUEUE_REORDER_COOLDOWN_MS = 3000
+const QUEUE_REORDER_HEARTBEAT_MS = 1000
+const QUEUE_DRAG_HOLD_DELAY_MS = 180
+const QUEUE_DRAG_MOVE_THRESHOLD_PX = 4
+const QUEUE_DRAG_SETTLE_MS = 200
+
+interface QueueDragRowLayout {
+  height: number
+  top: number
+}
+
+interface QueueDragLayout {
+  gap: number
+  rows: Record<string, QueueDragRowLayout>
+  sourceOrder: string[]
+}
+
+interface QueuePauseRequest {
+  messageID: string
+  promise: Promise<boolean>
+}
 
 const queuedPromptMetadata = (
   input: PromptV2Content[],
@@ -1272,6 +1297,95 @@ export default function SendMessage(props: SendMessageProps) {
       .sort(compareQueueRows)
   })
   const activeQueuedCount = createMemo(() => activeQueuedMessages().length)
+  const [queueDragOrder, setQueueDragOrder] = createSignal<string[]>([])
+  const [queueDragSourceOrder, setQueueDragSourceOrder] = createSignal<
+    string[]
+  >([])
+  const [queueDragLayout, setQueueDragLayout] =
+    createSignal<QueueDragLayout | null>(null)
+  const [queueDragMessageID, setQueueDragMessageID] = createSignal("")
+  const [queueDragPendingMessageID, setQueueDragPendingMessageID] =
+    createSignal("")
+  const [queueDragPointerID, setQueueDragPointerID] = createSignal<
+    number | null
+  >(null)
+  const [queueDragStartPoint, setQueueDragStartPoint] = createSignal<{
+    x: number
+    y: number
+  } | null>(null)
+  const [queueDragLatestY, setQueueDragLatestY] = createSignal(0)
+  const [queueDragOffsetY, setQueueDragOffsetY] = createSignal(0)
+  const [queueDragSettling, setQueueDragSettling] = createSignal(false)
+  const [queueDragPauseConfirmed, setQueueDragPauseConfirmed] =
+    createSignal(false)
+  const [queuePauseRequest, setQueuePauseRequest] =
+    createSignal<QueuePauseRequest | null>(null)
+  const queuePauseRequestPending = () => queuePauseRequest() !== null
+  const [queueReorderPendingMessageID, setQueueReorderPendingMessageID] =
+    createSignal("")
+  const [queueResumeAt, setQueueResumeAt] = createSignal(0)
+  const [queueReorderAnnouncement, setQueueReorderAnnouncement] =
+    createSignal("")
+  const queueReorderSupported = () =>
+    chatSocket.supports(CHAT_QUEUE_REORDER_CAPABILITY)
+  const queueReorderInteractionActive = () =>
+    queuePauseRequestPending() ||
+    !!queueDragPendingMessageID() ||
+    !!queueDragMessageID() ||
+    !!queueReorderPendingMessageID()
+  const queueIngestionPaused = () =>
+    queueReorderInteractionActive() || queueResumeAt() > 0
+  const displayedQueuedMessages = createMemo(() => {
+    const rows = activeQueuedMessages()
+    // Pointer sorting keeps the DOM in its source order and moves rows with
+    // transforms. Physically reordering the <For> source while a pointer is
+    // captured makes the held row jump out from under the user's hand.
+    const orderedIDs =
+      queueDragSourceOrder().length > 0
+        ? queueDragSourceOrder()
+        : queueDragOrder()
+    if (orderedIDs.length === 0) return rows
+    const rowsByID = new Map(rows.map((row) => [queueRowID(row), row]))
+    const orderedRows = orderedIDs.flatMap((id) => {
+      const row = rowsByID.get(id)
+      if (!row) return []
+      rowsByID.delete(id)
+      return [row]
+    })
+    return [
+      ...orderedRows,
+      ...rows.filter((row) => rowsByID.has(queueRowID(row))),
+    ]
+  })
+  const queueDragRowOffsets = createMemo<Record<string, number>>(() => {
+    const layout = queueDragLayout()
+    if (!layout) return {}
+    const orderedIDs = queueDragOrder()
+    if (orderedIDs.length !== layout.sourceOrder.length) return {}
+
+    const firstRow = layout.rows[layout.sourceOrder[0] ?? ""]
+    if (!firstRow) return {}
+    let nextTop = firstRow.top
+    const offsets: Record<string, number> = {}
+    for (const id of orderedIDs) {
+      const row = layout.rows[id]
+      if (!row) continue
+      offsets[id] = nextTop - row.top
+      nextTop += row.height + layout.gap
+    }
+    return offsets
+  })
+  const queueDragRowTransform = (messageID: string) => {
+    if (!queueDragLayout()) return undefined
+    if (queueDragMessageID() === messageID) {
+      const translateY = queueDragSettling()
+        ? (queueDragRowOffsets()[messageID] ?? 0)
+        : queueDragOffsetY()
+      return `translate3d(0, ${translateY}px, 0) scale(1.025)`
+    }
+    const translateY = queueDragRowOffsets()[messageID] ?? 0
+    return `translate3d(0, ${translateY}px, 0)`
+  }
   const activeRunningMessages = createMemo(() =>
     (activeQueueState()?.items ?? []).filter(
       (item) => item.status === "running"
@@ -1389,6 +1503,387 @@ export default function SendMessage(props: SendMessageProps) {
       )
     }
   }
+  const applyQueueCommandMessages = (result: {
+    event: ChatSocketEvent | null
+    command: { messages: ChatSocketEvent[] } | null
+  }) => {
+    const messages = result.command?.messages ?? []
+    if (messages.length > 0) {
+      for (const message of messages) applyQueueCommandEvent(message)
+      return
+    }
+    applyQueueCommandEvent(result.event)
+  }
+
+  let queueDragHoldTimer: ReturnType<typeof setTimeout> | null = null
+  let queueDragHeartbeatTimer: ReturnType<typeof setInterval> | null = null
+  let queueResumeTimer: ReturnType<typeof setTimeout> | null = null
+  let queueAnnouncementTimer: ReturnType<typeof setTimeout> | null = null
+
+  const clearQueueDragHoldTimer = () => {
+    if (queueDragHoldTimer === null) return
+    clearTimeout(queueDragHoldTimer)
+    queueDragHoldTimer = null
+  }
+  const clearQueueDragHeartbeat = () => {
+    if (queueDragHeartbeatTimer === null) return
+    clearInterval(queueDragHeartbeatTimer)
+    queueDragHeartbeatTimer = null
+  }
+  const markQueuePausedLocally = () => {
+    const resumeAt = Date.now() + QUEUE_REORDER_COOLDOWN_MS
+    setQueueResumeAt(resumeAt)
+    if (queueResumeTimer !== null) clearTimeout(queueResumeTimer)
+    queueResumeTimer = setTimeout(() => {
+      queueResumeTimer = null
+      if (queueResumeAt() <= resumeAt) setQueueResumeAt(0)
+    }, QUEUE_REORDER_COOLDOWN_MS)
+  }
+  const announceQueueReorder = (message: string) => {
+    setQueueReorderAnnouncement(message)
+    if (queueAnnouncementTimer !== null) {
+      clearTimeout(queueAnnouncementTimer)
+    }
+    queueAnnouncementTimer = setTimeout(() => {
+      queueAnnouncementTimer = null
+      setQueueReorderAnnouncement("")
+    }, 2000)
+  }
+  const resetQueueDragInteraction = (clearOrder = true) => {
+    clearQueueDragHoldTimer()
+    clearQueueDragHeartbeat()
+    setQueueDragPointerID(null)
+    setQueueDragStartPoint(null)
+    setQueueDragLatestY(0)
+    setQueueDragOffsetY(0)
+    setQueueDragSettling(false)
+    setQueueDragPauseConfirmed(false)
+    setQueueDragLayout(null)
+    setQueueDragSourceOrder([])
+    setQueueDragPendingMessageID("")
+    setQueueDragMessageID("")
+    if (clearOrder) setQueueDragOrder([])
+  }
+  const requestQueueReorderPause = (
+    messageID: string,
+    reportError: boolean
+  ): Promise<boolean> => {
+    const existingRequest = queuePauseRequest()
+    if (existingRequest) {
+      return existingRequest.messageID === messageID
+        ? existingRequest.promise
+        : Promise.resolve(false)
+    }
+    const client = chatSocket.client()
+    const topic = activeThreadTopic()
+    const agentID = activeAgentId()
+    const graphID = activeKgID()
+    if (!client || !topic || !messageID) return Promise.resolve(false)
+
+    markQueuePausedLocally()
+    const pausePromise = Promise.resolve()
+      .then(() =>
+        pauseChatQueue({
+          client,
+          topic,
+          agentID,
+          graphID,
+          messageID,
+          allowRestFallback: isNativeApp,
+        })
+      )
+      .then(() => true)
+      .catch((error: unknown) => {
+        if (reportError) {
+          toast.error(
+            error instanceof Error && error.message
+              ? error.message
+              : "Couldn't pause the queue for reordering."
+          )
+        }
+        return false
+      })
+      .finally(() => {
+        if (queuePauseRequest()?.promise === pausePromise) {
+          setQueuePauseRequest(null)
+        }
+      })
+    setQueuePauseRequest({ messageID, promise: pausePromise })
+    return pausePromise
+  }
+  const previewQueueDragAt = (messageID: string, clientY: number) => {
+    const layout = queueDragLayout()
+    const start = queueDragStartPoint()
+    if (!layout || !start || !layout.rows[messageID]) return
+
+    const pointerOffsetY = clientY - start.y
+    setQueueDragOffsetY(pointerOffsetY)
+    const currentIDs = queueDragOrder()
+    const remainingIDs = currentIDs.filter((id) => id !== messageID)
+    const draggedRow = layout.rows[messageID]
+    const draggedCenter =
+      draggedRow.top + draggedRow.height / 2 + pointerOffsetY
+    const currentOffsets = queueDragRowOffsets()
+    let targetIndex = remainingIDs.length
+    for (let index = 0; index < remainingIDs.length; index += 1) {
+      const id = remainingIDs[index]
+      const row = layout.rows[id]
+      if (!row) continue
+      const rowCenter = row.top + (currentOffsets[id] ?? 0) + row.height / 2
+      if (draggedCenter < rowCenter) {
+        targetIndex = index
+        break
+      }
+    }
+    const nextIDs = [...remainingIDs]
+    nextIDs.splice(targetIndex, 0, messageID)
+    if (nextIDs.every((id, index) => currentIDs[index] === id)) return
+    setQueueDragOrder(nextIDs)
+  }
+  const startQueueDragHeartbeat = () => {
+    clearQueueDragHeartbeat()
+    queueDragHeartbeatTimer = setInterval(() => {
+      const messageID = queueDragMessageID()
+      if (!messageID) return
+      void requestQueueReorderPause(messageID, false).then((paused) => {
+        if (paused || queueDragMessageID() !== messageID) return
+        resetQueueDragInteraction()
+        toast.error("Queue reordering stopped because chat disconnected.")
+      })
+    }, QUEUE_REORDER_HEARTBEAT_MS)
+  }
+  const activateQueuePointerDrag = (messageID: string) => {
+    if (
+      queueDragPendingMessageID() !== messageID ||
+      queueDragPointerID() === null ||
+      queueDragMessageID()
+    ) {
+      return
+    }
+    clearQueueDragHoldTimer()
+    const sourceOrder = activeQueuedMessages().map(queueRowID)
+    const rowElements = Array.from(
+      document.querySelectorAll<HTMLElement>("[data-queue-row-id]")
+    )
+    const rows: Record<string, QueueDragRowLayout> = {}
+    for (const id of sourceOrder) {
+      const element = rowElements.find(
+        (candidate) => candidate.dataset.queueRowId === id
+      )
+      if (!element) continue
+      const bounds = element.getBoundingClientRect()
+      rows[id] = {
+        height: Math.max(bounds.height, element.offsetHeight, 1),
+        top: bounds.top,
+      }
+    }
+    if (!rows[messageID] || Object.keys(rows).length !== sourceOrder.length) {
+      resetQueueDragInteraction()
+      return
+    }
+
+    let gap = 0
+    if (sourceOrder.length > 1) {
+      const first = rows[sourceOrder[0]]
+      const second = rows[sourceOrder[1]]
+      gap = Math.max(0, second.top - first.top - first.height)
+    }
+    setQueueDragLayout({ gap, rows, sourceOrder })
+    setQueueDragSourceOrder(sourceOrder)
+    setQueueDragOrder(sourceOrder)
+    setQueueDragMessageID(messageID)
+    setQueueDragPendingMessageID("")
+    setQueueDragSettling(false)
+    triggerHaptic(HapticPattern.Light)
+    startQueueDragHeartbeat()
+    previewQueueDragAt(messageID, queueDragLatestY())
+    void requestQueueReorderPause(messageID, true).then((paused) => {
+      if (queueDragMessageID() !== messageID) return
+      if (paused) {
+        setQueueDragPauseConfirmed(true)
+        return
+      }
+      resetQueueDragInteraction()
+    })
+  }
+  const commitQueueReorder = async (
+    messageID: string,
+    orderedIDs: string[],
+    pauseFirst: boolean
+  ) => {
+    const queuePosition = orderedIDs.indexOf(messageID)
+    if (queuePosition < 0 || queueReorderPendingMessageID()) return
+    const client = chatSocket.client()
+    const topic = activeThreadTopic()
+    const agentID = activeAgentId()
+    const graphID = activeKgID()
+    if (!client || !topic) {
+      resetQueueDragInteraction()
+      return
+    }
+
+    setQueueDragOrder(orderedIDs)
+    setQueueReorderPendingMessageID(messageID)
+    markQueuePausedLocally()
+    const settlePromise =
+      queueDragSourceOrder().length > 0
+        ? new Promise<void>((resolve) =>
+            setTimeout(resolve, QUEUE_DRAG_SETTLE_MS)
+          )
+        : Promise.resolve()
+    try {
+      if (
+        pauseFirst ||
+        !queueDragPauseConfirmed() ||
+        queuePauseRequestPending()
+      ) {
+        const paused = await requestQueueReorderPause(messageID, true)
+        if (!paused) return
+      }
+      const result = await reorderChatQueueMessage({
+        client,
+        topic,
+        agentID,
+        graphID,
+        messageID,
+        queuePosition,
+        allowRestFallback: isNativeApp,
+      })
+      await settlePromise
+      applyQueueCommandMessages(result)
+      announceQueueReorder(
+        `Moved queued message to position ${queuePosition + 1}.`
+      )
+    } catch (error) {
+      await settlePromise
+      void chatQueueQuery.refetch?.()
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't reorder the queued message."
+      )
+    } finally {
+      setQueueReorderPendingMessageID("")
+      resetQueueDragInteraction()
+    }
+  }
+  const handleQueueDragPointerDown = (
+    row: ChatSocketEvent,
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    const messageID = queueRowID(row)
+    if (
+      event.button !== 0 ||
+      !messageID ||
+      !queueReorderSupported() ||
+      activeQueuedCount() < 2 ||
+      editingQueueMessageID() ||
+      queueReorderPendingMessageID()
+    ) {
+      return
+    }
+    event.preventDefault()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    clearQueueDragHoldTimer()
+    setQueueDragPointerID(event.pointerId)
+    setQueueDragStartPoint({ x: event.clientX, y: event.clientY })
+    setQueueDragLatestY(event.clientY)
+    setQueueDragPendingMessageID(messageID)
+    queueDragHoldTimer = setTimeout(() => {
+      queueDragHoldTimer = null
+      activateQueuePointerDrag(messageID)
+    }, QUEUE_DRAG_HOLD_DELAY_MS)
+  }
+  const handleQueueDragPointerMove = (
+    row: ChatSocketEvent,
+    event: PointerEvent
+  ) => {
+    if (queueDragPointerID() !== event.pointerId) return
+    event.preventDefault()
+    const messageID = queueRowID(row)
+    setQueueDragLatestY(event.clientY)
+    if (queueDragMessageID() === messageID) {
+      previewQueueDragAt(messageID, event.clientY)
+      return
+    }
+    const start = queueDragStartPoint()
+    if (
+      start &&
+      Math.hypot(event.clientX - start.x, event.clientY - start.y) >=
+        QUEUE_DRAG_MOVE_THRESHOLD_PX
+    ) {
+      activateQueuePointerDrag(messageID)
+    }
+  }
+  const finishQueuePointerDrag = (
+    row: ChatSocketEvent,
+    event: PointerEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    if (queueDragPointerID() !== event.pointerId) return
+    event.preventDefault()
+    const messageID = queueRowID(row)
+    const wasDragging = queueDragMessageID() === messageID
+    const orderedIDs = queueDragOrder()
+    clearQueueDragHoldTimer()
+    clearQueueDragHeartbeat()
+    // Retire this pointer before releasing capture. Browsers synchronously fire
+    // lostpointercapture from releasePointerCapture(); leaving the pointer active
+    // until afterward lets the cancellation handler erase orderedIDs before the
+    // drop can commit, which looks like the row snapping back into place.
+    setQueueDragPointerID(null)
+    setQueueDragStartPoint(null)
+    setQueueDragPendingMessageID("")
+    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
+    }
+    if (!wasDragging) {
+      resetQueueDragInteraction()
+      return
+    }
+    setQueueDragSettling(true)
+    void commitQueueReorder(messageID, orderedIDs, false)
+  }
+  const cancelQueuePointerDrag = (event: PointerEvent) => {
+    if (queueDragPointerID() !== event.pointerId) return
+    resetQueueDragInteraction()
+  }
+  const moveQueuedMessageWithKeyboard = (
+    row: ChatSocketEvent,
+    direction: -1 | 1
+  ) => {
+    if (!queueReorderSupported() || queueReorderInteractionActive()) return
+    const messageID = queueRowID(row)
+    const orderedIDs = activeQueuedMessages().map(queueRowID)
+    const currentIndex = orderedIDs.indexOf(messageID)
+    const nextIndex = currentIndex + direction
+    if (currentIndex < 0 || nextIndex < 0 || nextIndex >= orderedIDs.length) {
+      return
+    }
+    orderedIDs.splice(currentIndex, 1)
+    orderedIDs.splice(nextIndex, 0, messageID)
+    void commitQueueReorder(messageID, orderedIDs, true)
+  }
+
+  createEffect(
+    on(
+      activeAgentId,
+      () => {
+        resetQueueDragInteraction()
+        setQueueReorderPendingMessageID("")
+        setQueueResumeAt(0)
+        if (queueResumeTimer !== null) {
+          clearTimeout(queueResumeTimer)
+          queueResumeTimer = null
+        }
+      },
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    resetQueueDragInteraction()
+    if (queueResumeTimer !== null) clearTimeout(queueResumeTimer)
+    if (queueAnnouncementTimer !== null) clearTimeout(queueAnnouncementTimer)
+  })
   const completeQueueRowLocally = (row: ChatSocketEvent, agentID: string) => {
     unmarkQueueRowLocallyRunning(row, agentID)
     markQueueRowLocallyCompleted(row, agentID)
@@ -2312,7 +2807,12 @@ export default function SendMessage(props: SendMessageProps) {
     if (queueAutoRunTimer !== null) return
     queueAutoRunTimer = setTimeout(() => {
       queueAutoRunTimer = null
-      if (isPromptBusyForQueueing() || editingQueueMessageID()) return
+      if (
+        isPromptBusyForQueueing() ||
+        editingQueueMessageID() ||
+        queueIngestionPaused()
+      )
+        return
 
       const row = nextAutoRunnableQueuedMessage()
       if (!row) return
@@ -2341,7 +2841,7 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     if (!queueAutoRunArmed()) return
-    if (editingQueueMessageID()) {
+    if (editingQueueMessageID() || queueIngestionPaused()) {
       clearQueueAutoRunTimer()
       return
     }
@@ -3858,9 +4358,22 @@ export default function SendMessage(props: SendMessageProps) {
                     class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
                   >
                     <div class="mb-2 flex items-center justify-between gap-2">
-                      <span class="text-xs font-medium text-muted-foreground">
-                        {activeQueuedCount()} queued
-                      </span>
+                      <div class="flex min-w-0 items-center gap-2">
+                        <span class="text-xs font-medium text-muted-foreground">
+                          {activeQueuedCount()} queued
+                        </span>
+                        <Show when={queueIngestionPaused()}>
+                          <span
+                            class="truncate text-[11px] font-medium text-primary"
+                            role="status"
+                            aria-live="polite"
+                          >
+                            {queueReorderInteractionActive()
+                              ? "Paused while arranging"
+                              : "Resuming shortly"}
+                          </span>
+                        </Show>
+                      </div>
                       <Button
                         type="button"
                         variant="ghost"
@@ -3872,10 +4385,38 @@ export default function SendMessage(props: SendMessageProps) {
                         Refresh
                       </Button>
                     </div>
-                    <div class="flex max-h-36 flex-col gap-1 overflow-y-auto">
-                      <For each={activeQueuedMessages()}>
-                        {(row) => (
-                          <div class="group flex items-start gap-2 rounded border border-border/70 bg-background/70 px-2 py-1.5">
+                    <p id="queue-reorder-instructions" class="sr-only">
+                      Hold and drag to change this message's position. With the
+                      handle focused, use the up and down arrow keys to move it.
+                    </p>
+                    <span class="sr-only" role="status" aria-live="polite">
+                      {queueReorderAnnouncement()}
+                    </span>
+                    <div class="-mx-1 -my-1 flex max-h-36 flex-col gap-1 overflow-y-auto px-1 py-1">
+                      <For each={displayedQueuedMessages()}>
+                        {(row, index) => (
+                          <div
+                            data-queue-row-id={queueRowID(row)}
+                            data-dragging={
+                              queueDragMessageID() === queueRowID(row)
+                                ? "true"
+                                : undefined
+                            }
+                            style={{
+                              transform: queueDragRowTransform(queueRowID(row)),
+                            }}
+                            class={cn(
+                              "group flex origin-center items-center gap-1 rounded-md border border-border/70 bg-background/70 px-1.5 py-1 transition-[transform,border-radius,border-color,background-color,box-shadow,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none",
+                              queueDragMessageID() === queueRowID(row) &&
+                                "relative z-20 cursor-grabbing rounded-xl border-primary/50 bg-card shadow-lg ring-1 ring-primary/20 will-change-transform",
+                              queueDragMessageID() === queueRowID(row) &&
+                                !queueDragSettling() &&
+                                "duration-0",
+                              queueDragMessageID() &&
+                                queueDragMessageID() !== queueRowID(row) &&
+                                "opacity-70"
+                            )}
+                          >
                             <Show
                               when={
                                 queueRowMatchesID(
@@ -3885,6 +4426,62 @@ export default function SendMessage(props: SendMessageProps) {
                               }
                               fallback={
                                 <>
+                                  <Show
+                                    when={
+                                      queueReorderSupported() &&
+                                      activeQueuedCount() > 1
+                                    }
+                                  >
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="icon"
+                                      class="-my-1 -ml-1 h-11 w-11 shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing"
+                                      disabled={
+                                        !!editingQueueMessageID() ||
+                                        (!!queueReorderInteractionActive() &&
+                                          queueDragMessageID() !==
+                                            queueRowID(row) &&
+                                          queueDragPendingMessageID() !==
+                                            queueRowID(row))
+                                      }
+                                      aria-label={`Reorder queued message ${index() + 1}`}
+                                      aria-describedby="queue-reorder-instructions"
+                                      aria-grabbed={
+                                        queueDragMessageID() === queueRowID(row)
+                                      }
+                                      title="Hold and drag to reorder"
+                                      onPointerDown={(event) =>
+                                        handleQueueDragPointerDown(row, event)
+                                      }
+                                      onPointerMove={(event) =>
+                                        handleQueueDragPointerMove(row, event)
+                                      }
+                                      onPointerUp={(event) =>
+                                        finishQueuePointerDrag(row, event)
+                                      }
+                                      onPointerCancel={cancelQueuePointerDrag}
+                                      onLostPointerCapture={(event) =>
+                                        cancelQueuePointerDrag(
+                                          event as PointerEvent
+                                        )
+                                      }
+                                      onKeyDown={(event) => {
+                                        if (event.key === "ArrowUp") {
+                                          event.preventDefault()
+                                          moveQueuedMessageWithKeyboard(row, -1)
+                                        } else if (event.key === "ArrowDown") {
+                                          event.preventDefault()
+                                          moveQueuedMessageWithKeyboard(row, 1)
+                                        }
+                                      }}
+                                    >
+                                      <GripVertical
+                                        class="h-4 w-4"
+                                        aria-hidden="true"
+                                      />
+                                    </Button>
+                                  </Show>
                                   <div class="min-w-0 flex-1">
                                     <div class="line-clamp-2 text-sm">
                                       {row.content}
@@ -3910,7 +4507,10 @@ export default function SendMessage(props: SendMessageProps) {
                                         variant="ghost"
                                         size="icon"
                                         class="h-7 w-7"
-                                        disabled={row.status !== "queued"}
+                                        disabled={
+                                          row.status !== "queued" ||
+                                          queueReorderInteractionActive()
+                                        }
                                         onClick={() =>
                                           runQueuedMessageFromPanel(row)
                                         }
@@ -3928,7 +4528,10 @@ export default function SendMessage(props: SendMessageProps) {
                                         variant="ghost"
                                         size="icon"
                                         class="h-7 w-7"
-                                        disabled={row.status !== "queued"}
+                                        disabled={
+                                          row.status !== "queued" ||
+                                          queueReorderInteractionActive()
+                                        }
                                         onClick={() =>
                                           startEditQueuedMessage(row)
                                         }
@@ -3941,7 +4544,10 @@ export default function SendMessage(props: SendMessageProps) {
                                         variant="ghost"
                                         size="icon"
                                         class="h-7 w-7 text-destructive hover:text-destructive"
-                                        disabled={row.status !== "queued"}
+                                        disabled={
+                                          row.status !== "queued" ||
+                                          queueReorderInteractionActive()
+                                        }
                                         onClick={() =>
                                           void cancelQueuedMessage(row)
                                         }

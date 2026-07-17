@@ -37,6 +37,12 @@ describe("apiBase", () => {
     expect(isDevSettingsTabVisible("production", "prod")).toBe(false)
   })
 
+  it("hides the Dev settings tab in native apps regardless of build mode or backend pin", () => {
+    expect(isDevSettingsTabVisible("capacitor", undefined, true)).toBe(false)
+    expect(isDevSettingsTabVisible("capacitor", "staging-2", true)).toBe(false)
+    expect(isDevSettingsTabVisible("development", undefined, true)).toBe(false)
+  })
+
   it("normalizes supported API aliases", () => {
     expect(normalizeDevAPIBaseURL("staging-api")).toBe(
       "https://staging-api.heyditto.ai"

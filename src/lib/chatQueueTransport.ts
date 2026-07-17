@@ -1,6 +1,7 @@
 import {
   cancelChatMessageREST,
   CHAT_COMMAND_CAPABILITY,
+  CHAT_QUEUE_REORDER_CAPABILITY,
   type ChatCommandName,
   chatCommandResult,
   type ChatCommandResult,
@@ -51,6 +52,10 @@ interface MessageIDChatQueueCommandOptions extends ChatQueueTransportBase {
   messageID: string
 }
 
+interface ReorderChatQueueMessageOptions extends MessageIDChatQueueCommandOptions {
+  queuePosition: number
+}
+
 type ClaimChatQueueMessageOptions = ChatQueueTransportBase
 
 interface EditLeaseChatQueueMessageOptions extends MessageIDChatQueueCommandOptions {
@@ -59,6 +64,15 @@ interface EditLeaseChatQueueMessageOptions extends MessageIDChatQueueCommandOpti
 
 function supportsCommandProtocol(client: ChatSocketClient | null): boolean {
   return !!client?.supports(CHAT_COMMAND_CAPABILITY)
+}
+
+function supportsQueueReorder(
+  client: ChatSocketClient | null
+): client is ChatSocketClient {
+  return (
+    supportsCommandProtocol(client) &&
+    !!client?.supports(CHAT_QUEUE_REORDER_CAPABILITY)
+  )
 }
 
 async function executeQueueCommand(
@@ -273,6 +287,33 @@ export async function steerChatQueueMessage(
 
   const event = await steerChatMessageREST(agentID, messageID)
   return { event, command: null, transport: "rest" }
+}
+
+export function pauseChatQueue(
+  options: MessageIDChatQueueCommandOptions
+): Promise<ChatQueueCommandResult> {
+  if (!supportsQueueReorder(options.client)) {
+    return Promise.reject(
+      new Error("Queue reordering is unavailable while chat reconnects.")
+    )
+  }
+  return executeQueueCommand(options.client, options, "queue.pause", {
+    turnID: options.messageID,
+  })
+}
+
+export function reorderChatQueueMessage(
+  options: ReorderChatQueueMessageOptions
+): Promise<ChatQueueCommandResult> {
+  if (!supportsQueueReorder(options.client)) {
+    return Promise.reject(
+      new Error("Queue reordering is unavailable while chat reconnects.")
+    )
+  }
+  return executeQueueCommand(options.client, options, "turn.reorder", {
+    turnID: options.messageID,
+    queuePosition: options.queuePosition,
+  })
 }
 
 export function beginChatQueueEdit(

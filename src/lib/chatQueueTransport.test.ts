@@ -5,6 +5,8 @@ import {
   claimChatQueueMessage,
   editChatQueueMessage,
   enqueueChatQueueMessage,
+  pauseChatQueue,
+  reorderChatQueueMessage,
   steerChatQueueMessage,
 } from "./chatQueueTransport"
 import {
@@ -29,6 +31,7 @@ vi.mock("@/api/chatSocket", () => {
 
   return {
     CHAT_COMMAND_CAPABILITY: "chat_commands_v2",
+    CHAT_QUEUE_REORDER_CAPABILITY: "queue_reorder_v1",
     chatCommandResult: (event: { data?: unknown }) => event.data ?? null,
     enqueueChatMessageREST: vi.fn(async () => restEvent()),
     editQueuedChatMessageREST: vi.fn(async () => restEvent()),
@@ -231,5 +234,70 @@ describe("chatQueueTransport", () => {
     expect(cancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
     expect(claimChatMessageREST).toHaveBeenCalledWith("main")
     expect(steerChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+  })
+
+  it("pauses and reorders through the idempotent command protocol", async () => {
+    const client = makeClient("open")
+    client.supports.mockReturnValue(true)
+    client.executeCommand.mockImplementation(async (command) => ({
+      type: "command.ack",
+      data: {
+        turnID: "row-1",
+        messageID: "row-1",
+        queuePosition: command.payload.queuePosition ?? 0,
+        message: {
+          type: "message",
+          id: "row-1",
+          messageID: "row-1",
+          status: "queued",
+          agentID: "main",
+          role: "user",
+          content: "queued",
+        },
+      },
+    }))
+    const common = {
+      client,
+      topic: "thread:u1\u0000main",
+      agentID: "main",
+      graphID: "graph-1",
+      messageID: "row-1",
+      allowRestFallback: true,
+    }
+
+    await pauseChatQueue(common)
+    await reorderChatQueueMessage({ ...common, queuePosition: 2 })
+
+    expect(client.executeCommand).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        name: "queue.pause",
+        target: { graphID: "graph-1", threadID: "main" },
+        payload: { turnID: "row-1" },
+      })
+    )
+    expect(client.executeCommand).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        name: "turn.reorder",
+        payload: { turnID: "row-1", queuePosition: 2 },
+      })
+    )
+  })
+
+  it("does not pretend a local-only reorder can pause server ingestion", async () => {
+    const client = makeClient("open")
+
+    await expect(
+      reorderChatQueueMessage({
+        client,
+        topic: "thread:u1\u0000main",
+        agentID: "main",
+        messageID: "row-1",
+        queuePosition: 1,
+        allowRestFallback: true,
+      })
+    ).rejects.toThrow("Queue reordering is unavailable")
+    expect(client.executeCommand).not.toHaveBeenCalled()
   })
 })

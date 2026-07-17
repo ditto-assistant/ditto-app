@@ -398,6 +398,26 @@ describe("createChatSocketClient", () => {
           status: "canceled",
           content: "hello",
         },
+        messages: [
+          {
+            type: "message",
+            id: "turn-1",
+            messageID: "turn-1",
+            agentID: "main",
+            role: "user",
+            status: "canceled",
+            content: "hello",
+          },
+          {
+            type: "message",
+            id: "turn-2",
+            messageID: "turn-2",
+            agentID: "main",
+            role: "user",
+            status: "queued",
+            content: "next",
+          },
+        ],
       },
     })
     client.connect()
@@ -421,6 +441,7 @@ describe("createChatSocketClient", () => {
     )
     expect(events).toEqual([
       expect.objectContaining({ type: "message", status: "canceled" }),
+      expect.objectContaining({ type: "message", status: "queued" }),
     ])
     client.close()
   })

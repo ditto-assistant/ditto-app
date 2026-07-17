@@ -846,19 +846,35 @@ vi.mock("@/components/ui/button", () => ({
     disabled?: boolean
     "aria-label"?: string
     "aria-pressed"?: boolean
+    "aria-describedby"?: string
+    "aria-grabbed"?: boolean
     class?: string
     style?: JSX.CSSProperties
     variant?: string
     size?: string
     type?: string
-    onPointerDown?: () => void
+    title?: string
+    onPointerDown?: (event: PointerEvent) => void
+    onPointerMove?: (event: PointerEvent) => void
+    onPointerUp?: (event: PointerEvent) => void
+    onPointerCancel?: (event: PointerEvent) => void
+    onLostPointerCapture?: (event: PointerEvent) => void
+    onKeyDown?: (event: KeyboardEvent) => void
   }) => (
     <button
       onClick={props.onClick}
       onPointerDown={props.onPointerDown}
+      onPointerMove={props.onPointerMove}
+      onPointerUp={props.onPointerUp}
+      onPointerCancel={props.onPointerCancel}
+      onLostPointerCapture={props.onLostPointerCapture}
+      onKeyDown={props.onKeyDown}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
       aria-pressed={props["aria-pressed"]}
+      aria-describedby={props["aria-describedby"]}
+      aria-grabbed={props["aria-grabbed"]}
+      title={props.title}
       class={props.class}
       style={props.style}
       data-variant={props.variant}
@@ -990,6 +1006,7 @@ vi.mock("lucide-solid", () => ({
   CornerDownRight: () => <span data-testid="icon-steer" />,
   Expand: () => <span data-testid="icon-expand" />,
   FileText: () => <span data-testid="icon-filetext" />,
+  GripVertical: () => <span data-testid="icon-grip" />,
   Image: () => <span data-testid="icon-image" />,
   KeyRound: () => <span data-testid="icon-key" />,
   Loader2: () => <span data-testid="icon-loader" />,
@@ -4190,6 +4207,230 @@ describe("SendMessage", () => {
       expect(mockClaimChatMessageREST).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
       expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+    })
+
+    it("moves queued messages with the keyboard and pauses ingestion", async () => {
+      mockCommandProtocolEnabled[1](true)
+      const queuedMessages = [
+        queueRow({ sequence: 1, content: "first queued" }),
+        queueRow({
+          id: "row-2",
+          messageID: "row-2",
+          clientMessageID: "cm-2",
+          sequence: 2,
+          content: "second queued",
+        }),
+      ]
+      mockChatQueueState = {
+        items: queuedMessages,
+      }
+      mockSocketExecuteCommand.mockImplementation(
+        async (command: { name: string; payload: Record<string, unknown> }) => {
+          const reordered = command.name === "turn.reorder"
+          const messages = reordered
+            ? [
+                queueRow({
+                  id: "row-2",
+                  messageID: "row-2",
+                  clientMessageID: "cm-2",
+                  sequence: 1,
+                  content: "second queued",
+                }),
+                queueRow({ sequence: 2, content: "first queued" }),
+              ]
+            : queuedMessages
+          return {
+            type: "command.ack",
+            data: {
+              turnID: String(command.payload.turnID),
+              messageID: String(command.payload.turnID),
+              queuePosition: command.payload.queuePosition ?? 0,
+              revision: 2,
+              message: messages[0],
+              messages,
+            },
+          }
+        }
+      )
+      renderSendMessage()
+
+      fireEvent.keyDown(screen.getByLabelText("Reorder queued message 2"), {
+        key: "ArrowUp",
+      })
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+      })
+      expect(mockSocketExecuteCommand.mock.calls[0]?.[0]).toEqual(
+        expect.objectContaining({
+          name: "queue.pause",
+          payload: { turnID: "row-2" },
+        })
+      )
+      expect(mockSocketExecuteCommand.mock.calls[1]?.[0]).toEqual(
+        expect.objectContaining({
+          name: "turn.reorder",
+          payload: { turnID: "row-2", queuePosition: 0 },
+        })
+      )
+      expect(screen.getByText("Resuming shortly")).toBeInTheDocument()
+    })
+
+    it("tracks a held row fluidly and shifts siblings before pause is acknowledged", async () => {
+      mockCommandProtocolEnabled[1](true)
+      const queuedMessages = [
+        queueRow({ sequence: 1, content: "first queued" }),
+        queueRow({
+          id: "row-2",
+          messageID: "row-2",
+          clientMessageID: "cm-2",
+          sequence: 2,
+          content: "second queued",
+        }),
+        queueRow({
+          id: "row-3",
+          messageID: "row-3",
+          clientMessageID: "cm-3",
+          sequence: 3,
+          content: "third queued",
+        }),
+      ]
+      mockChatQueueState = {
+        items: queuedMessages,
+      }
+      let resolvePause!: (value: {
+        type: string
+        data: Record<string, unknown>
+      }) => void
+      const pauseResponse = new Promise<{
+        type: string
+        data: Record<string, unknown>
+      }>((resolve) => {
+        resolvePause = resolve
+      })
+      mockSocketExecuteCommand.mockImplementation(
+        async (command: { name: string; payload: Record<string, unknown> }) => {
+          if (command.name === "queue.pause") return pauseResponse
+          const messages =
+            command.name === "turn.reorder"
+              ? [
+                  queueRow({
+                    id: "row-2",
+                    messageID: "row-2",
+                    clientMessageID: "cm-2",
+                    sequence: 1,
+                    content: "second queued",
+                  }),
+                  queueRow({ sequence: 2, content: "first queued" }),
+                  queuedMessages[2],
+                ]
+              : queuedMessages
+          return {
+            type: "command.ack",
+            data: {
+              turnID: String(command.payload.turnID),
+              messageID: String(command.payload.turnID),
+              queuePosition: command.payload.queuePosition ?? 0,
+              revision: 2,
+              message: queueRow(),
+              messages,
+            },
+          }
+        }
+      )
+      renderSendMessage()
+      const handle = screen.getByLabelText(
+        "Reorder queued message 1"
+      ) as HTMLButtonElement
+      const rows = Array.from(
+        document.querySelectorAll<HTMLElement>("[data-queue-row-id]")
+      )
+      rows.forEach((row, index) => {
+        vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
+          x: 0,
+          y: index * 48,
+          top: index * 48,
+          left: 0,
+          right: 320,
+          bottom: index * 48 + 44,
+          width: 320,
+          height: 44,
+          toJSON: () => ({}),
+        })
+      })
+      let capturedPointerID: number | null = null
+      handle.setPointerCapture = vi.fn((pointerID: number) => {
+        capturedPointerID = pointerID
+      })
+      handle.hasPointerCapture = vi.fn(
+        (pointerID: number) => capturedPointerID === pointerID
+      )
+      handle.releasePointerCapture = vi.fn((pointerID: number) => {
+        capturedPointerID = null
+        handle.dispatchEvent(
+          new PointerEvent("lostpointercapture", {
+            pointerId: pointerID,
+          })
+        )
+      })
+
+      fireEvent.pointerDown(handle, {
+        button: 0,
+        pointerId: 7,
+        clientX: 0,
+        clientY: 22,
+      })
+      fireEvent.pointerMove(handle, {
+        pointerId: 7,
+        clientX: 0,
+        clientY: 82,
+      })
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({ name: "queue.pause" })
+        )
+      })
+      await waitFor(() => {
+        expect(handle).toHaveAttribute("aria-grabbed", "true")
+      })
+      const heldRow = handle.closest("[data-queue-row-id]")
+      expect(heldRow).toHaveAttribute("data-dragging", "true")
+      expect(heldRow).toHaveClass("rounded-xl", "shadow-lg", "duration-0")
+      expect((heldRow as HTMLElement).style.transform).toContain(
+        "translate3d(0, 60px, 0)"
+      )
+      expect(rows[1]?.style.transform).toContain("translate3d(0, -48px, 0)")
+
+      fireEvent.pointerUp(handle, { pointerId: 7, clientY: 82 })
+      expect((heldRow as HTMLElement).style.transform).toContain(
+        "translate3d(0, 48px, 0)"
+      )
+      expect(heldRow).not.toHaveClass("duration-0")
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: "turn.reorder" })
+      )
+      resolvePause({
+        type: "command.ack",
+        data: {
+          turnID: "row-1",
+          messageID: "row-1",
+          revision: 2,
+          message: queueRow(),
+          messages: queuedMessages,
+        },
+      })
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.reorder",
+            payload: { turnID: "row-1", queuePosition: 1 },
+          })
+        )
+      })
+      await waitFor(() => {
+        expect(heldRow).not.toHaveAttribute("data-dragging")
+      })
     })
 
     it("promotes a queued turn without replaying it through /prompt", async () => {
