@@ -422,6 +422,42 @@ describe("NativeRevenueCatBillingCard", () => {
     expect(mocks.refreshRevenueCatSubscription).toHaveBeenCalledOnce()
   })
 
+  it("does not show another account's RevenueCat subscription as active after an ownership conflict", async () => {
+    mocks.customerInfoQuery.data = {
+      activeSubscriptions: ["ditto_plus_monthly"],
+      managementURL: "https://apps.apple.com/account/subscriptions",
+      subscriptionsByProductIdentifier: {
+        ditto_plus_monthly: {
+          unsubscribeDetectedAt: null,
+          willRenew: true,
+        },
+      },
+    }
+    mocks.refreshRevenueCatSubscription.mockRejectedValue(
+      Object.assign(new Error("HTTP 409: receipt belongs to another account"), {
+        payload: { code: "revenuecat_ownership_conflict" },
+      })
+    )
+
+    render(() => <NativeRevenueCatBillingCard embedded />)
+
+    expect(screen.getAllByText("Current plan").length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }))
+
+    await waitFor(() =>
+      expect(mocks.toast.error).toHaveBeenCalledWith(
+        "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
+      )
+    )
+    expect(screen.queryByText("Subscription active")).toBeNull()
+    expect(screen.queryByText("TestFlight purchase active")).toBeNull()
+    expect(screen.queryByText("Current plan")).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Subscribe with Apple/i })
+    ).toBeInTheDocument()
+  })
+
   it("shows original-account guidance when restore finds another account's receipt", async () => {
     mocks.restoreRevenueCatPurchases.mockRejectedValue({
       userInfo: { errorCode: "7" },
