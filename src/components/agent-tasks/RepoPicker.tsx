@@ -151,7 +151,7 @@ export function RepoPicker(props: RepoPickerProps) {
             <Switch>
               <Match when={reposQuery.isError && repos().length === 0}>
                 <div class="px-2.5 py-2 text-xs text-muted-foreground">
-                  Couldn't load repositories — check your GitHub connection or
+                  Couldn't load repositories. Check your GitHub connection or
                   paste a URL
                 </div>
               </Match>
