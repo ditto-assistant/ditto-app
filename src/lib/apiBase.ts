@@ -1,3 +1,5 @@
+import { isNativePlatform } from "@/lib/platform"
+
 export const DEV_API_BASE_LOCAL_STORAGE_KEY = "ditto:dev-api-base-url"
 export const DEV_API_BASE_QUERY_PARAMS = [
   "apiBase",
@@ -151,8 +153,9 @@ export function isDevAPIBaseSelectionEnabled(
 }
 
 // Whether the Dev settings tab (which shows / lets you switch the backend the
-// build talks to) should be present at all. It's visible in every NON-production
-// context — local dev, staging, and pinned staging previews (e.g.
+// build talks to) should be present at all. Native apps never expose the tab.
+// On the web, it's visible in every NON-production context — local dev, staging,
+// and pinned staging previews (e.g.
 // `[backend:staging-1]`), where the api-base selector is read-only but you still
 // need to SEE which backend is wired in. It's hidden only for a real production
 // build (unpinned production, or pinned to the production backend). Note this is
@@ -160,8 +163,11 @@ export function isDevAPIBaseSelectionEnabled(
 // EDITABLE (unpinned only) — a pinned staging preview shows the tab read-only.
 export function isDevSettingsTabVisible(
   mode = MODE,
-  buildBackendAlias = BUILD_BACKEND_ALIAS
+  buildBackendAlias = BUILD_BACKEND_ALIAS,
+  isNativeApp = isNativePlatform()
 ) {
+  if (isNativeApp) return false
+
   const pinned = getBuildAPIBaseURL(mode, buildBackendAlias)
   if (pinned === null) return mode !== "production"
   return pinned !== "https://api.heyditto.ai"
