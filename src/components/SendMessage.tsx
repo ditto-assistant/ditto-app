@@ -3039,6 +3039,12 @@ export default function SendMessage(props: SendMessageProps) {
       }
       return
     }
+    if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
+      toast.error(
+        "This edit belongs to another workspace. Switch back before saving it."
+      )
+      return
+    }
 
     submitInFlight = true
     submitCancelled = false
@@ -3119,7 +3125,10 @@ export default function SendMessage(props: SendMessageProps) {
         if (messageEdit) {
           let result
           try {
-            result = await deleteConversation(messageEdit.pairID)
+            result =
+              messageEdit.kgID !== undefined
+                ? await deleteConversation(messageEdit.pairID, messageEdit.kgID)
+                : await deleteConversation(messageEdit.pairID)
           } catch {
             throw new MessageEditDeletionError()
           }
@@ -3138,6 +3147,9 @@ export default function SendMessage(props: SendMessageProps) {
           dispatchMemoryUpdated({
             memoryId: messageEdit.pairID,
             action: "deleted",
+            ...(messageEdit.kgID !== undefined
+              ? { kgID: messageEdit.kgID }
+              : {}),
           })
           messageEditDeleted = true
         }

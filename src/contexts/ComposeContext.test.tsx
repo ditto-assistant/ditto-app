@@ -155,6 +155,32 @@ describe("ComposeProvider message editing", () => {
     expect(compose().message()).toBe("new text")
   })
 
+  it("captures the concrete knowledge graph for a shared-message edit", () => {
+    const compose = renderComposeProvider()
+
+    compose().beginMessageEdit("pair-shared", "old text", "app_company_owner")
+
+    expect(compose().editingMessage()).toEqual({
+      pairID: "pair-shared",
+      originalText: "old text",
+      agentID: "main",
+      kgID: "app_company_owner",
+    })
+  })
+
+  it("captures the main knowledge graph sentinel for an edit", () => {
+    const compose = renderComposeProvider()
+
+    compose().beginMessageEdit("pair-main", "old text", "")
+
+    expect(compose().editingMessage()).toEqual({
+      pairID: "pair-main",
+      originalText: "old text",
+      agentID: "main",
+      kgID: "",
+    })
+  })
+
   it("ignores empty message edit requests", () => {
     const compose = renderComposeProvider()
 

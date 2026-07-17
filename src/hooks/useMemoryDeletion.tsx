@@ -10,6 +10,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "./useConfirmationDialog"
 
 interface MemoryDeletionOptions {
+  kgID?: string
   onSuccess?: (docId: string) => void
   onError?: (error: Error | DeleteConversationResponse) => void
 }
@@ -40,7 +41,9 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       const toastId = toast.loading("Deleting memory...")
 
       // Single v4 API call handles Firestore, attachments, and KG cleanup
-      const result = await deleteConversation(docId)
+      const result = options.kgID
+        ? await deleteConversation(docId, options.kgID)
+        : await deleteConversation(docId)
 
       if (result instanceof Error) {
         toast.error(result.message, { id: toastId })
@@ -86,7 +89,11 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
       toast.success(successMessage, { id: toastId })
 
       // Fire event to notify other parts of the app
-      dispatchMemoryUpdated({ memoryId: docId, action: "deleted" })
+      dispatchMemoryUpdated({
+        memoryId: docId,
+        action: "deleted",
+        ...(options.kgID !== undefined ? { kgID: options.kgID } : {}),
+      })
 
       if (options.onSuccess) {
         options.onSuccess(docId)

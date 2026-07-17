@@ -125,6 +125,26 @@ describe("memoryEvents", () => {
       expect(event.detail).toEqual({ memoryId: "mem-456", action: "updated" })
     })
 
+    it("should preserve the exact graph scope, including personal main", () => {
+      const handler = vi.fn()
+      const cleanup = onMemoryUpdated(handler)
+      cleanupFns.push(cleanup)
+
+      dispatchMemoryUpdated({
+        memoryId: "mem-main",
+        action: "deleted",
+        kgID: "",
+      })
+
+      const event = handler.mock
+        .calls[0][0] as CustomEvent<MemoryUpdatedEventDetail>
+      expect(event.detail).toEqual({
+        memoryId: "mem-main",
+        action: "deleted",
+        kgID: "",
+      })
+    })
+
     it("should dispatch a CustomEvent instance", () => {
       const handler = vi.fn()
       const cleanup = onMemoryUpdated(handler)

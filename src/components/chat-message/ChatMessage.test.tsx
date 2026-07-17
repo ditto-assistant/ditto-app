@@ -12,7 +12,9 @@ interface AvatarMockProps {
 
 interface MessageActionsMockProps {
   canEdit?: boolean
+  canDelete?: boolean
   onEdit?: () => void
+  onDelete?: () => void
 }
 
 vi.mock("@/components/ui/avatar", () => ({
@@ -64,6 +66,11 @@ vi.mock("./MessageActions", () => ({
       {props.canEdit && (
         <button data-testid="edit-button" onClick={() => props.onEdit?.()}>
           Edit
+        </button>
+      )}
+      {props.canDelete !== false && (
+        <button data-testid="delete-button" onClick={() => props.onDelete?.()}>
+          Delete
         </button>
       )}
     </div>
@@ -218,6 +225,101 @@ describe("ChatMessage", () => {
     ))
 
     expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+  })
+
+  it("offers Edit and Delete to the message author", () => {
+    render(() => (
+      <ChatMessage
+        content="My shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="member-a"
+        isLatestMessagePair
+        menuProps={{ id: "message-own" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("offers Delete but not Edit to an explicit company owner/admin", () => {
+    render(() => (
+      <ChatMessage
+        content="A member's shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="company-admin"
+        canModerate
+        isLatestMessagePair
+        menuProps={{ id: "message-moderated" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("hides Edit and Delete on a peer-authored message", () => {
+    render(() => (
+      <ChatMessage
+        content="A teammate's shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        authorUID="member-a"
+        actorUID="member-b"
+        isLatestMessagePair
+        menuProps={{ id: "message-peer" }}
+      />
+    ))
+
+    expect(screen.queryByTestId("edit-button")).not.toBeInTheDocument()
+    expect(screen.queryByTestId("delete-button")).not.toBeInTheDocument()
+  })
+
+  it("keeps legacy rows without author identity mutable", () => {
+    render(() => (
+      <ChatMessage
+        content="Legacy message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        actorUID="member-b"
+        isLatestMessagePair
+        menuProps={{ id: "message-legacy" }}
+      />
+    ))
+
+    expect(screen.getByTestId("edit-button")).toBeInTheDocument()
+    expect(screen.getByTestId("delete-button")).toBeInTheDocument()
+  })
+
+  it("forwards the concrete graph through Delete and Edit", () => {
+    render(() => (
+      <ChatMessage
+        content="Shared message"
+        timestamp={new Date("2026-05-31T12:00:00Z")}
+        isUser
+        actorUID="member-a"
+        authorUID="member-a"
+        kgID="app_company_owner"
+        isLatestMessagePair
+        menuProps={{ id: "message-shared" }}
+      />
+    ))
+
+    screen.getByTestId("delete-button").click()
+    expect(confirmMemoryDeletionMock).toHaveBeenCalledWith("message-shared", {
+      kgID: "app_company_owner",
+    })
+
+    screen.getByTestId("edit-button").click()
+    expect(beginMessageEditMock).toHaveBeenCalledWith(
+      "message-shared",
+      "Shared message",
+      "app_company_owner"
+    )
   })
 
   it("starts a transactional edit and refocuses the input", () => {

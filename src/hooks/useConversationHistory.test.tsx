@@ -7,6 +7,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 
 // Keep module-scope firebase/network inert; the query feeds off the mock below.
 vi.mock("@/firebaseConfig", () => ({
@@ -44,8 +45,21 @@ vi.mock("@/lib/chat-scroll", () => ({
   restoreReaderScrollAfterLayout: vi.fn(),
 }))
 
+const memoryEventMock = vi.hoisted(() => ({
+  handler: undefined as
+    | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
+    | undefined,
+}))
 vi.mock("@/lib/memoryEvents", () => ({
-  onMemoryUpdated: () => () => {},
+  onMemoryUpdated: (
+    handler: (event: CustomEvent<MemoryUpdatedEventDetail>) => void
+  ) => {
+    memoryEventMock.handler = handler
+    return () => {
+      if (memoryEventMock.handler === handler)
+        memoryEventMock.handler = undefined
+    }
+  },
 }))
 
 vi.mock("@/api/LLM", () => ({
@@ -81,11 +95,84 @@ beforeEach(() => {
       mutations: { retry: false },
     },
   })
+  memoryEventMock.handler = undefined
 })
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("memory deletion cache scope", () => {
+  it("removes a deleted pair from every thread in the event graph only", () => {
+    renderProvider()
+    const deletedPair = {
+      id: "pair-delete",
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    const retainedPair = { ...deletedPair, id: "pair-retained" }
+    const pages = (items: (typeof deletedPair)[]) => ({
+      pages: [{ items, nextCursor: "" }],
+      pageParams: [""],
+    })
+
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_company", "thread-a"],
+      pages([deletedPair, retainedPair])
+    )
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_company", "thread-b"],
+      pages([deletedPair])
+    )
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_other", "thread-a"],
+      pages([deletedPair])
+    )
+
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: {
+          memoryId: "pair-delete",
+          action: "deleted",
+          kgID: "app_company",
+        },
+      })
+    )
+
+    expect(
+      queryClient
+        .getQueryData<ReturnType<typeof pages>>([
+          "conversations",
+          "user-1",
+          "app_company",
+          "thread-a",
+        ])
+        ?.pages[0]?.items.map((item) => item.id)
+    ).toEqual(["pair-retained"])
+    expect(
+      queryClient.getQueryData<ReturnType<typeof pages>>([
+        "conversations",
+        "user-1",
+        "app_company",
+        "thread-b",
+      ])?.pages[0]?.items
+    ).toEqual([])
+    expect(
+      queryClient
+        .getQueryData<ReturnType<typeof pages>>([
+          "conversations",
+          "user-1",
+          "app_other",
+          "thread-a",
+        ])
+        ?.pages[0]?.items.map((item) => item.id)
+    ).toEqual(["pair-delete"])
+  })
 })
 
 describe("remote stream ingestion", () => {

@@ -248,10 +248,14 @@ export async function uploadImage(
  * Handles Firestore, attachments, and Knowledge Graph in a single call
  */
 export async function deleteConversation(
-  conversationID: string
+  conversationID: string,
+  kgID?: string
 ): Promise<DeleteConversationResponse | Error> {
   const result = await fetchDittoAPI(
-    (userId) => `/api/v4/users/${userId}/conversations/${conversationID}`,
+    (userId) => {
+      const path = `/api/v4/users/${userId}/conversations/${conversationID}`
+      return kgID ? `${path}?kg=${encodeURIComponent(kgID)}` : path
+    },
     DeleteConversationResponseSchema,
     { method: "DELETE" }
   )

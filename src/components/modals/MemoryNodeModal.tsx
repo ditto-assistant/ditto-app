@@ -102,15 +102,17 @@ export default function MemoryNodeModal() {
                   })()}
                 </div>
               </div>
-              <div class="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">
-                <Button
-                  variant="destructive"
-                  onClick={handleDelete}
-                  class="flex items-center gap-2"
-                >
-                  <Trash size={16} /> Delete
-                </Button>
-              </div>
+              <Show when={viewer.onDelete()}>
+                <div class="flex justify-end p-3 border-t min-h-[60px] bg-background/5 z-10">
+                  <Button
+                    variant="destructive"
+                    onClick={handleDelete}
+                    class="flex items-center gap-2"
+                  >
+                    <Trash size={16} /> Delete
+                  </Button>
+                </div>
+              </Show>
             </>
           )}
         </Show>

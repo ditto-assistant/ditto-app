@@ -45,6 +45,7 @@ const mockEditingMessage = createSignal<{
   pairID: string
   originalText: string
   agentID: string
+  kgID?: string
 } | null>(null)
 const mockActiveGraph = vi.hoisted(() => ({
   state: {
@@ -112,7 +113,6 @@ const mockAuthUser = createSignal<{ uid: string } | null>({
   uid: "test-user-123",
 })
 const mockIsAuthLoading = createSignal(false)
-
 const mockUserRefetch = vi.fn()
 const mockUserDataVersion = createSignal(0)
 const mockUserDataUpdatedAt = createSignal(1)
@@ -2364,6 +2364,13 @@ describe("SendMessage", () => {
         pairID: "pair-edit",
         originalText: "original text",
         agentID: "main",
+        kgID: "app_company_owner",
+      })
+      Object.assign(mockActiveGraph.state, {
+        alias: "company",
+        kgID: "app_company_owner",
+        status: "resolved",
+        ready: true,
       })
       renderSendMessage()
 
@@ -2372,7 +2379,10 @@ describe("SendMessage", () => {
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
 
       expect(mockDeleteConversation).toHaveBeenCalledTimes(1)
-      expect(mockDeleteConversation).toHaveBeenCalledWith("pair-edit")
+      expect(mockDeleteConversation).toHaveBeenCalledWith(
+        "pair-edit",
+        "app_company_owner"
+      )
       expect(mockFinishMessageEdit).toHaveBeenCalledTimes(1)
       expect(mockDeleteConversation.mock.invocationCallOrder[0]).toBeLessThan(
         mockPrompt.mock.invocationCallOrder[0]!
@@ -2380,10 +2390,69 @@ describe("SendMessage", () => {
       expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
         memoryId: "pair-edit",
         action: "deleted",
+        kgID: "app_company_owner",
       })
       expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
         action: "created",
       })
+    })
+
+    it("preserves the explicit personal-main sentinel when deleting an edit", async () => {
+      mockMessage[1]("revised personal text")
+      mockEditingMessage[1]({
+        pairID: "pair-personal-edit",
+        originalText: "original personal text",
+        agentID: "main",
+        kgID: "",
+      })
+      Object.assign(mockActiveGraph.state, {
+        alias: "main",
+        kgID: "",
+        status: "main",
+        ready: true,
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockDeleteConversation).toHaveBeenCalledWith(
+        "pair-personal-edit",
+        ""
+      )
+      expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
+        memoryId: "pair-personal-edit",
+        action: "deleted",
+        kgID: "",
+      })
+    })
+
+    it("does not delete an edit after switching to another workspace", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+        kgID: "app_company_owner",
+      })
+      Object.assign(mockActiveGraph.state, {
+        alias: "another-company",
+        kgID: "app_another_owner",
+        status: "resolved",
+        ready: true,
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "This edit belongs to another workspace. Switch back before saving it."
+        )
+      )
+      expect(mockDeleteConversation).not.toHaveBeenCalled()
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockFinishMessageEdit).not.toHaveBeenCalled()
     })
 
     it("streams safe native Android response text as chunks arrive", async () => {

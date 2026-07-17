@@ -1042,8 +1042,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const uid = user()?.uid
       if (!memoryId || !uid) return
 
-      queryClient.setQueryData(
-        conversationKeys.list(uid, activeKgID(), activeThreadId() ?? "main"),
+      const targetKgID = event.detail.kgID ?? activeKgID()
+      queryClient.setQueriesData(
+        { queryKey: ["conversations", uid, targetKgID] },
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           removeMemoryFromAllPages(oldData, memoryId)
       )

@@ -1017,6 +1017,17 @@ describe("deleteConversation", () => {
     expect(url).toBe("/api/v4/users/test-user-123/conversations/conv-abc-456")
   })
 
+  it("forwards an encoded knowledge graph ID when deleting shared memory", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: validDeleteConversationResponse })
+
+    await deleteConversation("conv-shared", "app_company owner/shared")
+
+    const url = resolveUrlBuilder(mockFetchDittoAPI)
+    expect(url).toBe(
+      "/api/v4/users/test-user-123/conversations/conv-shared?kg=app_company%20owner%2Fshared"
+    )
+  })
+
   it("should use DELETE method", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: validDeleteConversationResponse })
 
