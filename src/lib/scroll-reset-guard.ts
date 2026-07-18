@@ -9,6 +9,13 @@ interface ScrollResetGuardOptions {
   userInputGraceMs?: number
   restoreFrames?: number
   restoreWindowFrames?: number
+  /**
+   * Fires whenever the guard's remembered non-top position changes — real user
+   * scrolls, `remember`/`reset` calls, and intentional scroll-to-top clears
+   * (which report 0). Programmatic resets the guard reverts do NOT fire, so
+   * this is a user-intent-filtered feed suitable for persisting positions.
+   */
+  onMemoryChange?: (scrollTop: number) => void
 }
 
 const DEFAULT_TOP_TOLERANCE_PX = 2
@@ -53,6 +60,12 @@ export const installScrollResetGuard = (
   let lastNonTopScrollTop =
     element.scrollTop > topTolerancePx ? element.scrollTop : 0
   let lastTopScrollIntentAt = Number.NEGATIVE_INFINITY
+
+  const setLastNonTopScrollTop = (value: number) => {
+    if (value === lastNonTopScrollTop) return
+    lastNonTopScrollTop = value
+    options.onMemoryChange?.(value)
+  }
   let lastTouchClientY: number | undefined
   let disposed = false
   let restoreScheduled = false
@@ -85,7 +98,7 @@ export const installScrollResetGuard = (
   const remember = (scrollTop = element.scrollTop) => {
     if (scrollTop <= topTolerancePx) return
     clearPendingTopClear()
-    lastNonTopScrollTop = scrollTop
+    setLastNonTopScrollTop(scrollTop)
     lastTopScrollIntentAt = Number.NEGATIVE_INFINITY
   }
 
@@ -122,7 +135,7 @@ export const installScrollResetGuard = (
       if (disposed || !isNearTop()) return
       if (now() - lastTopScrollIntentAt < userInputGraceMs) return
       cancelScheduledRestore()
-      lastNonTopScrollTop = 0
+      setLastNonTopScrollTop(0)
     }, userInputGraceMs)
   }
 
@@ -212,7 +225,7 @@ export const installScrollResetGuard = (
   const handleScroll = () => {
     if (element.scrollTop > topTolerancePx) {
       clearPendingTopClear()
-      lastNonTopScrollTop = element.scrollTop
+      setLastNonTopScrollTop(element.scrollTop)
       return
     }
 
@@ -304,7 +317,7 @@ export const installScrollResetGuard = (
     reset: (scrollTop = element.scrollTop) => {
       cancelScheduledRestore()
       clearPendingTopClear()
-      lastNonTopScrollTop = scrollTop > topTolerancePx ? scrollTop : 0
+      setLastNonTopScrollTop(scrollTop > topTolerancePx ? scrollTop : 0)
       lastTopScrollIntentAt = now()
     },
   }
