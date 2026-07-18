@@ -1,4 +1,12 @@
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import {
   CalendarRange,
   Check,
@@ -279,23 +287,33 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
               </div>
             </div>
             <div class="max-h-64 overflow-y-auto p-1">
-              <Show
-                when={!subjects.isLoading()}
-                fallback={
+              <Switch>
+                <Match
+                  when={subjects.error() && subjects.subjects().length === 0}
+                >
+                  <div class="px-2 py-6 text-center text-xs text-muted-foreground">
+                    <p>Couldn't load topics.</p>
+                    <button
+                      type="button"
+                      onClick={() => subjects.refetch()}
+                      class="mt-1 font-medium text-primary hover:underline"
+                    >
+                      Retry
+                    </button>
+                  </div>
+                </Match>
+                <Match when={subjects.isLoading()}>
                   <div class="flex items-center justify-center gap-2 py-6 text-xs text-muted-foreground">
                     <Loader2 class="h-3.5 w-3.5 animate-spin" />
                     Loading topics…
                   </div>
-                }
-              >
-                <Show
-                  when={filteredSubjects().length > 0}
-                  fallback={
-                    <p class="px-2 py-6 text-center text-xs text-muted-foreground">
-                      No topics match.
-                    </p>
-                  }
-                >
+                </Match>
+                <Match when={filteredSubjects().length === 0}>
+                  <p class="px-2 py-6 text-center text-xs text-muted-foreground">
+                    No topics match.
+                  </p>
+                </Match>
+                <Match when={true}>
                   <For each={filteredSubjects()}>
                     {(s) => {
                       const checked = () =>
@@ -343,8 +361,8 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                       </Show>
                     </button>
                   </Show>
-                </Show>
-              </Show>
+                </Match>
+              </Switch>
             </div>
             <Show when={selected().length > 0}>
               <div class="flex items-center justify-between border-t border-border px-2 py-1.5">

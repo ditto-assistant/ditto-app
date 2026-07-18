@@ -14,6 +14,7 @@ import {
   setSettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
+import ErrorState from "@/components/ui/ErrorState"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
@@ -38,6 +39,10 @@ const MemoriesSurface: Component = () => {
   // query is still pending (which would suspend the surface).
   const isEmpty = () =>
     !atlas.isLoading() && (atlas.status()?.totalSubjects ?? 0) === 0
+  // Nothing-to-show gate: only surface the error state when the fetch failed
+  // AND there is no retained data — a failed background poll with data still
+  // cached keeps the rendered surface instead of blowing it away.
+  const isErrored = () => atlas.isError() && atlas.status() === null
 
   const selectTab = (tab: MemoriesTab) => {
     if (memoriesTab() === tab) return
@@ -106,7 +111,7 @@ const MemoriesSurface: Component = () => {
 
       {/* Plain-language framing so the Atlas isn't a wall of unexplained nodes.
           Hidden once a graph is empty — the empty state does the explaining. */}
-      <Show when={memoriesTab() === "map" && !isEmpty()}>
+      <Show when={memoriesTab() === "map" && !isEmpty() && !isErrored()}>
         <p class="shrink-0 border-b border-border/60 px-3 py-1.5 text-xs leading-snug text-muted-foreground">
           Your memories are grouped by topic. Each bubble is something Ditto has
           learned about you.
@@ -116,9 +121,15 @@ const MemoriesSurface: Component = () => {
       <AtlasPipeline />
 
       <div class="min-h-0 flex-1" role="tabpanel">
-        <Show
-          when={!isEmpty()}
-          fallback={
+        <Switch>
+          <Match when={isErrored()}>
+            <ErrorState
+              title="Couldn't load your memories"
+              message="Something went wrong fetching your memories. Check your connection and try again."
+              onRetry={() => atlas.refetch()}
+            />
+          </Match>
+          <Match when={isEmpty()}>
             <div class="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
               <div class="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 <Network class="h-6 w-6" />
@@ -134,24 +145,21 @@ const MemoriesSurface: Component = () => {
                 Start a chat
               </button>
             </div>
-          }
-        >
-          <Switch>
-            <Match when={memoriesTab() === "map"}>
-              <SidebarErrorBoundary context="memories_map">
-                <MemoryMapView />
-              </SidebarErrorBoundary>
-            </Match>
-            <Match when={memoriesTab() === "subjects"}>
-              <SidebarErrorBoundary context="memories_subjects">
-                <SubjectBrowser onBack={() => setActiveSubject(null)} />
-              </SidebarErrorBoundary>
-            </Match>
-            <Match when={memoriesTab() === "insights"}>
-              <InsightsView />
-            </Match>
-          </Switch>
-        </Show>
+          </Match>
+          <Match when={memoriesTab() === "map"}>
+            <SidebarErrorBoundary context="memories_map">
+              <MemoryMapView />
+            </SidebarErrorBoundary>
+          </Match>
+          <Match when={memoriesTab() === "subjects"}>
+            <SidebarErrorBoundary context="memories_subjects">
+              <SubjectBrowser onBack={() => setActiveSubject(null)} />
+            </SidebarErrorBoundary>
+          </Match>
+          <Match when={memoriesTab() === "insights"}>
+            <InsightsView />
+          </Match>
+        </Switch>
       </div>
     </div>
   )

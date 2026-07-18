@@ -20,6 +20,7 @@ import { MCPAPIKeyListItem } from "@/api/mcpKeys"
 import NewKeyDisplay from "@/components/MCPKeys/NewKeyDisplay"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/useAuth"
@@ -1205,8 +1206,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                 </Show>
 
                 {/* Keys List */}
-                <Show
-                  when={activeKeys().length > 0}
+                <Switch
                   fallback={
                     <Show when={!showCreateForm()}>
                       <div class="text-center py-8 text-sm text-muted-foreground">
@@ -1219,14 +1219,26 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
                     </Show>
                   }
                 >
-                  <div class="space-y-2">
-                    <For each={activeKeys()}>
-                      {(keyItem) => (
-                        <KeyRow keyItem={keyItem} onRevoke={handleRevokeKey} />
-                      )}
-                    </For>
-                  </div>
-                </Show>
+                  <Match when={keysQuery.isError && activeKeys().length === 0}>
+                    <ErrorState
+                      title="Couldn't load your API keys"
+                      message="Something went wrong fetching your API keys. Check your connection and try again."
+                      onRetry={() => keysQuery.refetch()}
+                    />
+                  </Match>
+                  <Match when={activeKeys().length > 0}>
+                    <div class="space-y-2">
+                      <For each={activeKeys()}>
+                        {(keyItem) => (
+                          <KeyRow
+                            keyItem={keyItem}
+                            onRevoke={handleRevokeKey}
+                          />
+                        )}
+                      </For>
+                    </div>
+                  </Match>
+                </Switch>
               </CardContent>
             </Show>
           </Card>

@@ -121,7 +121,7 @@ export default function ImportTabContent() {
   // into. The post-commit insight panel re-keys on activeGraphAlias().
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const activeGraph = createMemo(() => {
-    const list = accessibleGraphs.isLoading
+    const list = accessibleGraphs.isPending
       ? []
       : (accessibleGraphs.data?.knowledgeGraphs ?? [])
     return list.find((g) => g.alias === activeGraphAlias()) ?? null

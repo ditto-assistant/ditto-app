@@ -1,0 +1,202 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import type { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { AgentAccount } from "@/api/agentAccounts"
+
+const mockSetThreadsMutate = vi.fn()
+const mockRefetch = vi.fn()
+
+// Non-reactive on purpose (same pattern as ThreadSidebarContent.test.tsx):
+// handlers read the query object at click time, so flipping `status` after a
+// render leaves the already-rendered options in the DOM — exactly the
+// defense-in-depth scenario the handler guards must survive.
+const threadsState = {
+  status: "pending" as "pending" | "error" | "success",
+  threadIds: [] as string[],
+}
+
+vi.mock("lucide-solid", () => {
+  const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
+    <svg {...props} />
+  )
+  return {
+    AlertCircle: Icon,
+    Bot: Icon,
+    Check: Icon,
+    ChevronDown: Icon,
+    Pause: Icon,
+    Play: Icon,
+    Search: Icon,
+    Trash2: Icon,
+  }
+})
+
+// Render the popover inline so its content is always in the document.
+vi.mock("@/components/ui/popover", () => ({
+  Popover: (props: { children: JSX.Element }) => <>{props.children}</>,
+  PopoverTrigger: (props: {
+    children: JSX.Element
+    disabled?: boolean
+    "aria-label"?: string
+  }) => (
+    <button
+      type="button"
+      disabled={props.disabled}
+      aria-label={props["aria-label"]}
+    >
+      {props.children}
+    </button>
+  ),
+  PopoverContent: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  PopoverPortal: (props: { children: JSX.Element }) => <>{props.children}</>,
+}))
+
+vi.mock("@/components/ui/skeleton", () => ({
+  Skeleton: () => <div data-testid="skeleton" />,
+}))
+
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({
+    showConfirmationDialog: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({
+    sessions: () => [],
+    isPending: () => false,
+  }),
+}))
+
+vi.mock("@/hooks/useAgentAccounts", () => ({
+  getAgentDisplayName: (agent: { agentCaller?: string }) =>
+    agent.agentCaller ?? "Agent",
+  useAgentAccountsList: () => ({ isPending: true, data: undefined }),
+  useAgentThreads: () => ({
+    get isPending() {
+      return threadsState.status === "pending"
+    },
+    get isError() {
+      return threadsState.status === "error"
+    },
+    get isSuccess() {
+      return threadsState.status === "success"
+    },
+    get data() {
+      return threadsState.status === "success"
+        ? { threadIds: threadsState.threadIds }
+        : undefined
+    },
+    refetch: mockRefetch,
+  }),
+  useSetAgentThreads: () => ({
+    mutate: mockSetThreadsMutate,
+    isPending: false,
+  }),
+  usePauseAgentAccount: () => ({ mutate: vi.fn(), isPending: false }),
+  useResumeAgentAccount: () => ({ mutate: vi.fn(), isPending: false }),
+  useRevokeAgentAccount: () => ({ mutate: vi.fn(), isPending: false }),
+  useUpdateAgentAccount: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+import { ReadableThreadsPicker } from "@/components/modals/Settings/AgentAccountsManager"
+
+const agent = {
+  id: "agent-1",
+  status: "active",
+  readonly: false,
+  claimedAt: null,
+  lastUsedAt: null,
+} as unknown as AgentAccount
+
+const sessions = [
+  { id: "t-1", title: "Alpha" },
+  { id: "t-2", title: "Beta" },
+]
+
+const renderPicker = () =>
+  render(() => (
+    <ReadableThreadsPicker agent={agent} sessions={sessions} disabled={false} />
+  ))
+
+describe("ReadableThreadsPicker", () => {
+  beforeEach(() => {
+    threadsState.status = "pending"
+    threadsState.threadIds = []
+    mockSetThreadsMutate.mockClear()
+    mockRefetch.mockClear()
+  })
+
+  it("shows a loading state with no clickable options while the allow-list is pending", () => {
+    renderPicker()
+
+    expect(screen.getByText("Loading...")).toBeInTheDocument()
+    expect(screen.getAllByTestId("skeleton").length).toBeGreaterThan(0)
+    expect(screen.queryAllByRole("option")).toHaveLength(0)
+    expect(screen.queryByText("Clear all")).toBeNull()
+    expect(mockSetThreadsMutate).not.toHaveBeenCalled()
+  })
+
+  it("shows a retryable error state with no clickable options on load failure", () => {
+    threadsState.status = "error"
+
+    renderPicker()
+
+    expect(screen.getByText("Unavailable")).toBeInTheDocument()
+    expect(
+      screen.getByText("Couldn't load this agent's thread grants.")
+    ).toBeInTheDocument()
+    expect(screen.queryAllByRole("option")).toHaveLength(0)
+    expect(screen.queryByText("Clear all")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(mockRefetch).toHaveBeenCalledTimes(1)
+    expect(mockSetThreadsMutate).not.toHaveBeenCalled()
+  })
+
+  it("toggles a thread against the loaded allow-list once the query succeeds", () => {
+    threadsState.status = "success"
+    threadsState.threadIds = ["t-1"]
+
+    renderPicker()
+
+    expect(screen.getByText("1 thread")).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("option", { name: "Beta" }))
+    expect(mockSetThreadsMutate).toHaveBeenCalledTimes(1)
+    expect(mockSetThreadsMutate).toHaveBeenCalledWith({
+      id: "agent-1",
+      threadIds: ["t-1", "t-2"],
+    })
+
+    mockSetThreadsMutate.mockClear()
+    fireEvent.click(screen.getByText("Clear all"))
+    expect(mockSetThreadsMutate).toHaveBeenCalledWith({
+      id: "agent-1",
+      threadIds: [],
+    })
+  })
+
+  it("never mutates from clicks after the query falls back to pending or error (defense in depth)", () => {
+    threadsState.status = "success"
+    threadsState.threadIds = ["t-1"]
+
+    renderPicker()
+
+    // Options and "Clear all" are already in the DOM. Flip the (deliberately
+    // non-reactive) query state so the handlers see a not-yet-successful
+    // query even though the stale UI is still clickable.
+    threadsState.status = "pending"
+    fireEvent.click(screen.getByRole("option", { name: "Beta" }))
+    fireEvent.click(screen.getByText("Clear all"))
+    expect(mockSetThreadsMutate).not.toHaveBeenCalled()
+
+    threadsState.status = "error"
+    fireEvent.click(screen.getByRole("option", { name: "Beta" }))
+    fireEvent.click(screen.getByText("Clear all"))
+    expect(mockSetThreadsMutate).not.toHaveBeenCalled()
+  })
+})

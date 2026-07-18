@@ -155,8 +155,11 @@ const RecipesSurface: Component = () => {
                         </div>
                       }
                     >
+                      {/* isPending, not isLoading: an idle-pending query
+                          (persist rehydrate / re-key) has isLoading false but
+                          reading .data below still suspends. */}
                       <Show
-                        when={!query.isLoading}
+                        when={!query.isPending}
                         fallback={
                           <p class="text-sm text-muted-foreground">Loading…</p>
                         }

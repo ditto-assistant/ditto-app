@@ -410,7 +410,12 @@ export default function PersonalitySidebarContent() {
               </Match>
 
               {/* Error state */}
-              <Match when={personalityQuery.error}>
+              <Match
+                when={
+                  personalityQuery.error &&
+                  personalityQuery.assessments.length === 0
+                }
+              >
                 <ErrorState
                   class="h-48"
                   iconBgClass="bg-red-100 dark:bg-red-900/20"

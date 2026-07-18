@@ -133,6 +133,37 @@ function SubscriberIdentity(props: { subscriber: KnowledgeGraphSubscriber }) {
 
 type Visibility = "private" | "friends" | "public"
 
+// Retained-data-safe read of the owner's graphs list. TanStack RETAINS .data
+// when a background refetch fails (status flips to "error" but data keeps the
+// last value), so guard on isPending only — an isSuccess guard would collapse
+// to [] on a failed poll, misclassifying the active owned graph as foreign and
+// blowing away the sharing panel. Exported for tests.
+export function retainedOwnedGraphs(query: {
+  isPending: boolean
+  data?: { graphs?: AppResponse[] }
+}): AppResponse[] {
+  return query.isPending
+    ? []
+    : (query.data?.graphs ?? []).filter((a) => !a.archived)
+}
+
+// Guard for the sharing panel's visibility writes. Every write path derives
+// its payload from query data — persistPublic echoes back title/description
+// from the sharing-settings read, and the main-memory make-private flow
+// revokes the friend-shares list. Firing from a pending/error default would
+// PATCH blank metadata or "revoke" an empty list while the UI claims Private,
+// so writes stay disabled until the source queries have actually succeeded.
+// Friend shares only participate for main memory (kg === ""); groups never
+// touch them. Exported for tests.
+export function canEditVisibility(state: {
+  kg: string
+  settingsSucceeded: boolean
+  sharesSucceeded: boolean
+}): boolean {
+  if (!state.settingsSucceeded) return false
+  return state.kg !== "" || state.sharesSucceeded
+}
+
 const VISIBILITY_OPTIONS: {
   id: Visibility
   label: string
@@ -357,6 +388,9 @@ const PeopleAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
           Add
         </Button>
       </div>
+      <Show when={sharesQuery.isError && guests().length === 0}>
+        <p class="text-sm text-destructive">Could not load guest access.</p>
+      </Show>
       <Show when={guests().length > 0}>
         <ul class="space-y-2" aria-label="Guests with access">
           <For each={guests()}>
@@ -515,47 +549,61 @@ const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
             (and can mint read-write keys for their agents).
           </p>
         </div>
-        <ul class="space-y-2" aria-label="Company access">
-          <For each={myCompanies()}>
-            {(c) => {
-              const role = () => shareFor(c.id)?.role ?? "none"
-              const pending = () => pendingCompany() === c.id
-              const selectId = `company-access-${c.id}`
-              return (
-                <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div class="min-w-0">
-                    <p class="truncate text-sm font-medium">{c.name}</p>
-                    <p class="truncate text-xs text-muted-foreground">
-                      @{c.slug}
-                    </p>
-                  </div>
-                  <div class="flex items-center gap-2 sm:shrink-0">
-                    <label for={selectId} class="text-xs text-muted-foreground">
-                      Access
-                    </label>
-                    <div class="relative flex-1 sm:flex-none">
-                      <select
-                        id={selectId}
-                        class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
-                        value={role()}
-                        disabled={pending()}
-                        onChange={(e) => setRole(c.id, e.currentTarget.value)}
-                        aria-label={`Company access for ${c.name}`}
-                      >
-                        <For each={COMPANY_ROLE_OPTIONS}>
-                          {(o) => <option value={o.value}>{o.label}</option>}
-                        </For>
-                      </select>
-                      <Show when={pending()}>
-                        <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-                      </Show>
-                    </div>
-                  </div>
-                </li>
-              )
-            }}
-          </For>
-        </ul>
+        <Show
+          when={sharesQuery.isError && companyShares().length === 0}
+          fallback={
+            <ul class="space-y-2" aria-label="Company access">
+              <For each={myCompanies()}>
+                {(c) => {
+                  const role = () => shareFor(c.id)?.role ?? "none"
+                  const pending = () => pendingCompany() === c.id
+                  const selectId = `company-access-${c.id}`
+                  return (
+                    <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div class="min-w-0">
+                        <p class="truncate text-sm font-medium">{c.name}</p>
+                        <p class="truncate text-xs text-muted-foreground">
+                          @{c.slug}
+                        </p>
+                      </div>
+                      <div class="flex items-center gap-2 sm:shrink-0">
+                        <label
+                          for={selectId}
+                          class="text-xs text-muted-foreground"
+                        >
+                          Access
+                        </label>
+                        <div class="relative flex-1 sm:flex-none">
+                          <select
+                            id={selectId}
+                            class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
+                            value={role()}
+                            disabled={pending()}
+                            onChange={(e) =>
+                              setRole(c.id, e.currentTarget.value)
+                            }
+                            aria-label={`Company access for ${c.name}`}
+                          >
+                            <For each={COMPANY_ROLE_OPTIONS}>
+                              {(o) => (
+                                <option value={o.value}>{o.label}</option>
+                              )}
+                            </For>
+                          </select>
+                          <Show when={pending()}>
+                            <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                          </Show>
+                        </div>
+                      </div>
+                    </li>
+                  )
+                }}
+              </For>
+            </ul>
+          }
+        >
+          <p class="text-sm text-destructive">Could not load company access.</p>
+        </Show>
       </div>
     </Show>
   )
@@ -625,51 +673,60 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
             nested groups automatically.
           </p>
         </div>
-        <ul class="space-y-2" aria-label="Group access">
-          <For each={groups()}>
-            {(group) => {
-              const role = () => shareFor(group.kgID)?.role ?? "none"
-              return (
-                <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div class="min-w-0">
-                    <p class="truncate text-sm font-medium">
-                      {group.name || group.alias}
-                    </p>
-                    <p class="truncate text-xs text-muted-foreground">
-                      @{group.alias}
-                    </p>
-                  </div>
-                  <select
-                    class="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
-                    value={role()}
-                    disabled={pendingGroup() === group.appID}
-                    onChange={(event) =>
-                      setRole(
-                        group.appID,
-                        group.kgID,
-                        group.name || group.alias,
-                        event.currentTarget.value
-                      )
-                    }
-                    aria-label={`Access for ${group.name || group.alias}`}
-                  >
-                    <For each={COMPANY_ROLE_OPTIONS}>
-                      {(option) => (
-                        <option value={option.value}>{option.label}</option>
-                      )}
-                    </For>
-                  </select>
-                </li>
-              )
-            }}
-          </For>
-        </ul>
+        <Show
+          when={sharesQuery.isError && groupShares().length === 0}
+          fallback={
+            <ul class="space-y-2" aria-label="Group access">
+              <For each={groups()}>
+                {(group) => {
+                  const role = () => shareFor(group.kgID)?.role ?? "none"
+                  return (
+                    <li class="flex flex-col gap-2 rounded-lg border bg-card p-3 sm:flex-row sm:items-center sm:justify-between">
+                      <div class="min-w-0">
+                        <p class="truncate text-sm font-medium">
+                          {group.name || group.alias}
+                        </p>
+                        <p class="truncate text-xs text-muted-foreground">
+                          @{group.alias}
+                        </p>
+                      </div>
+                      <select
+                        class="h-9 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
+                        value={role()}
+                        disabled={pendingGroup() === group.appID}
+                        onChange={(event) =>
+                          setRole(
+                            group.appID,
+                            group.kgID,
+                            group.name || group.alias,
+                            event.currentTarget.value
+                          )
+                        }
+                        aria-label={`Access for ${group.name || group.alias}`}
+                      >
+                        <For each={COMPANY_ROLE_OPTIONS}>
+                          {(option) => (
+                            <option value={option.value}>{option.label}</option>
+                          )}
+                        </For>
+                      </select>
+                    </li>
+                  )
+                }}
+              </For>
+            </ul>
+          }
+        >
+          <p class="text-sm text-destructive">Could not load group access.</p>
+        </Show>
       </div>
     </Show>
   )
 }
 
-function GraphSharingPanel(props: { kg: Accessor<string> }) {
+// Exported for tests (zero-mutation guarantees while source queries are
+// pending/error); rendered via KnowledgeGraphsTabContent in the app.
+export function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
   const sharesQuery = useKnowledgeGraphFriendShares(props.kg)
@@ -701,7 +758,22 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const [explicitMode, setExplicitMode] = createSignal<Visibility | null>(null)
   const mode = (): Visibility => explicitMode() ?? derivedMode()
 
+  // ZERO mutations may fire from pending/error-derived defaults: persistPublic
+  // echoes settings data back to the server, and the make-private flow revokes
+  // the shares list — both need their source query to have actually succeeded.
+  // Drives both the radio buttons' disabled state and a defensive guard in
+  // selectMode/persistPublic.
+  const visibilityWritesReady = () =>
+    canEditVisibility({
+      kg: props.kg(),
+      settingsSucceeded: settingsQuery.isSuccess,
+      sharesSucceeded: sharesQuery.isSuccess,
+    })
+
   const persistPublic = (next: boolean) => {
+    // Never PATCH from a pending/error read — it would wipe title/description
+    // with blanks before the settings read lands.
+    if (!settingsQuery.isSuccess) return
     const s = settingsQuery.data
     // Preserve the (now hidden) title/description rather than wiping them; the
     // toggle auto-saves, so there is no Save button.
@@ -713,6 +785,7 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
   }
 
   const selectMode = (next: Visibility) => {
+    if (!visibilityWritesReady()) return
     if (next === mode() || updateSettings.isPending) return
     if (props.kg() !== "") {
       setExplicitMode(next === "public" ? "public" : "private")
@@ -789,7 +862,7 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
                 type="button"
                 role="radio"
                 aria-checked={selected()}
-                disabled={updateSettings.isPending}
+                disabled={updateSettings.isPending || !visibilityWritesReady()}
                 onClick={() => selectMode(option.id)}
                 class={cn(
                   "flex flex-col items-center gap-1.5 rounded-lg border p-3 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
@@ -1036,6 +1109,9 @@ function SubscribersList(props: { kg: Accessor<string> }) {
         Subscribers
       </h3>
       <MatchSwitch>
+        <Match when={subscribersQuery.isError && subscribers().length === 0}>
+          <p class="text-sm text-destructive">Could not load subscribers.</p>
+        </Match>
         <Match when={subscribersQuery.isLoading || subscribersQuery.isPending}>
           <div class="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 class="h-4 w-4 animate-spin" />
@@ -1202,12 +1278,11 @@ export default function KnowledgeGraphsTabContent() {
   const activeGraphState = useActiveGraphState()
   // The owner's dedicated graphs (excluding archived). Main memory is implicit.
   // Uses the lightweight owner-scoped graphs list (no developer org required).
+  // isPending-guarded (not isSuccess) so data retained through a failed
+  // background refetch keeps the active owned graph recognised — see
+  // retainedOwnedGraphs.
   const ownedGraphs = createMemo<AppResponse[]>(() =>
-    graphsQuery.isLoading || graphsQuery.isPending
-      ? []
-      : ((graphsQuery.data?.graphs ?? []) as AppResponse[]).filter(
-          (a) => !a.archived
-        )
+    retainedOwnedGraphs(graphsQuery)
   )
   // The caller's companies (with their role + mainKgID), used to recognise a
   // company MAIN graph the caller manages — that graph is absent from ownedGraphs

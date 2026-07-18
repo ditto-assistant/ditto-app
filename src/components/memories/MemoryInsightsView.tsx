@@ -13,6 +13,7 @@ import {
   isWholeGraphScope,
   scopeSummary,
 } from "@/api/insights"
+import ErrorState from "@/components/ui/ErrorState"
 import InsightReport from "@/components/InsightReport"
 import InsightHistoryList from "@/components/memories/InsightHistoryList"
 import InsightScopeControls from "@/components/memories/InsightScopeControls"
@@ -84,18 +85,32 @@ const MemoryInsightsView: Component = () => {
           <Show
             when={displayed()}
             fallback={
-              <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
-                <Sparkles class="h-8 w-8 text-primary/70" aria-hidden="true" />
-                <p class="font-serif text-lg font-semibold text-foreground">
-                  No insight report yet
-                </p>
-                <p class="max-w-sm text-sm text-muted-foreground">
-                  Generate a synthesized, cited digest of what Ditto has learned
-                  across your memories — the themes, connections, and where they
-                  come from. Use the controls above to cover everything, a time
-                  window, or a group of topics.
-                </p>
-              </div>
+              <Show
+                when={insight.error()}
+                fallback={
+                  <div class="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                    <Sparkles
+                      class="h-8 w-8 text-primary/70"
+                      aria-hidden="true"
+                    />
+                    <p class="font-serif text-lg font-semibold text-foreground">
+                      No insight report yet
+                    </p>
+                    <p class="max-w-sm text-sm text-muted-foreground">
+                      Generate a synthesized, cited digest of what Ditto has
+                      learned across your memories — the themes, connections,
+                      and where they come from. Use the controls above to cover
+                      everything, a time window, or a group of topics.
+                    </p>
+                  </div>
+                }
+              >
+                <ErrorState
+                  title="Couldn't load your insights"
+                  message="Something went wrong fetching your latest insight report."
+                  onRetry={() => void insight.refetch()}
+                />
+              </Show>
             }
           >
             {(report) => (

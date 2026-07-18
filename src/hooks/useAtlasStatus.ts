@@ -26,6 +26,7 @@ interface UseAtlasStatusResult {
   /** ISO timestamp of the last completed graph build, or null if never built. */
   lastBuiltAt: () => string | null
   isLoading: () => boolean
+  isError: () => boolean
   refetch: () => void
 }
 
@@ -105,6 +106,7 @@ export function useAtlasStatus(): UseAtlasStatusResult {
     isPending: () => (settled() ? (query.data?.pendingCount ?? 0) > 0 : false),
     lastBuiltAt: () => (settled() ? (query.data?.lastBuiltAt ?? null) : null),
     isLoading: () => query.isLoading || query.isPending,
+    isError: () => query.isError,
     refetch: () => query.refetch(),
   }
 }

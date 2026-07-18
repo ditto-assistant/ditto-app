@@ -14,22 +14,34 @@ import {
   X,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
+import { useQuery } from "@tanstack/solid-query"
 import {
+  type Accessor,
   Component,
   createEffect,
   createMemo,
   createSignal,
   For,
+  Match,
   Show,
+  Switch,
 } from "solid-js"
 import { toast } from "sonner-solid"
+import { z } from "zod"
 import type { AdminKey, AdminScope } from "@/api/adminKeys"
-import { type AppResponse, fileToBase64 } from "@/api/appStore"
+import {
+  type AppResponse,
+  fileToBase64,
+  type PublishRequest,
+  PublishRequestSchema,
+  TryoutLinkSchema,
+} from "@/api/appStore"
 import AppIcon from "@/components/apps/AppIcon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { AppMetadataEditor } from "@/components/modals/Settings/AppMetadataEditor"
 import { AppOAuthConfig } from "@/components/modals/Settings/AppOAuthConfig"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -48,20 +60,21 @@ import {
   useApps,
   useCreateApp,
   useDeleteApp,
-  usePublishRequest,
   usePutTryoutLink,
   useSubmitPublishRequest,
-  useTryoutLink,
   useUpdateApp,
   useUploadAppIcon,
 } from "@/hooks/useAppStore"
 import { isMainScope, scopeLabel } from "@/hooks/useAppGrants"
+import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import { atLimit, RESOURCE_APP, usageLabel } from "@/api/entitlements"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { cn } from "@/lib/utils"
+import { hasErrorStatus } from "@/types/errors"
 
 const SUPERSCOPE = "*"
 const MAX_ICON_BYTES = 512 * 1024
@@ -528,18 +541,32 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
         </div>
         <div class="space-y-2">
           <Label>Access</Label>
-          <Show
-            when={catalog().length > 0}
-            fallback={
+          <Switch>
+            <Match when={scopeCatalog.isError && catalog().length === 0}>
+              <div class="space-y-2">
+                <p class="text-xs text-destructive">
+                  Failed to load scopes. Keys can't be created until they load.
+                </p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => scopeCatalog.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            </Match>
+            <Match when={scopeCatalog.isPending}>
               <p class="text-xs text-muted-foreground">Loading scopes…</p>
-            }
-          >
-            <ScopeSelector
-              catalog={catalog()}
-              selected={newScopes()}
-              onChange={setNewScopes}
-            />
-          </Show>
+            </Match>
+            <Match when={catalog().length > 0}>
+              <ScopeSelector
+                catalog={catalog()}
+                selected={newScopes()}
+                onChange={setNewScopes}
+              />
+            </Match>
+          </Switch>
         </div>
         <Button
           onClick={submitCreate}
@@ -553,14 +580,21 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
       {/* Existing keys */}
       <div class="space-y-3">
         <h3 class="text-sm font-medium">Your keys</h3>
-        <Show
-          when={!keysQuery.isLoading && !keysQuery.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading keys…</p>}
-        >
-          <Show
-            when={keys().length > 0}
-            fallback={<p class="text-sm text-muted-foreground">No keys yet.</p>}
-          >
+        <Switch>
+          <Match when={keysQuery.isError && keys().length === 0}>
+            <ErrorState
+              title="Couldn't load keys"
+              message="Something went wrong loading your API keys."
+              onRetry={() => keysQuery.refetch()}
+            />
+          </Match>
+          <Match when={keysQuery.isLoading || keysQuery.isPending}>
+            <p class="text-sm text-muted-foreground">Loading keys…</p>
+          </Match>
+          <Match when={keys().length === 0}>
+            <p class="text-sm text-muted-foreground">No keys yet.</p>
+          </Match>
+          <Match when={keys().length > 0}>
             <div class="space-y-3">
               <For each={keys()}>
                 {(key) => (
@@ -578,8 +612,8 @@ const AdminKeysManager: Component<{ appId: string }> = (props) => {
                 )}
               </For>
             </div>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )
@@ -610,6 +644,106 @@ const TRYOUT_REQUESTABLE_SCOPES = [
   "profile:read:username",
 ] as const
 
+// ===== strict per-app GETs: 404 = legit "create new"; real errors surface =====
+//
+// The useAppStore variants of these queries (useTryoutLink / usePublishRequest)
+// swallow EVERY failure into an empty fallback — useDittoQuery's `fallback`
+// resolves errors as success — so a network/500/validation failure was
+// indistinguishable from "nothing exists yet", and a quick admin action could
+// PUT empty scopes / blank listing metadata over real server state (PR #2078
+// P1-5). These local variants keep the same query keys (so the existing
+// mutations' invalidations still prefix-match) and the same data shapes, but
+// only a true HTTP 404 maps to the "none" sentinel; any other failure becomes
+// a real error state so the dependent write controls stay disabled and the
+// section renders a retryable error.
+
+const TryoutLinkResponseSchema = z.object({ tryoutLink: TryoutLinkSchema })
+type TryoutLinkResponse = z.infer<typeof TryoutLinkResponseSchema>
+
+/** Sentinel for "no tryout link exists yet" (legit 404 → create-new state). */
+export const NO_TRYOUT_LINK: TryoutLinkResponse = {
+  tryoutLink: {
+    appID: "",
+    token: "",
+    acceptURL: "",
+    enabled: false,
+    requestedScopes: [],
+    scopesLocked: false,
+    createdAt: "",
+    rotatedAt: null,
+  },
+}
+
+/** Sentinel for "never submitted" (legit 404 → create-new state). */
+export const NO_PUBLISH_REQUEST: PublishRequest = {
+  appId: "",
+  name: "",
+  tagline: "",
+  description: "",
+  iconUrl: "",
+  status: "none",
+  reviewNotes: "",
+  requestedAt: "",
+  reviewedAt: null,
+}
+
+/** GET the app's tryout link; ONLY a 404 (never created) yields the sentinel. */
+export async function fetchTryoutLinkOrNone(
+  appId: string
+): Promise<TryoutLinkResponse> {
+  try {
+    const data = await fetchDittoAPIOrThrow(
+      `/api/v5/admin/apps/${encodeURIComponent(appId)}/tryout-link`,
+      TryoutLinkResponseSchema
+    )
+    // 204 / empty body → same "none" state as a 404.
+    return data ?? NO_TRYOUT_LINK
+  } catch (error) {
+    if (hasErrorStatus(error, 404)) return NO_TRYOUT_LINK
+    throw error
+  }
+}
+
+/** GET the publish request; ONLY a 404 (never submitted) yields the sentinel. */
+export async function fetchPublishRequestOrNone(
+  appId: string
+): Promise<PublishRequest> {
+  try {
+    const data = await fetchDittoAPIOrThrow(
+      `/api/v5/admin/apps/${encodeURIComponent(appId)}/publish-request`,
+      PublishRequestSchema
+    )
+    return data ?? NO_PUBLISH_REQUEST
+  } catch (error) {
+    if (hasErrorStatus(error, 404)) return NO_PUBLISH_REQUEST
+    throw error
+  }
+}
+
+// Same mount discipline as the useAppStore hooks these replace: mount per app
+// row inside the expanded <Show> (appId always truthy) so the appId()-scoped
+// key isolates per-app caches. userId is appended exactly like useDittoQuery
+// does, keeping the cache keys byte-compatible with the previous hooks.
+function useTryoutLinkStrict(appId: Accessor<string>) {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: ["appTryoutLink", appId(), user()?.uid],
+    queryFn: () => fetchTryoutLinkOrNone(appId()),
+    enabled: !!user()?.uid,
+    staleTime: 30 * 1000,
+  }))
+}
+
+function usePublishRequestStrict(appId: Accessor<string>) {
+  const { user } = useAuth()
+  return useQuery(() => ({
+    queryKey: ["appPublishRequest", appId(), user()?.uid],
+    queryFn: () => fetchPublishRequestOrNone(appId()),
+    enabled: !!user()?.uid,
+    staleTime: 30 * 1000,
+  }))
+}
+
 // ===== dev: per-app tryout link (toggle / rotate / copy / pre-requested scopes) =====
 //
 // The single, toggleable, rotatable tryout link is the only invite mechanism for
@@ -617,15 +751,22 @@ const TRYOUT_REQUESTABLE_SCOPES = [
 // redemption; rotating mints a fresh token, invalidating any leaked copy. The
 // pre-requested scopes are advisory chips shown to the user at accept time (main
 // KG is never pre-checked); they freeze after the first redemption.
-const TryoutLinkSection: Component<{ appId: string }> = (props) => {
-  const linkQuery = useTryoutLink(() => props.appId)
+export const TryoutLinkSection: Component<{ appId: string }> = (props) => {
+  const linkQuery = useTryoutLinkStrict(() => props.appId)
   const putLink = usePutTryoutLink()
   const [copied, setCopied] = createSignal(false)
 
+  // Writes may only derive from a SETTLED read: success, which includes the
+  // legit 404 → "none" sentinel. While pending (no data yet) or errored (data
+  // missing or stale) the write controls are disabled AND the handlers no-op,
+  // so a quick click can't PUT loading/error defaults over server state.
+  const settled = () => linkQuery.isSuccess
+
+  // isPending guards the suspense-hazard read; in the error state .data is
+  // safe to read and keeps any stale link rendered (read-only) during a
+  // failed background refetch.
   const link = createMemo(() =>
-    linkQuery.isLoading || linkQuery.isPending
-      ? undefined
-      : linkQuery.data?.tryoutLink
+    linkQuery.isPending ? undefined : linkQuery.data?.tryoutLink
   )
   const exists = createMemo(() => !!link()?.token)
   const enabled = createMemo(() => !!link()?.enabled)
@@ -638,13 +779,16 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
     return l.acceptURL || `${window.location.origin}/apps/tryout/${l.token}`
   })
 
-  const put = (input: { enabled: boolean; rotate?: boolean }) =>
+  const put = (input: { enabled: boolean; rotate?: boolean }) => {
+    // Defense in depth: never PUT scopes/enabled derived from an unsettled read.
+    if (!settled()) return
     putLink.mutate({
       appId: props.appId,
       enabled: input.enabled,
       requestedScopes: scopes(),
       rotate: input.rotate,
     })
+  }
 
   // Create-and-enable when no link exists yet, otherwise flip the toggle.
   const onToggle = () => put({ enabled: !enabled() })
@@ -652,7 +796,7 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
   const onRotate = () => put({ enabled: enabled(), rotate: true })
 
   const toggleScope = (scope: string) => {
-    if (scopesLocked()) return
+    if (!settled() || scopesLocked()) return
     const next = scopes().includes(scope)
       ? scopes().filter((s) => s !== scope)
       : [...scopes(), scope]
@@ -689,156 +833,186 @@ const TryoutLinkSection: Component<{ appId: string }> = (props) => {
         <Button
           variant={enabled() ? "secondary" : "default"}
           size="sm"
-          disabled={putLink.isPending}
+          disabled={putLink.isPending || !settled()}
           onClick={onToggle}
         >
           {enabled() ? "Disable" : exists() ? "Enable" : "Create link"}
         </Button>
       </div>
 
-      <Show
-        when={exists()}
-        fallback={
-          <p class="text-xs text-muted-foreground">
-            No tryout link yet — create one to start inviting testers.
-          </p>
-        }
-      >
-        <Show
-          when={enabled()}
-          fallback={
-            <p class="text-xs text-muted-foreground">
-              This link is disabled. Re-enable it to let users redeem it.
-            </p>
-          }
-        >
-          <div class="flex items-center gap-2">
-            <code class="flex-1 select-all truncate rounded bg-muted px-3 py-2 font-mono text-xs">
-              {acceptURL()}
-            </code>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={onCopy}
-              aria-label="Copy tryout link"
+      <Switch>
+        {/* Real failure with nothing to show: DON'T pretend "no link yet" —
+            surface a retryable error and keep writes disabled. A failed
+            background refetch with stale data falls through and keeps the
+            link rendered (read-only). */}
+        <Match when={linkQuery.isError && !link()}>
+          <ErrorState
+            class="p-4"
+            title="Couldn't load tryout link"
+            message="Something went wrong loading this app's tryout link."
+            onRetry={() => linkQuery.refetch()}
+          />
+        </Match>
+        <Match when={linkQuery.isPending}>
+          <p class="text-xs text-muted-foreground">Loading tryout link…</p>
+        </Match>
+        <Match when={settled() || link()}>
+          <Show
+            when={exists()}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                No tryout link yet — create one to start inviting testers.
+              </p>
+            }
+          >
+            <Show
+              when={enabled()}
+              fallback={
+                <p class="text-xs text-muted-foreground">
+                  This link is disabled. Re-enable it to let users redeem it.
+                </p>
+              }
             >
-              <Show
-                when={copied()}
-                fallback={<ClipboardCopy class="h-4 w-4" />}
-              >
-                <Check class="h-4 w-4 text-green-500" />
-              </Show>
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              disabled={putLink.isPending}
-              onClick={onRotate}
-              aria-label="Rotate tryout link"
-              title="Rotate to mint a new link and invalidate the old one"
-            >
-              <RefreshCw class="h-4 w-4" />
-            </Button>
-          </div>
-        </Show>
+              <div class="flex items-center gap-2">
+                <code class="flex-1 select-all truncate rounded bg-muted px-3 py-2 font-mono text-xs">
+                  {acceptURL()}
+                </code>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={onCopy}
+                  aria-label="Copy tryout link"
+                >
+                  <Show
+                    when={copied()}
+                    fallback={<ClipboardCopy class="h-4 w-4" />}
+                  >
+                    <Check class="h-4 w-4 text-green-500" />
+                  </Show>
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={putLink.isPending || !settled()}
+                  onClick={onRotate}
+                  aria-label="Rotate tryout link"
+                  title="Rotate to mint a new link and invalidate the old one"
+                >
+                  <RefreshCw class="h-4 w-4" />
+                </Button>
+              </div>
+            </Show>
 
-        {/* Cap usage: unapproved apps are capped at the free-user limit; approved
+            {/* Cap usage: unapproved apps are capped at the free-user limit; approved
             apps are unlimited. The live count isn't exposed to the dev API yet,
             so this is informational guidance. */}
-        <p class="text-xs text-muted-foreground">
-          Free tryouts are capped at 100 users while your app is unapproved.
-          Approved apps are unlimited.
-        </p>
+            <p class="text-xs text-muted-foreground">
+              Free tryouts are capped at 100 users while your app is unapproved.
+              Approved apps are unlimited.
+            </p>
 
-        <div class="space-y-1.5">
-          <p class="text-xs font-medium">
-            Pre-requested permissions
-            <Show when={scopesLocked()}>
-              <span class="ml-1.5 font-normal text-muted-foreground">
-                (locked after first redemption)
-              </span>
-            </Show>
-          </p>
-          <p class="text-xs text-muted-foreground">
-            Your app always gets its own isolated app memory. Anything below is
-            shown to users at accept time; they choose which to approve.
-            Main-memory permissions are sensitive and never granted unless the
-            user opts in.
-          </p>
-
-          {/* Always-on: the app's own sandbox KG. Informational, not toggleable. */}
-          <div class="flex flex-wrap gap-2">
-            <For each={TRYOUT_AUTO_GRANTED_SCOPES}>
-              {(scope) => (
-                <span
-                  class="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
-                  title="Always granted — your app's own isolated memory"
-                >
-                  <Check class="h-3.5 w-3.5 text-muted-foreground" />
-                  {scopeLabel(scope)}
-                  <span class="text-[10px] uppercase tracking-wide opacity-70">
-                    always
+            <div class="space-y-1.5">
+              <p class="text-xs font-medium">
+                Pre-requested permissions
+                <Show when={scopesLocked()}>
+                  <span class="ml-1.5 font-normal text-muted-foreground">
+                    (locked after first redemption)
                   </span>
-                </span>
-              )}
-            </For>
-          </div>
+                </Show>
+              </p>
+              <p class="text-xs text-muted-foreground">
+                Your app always gets its own isolated app memory. Anything below
+                is shown to users at accept time; they choose which to approve.
+                Main-memory permissions are sensitive and never granted unless
+                the user opts in.
+              </p>
 
-          {/* Opt-in pre-requests (incl. sensitive main-memory verbs). */}
-          <div class="flex flex-wrap gap-2">
-            <For each={TRYOUT_REQUESTABLE_SCOPES}>
-              {(scope) => {
-                const on = () => scopes().includes(scope)
-                const sensitive = isMainScope(scope)
-                return (
-                  <button
-                    type="button"
-                    onClick={() => toggleScope(scope)}
-                    aria-pressed={on()}
-                    disabled={scopesLocked() || putLink.isPending}
-                    class={cn(
-                      "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors disabled:opacity-60",
-                      on()
-                        ? sensitive
-                          ? "border-amber-500 bg-amber-500/10 text-foreground"
-                          : "border-primary bg-primary/10 text-foreground"
-                        : "border-border text-muted-foreground hover:bg-muted/50"
-                    )}
-                    title={
-                      sensitive ? "Sensitive: main-memory access" : undefined
-                    }
-                  >
-                    <Show when={on()} fallback={<span class="h-3.5 w-3.5" />}>
-                      <Check
+              {/* Always-on: the app's own sandbox KG. Informational, not toggleable. */}
+              <div class="flex flex-wrap gap-2">
+                <For each={TRYOUT_AUTO_GRANTED_SCOPES}>
+                  {(scope) => (
+                    <span
+                      class="flex items-center gap-1.5 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground"
+                      title="Always granted — your app's own isolated memory"
+                    >
+                      <Check class="h-3.5 w-3.5 text-muted-foreground" />
+                      {scopeLabel(scope)}
+                      <span class="text-[10px] uppercase tracking-wide opacity-70">
+                        always
+                      </span>
+                    </span>
+                  )}
+                </For>
+              </div>
+
+              {/* Opt-in pre-requests (incl. sensitive main-memory verbs). */}
+              <div class="flex flex-wrap gap-2">
+                <For each={TRYOUT_REQUESTABLE_SCOPES}>
+                  {(scope) => {
+                    const on = () => scopes().includes(scope)
+                    const sensitive = isMainScope(scope)
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => toggleScope(scope)}
+                        aria-pressed={on()}
+                        disabled={
+                          scopesLocked() || putLink.isPending || !settled()
+                        }
                         class={cn(
-                          "h-3.5 w-3.5",
-                          sensitive ? "text-amber-500" : "text-primary"
+                          "flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs transition-colors disabled:opacity-60",
+                          on()
+                            ? sensitive
+                              ? "border-amber-500 bg-amber-500/10 text-foreground"
+                              : "border-primary bg-primary/10 text-foreground"
+                            : "border-border text-muted-foreground hover:bg-muted/50"
                         )}
-                      />
-                    </Show>
-                    {scopeLabel(scope)}
-                  </button>
-                )
-              }}
-            </For>
-          </div>
-        </div>
-      </Show>
+                        title={
+                          sensitive
+                            ? "Sensitive: main-memory access"
+                            : undefined
+                        }
+                      >
+                        <Show
+                          when={on()}
+                          fallback={<span class="h-3.5 w-3.5" />}
+                        >
+                          <Check
+                            class={cn(
+                              "h-3.5 w-3.5",
+                              sensitive ? "text-amber-500" : "text-primary"
+                            )}
+                          />
+                        </Show>
+                        {scopeLabel(scope)}
+                      </button>
+                    )
+                  }}
+                </For>
+              </div>
+            </div>
+          </Show>
+        </Match>
+      </Switch>
     </section>
   )
 }
 
 // ===== dev: publish form + icon + tryout link (per app) =====
-const PublishSection: Component<{ appId: string; appName: string }> = (
+export const PublishSection: Component<{ appId: string; appName: string }> = (
   props
 ) => {
-  const req = usePublishRequest(() => props.appId)
+  const req = usePublishRequestStrict(() => props.appId)
   const submit = useSubmitPublishRequest()
   const uploadIcon = useUploadAppIcon()
 
-  const current = createMemo(() =>
-    req.isLoading || req.isPending ? undefined : req.data
-  )
+  // Same settled discipline as TryoutLinkSection: writes may only derive from
+  // a successful read (incl. the legit 404 → "none" sentinel). Otherwise a
+  // submit while pending/errored would replace real listing metadata with the
+  // unseeded blank form.
+  const settled = () => req.isSuccess
+
+  const current = createMemo(() => (req.isPending ? undefined : req.data))
   // The store listing always uses the app's own name (props.appName) — there's
   // a single editable name, at the app level. Only the listing extras live here.
   const [tagline, setTagline] = createSignal("")
@@ -861,6 +1035,9 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
   })
 
   const onPickIcon = async (e: Event) => {
+    // Defense in depth: the picker button is disabled until the listing read
+    // settles (a mid-load upload would be clobbered by the seeding effect).
+    if (!settled()) return
     const input = e.currentTarget as HTMLInputElement
     const file = input.files?.[0]
     input.value = ""
@@ -884,6 +1061,9 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
   }
 
   const onSubmit = () => {
+    // Defense in depth: never submit listing metadata from an unsettled read —
+    // the form would still hold loading/error defaults, not server state.
+    if (!settled()) return
     submit.mutate({
       appId: props.appId,
       name: props.appName.trim(),
@@ -903,59 +1083,86 @@ const PublishSection: Component<{ appId: string; appName: string }> = (
             can still share it directly with the tryout link below.
           </p>
         </div>
-        {statusBadge(current()?.status ?? "none")}
+        <Show when={current()}>{statusBadge(current()?.status ?? "none")}</Show>
       </div>
 
-      <Show when={current()?.status === "rejected" && current()?.reviewNotes}>
-        <p class="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
-          Reviewer notes: {current()?.reviewNotes}
-        </p>
-      </Show>
-
-      <div class="flex items-start gap-3">
-        <AppIcon url={iconURL()} alt="app icon" />
-        <div class="space-y-1">
-          <input
-            ref={(el) => (fileInput = el)}
-            type="file"
-            accept={ALLOWED_ICON_TYPES.join(",")}
-            class="hidden"
-            onChange={onPickIcon}
+      <Switch>
+        {/* Real failure with nothing to show: DON'T render the blank form as if
+            nothing was ever submitted — a submit from it would overwrite the
+            real listing. Surface a retryable error instead. A failed background
+            refetch with stale data falls through and keeps the seeded form. */}
+        <Match when={req.isError && !current()}>
+          <ErrorState
+            class="p-4"
+            title="Couldn't load listing"
+            message="Something went wrong loading this app's publish status."
+            onRetry={() => req.refetch()}
           />
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={uploadIcon.isPending}
-            onClick={() => fileInput?.click()}
+        </Match>
+        <Match when={req.isPending}>
+          <p class="text-xs text-muted-foreground">Loading listing…</p>
+        </Match>
+        <Match when={settled() || current()}>
+          <Show
+            when={current()?.status === "rejected" && current()?.reviewNotes}
           >
-            <Upload class="mr-1.5 h-4 w-4" />
-            {uploadIcon.isPending ? "Uploading…" : "Upload icon"}
-          </Button>
-          <p class="text-xs text-muted-foreground">PNG/JPEG/WebP, ≤512 KB.</p>
-        </div>
-      </div>
+            <p class="rounded-md bg-destructive/10 p-2 text-xs text-destructive">
+              Reviewer notes: {current()?.reviewNotes}
+            </p>
+          </Show>
 
-      <div class="space-y-2">
-        <p class="text-xs text-muted-foreground">
-          Listed publicly as <span class="font-medium">{props.appName}</span>.
-          Rename the app above to change it.
-        </p>
-        <Input
-          placeholder="Tagline (one line)"
-          value={tagline()}
-          onInput={(e) => setTagline(e.currentTarget.value)}
-        />
-        <Textarea
-          placeholder="Description"
-          value={description()}
-          onInput={(e) => setDescription(e.currentTarget.value)}
-        />
-        <Button disabled={submit.isPending} onClick={onSubmit}>
-          {current()?.status === "none"
-            ? "Submit for review"
-            : "Re-submit for review"}
-        </Button>
-      </div>
+          <div class="flex items-start gap-3">
+            <AppIcon url={iconURL()} alt="app icon" />
+            <div class="space-y-1">
+              <input
+                ref={(el) => (fileInput = el)}
+                type="file"
+                accept={ALLOWED_ICON_TYPES.join(",")}
+                class="hidden"
+                onChange={onPickIcon}
+              />
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={uploadIcon.isPending || !settled()}
+                onClick={() => fileInput?.click()}
+              >
+                <Upload class="mr-1.5 h-4 w-4" />
+                {uploadIcon.isPending ? "Uploading…" : "Upload icon"}
+              </Button>
+              <p class="text-xs text-muted-foreground">
+                PNG/JPEG/WebP, ≤512 KB.
+              </p>
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            <p class="text-xs text-muted-foreground">
+              Listed publicly as{" "}
+              <span class="font-medium">{props.appName}</span>. Rename the app
+              above to change it.
+            </p>
+            <Input
+              placeholder="Tagline (one line)"
+              value={tagline()}
+              onInput={(e) => setTagline(e.currentTarget.value)}
+            />
+            <Textarea
+              placeholder="Description"
+              value={description()}
+              onInput={(e) => setDescription(e.currentTarget.value)}
+            />
+            <Button
+              disabled={submit.isPending || !settled()}
+              onClick={onSubmit}
+            >
+              {current()?.status === "none"
+                ? "Submit for review"
+                : "Re-submit for review"}
+            </Button>
+          </div>
+        </Match>
+      </Switch>
 
       <TryoutLinkSection appId={props.appId} />
     </section>
@@ -1060,136 +1267,146 @@ const MyAppsSection: Component<{ companyId: string }> = (props) => {
         </p>
       </Show>
 
-      <Show
-        when={list().length > 0}
+      <Switch
         fallback={
           <p class="text-sm text-muted-foreground">
             Create your first app to publish, invite testers, and mint API keys.
           </p>
         }
       >
-        <div class="space-y-3">
-          <For each={list()}>
-            {(app) => {
-              const expanded = () => expandedAppId() === app.appID
-              const [renameVal, setRenameVal] = createSignal(app.name || "")
-              return (
-                <div class="rounded-lg border border-border/60">
-                  <button
-                    type="button"
-                    class="flex w-full items-center justify-between gap-3 p-4 text-left"
-                    aria-expanded={expanded()}
-                    onClick={() =>
-                      setExpandedAppId(expanded() ? "" : app.appID)
-                    }
-                  >
-                    <span class="flex items-center gap-2">
-                      <span class="font-medium">{app.name || app.appID}</span>
-                      <Show when={app.archived}>
-                        <Badge variant="outline" class="text-amber-500">
-                          Archived
+        <Match when={apps.isError && list().length === 0}>
+          <ErrorState
+            title="Couldn't load apps"
+            message="Something went wrong loading your apps."
+            onRetry={() => apps.refetch()}
+          />
+        </Match>
+        <Match when={list().length > 0}>
+          <div class="space-y-3">
+            <For each={list()}>
+              {(app) => {
+                const expanded = () => expandedAppId() === app.appID
+                const [renameVal, setRenameVal] = createSignal(app.name || "")
+                return (
+                  <div class="rounded-lg border border-border/60">
+                    <button
+                      type="button"
+                      class="flex w-full items-center justify-between gap-3 p-4 text-left"
+                      aria-expanded={expanded()}
+                      onClick={() =>
+                        setExpandedAppId(expanded() ? "" : app.appID)
+                      }
+                    >
+                      <span class="flex items-center gap-2">
+                        <span class="font-medium">{app.name || app.appID}</span>
+                        <Show when={app.archived}>
+                          <Badge variant="outline" class="text-amber-500">
+                            Archived
+                          </Badge>
+                        </Show>
+                        <Badge variant={app.enabled ? "secondary" : "outline"}>
+                          {app.enabled ? "Enabled" : "Disabled"}
                         </Badge>
-                      </Show>
-                      <Badge variant={app.enabled ? "secondary" : "outline"}>
-                        {app.enabled ? "Enabled" : "Disabled"}
-                      </Badge>
-                    </span>
-                    <ChevronDown
-                      class={cn(
-                        "h-4 w-4 shrink-0 transition-transform",
-                        expanded() && "rotate-180"
-                      )}
-                    />
-                  </button>
-                  {/* Per-app hooks (usePublishRequest / useTryoutLink /
+                      </span>
+                      <ChevronDown
+                        class={cn(
+                          "h-4 w-4 shrink-0 transition-transform",
+                          expanded() && "rotate-180"
+                        )}
+                      />
+                    </button>
+                    {/* Per-app hooks (usePublishRequestStrict / useTryoutLinkStrict /
                       useAdminKeysList) mount ONLY inside this <Show>, where
                       app.appID is always truthy, so each row gets a fresh hook
                       instance with an appId()-scoped queryKey. Do not hoist them
                       above this <Show> or two apps would share one cache entry
                       (cross-app key/tryout-link/publish bleed). */}
-                  <Show when={expanded()}>
-                    <div class="space-y-6 border-t border-border/60 p-4">
-                      {/* App name — the single, editable name (used as the
+                    <Show when={expanded()}>
+                      <div class="space-y-6 border-t border-border/60 p-4">
+                        {/* App name — the single, editable name (used as the
                           public store-listing name too). */}
-                      <div class="space-y-1">
-                        <label class="text-xs font-medium text-muted-foreground">
-                          App name
-                        </label>
-                        <div class="flex gap-2">
-                          <Input
-                            value={renameVal()}
-                            onInput={(e) => setRenameVal(e.currentTarget.value)}
-                          />
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={
-                              updateApp.isPending ||
-                              renameVal().trim() === "" ||
-                              renameVal().trim() === app.name
-                            }
-                            onClick={() =>
-                              updateApp.mutate({
-                                appId: app.appID,
-                                name: renameVal().trim(),
-                              })
-                            }
-                          >
-                            Rename
-                          </Button>
+                        <div class="space-y-1">
+                          <label class="text-xs font-medium text-muted-foreground">
+                            App name
+                          </label>
+                          <div class="flex gap-2">
+                            <Input
+                              value={renameVal()}
+                              onInput={(e) =>
+                                setRenameVal(e.currentTarget.value)
+                              }
+                            />
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={
+                                updateApp.isPending ||
+                                renameVal().trim() === "" ||
+                                renameVal().trim() === app.name
+                              }
+                              onClick={() =>
+                                updateApp.mutate({
+                                  appId: app.appID,
+                                  name: renameVal().trim(),
+                                })
+                              }
+                            >
+                              Rename
+                            </Button>
+                          </div>
+                        </div>
+                        <AppMetadataEditor app={app} />
+                        <AppOAuthConfig app={app} />
+                        <PublishSection
+                          appId={app.appID}
+                          appName={app.name || app.appID}
+                        />
+                        <AdminKeysManager appId={app.appID} />
+                        {/* App lifecycle: archive (delist, keep working) + delete. */}
+                        <div class="space-y-2 border-t border-border/60 pt-4">
+                          <div class="flex flex-wrap items-center gap-2">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              disabled={updateApp.isPending}
+                              onClick={() =>
+                                updateApp.mutate({
+                                  appId: app.appID,
+                                  archived: !app.archived,
+                                })
+                              }
+                            >
+                              <Archive class="mr-1.5 h-4 w-4" />
+                              {app.archived ? "Unarchive" : "Archive app"}
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              class="text-destructive"
+                              disabled={deleteApp.isPending}
+                              onClick={() => confirmDelete(app)}
+                            >
+                              <Trash2 class="mr-1.5 h-4 w-4" />
+                              Delete app
+                            </Button>
+                          </div>
+                          <p class="text-xs text-muted-foreground">
+                            Archiving delists the app from the public store and
+                            flags it as no longer maintained, but its keys keep
+                            working for existing users. Deleting removes the app
+                            permanently — your users keep their app memory
+                            either way.
+                          </p>
                         </div>
                       </div>
-                      <AppMetadataEditor app={app} />
-                      <AppOAuthConfig app={app} />
-                      <PublishSection
-                        appId={app.appID}
-                        appName={app.name || app.appID}
-                      />
-                      <AdminKeysManager appId={app.appID} />
-                      {/* App lifecycle: archive (delist, keep working) + delete. */}
-                      <div class="space-y-2 border-t border-border/60 pt-4">
-                        <div class="flex flex-wrap items-center gap-2">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={updateApp.isPending}
-                            onClick={() =>
-                              updateApp.mutate({
-                                appId: app.appID,
-                                archived: !app.archived,
-                              })
-                            }
-                          >
-                            <Archive class="mr-1.5 h-4 w-4" />
-                            {app.archived ? "Unarchive" : "Archive app"}
-                          </Button>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            class="text-destructive"
-                            disabled={deleteApp.isPending}
-                            onClick={() => confirmDelete(app)}
-                          >
-                            <Trash2 class="mr-1.5 h-4 w-4" />
-                            Delete app
-                          </Button>
-                        </div>
-                        <p class="text-xs text-muted-foreground">
-                          Archiving delists the app from the public store and
-                          flags it as no longer maintained, but its keys keep
-                          working for existing users. Deleting removes the app
-                          permanently — your users keep their app memory either
-                          way.
-                        </p>
-                      </div>
-                    </div>
-                  </Show>
-                </div>
-              )
-            }}
-          </For>
-        </div>
-      </Show>
+                    </Show>
+                  </div>
+                )
+              }}
+            </For>
+          </div>
+        </Match>
+      </Switch>
     </section>
   )
 }
