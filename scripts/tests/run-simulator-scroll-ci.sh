@@ -6,7 +6,7 @@ SIMULATOR_PORT="${SIMULATOR_PORT:-0}"
 TEMP_DIR="${TMPDIR:-/tmp}"
 TEMP_DIR="${TEMP_DIR%/}"
 SCROLL_HARNESS_VIEWPORTS="${SCROLL_HARNESS_VIEWPORTS:-mobile,tablet,desktop}"
-SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-initial-load-at-bottom,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll}"
+SCROLL_HARNESS_SCENARIOS="${SCROLL_HARNESS_SCENARIOS:-initial-load-at-bottom,cold-load-error-retry-recovers,stream-end-reader-position,stream-invalidate-while-reading,sidebar-open-mid-scroll,sidebar-open-while-streaming,image-mutation-mid-scroll}"
 
 SIMULATOR_PID=""
 REMOVE_SIMULATOR_LOG=false
