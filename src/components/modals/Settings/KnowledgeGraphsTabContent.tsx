@@ -133,6 +133,37 @@ function SubscriberIdentity(props: { subscriber: KnowledgeGraphSubscriber }) {
 
 type Visibility = "private" | "friends" | "public"
 
+// Retained-data-safe read of the owner's graphs list. TanStack RETAINS .data
+// when a background refetch fails (status flips to "error" but data keeps the
+// last value), so guard on isPending only — an isSuccess guard would collapse
+// to [] on a failed poll, misclassifying the active owned graph as foreign and
+// blowing away the sharing panel. Exported for tests.
+export function retainedOwnedGraphs(query: {
+  isPending: boolean
+  data?: { graphs?: AppResponse[] }
+}): AppResponse[] {
+  return query.isPending
+    ? []
+    : (query.data?.graphs ?? []).filter((a) => !a.archived)
+}
+
+// Guard for the sharing panel's visibility writes. Every write path derives
+// its payload from query data — persistPublic echoes back title/description
+// from the sharing-settings read, and the main-memory make-private flow
+// revokes the friend-shares list. Firing from a pending/error default would
+// PATCH blank metadata or "revoke" an empty list while the UI claims Private,
+// so writes stay disabled until the source queries have actually succeeded.
+// Friend shares only participate for main memory (kg === ""); groups never
+// touch them. Exported for tests.
+export function canEditVisibility(state: {
+  kg: string
+  settingsSucceeded: boolean
+  sharesSucceeded: boolean
+}): boolean {
+  if (!state.settingsSucceeded) return false
+  return state.kg !== "" || state.sharesSucceeded
+}
+
 const VISIBILITY_OPTIONS: {
   id: Visibility
   label: string
@@ -693,7 +724,9 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
   )
 }
 
-function GraphSharingPanel(props: { kg: Accessor<string> }) {
+// Exported for tests (zero-mutation guarantees while source queries are
+// pending/error); rendered via KnowledgeGraphsTabContent in the app.
+export function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
   const sharesQuery = useKnowledgeGraphFriendShares(props.kg)
@@ -725,7 +758,22 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const [explicitMode, setExplicitMode] = createSignal<Visibility | null>(null)
   const mode = (): Visibility => explicitMode() ?? derivedMode()
 
+  // ZERO mutations may fire from pending/error-derived defaults: persistPublic
+  // echoes settings data back to the server, and the make-private flow revokes
+  // the shares list — both need their source query to have actually succeeded.
+  // Drives both the radio buttons' disabled state and a defensive guard in
+  // selectMode/persistPublic.
+  const visibilityWritesReady = () =>
+    canEditVisibility({
+      kg: props.kg(),
+      settingsSucceeded: settingsQuery.isSuccess,
+      sharesSucceeded: sharesQuery.isSuccess,
+    })
+
   const persistPublic = (next: boolean) => {
+    // Never PATCH from a pending/error read — it would wipe title/description
+    // with blanks before the settings read lands.
+    if (!settingsQuery.isSuccess) return
     const s = settingsQuery.data
     // Preserve the (now hidden) title/description rather than wiping them; the
     // toggle auto-saves, so there is no Save button.
@@ -737,6 +785,7 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
   }
 
   const selectMode = (next: Visibility) => {
+    if (!visibilityWritesReady()) return
     if (next === mode() || updateSettings.isPending) return
     if (props.kg() !== "") {
       setExplicitMode(next === "public" ? "public" : "private")
@@ -813,7 +862,7 @@ function GraphSharingPanel(props: { kg: Accessor<string> }) {
                 type="button"
                 role="radio"
                 aria-checked={selected()}
-                disabled={updateSettings.isPending}
+                disabled={updateSettings.isPending || !visibilityWritesReady()}
                 onClick={() => selectMode(option.id)}
                 class={cn(
                   "flex flex-col items-center gap-1.5 rounded-lg border p-3 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
@@ -1229,12 +1278,11 @@ export default function KnowledgeGraphsTabContent() {
   const activeGraphState = useActiveGraphState()
   // The owner's dedicated graphs (excluding archived). Main memory is implicit.
   // Uses the lightweight owner-scoped graphs list (no developer org required).
+  // isPending-guarded (not isSuccess) so data retained through a failed
+  // background refetch keeps the active owned graph recognised — see
+  // retainedOwnedGraphs.
   const ownedGraphs = createMemo<AppResponse[]>(() =>
-    graphsQuery.isSuccess
-      ? ((graphsQuery.data?.graphs ?? []) as AppResponse[]).filter(
-          (a) => !a.archived
-        )
-      : []
+    retainedOwnedGraphs(graphsQuery)
   )
   // The caller's companies (with their role + mainKgID), used to recognise a
   // company MAIN graph the caller manages — that graph is absent from ownedGraphs

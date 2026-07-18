@@ -60,6 +60,11 @@ const GraphKeyThreadEditor: Component<{
       .filter(Boolean)
 
   const save = () => {
+    // Defense in depth: never submit before the saved grants have been seeded
+    // into the inputs. The mutation is replace-all, and an unseeded submit
+    // sends read: [] / write: [], which the backend treats as "allow every
+    // thread" — silently wiping the key's existing restrictions.
+    if (!seeded()) return
     setThreads.mutate(
       {
         appId: props.appId,
@@ -94,6 +99,7 @@ const GraphKeyThreadEditor: Component<{
             class="h-8 text-xs"
             value={readText()}
             placeholder="feedback-triage, notes  (empty = all threads)"
+            disabled={!seeded()}
             onInput={(e) => setReadText(e.currentTarget.value)}
           />
         </div>
@@ -103,20 +109,27 @@ const GraphKeyThreadEditor: Component<{
             class="h-8 text-xs"
             value={writeText()}
             placeholder="issue-worker  (empty = all threads)"
+            disabled={!seeded()}
             onInput={(e) => setWriteText(e.currentTarget.value)}
           />
         </div>
         <p class="text-[11px] text-muted-foreground">
-          Comma-separated thread names. Empty = the key may use any thread. New
-          names are created the first time the key saves to them.
-          <Show when={current().length > 0}>
-            {" "}
-            Currently scoped to {current().length} thread
-            {current().length === 1 ? "" : "s"}.
+          <Show when={seeded()} fallback={<>Loading thread grants…</>}>
+            Comma-separated thread names. Empty = the key may use any thread.
+            New names are created the first time the key saves to them.
+            <Show when={current().length > 0}>
+              {" "}
+              Currently scoped to {current().length} thread
+              {current().length === 1 ? "" : "s"}.
+            </Show>
           </Show>
         </p>
         <div class="flex justify-end">
-          <Button size="sm" disabled={setThreads.isPending} onClick={save}>
+          <Button
+            size="sm"
+            disabled={setThreads.isPending || !seeded()}
+            onClick={save}
+          >
             Save
           </Button>
         </div>

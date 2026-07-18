@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
-import { z } from "zod"
 import {
   acceptAppInvite,
   acceptGraphTransfer,
@@ -26,7 +25,6 @@ import {
   promoteGraphToApp,
   provisionCompanyGraph,
   type PublishRequestInput,
-  PublishRequestSchema,
   putTryoutLink,
   renameGraphSlug,
   revokeGraphKey,
@@ -35,7 +33,6 @@ import {
   shareGraph,
   StoreAppsResponseSchema,
   submitPublishRequest,
-  TryoutLinkSchema,
   updateApp,
   updateGraphKeyTools,
   uploadAppIcon,
@@ -193,9 +190,12 @@ export function useProvisionCompanyGraph() {
 
 // A graph's resource_acl shares (company/user/agent grants), for the sharing UI.
 export function useGraphShares(appId: Accessor<string>) {
+  // Function-form key + url so the query tracks the accessor: the access
+  // managers stay mounted across graph switches, and a statically captured
+  // appId would keep showing graph A's ACL while mutations act on graph B.
   return useDittoQuery({
-    queryKey: ["graphShares", appId()],
-    url: `/api/v5/graphs/${encodeURIComponent(appId())}/shares`,
+    queryKey: () => ["graphShares", appId()],
+    url: () => `/api/v5/graphs/${encodeURIComponent(appId())}/shares`,
     schema: GraphSharesListSchema,
     enabled: () => appId().length > 0,
     staleTime: 15 * 1000,
@@ -291,9 +291,11 @@ export function useMintGraphKey() {
 
 // The live keys scoped to one dedicated graph (for the manage/edit UI).
 export function useGraphKeys(appId: Accessor<string>) {
+  // Function-form key + url keep the query in sync if the accessor changes
+  // while the list stays mounted (same static-capture bug as useGraphShares).
   return useDittoQuery({
-    queryKey: ["graphKeys", appId()],
-    url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
+    queryKey: () => ["graphKeys", appId()],
+    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
     schema: GraphKeysListSchema,
     staleTime: 15 * 1000,
   })
@@ -342,9 +344,12 @@ export function useGraphKeyThreads(
   appId: Accessor<string>,
   keyId: Accessor<number>
 ) {
+  // Function-form key + url keep the query in sync if either accessor changes
+  // while the editor stays mounted (same static-capture bug as useGraphShares).
   return useDittoQuery({
-    queryKey: ["graphKeyThreads", appId(), keyId()],
-    url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys/${keyId()}/threads`,
+    queryKey: () => ["graphKeyThreads", appId(), keyId()],
+    url: () =>
+      `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys/${keyId()}/threads`,
     schema: GraphKeyThreadsListSchema,
     enabled: () => appId().length > 0 && keyId() > 0,
     staleTime: 15 * 1000,
@@ -603,32 +608,11 @@ export function useDeleteApp() {
 // falls back to a sentinel "none" status so the form can render its empty
 // state.
 //
-// IMPORTANT: this hook must stay mounted per app row (inside the row's
-// `<Show when={expandedAppId() === app.appID}>`) where appId is always truthy.
-// The function-form queryKey includes appId() so per-app caches don't collide;
-// if hoisted above the <Show>, two apps would share one cache entry and bleed
-// publish-request data across each other. No `enabled` gate is used: a disabled
-// query is pending+idle and an isLoading-guarded read of it would still suspend.
-export function usePublishRequest(appId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["appPublishRequest", appId()],
-    url: () =>
-      `/api/v5/admin/apps/${encodeURIComponent(appId())}/publish-request`,
-    schema: PublishRequestSchema,
-    staleTime: 30 * 1000,
-    fallback: {
-      appId: "",
-      name: "",
-      tagline: "",
-      description: "",
-      iconUrl: "",
-      status: "none",
-      reviewNotes: "",
-      requestedAt: "",
-      reviewedAt: null,
-    },
-  })
-}
+// NOTE: the read query for publish requests lives in AdminTabContent
+// (usePublishRequestStrict): it distinguishes a real fetch error from the
+// expected 404/none case instead of masking failures with a fallback. Do not
+// reintroduce a fallback-based variant here — a failed GET must not look like
+// "no publish request yet" to write controls.
 
 // The dev's outstanding TestFlight invites for a specific app.
 //
@@ -643,34 +627,10 @@ export function useAppInvites(appId: Accessor<string>) {
   })
 }
 
-// The app's single tryout link. 404 (never created) falls back to a sentinel
-// "no link yet" shape (empty token, disabled) so the dev tab can render its
-// create/enable affordance without an error state.
-//
-// IMPORTANT: like usePublishRequest/useAppInvites, this must stay mounted per
-// app row so the appId()-scoped queryKey isolates per-app caches. No `enabled`
-// gate (a disabled query is pending+idle and an isLoading-guarded read of it
-// would still suspend).
-export function useTryoutLink(appId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["appTryoutLink", appId()],
-    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/tryout-link`,
-    schema: z.object({ tryoutLink: TryoutLinkSchema }),
-    staleTime: 30 * 1000,
-    fallback: {
-      tryoutLink: {
-        appID: "",
-        token: "",
-        acceptURL: "",
-        enabled: false,
-        requestedScopes: [] as string[],
-        scopesLocked: false,
-        createdAt: "",
-        rotatedAt: null,
-      },
-    },
-  })
-}
+// NOTE: the tryout-link read query lives in AdminTabContent
+// (useTryoutLinkStrict): only a true 404/empty maps to the "no link yet"
+// sentinel; real fetch errors surface as isError so write controls stay
+// disabled. Do not reintroduce a fallback-based variant here.
 
 // Create / update the app's tryout link (enable/disable, set pre-requested
 // scopes, rotate the token). Replaces the retired per-user createAppInvite path.

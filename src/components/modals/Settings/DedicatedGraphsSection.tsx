@@ -34,8 +34,14 @@ const DedicatedGraphsSection: Component = () => {
 
   const [name, setName] = createSignal("")
 
+  // TanStack RETAINS .data when a background refetch fails (status flips to
+  // "error" but data keeps the last value), so guard on isPending only — an
+  // isSuccess guard would collapse to [] on a failed poll, unmounting every
+  // graph card (losing un-copied one-time minted-key state). The error UI
+  // below stays gated on `isError && graphs().length === 0`, so it only
+  // renders when there is truly nothing to show.
   const graphs = createMemo<AppResponse[]>(() =>
-    graphsQuery.isSuccess ? (graphsQuery.data?.graphs ?? []) : []
+    graphsQuery.isPending ? [] : (graphsQuery.data?.graphs ?? [])
   )
   // Apps own graphs. Order the flat list so standalone graphs come first, then
   // each app immediately followed by the graphs it owns — so the grouping reads

@@ -92,7 +92,9 @@ function useSessionOptions() {
   }
 }
 
-const ReadableThreadsPicker: Component<{
+// Exported for tests (see AgentAccountsManager.test.tsx); rendered only by
+// AgentRow below.
+export const ReadableThreadsPicker: Component<{
   agent: AgentAccount
   sessions: SessionOption[]
   disabled: boolean
@@ -130,9 +132,12 @@ const ReadableThreadsPicker: Component<{
   })
 
   const toggleThread = (threadId: string) => {
-    // Never build a payload from an errored (empty) selection — it would
-    // silently replace the agent's real allow-list server-side.
-    if (threadsQuery.isError) return
+    // Never build a payload from a pending or errored (empty) selection — the
+    // mutation is replace-all, so it would silently replace the agent's real
+    // allow-list server-side (e.g. picking C while [A, B] is still loading
+    // would grant only [C]). Requires query SUCCESS, defense in depth on top
+    // of the pending/error UI below not rendering the options.
+    if (!threadsQuery.isSuccess) return
     const next = new Set(selectedSet())
     if (next.has(threadId)) {
       next.delete(threadId)
@@ -143,7 +148,7 @@ const ReadableThreadsPicker: Component<{
   }
 
   const clearAll = () => {
-    if (threadsQuery.isError) return
+    if (!threadsQuery.isSuccess) return
     if (selectedIds().length === 0) return
     setThreads.mutate({ id: props.agent.id, threadIds: [] })
   }
@@ -155,6 +160,7 @@ const ReadableThreadsPicker: Component<{
   // in lockstep with this list.)
   const summary = createMemo(() => {
     if (threadsQuery.isError) return "Unavailable"
+    if (threadsQuery.isPending) return "Loading..."
     const count = selectedIds().length
     if (count === 0) return "All threads"
     return `${count} thread${count === 1 ? "" : "s"}`
@@ -201,9 +207,51 @@ const ReadableThreadsPicker: Component<{
               />
             </div>
           </div>
-          <Show
-            when={!threadsQuery.isError}
+          {/* Options are only clickable once the allow-list query SUCCEEDS —
+              a selection derived from a pending/errored query reads as [],
+              and the mutation is replace-all. */}
+          <MatchSwitch
             fallback={
+              <div
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="Readable threads"
+                class="max-h-64 overflow-y-auto p-1"
+              >
+                <Show
+                  when={filteredSessions().length > 0}
+                  fallback={
+                    <p class="px-2 py-6 text-center text-xs text-muted-foreground">
+                      No threads found.
+                    </p>
+                  }
+                >
+                  <For each={filteredSessions()}>
+                    {(session) => {
+                      const checked = () => selectedSet().has(session.id)
+                      return (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={checked()}
+                          class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                          onClick={() => toggleThread(session.id)}
+                        >
+                          <span class="truncate">
+                            {session.title || "Untitled thread"}
+                          </span>
+                          <Show when={checked()}>
+                            <Check class="h-4 w-4 shrink-0 text-primary" />
+                          </Show>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </Show>
+              </div>
+            }
+          >
+            <Match when={threadsQuery.isError}>
               <div class="flex flex-col items-center gap-2 px-2 py-6 text-center">
                 <p class="text-xs text-muted-foreground">
                   Couldn&apos;t load this agent&apos;s thread grants.
@@ -217,46 +265,15 @@ const ReadableThreadsPicker: Component<{
                   Retry
                 </Button>
               </div>
-            }
-          >
-            <div
-              role="listbox"
-              aria-multiselectable="true"
-              aria-label="Readable threads"
-              class="max-h-64 overflow-y-auto p-1"
-            >
-              <Show
-                when={filteredSessions().length > 0}
-                fallback={
-                  <p class="px-2 py-6 text-center text-xs text-muted-foreground">
-                    No threads found.
-                  </p>
-                }
-              >
-                <For each={filteredSessions()}>
-                  {(session) => {
-                    const checked = () => selectedSet().has(session.id)
-                    return (
-                      <button
-                        type="button"
-                        role="option"
-                        aria-selected={checked()}
-                        class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                        onClick={() => toggleThread(session.id)}
-                      >
-                        <span class="truncate">
-                          {session.title || "Untitled thread"}
-                        </span>
-                        <Show when={checked()}>
-                          <Check class="h-4 w-4 shrink-0 text-primary" />
-                        </Show>
-                      </button>
-                    )
-                  }}
-                </For>
-              </Show>
-            </div>
-          </Show>
+            </Match>
+            <Match when={threadsQuery.isPending}>
+              <div aria-label="Loading thread grants" class="space-y-1 p-2">
+                <Skeleton class="h-8 w-full" />
+                <Skeleton class="h-8 w-full" />
+                <Skeleton class="h-8 w-full" />
+              </div>
+            </Match>
+          </MatchSwitch>
           <div class="border-t px-3 py-2 text-[11px] leading-4 text-muted-foreground">
             Selecting threads restricts this agent to reading only those. Clear
             all to allow reading every thread.
