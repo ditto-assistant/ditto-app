@@ -1,7 +1,16 @@
 import { Database, Plus } from "lucide-solid"
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { AppResponse } from "@/api/appStore"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { usageFor, useEntitlements } from "@/hooks/useEntitlements"
 import {
@@ -25,6 +34,12 @@ const DedicatedGraphsSection: Component = () => {
 
   const [name, setName] = createSignal("")
 
+  // TanStack RETAINS .data when a background refetch fails (status flips to
+  // "error" but data keeps the last value), so guard on isPending only — an
+  // isSuccess guard would collapse to [] on a failed poll, unmounting every
+  // graph card (losing un-copied one-time minted-key state). The error UI
+  // below stays gated on `isError && graphs().length === 0`, so it only
+  // renders when there is truly nothing to show.
   const graphs = createMemo<AppResponse[]>(() =>
     graphsQuery.isPending ? [] : (graphsQuery.data?.graphs ?? [])
   )
@@ -120,34 +135,52 @@ const DedicatedGraphsSection: Component = () => {
         </p>
       </Show>
 
-      <Show
-        when={graphs().length > 0}
+      {/* Ordered error → empty/content: a failed fetch surfaces a retry
+          affordance instead of falling through to "No groups yet". Gated on
+          "nothing to show" so a failed background refetch doesn't blow away
+          an already-rendered list. */}
+      <Switch
         fallback={
-          <p class="text-xs text-muted-foreground">
-            No groups yet. Create one above.
-          </p>
+          <Show
+            when={graphs().length > 0}
+            fallback={
+              <p class="text-xs text-muted-foreground">
+                No groups yet. Create one above.
+              </p>
+            }
+          >
+            <ul class="space-y-2">
+              <For each={sortedGraphs()}>
+                {(g) => (
+                  <GraphManagementCard
+                    appID={g.appID}
+                    name={g.name}
+                    kind={g.kind}
+                    archived={g.archived}
+                    parentName={parentName(g)}
+                    class={
+                      g.parentAppID ? "ml-4 border-l-primary/40" : undefined
+                    }
+                    canTransfer
+                    canArchive
+                    canDelete
+                    canPromote={g.kind !== "app" && !g.parentAppID}
+                    canCreateChildGraph
+                  />
+                )}
+              </For>
+            </ul>
+          </Show>
         }
       >
-        <ul class="space-y-2">
-          <For each={sortedGraphs()}>
-            {(g) => (
-              <GraphManagementCard
-                appID={g.appID}
-                name={g.name}
-                kind={g.kind}
-                archived={g.archived}
-                parentName={parentName(g)}
-                class={g.parentAppID ? "ml-4 border-l-primary/40" : undefined}
-                canTransfer
-                canArchive
-                canDelete
-                canPromote={g.kind !== "app" && !g.parentAppID}
-                canCreateChildGraph
-              />
-            )}
-          </For>
-        </ul>
-      </Show>
+        <Match when={graphsQuery.isError && graphs().length === 0}>
+          <ErrorState
+            title="Couldn't load your groups"
+            message="Something went wrong fetching your groups. Check your connection and try again."
+            onRetry={() => void graphsQuery.refetch()}
+          />
+        </Match>
+      </Switch>
     </section>
   )
 }

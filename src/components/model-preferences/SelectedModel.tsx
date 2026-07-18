@@ -43,11 +43,35 @@ export const SelectedModel: Component = () => {
     </div>
   )
 
+  // Error row for the "now playing" bar — shown when model details fail to load
+  const ErrorRow = () => (
+    <div class="w-full h-16 bg-background border-t flex items-center px-4 shadow-2xl z-50 relative">
+      <div class="flex min-w-0 items-center gap-3">
+        <div class="h-10 w-10 rounded bg-muted shrink-0" />
+        <div class="min-w-0 overflow-hidden">
+          <h4 class="text-sm font-semibold truncate">
+            {modelPrefs.preferences?.mainModel ?? "Model"}
+          </h4>
+          <p class="text-xs text-muted-foreground">
+            Couldn't load model details
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+
   return (
     <Show
       when={fusion.enabled()}
       fallback={
-        <Show when={selectedModel()} fallback={<LoadingSkeleton />}>
+        <Show
+          when={selectedModel()}
+          fallback={
+            <Show when={modelQuery.isError} fallback={<LoadingSkeleton />}>
+              <ErrorRow />
+            </Show>
+          }
+        >
           {(model) => (
             <div class="w-full h-16 bg-background border-t flex items-center justify-between gap-4 px-4 shadow-2xl z-50 relative">
               {/* Left: Model Info ("Now Playing") */}

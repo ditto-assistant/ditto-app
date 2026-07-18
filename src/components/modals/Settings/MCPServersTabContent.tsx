@@ -21,6 +21,7 @@ import { toast } from "sonner-solid"
 import { CreateMCPServerRequest, MCPServer } from "@/api/mcpServers"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -654,35 +655,49 @@ const MCPServersTabContent: Component = () => {
               </div>
             </CardHeader>
             <CardContent>
-              <Show
-                when={servers().length > 0}
-                fallback={
-                  <Show when={!showCreateForm() && !editingServer()}>
-                    <div class="text-center py-8 text-sm text-muted-foreground">
-                      <Server class="h-8 w-8 mx-auto mb-2 opacity-40" />
-                      <p>No MCP servers configured</p>
-                      <p class="text-xs mt-1">
-                        Add a server to extend Ditto's capabilities
-                      </p>
+              <Switch>
+                <Match when={serversQuery.isError && servers().length === 0}>
+                  <ErrorState
+                    title="Couldn't load MCP servers"
+                    message={
+                      serversQuery.error?.message ||
+                      "Something went wrong while loading your servers."
+                    }
+                    onRetry={() => serversQuery.refetch()}
+                  />
+                </Match>
+                <Match when={true}>
+                  <Show
+                    when={servers().length > 0}
+                    fallback={
+                      <Show when={!showCreateForm() && !editingServer()}>
+                        <div class="text-center py-8 text-sm text-muted-foreground">
+                          <Server class="h-8 w-8 mx-auto mb-2 opacity-40" />
+                          <p>No MCP servers configured</p>
+                          <p class="text-xs mt-1">
+                            Add a server to extend Ditto's capabilities
+                          </p>
+                        </div>
+                      </Show>
+                    }
+                  >
+                    <div class="space-y-2">
+                      <For each={servers()}>
+                        {(server) => (
+                          <ServerRow
+                            server={server}
+                            onEdit={setEditingServer}
+                            onDelete={handleDeleteServer}
+                            onToggleEnabled={handleToggleEnabled}
+                            onToggleExpand={handleToggleExpand}
+                            isExpanded={expandedServerId() === server.id}
+                          />
+                        )}
+                      </For>
                     </div>
                   </Show>
-                }
-              >
-                <div class="space-y-2">
-                  <For each={servers()}>
-                    {(server) => (
-                      <ServerRow
-                        server={server}
-                        onEdit={setEditingServer}
-                        onDelete={handleDeleteServer}
-                        onToggleEnabled={handleToggleEnabled}
-                        onToggleExpand={handleToggleExpand}
-                        isExpanded={expandedServerId() === server.id}
-                      />
-                    )}
-                  </For>
-                </div>
-              </Show>
+                </Match>
+              </Switch>
             </CardContent>
           </Card>
         </div>

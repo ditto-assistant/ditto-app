@@ -125,7 +125,6 @@ export function usePersonalityAssessments() {
     url: (userId) => `/api/v4/users/${userId}/personality/assessments`,
     schema: PersonalityAssessmentsResponseSchema,
     transform: (data) => data.results.map((r) => r.data),
-    fallback: [],
     staleTime: TWENTY_FOUR_HOURS,
     gcTime: TWENTY_FOUR_HOURS,
   })
@@ -149,7 +148,7 @@ export function usePersonalityAssessments() {
   return {
     // Use getter to preserve reactivity
     get assessments() {
-      return query.data ?? []
+      return query.isPending ? [] : (query.data ?? [])
     },
     get loading() {
       return query.isLoading

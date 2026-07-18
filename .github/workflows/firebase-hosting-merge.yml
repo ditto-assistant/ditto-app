@@ -11,9 +11,9 @@ on:
       - "src/**"
 jobs:
   build_and_deploy:
-    # mac-runners have npm (the firebase deploy action needs it); the linux org
-    # runners don't.
-    runs-on: [self-hosted, macOS]
+    # The deploy action is a Node action and does not require macOS. Keep deploys
+    # on the healthy generic self-hosted pool rather than pinning them to macOS.
+    runs-on: [self-hosted]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
