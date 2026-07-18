@@ -70,8 +70,8 @@ export default function AppConsent() {
   // Server-driven consent request. Public-read so it can load regardless of
   // auth, but we only render the approve/decline UI once the user is allowed in.
   const consentQuery = useDittoQuery({
-    queryKey: ["consentRequest", consentId()],
-    url: `/api/v5/consent-requests/${encodeURIComponent(consentId())}`,
+    queryKey: () => ["consentRequest", consentId()],
+    url: () => `/api/v5/consent-requests/${encodeURIComponent(consentId())}`,
     schema: ConsentRequestResponseSchema,
     requiresAuth: false,
     enabled: () => consentId().length > 0,

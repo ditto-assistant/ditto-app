@@ -137,8 +137,8 @@ const AGENT_THREADS_QUERY_KEY = "agentThreads"
 
 export function useAgentThreads(agentId: Accessor<string | null | undefined>) {
   return useDittoQuery({
-    queryKey: ["agentThreads", agentId()],
-    url: `/api/v5/agents/${agentId()}/threads`,
+    queryKey: () => ["agentThreads", agentId()],
+    url: () => `/api/v5/agents/${agentId()}/threads`,
     schema: AgentThreadsResponseSchema,
     enabled: () => !!agentId(),
   })

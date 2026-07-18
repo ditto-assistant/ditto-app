@@ -46,6 +46,7 @@ import { AIDataConsentProvider } from "@/hooks/useAIDataConsent"
 import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
+import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
@@ -222,7 +223,18 @@ const FullApp = () => {
   // Reaching FullApp means the app rendered past the root error boundary without
   // crashing, so any prior persisted-cache poison is gone — release the one-shot
   // recovery guard so a future unrelated crash can also self-heal once.
-  onMount(markAppRenderHealthy)
+  onMount(() => {
+    markAppRenderHealthy()
+    // Dev/simulator-only #main-content remount reporter (the AGENTS.md
+    // MutationObserver check, shipped instead of pasted). FullApp mounts once,
+    // above the app-wide Suspense boundary, and #root already exists here —
+    // so the observer survives every suspension it is meant to catch. The
+    // static gate below is replaced at build time, so production builds
+    // tree-shake the call and the module.
+    if (import.meta.env.DEV || import.meta.env.MODE === "simulator") {
+      installDevMainContentGuard()
+    }
+  })
 
   return (
     <ImageViewerProvider>

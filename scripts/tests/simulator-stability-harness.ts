@@ -340,9 +340,17 @@ async function stabilitySnapshot(page: Page): Promise<StabilitySnapshot> {
   return page.evaluate(() => window.__dittoStabilityProbe!.snapshot())
 }
 
-async function openSettingsAdmin(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("admin"))
-  await page.getByText("Feature flags").waitFor({
+// The scenario originally exercised Settings -> Admin feature-flag rollout
+// inputs; #2001 moved staff admin controls out of Settings entirely, so it now
+// targets the Developer tab's query-backed app-creation form — same invariant:
+// a background refetch of a query observed by the always-mounted Settings
+// shell must not reset scroll, steal focus, drop the input draft, or remount
+// #main-content.
+async function openSettingsDeveloper(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoSimulator!.openSettingsTab("developer")
+  )
+  await page.getByText("My apps").first().waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -352,26 +360,26 @@ async function openSettingsAdmin(page: Page) {
   })
 }
 
-async function runSettingsAdminStability(page: Page) {
-  await openSettingsAdmin(page)
+async function runSettingsDeveloperStability(page: Page) {
+  await openSettingsDeveloper(page)
 
   const panel = page.locator(".settings-surface-scroll")
-  const rolloutInput = panel.locator('input[type="number"]').nth(10)
-  await rolloutInput.waitFor({ state: "visible", timeout: 30_000 })
+  const keyNameInput = panel.locator("input[placeholder='New app name']")
+  await keyNameInput.waitFor({ state: "visible", timeout: 30_000 })
 
-  await rolloutInput.scrollIntoViewIfNeeded()
+  await keyNameInput.scrollIntoViewIfNeeded()
   await panel.evaluate((element) => {
     element.dispatchEvent(new Event("scroll", { bubbles: true }))
   })
-  await rolloutInput.fill("37")
-  await rolloutInput.focus()
+  await keyNameInput.fill("37")
+  await keyNameInput.focus()
   const beforeTop = await panel.evaluate((element) => element.scrollTop)
-  await page.evaluate(() => window.__dittoSimulator!.refetchAdminFeatureFlags())
+  await page.evaluate(() => window.__dittoSimulator!.refetchDeveloperApps())
   await page.waitForTimeout(900)
 
   const afterTop = await panel.evaluate((element) => element.scrollTop)
-  const value = await rolloutInput.inputValue()
-  const activeElementStable = await rolloutInput.evaluate(
+  const value = await keyNameInput.inputValue()
+  const activeElementStable = await keyNameInput.evaluate(
     (element) => document.activeElement === element
   )
   const snapshot = await stabilitySnapshot(page)
@@ -388,10 +396,10 @@ async function runSettingsAdminStability(page: Page) {
     )
   }
   if (!activeElementStable) {
-    throw new Error("focused feature flag input lost focus during refetch")
+    throw new Error("focused app name input lost focus during refetch")
   }
   if (value !== "37") {
-    throw new Error(`feature flag draft value changed to ${value}`)
+    throw new Error(`app name draft value changed to ${value}`)
   }
 
   return {
@@ -621,6 +629,104 @@ async function runNewChatCompanyGraphRefreshLayoutStability(page: Page) {
   }
 }
 
+/**
+ * Mobile drawer + cold cache + Settings — the residual post-#2078 trigger
+ * found in iOS testing: ThreadDrawer's always-mounted MenuPanelContent lacked
+ * an inner Suspense, so a cold-cache Settings session suspending inside it
+ * reached the app-wide AppSkeleton boundary and remounted #main-content.
+ * Runs on a mobile-sized page (LayoutSelector mounts MobileLayout/ThreadDrawer
+ * below the 1280px widescreen breakpoint), clears the persisted query cache,
+ * hard-reloads so every query mounts cold, then drives: hamburger -> drawer ->
+ * Settings -> two settings tabs (via the drawer nav) -> back to chat, asserting
+ * #main-content is never removed.
+ */
+async function runMobileDrawerColdSettingsStability(page: Page) {
+  // Simulate a cold cache: wipe the persisted query cache, then hard-reload so
+  // every query mounts in status:"pending" with no data.
+  await clearPersistedQueryCache(page)
+  await page.goto(SIMULATOR_URL, { waitUntil: "commit", timeout: 20_000 })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+
+  const isMobileLayout = await page.evaluate(
+    () => !matchMedia("(min-width: 1280px)").matches
+  )
+  if (!isMobileLayout) {
+    throw new Error(
+      "expected mobile layout (viewport must be narrower than 1280px so ThreadDrawer mounts)"
+    )
+  }
+
+  // The tooltip trigger wrapper also exposes the "Open menu" name, so target
+  // the real button by its aria-label attribute.
+  const menuButton = page.locator("button[aria-label='Open menu']")
+  const drawer = page.locator("[data-thread-drawer-panel='true']")
+
+  // Open the drawer via the hamburger while everything is still cold.
+  await menuButton.waitFor({ state: "visible", timeout: 30_000 })
+  await menuButton.click()
+  await drawer.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(700)
+
+  // Open Settings from the drawer footer — cold Settings queries fire here and
+  // the drawer switches to the settings nav.
+  await drawer.getByRole("button", { name: "Settings" }).click()
+  const interfaceNavItem = drawer.getByRole("button", { name: "Interface" })
+  await interfaceNavItem.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(900)
+
+  // Navigate a first settings tab from the drawer (closes the drawer).
+  await interfaceNavItem.click()
+  await page.locator(".settings-surface-scroll").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+
+  // Reopen the drawer and navigate a second settings tab.
+  await menuButton.click()
+  const modelsNavItem = drawer.getByRole("button", { name: "Models" })
+  await modelsNavItem.waitFor({ state: "visible", timeout: 30_000 })
+  await modelsNavItem.click()
+  await page.locator(".settings-surface-scroll").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+
+  // Return to chat via the drawer's Back action.
+  await menuButton.click()
+  const backButton = drawer.getByRole("button", {
+    name: "Back to previous screen",
+  })
+  await backButton.waitFor({ state: "visible", timeout: 30_000 })
+  await backButton.click()
+  await page.getByPlaceholder("Message Ditto").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(900)
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+    isMobileLayout,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -645,18 +751,30 @@ async function runScenario(
 async function main() {
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  page.on("console", (message) => {
-    if (message.type() === "error") console.error(message.text())
+  // Dedicated mobile-sized page (below the 1280px widescreen breakpoint) so
+  // LayoutSelector mounts MobileLayout + ThreadDrawer from first paint —
+  // resizing the shared desktop page would itself swap layouts and remove
+  // #main-content, polluting the removal counter.
+  const mobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
   })
-  page.on("pageerror", (error) => console.error(`page error ${error.message}`))
+  for (const target of [page, mobilePage]) {
+    target.on("console", (message) => {
+      if (message.type() === "error") console.error(message.text())
+    })
+    target.on("pageerror", (error) =>
+      console.error(`page error ${error.message}`)
+    )
+  }
 
   const scenarios: Array<{
     id: string
+    page?: Page
     run: () => Promise<Record<string, unknown> | void>
   }> = [
     {
-      id: "settings-admin-refetch-preserves-shell-scroll-focus",
-      run: () => runSettingsAdminStability(page),
+      id: "settings-developer-refetch-preserves-shell-scroll-focus",
+      run: () => runSettingsDeveloperStability(page),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",
@@ -670,6 +788,11 @@ async function main() {
       id: "new-chat-company-graph-refresh-keeps-home-layout",
       run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
     },
+    {
+      id: "mobile-drawer-cold-settings-keeps-main-content",
+      page: mobilePage,
+      run: () => runMobileDrawerColdSettingsStability(mobilePage),
+    },
   ].filter((scenario) => selected(scenario.id))
 
   if (scenarios.length === 0) {
@@ -680,10 +803,13 @@ async function main() {
 
   const results: ScenarioResult[] = []
   for (const scenario of scenarios) {
-    results.push(await runScenario(page, scenario.id, scenario.run))
+    results.push(
+      await runScenario(scenario.page ?? page, scenario.id, scenario.run)
+    )
   }
 
   await page.close().catch(() => undefined)
+  await mobilePage.close().catch(() => undefined)
   await browser.close()
 
   const passed = results.filter((result) => result.pass).length
