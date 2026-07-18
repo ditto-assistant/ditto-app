@@ -553,7 +553,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Match>
 
         <Match when={showSettings()}>
-          <SettingsSurface />
+          {/* Belt-and-suspenders boundary matching the sibling surfaces:
+              LazyShow provides the inner Settings boundary, but nothing else
+              stands between SettingsSurface and the app-wide AppSkeleton. */}
+          <Suspense fallback={<SettingsSkeleton />}>
+            <SettingsSurface />
+          </Suspense>
         </Match>
 
         <Match when={showAgentTasks()}>

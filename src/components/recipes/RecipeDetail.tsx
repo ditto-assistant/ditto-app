@@ -151,14 +151,17 @@ export const RecipeDetail: Component<{
         {/* Run history */}
         <section>
           <h4 class="mb-1 text-sm font-medium">Run history</h4>
+          {/* isPending must be checked BEFORE reading runs.data: a cold or
+              re-keyed query suspends on the .data read and blanks the whole
+              Settings surface to its LazyShow skeleton (scroll reset). */}
           <Show
-            when={(runs.data?.runs ?? []).length > 0}
+            when={!runs.isPending && (runs.data?.runs ?? []).length > 0}
             fallback={
               <Show
                 when={runs.isError}
                 fallback={
                   <Show
-                    when={runs.isLoading}
+                    when={runs.isPending}
                     fallback={
                       <p class="text-xs text-muted-foreground">
                         No runs yet. Click “Run now”, or ask Ditto in chat to
