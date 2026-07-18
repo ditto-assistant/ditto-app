@@ -1,8 +1,17 @@
 import { Globe, Network, Plus, ShieldCheck, Trash2 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { CrossAppGrant } from "@/api/crossAppGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import {
   useCrossAppGrants,
   useGrantCrossApp,
@@ -148,18 +157,23 @@ const CrossAppInterop: Component = () => {
         <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Active access
         </h4>
-        <Show
-          when={!grantsQuery.isLoading && !grantsQuery.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
-        >
-          <Show
-            when={activeGrants().length > 0}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                No apps can read your other apps' workspaces.
-              </p>
-            }
-          >
+        <Switch>
+          <Match when={grantsQuery.isError && activeGrants().length === 0}>
+            <ErrorState
+              title="Couldn't load cross-app access"
+              message="Something went wrong fetching your grants. Check your connection and try again."
+              onRetry={() => grantsQuery.refetch()}
+            />
+          </Match>
+          <Match when={grantsQuery.isLoading || grantsQuery.isPending}>
+            <p class="text-sm text-muted-foreground">Loading…</p>
+          </Match>
+          <Match when={activeGrants().length === 0}>
+            <p class="text-sm text-muted-foreground">
+              No apps can read your other apps' workspaces.
+            </p>
+          </Match>
+          <Match when={true}>
             <For each={activeGrants()}>
               {(g) => (
                 <div class="flex items-center justify-between gap-2 rounded-lg border border-border/60 p-3">
@@ -199,8 +213,8 @@ const CrossAppInterop: Component = () => {
                 </div>
               )}
             </For>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
 
       {/* Grant new access */}
@@ -208,19 +222,24 @@ const CrossAppInterop: Component = () => {
         <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Grant access
         </h4>
-        <Show
-          when={!storeApps.isLoading && !storeApps.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading apps…</p>}
-        >
-          <Show
-            when={approvedApps().length >= 2}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                You need at least two approved apps before you can share
-                workspaces between them.
-              </p>
-            }
-          >
+        <Switch>
+          <Match when={storeApps.isError && approvedApps().length === 0}>
+            <ErrorState
+              title="Couldn't load your apps"
+              message="Something went wrong fetching your approved apps. Check your connection and try again."
+              onRetry={() => storeApps.refetch()}
+            />
+          </Match>
+          <Match when={storeApps.isLoading || storeApps.isPending}>
+            <p class="text-sm text-muted-foreground">Loading apps…</p>
+          </Match>
+          <Match when={approvedApps().length < 2}>
+            <p class="text-sm text-muted-foreground">
+              You need at least two approved apps before you can share
+              workspaces between them.
+            </p>
+          </Match>
+          <Match when={true}>
             <div class="space-y-3">
               <label class="block space-y-1">
                 <span class="text-sm font-medium">App to grant</span>
@@ -266,8 +285,8 @@ const CrossAppInterop: Component = () => {
                 Grant access
               </Button>
             </div>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )

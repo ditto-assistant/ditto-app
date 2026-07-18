@@ -778,7 +778,12 @@ export default function PersonalityAssessmentOverlay() {
                   </Match>
 
                   {/* Error state */}
-                  <Match when={personalityAssessments.error}>
+                  <Match
+                    when={
+                      personalityAssessments.error &&
+                      personalityAssessments.assessments.length === 0
+                    }
+                  >
                     <ErrorState
                       class="h-64"
                       iconBgClass="bg-red-100 dark:bg-red-900/20"

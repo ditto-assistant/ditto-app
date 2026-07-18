@@ -15,7 +15,15 @@ import {
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import {
   type Company,
@@ -26,6 +34,7 @@ import {
   joinLinkFor,
 } from "@/api/companies"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import {
@@ -273,8 +282,11 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   // the Members list (the backfill can leave several "removed" rows for one user,
   // which otherwise show up as confusing duplicates). Pending invites render in
   // their own section below.
+  // Guard only on pending (suspense risk); on a failed background refetch the
+  // query keeps its last data with status "error", and we still want to render
+  // it so the isError && empty gate below doesn't blow away a live list.
   const memberList = (): CompanyMember[] =>
-    members.isLoading || members.isPending || members.status !== "success"
+    members.isLoading || members.isPending
       ? []
       : (members.data?.members ?? []).filter((m) => m.status !== "removed")
   const domainList = (): CompanyDomain[] =>
@@ -301,7 +313,9 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
   const [linkExpiry, setLinkExpiry] = createSignal("0") // days; "0" = never
 
   const linkList = (): CompanyInviteLink[] =>
-    inviteLinks.isLoading || inviteLinks.isPending
+    inviteLinks.isLoading ||
+    inviteLinks.isPending ||
+    inviteLinks.status !== "success"
       ? []
       : (inviteLinks.data?.links ?? [])
 
@@ -572,86 +586,96 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
       {/* Members */}
       <div class="space-y-2">
         <h4 class="text-sm font-medium">Members</h4>
-        <Show
-          when={!members.isLoading && !members.isPending}
-          fallback={<p class="text-xs text-muted-foreground">Loading…</p>}
-        >
-          <For
-            each={memberList()}
-            fallback={
-              <p class="text-xs text-muted-foreground">No members yet.</p>
-            }
-          >
-            {(m) => (
-              <div class="flex items-center justify-between gap-2 text-sm">
-                <span class="min-w-0 truncate">
-                  {m.name || m.handle || m.email || m.userUid}
-                  <Show when={m.handle && m.name}>
-                    <span class="ml-1.5 text-xs text-muted-foreground">
-                      @{m.handle}
-                    </span>
-                  </Show>
-                  <Show when={m.status !== "active"}>
-                    <span class="ml-1 text-xs text-amber-600">
-                      ({m.status})
-                    </span>
-                  </Show>
-                </span>
-                <div class="flex shrink-0 items-center gap-2">
-                  {/* Managers can change a non-owner member's role; the owner's
-                      role is fixed (transfer ownership is a separate flow). */}
-                  <Show
-                    when={isManager() && m.role !== "owner"}
-                    fallback={
-                      <span class="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        {m.role}
+        <Switch
+          fallback={
+            <For
+              each={memberList()}
+              fallback={
+                <p class="text-xs text-muted-foreground">No members yet.</p>
+              }
+            >
+              {(m) => (
+                <div class="flex items-center justify-between gap-2 text-sm">
+                  <span class="min-w-0 truncate">
+                    {m.name || m.handle || m.email || m.userUid}
+                    <Show when={m.handle && m.name}>
+                      <span class="ml-1.5 text-xs text-muted-foreground">
+                        @{m.handle}
                       </span>
-                    }
-                  >
-                    <select
-                      class="h-7 rounded-md border border-input bg-background px-1.5 text-xs"
-                      value={m.role}
-                      aria-label={`Role for ${m.name || m.handle || m.userUid}`}
-                      onChange={async (e) => {
-                        const role = e.currentTarget.value
-                        if (role === m.role) return
-                        try {
-                          await updateMember.mutateAsync({
-                            memberId: m.id,
-                            role,
-                          })
-                          toast.success(`Role updated to ${role}`)
-                        } catch (err) {
-                          toast.error(getErrorMessage(err))
-                        }
-                      }}
+                    </Show>
+                    <Show when={m.status !== "active"}>
+                      <span class="ml-1 text-xs text-amber-600">
+                        ({m.status})
+                      </span>
+                    </Show>
+                  </span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    {/* Managers can change a non-owner member's role; the owner's
+                      role is fixed (transfer ownership is a separate flow). */}
+                    <Show
+                      when={isManager() && m.role !== "owner"}
+                      fallback={
+                        <span class="rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                          {m.role}
+                        </span>
+                      }
                     >
-                      <option value="viewer">Viewer</option>
-                      <option value="member">Member</option>
-                      <option value="admin">Admin</option>
-                    </select>
-                  </Show>
-                  <Show when={isManager() && m.role !== "owner"}>
-                    <button
-                      type="button"
-                      class="text-muted-foreground hover:text-destructive"
-                      aria-label={`Remove ${m.email || m.userUid}`}
-                      onClick={async () => {
-                        try {
-                          await removeMember.mutateAsync(m.id)
-                        } catch (err) {
-                          toast.error(getErrorMessage(err))
-                        }
-                      }}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </Show>
+                      <select
+                        class="h-7 rounded-md border border-input bg-background px-1.5 text-xs"
+                        value={m.role}
+                        aria-label={`Role for ${m.name || m.handle || m.userUid}`}
+                        onChange={async (e) => {
+                          const role = e.currentTarget.value
+                          if (role === m.role) return
+                          try {
+                            await updateMember.mutateAsync({
+                              memberId: m.id,
+                              role,
+                            })
+                            toast.success(`Role updated to ${role}`)
+                          } catch (err) {
+                            toast.error(getErrorMessage(err))
+                          }
+                        }}
+                      >
+                        <option value="viewer">Viewer</option>
+                        <option value="member">Member</option>
+                        <option value="admin">Admin</option>
+                      </select>
+                    </Show>
+                    <Show when={isManager() && m.role !== "owner"}>
+                      <button
+                        type="button"
+                        class="text-muted-foreground hover:text-destructive"
+                        aria-label={`Remove ${m.email || m.userUid}`}
+                        onClick={async () => {
+                          try {
+                            await removeMember.mutateAsync(m.id)
+                          } catch (err) {
+                            toast.error(getErrorMessage(err))
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </Show>
+                  </div>
                 </div>
-              </div>
-            )}
-          </For>
-        </Show>
+              )}
+            </For>
+          }
+        >
+          <Match when={members.isError && memberList().length === 0}>
+            <ErrorState
+              title="Couldn't load members"
+              message="Something went wrong fetching members. Check your connection and try again."
+              onRetry={() => void members.refetch()}
+            />
+          </Match>
+          <Match when={members.isLoading || members.isPending}>
+            <p class="text-xs text-muted-foreground">Loading…</p>
+          </Match>
+        </Switch>
         {/* Personal company: team features are gated server-side. Show why and
             offer in-place promotion (keeps handle, graph, memories) instead of an
             invite form that would only 402. */}
@@ -794,61 +818,78 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             Create company group (@{props.company.slug})
           </Button>
         </Show>
+        {/* Surface a failed groups fetch instead of masquerading as "no
+            groups"; gated on empty so a failed background refetch doesn't
+            blow away a rendered list. */}
+        <Show when={companyGraphs.isError && graphList().length === 0}>
+          <p class="text-xs text-destructive">
+            Couldn't load this company's groups.{" "}
+            <button
+              type="button"
+              class="underline"
+              onClick={() => companyGraphs.refetch()}
+            >
+              Retry
+            </button>
+          </p>
+        </Show>
         {/* Company owners/admins manage each graph (the backend authorizes
             managers on the same management endpoints); other members see the
             read-only list. The MAIN graph is the company's primary KG — keys/
             tools/threads apply, but never Transfer/Archive/Delete/Promote. */}
-        <Show
-          when={isManager()}
-          fallback={
-            <For each={graphList()}>
-              {(g) => (
-                <div class="flex items-center justify-between gap-2 text-sm">
-                  <span class="min-w-0 truncate">
-                    @{props.company.slug}
-                    <Show when={g.path}>/{g.path}</Show>
-                    <Show when={g.isMain}>
-                      <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                        main
-                      </span>
-                    </Show>
-                  </span>
-                  <span class="shrink-0 text-xs text-muted-foreground">
-                    {g.role}
-                  </span>
-                </div>
-              )}
-            </For>
-          }
-        >
-          <ul class="space-y-2">
-            <For each={graphList()}>
-              {(g) => (
-                <GraphManagementCard
-                  appID={g.appID}
-                  name={g.name}
-                  kind={g.kind}
-                  isMain={g.isMain}
-                  parentName={
-                    g.parentGroupId
-                      ? `@${props.company.slug}${
-                          graphList().find(
-                            (candidate) => candidate.appID === g.parentGroupId
-                          )?.path
-                            ? `/${graphList().find((candidate) => candidate.appID === g.parentGroupId)?.path}`
-                            : ""
-                        }`
-                      : undefined
-                  }
-                  canTransfer={!g.isMain}
-                  canArchive={!g.isMain}
-                  canDelete={!g.isMain}
-                  canPromote={!g.isMain && g.kind !== "app"}
-                  canCreateChildGraph
-                />
-              )}
-            </For>
-          </ul>
+        <Show when={!(companyGraphs.isError && graphList().length === 0)}>
+          <Show
+            when={isManager()}
+            fallback={
+              <For each={graphList()}>
+                {(g) => (
+                  <div class="flex items-center justify-between gap-2 text-sm">
+                    <span class="min-w-0 truncate">
+                      @{props.company.slug}
+                      <Show when={g.path}>/{g.path}</Show>
+                      <Show when={g.isMain}>
+                        <span class="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+                          main
+                        </span>
+                      </Show>
+                    </span>
+                    <span class="shrink-0 text-xs text-muted-foreground">
+                      {g.role}
+                    </span>
+                  </div>
+                )}
+              </For>
+            }
+          >
+            <ul class="space-y-2">
+              <For each={graphList()}>
+                {(g) => (
+                  <GraphManagementCard
+                    appID={g.appID}
+                    name={g.name}
+                    kind={g.kind}
+                    isMain={g.isMain}
+                    parentName={
+                      g.parentGroupId
+                        ? `@${props.company.slug}${
+                            graphList().find(
+                              (candidate) => candidate.appID === g.parentGroupId
+                            )?.path
+                              ? `/${graphList().find((candidate) => candidate.appID === g.parentGroupId)?.path}`
+                              : ""
+                          }`
+                        : undefined
+                    }
+                    canTransfer={!g.isMain}
+                    canArchive={!g.isMain}
+                    canDelete={!g.isMain}
+                    canPromote={!g.isMain && g.kind !== "app"}
+                    canCreateChildGraph
+                  />
+                )}
+              </For>
+            </ul>
+          </Show>
         </Show>
         <Show when={isManager()}>
           <div class="flex items-end gap-2">
@@ -883,6 +924,16 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
             allowed domains, a list of emails, or anyone with the link. Revoke
             any link at any time.
           </p>
+
+          {/* Error branch gated on empty so a failed background refetch keeps
+              showing the already-rendered links. */}
+          <Show when={inviteLinks.isError && linkList().length === 0}>
+            <ErrorState
+              title="Couldn't load invite links"
+              message="Something went wrong fetching invite links. Check your connection and try again."
+              onRetry={() => void inviteLinks.refetch()}
+            />
+          </Show>
 
           {/* Active + past links */}
           <For each={linkList()}>
@@ -1665,20 +1716,31 @@ export default function CompaniesTabContent() {
         fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
       >
         <Show
-          when={companyList().length > 0}
+          when={!(companies.isError && companyList().length === 0)}
           fallback={
-            <p class="text-sm text-muted-foreground">
-              You're not in any companies yet.
-            </p>
+            <ErrorState
+              title="Couldn't load companies"
+              message="Something went wrong fetching your companies. Check your connection and try again."
+              onRetry={() => void companies.refetch()}
+            />
           }
         >
-          <Show when={managedCompanies().length > 0}>
-            <Label>Companies you manage</Label>
-            <For each={managedCompanies()}>{(c) => companyCard(c)}</For>
-          </Show>
-          <Show when={memberCompanies().length > 0}>
-            <Label>Companies you're a member of</Label>
-            <For each={memberCompanies()}>{(c) => companyCard(c)}</For>
+          <Show
+            when={companyList().length > 0}
+            fallback={
+              <p class="text-sm text-muted-foreground">
+                You're not in any companies yet.
+              </p>
+            }
+          >
+            <Show when={managedCompanies().length > 0}>
+              <Label>Companies you manage</Label>
+              <For each={managedCompanies()}>{(c) => companyCard(c)}</For>
+            </Show>
+            <Show when={memberCompanies().length > 0}>
+              <Label>Companies you're a member of</Label>
+              <For each={memberCompanies()}>{(c) => companyCard(c)}</For>
+            </Show>
           </Show>
         </Show>
       </Show>

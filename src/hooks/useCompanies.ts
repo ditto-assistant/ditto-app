@@ -5,20 +5,17 @@ import {
   addCompanyDomain,
   addCompanyMember,
   CompaniesListSchema,
-  type Company,
   type CompanyDomain,
   CompanyDomainsListSchema,
   type CompanyInvitation,
   CompanyInvitationsListSchema,
   type CompanyInvite,
-  type CompanyInviteLink,
   CompanyInviteLinksListSchema,
   CompanyInvitesListSchema,
   type CompanyJoinOption,
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
   CompanyLifecycleSummarySchema,
-  type CompanyMember,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
@@ -46,7 +43,6 @@ export function useCompanies() {
     queryKey: "companies",
     url: "/api/v5/companies",
     schema: CompaniesListSchema,
-    fallback: { companies: [] as Company[] },
     staleTime: 30 * 1000,
   })
 }
@@ -109,7 +105,6 @@ export function useCompanyMembers(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
     schema: CompanyMembersListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { members: [] as CompanyMember[] },
     staleTime: 60 * 1000,
   })
 }
@@ -394,7 +389,6 @@ export function useCompanyInviteLinks(companyId: Accessor<string>) {
     url: `/api/v5/companies/${encodeURIComponent(companyId())}/invite-links`,
     schema: CompanyInviteLinksListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { links: [] as CompanyInviteLink[] },
   })
 }
 

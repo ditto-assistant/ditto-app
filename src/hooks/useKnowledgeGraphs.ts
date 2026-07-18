@@ -63,7 +63,6 @@ export function useKnowledgeGraphFriendShares(kg?: Accessor<string>) {
     queryKey: () => [...knowledgeGraphFriendSharesQueryKey, kgKey(kg)],
     url: (userId) => `/api/v4/users/${userId}/kg/friend-shares${kgSuffix(kg)}`,
     schema: KnowledgeGraphFriendSharesSchema,
-    fallback: [],
     staleTime: 60 * 1000,
   })
 }
@@ -100,7 +99,6 @@ export function useKnowledgeGraphSubscriptions() {
     queryKey: knowledgeGraphSubscriptionsQueryKey,
     url: (userId) => `/api/v4/users/${userId}/kg/subscriptions`,
     schema: KnowledgeGraphSubscriptionsSchema,
-    fallback: [],
     staleTime: 60 * 1000,
   })
 }
@@ -110,7 +108,6 @@ export function useKnowledgeGraphSubscribers(kg?: Accessor<string>) {
     queryKey: () => [...knowledgeGraphSubscribersQueryKey, kgKey(kg)],
     url: (userId) => `/api/v4/users/${userId}/kg/subscribers${kgSuffix(kg)}`,
     schema: KnowledgeGraphSubscribersSchema,
-    fallback: [],
     staleTime: 60 * 1000,
   })
 }

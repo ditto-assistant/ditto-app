@@ -943,17 +943,31 @@ export const AutomationForm: Component<{
         </p>
 
         <Show when={f.executionMode === "recipe"}>
+          {/* isPending must be checked BEFORE reading recipesList.data: a
+              cold read here suspends the whole Settings surface. */}
           <Field
             label="Recipe"
             hint="Manage recipes in Settings → Recipes. Only enabled recipes run."
           >
             {(id) => (
               <Show
-                when={(recipesList.data?.recipes ?? []).length > 0}
+                when={
+                  !recipesList.isPending &&
+                  (recipesList.data?.recipes ?? []).length > 0
+                }
                 fallback={
-                  <p class="text-sm text-muted-foreground">
-                    No recipes yet — create one in Settings → Recipes first.
-                  </p>
+                  <Show
+                    when={recipesList.isPending}
+                    fallback={
+                      <p class="text-sm text-muted-foreground">
+                        No recipes yet — create one in Settings → Recipes first.
+                      </p>
+                    }
+                  >
+                    <p class="text-sm text-muted-foreground">
+                      Loading recipes…
+                    </p>
+                  </Show>
                 }
               >
                 <select

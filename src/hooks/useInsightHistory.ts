@@ -43,6 +43,7 @@ export function useInsightHistory() {
     reports: (): InsightReport[] =>
       query.isPending ? [] : (query.data?.pages.flatMap((p) => p.items) ?? []),
     isLoading: () => query.isPending,
+    isError: () => query.isError,
     isFetchingNextPage: () => query.isFetchingNextPage,
     hasNextPage: () => !!query.hasNextPage,
     fetchNextPage: () => query.fetchNextPage(),

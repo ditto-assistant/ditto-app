@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from "solid-js"
+import { createEffect, onCleanup, Suspense } from "solid-js"
 import { Portal } from "solid-js/web"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { cn } from "@/lib/utils"
@@ -85,8 +85,35 @@ export function ThreadDrawer(props: ThreadDrawerProps) {
         aria-hidden={!props.open}
         inert={!props.open}
       >
-        <MenuPanelContent onClose={props.onClose} />
+        {/* Own the drawer's Suspense boundary so a cold query read inside the
+            always-mounted sidebar subtree (GraphSwitcher, ThreadSidebarContent,
+            job badge) can only blank the drawer — never the app-wide
+            AppSkeleton boundary, which would remount #main-content and lose
+            scroll + focus everywhere. Mirrors DesktopLayout's left-sidebar
+            boundary (#1965); the mobile path never got the equivalent. */}
+        <Suspense fallback={<DrawerSidebarFallback />}>
+          <MenuPanelContent onClose={props.onClose} />
+        </Suspense>
       </div>
     </Portal>
+  )
+}
+
+function DrawerSidebarFallback() {
+  return (
+    <div class="h-full p-3" aria-label="Loading navigation">
+      <div class="flex h-full flex-col gap-3">
+        <div class="h-8 w-8 rounded-md bg-muted/70" />
+        <div class="space-y-2">
+          <div class="h-9 rounded-md bg-muted/60" />
+          <div class="h-9 rounded-md bg-muted/45" />
+          <div class="h-9 rounded-md bg-muted/45" />
+        </div>
+        <div class="mt-auto space-y-2">
+          <div class="h-8 rounded-md bg-muted/35" />
+          <div class="h-8 rounded-md bg-muted/35" />
+        </div>
+      </div>
+    </div>
   )
 }
