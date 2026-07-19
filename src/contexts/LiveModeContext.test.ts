@@ -58,7 +58,7 @@ vi.mock("@/hooks/useLiveModeCamera", () => ({
     cameraOn: vi.fn(() => false),
     startCamera: vi.fn(async () => {}),
     stopCamera: vi.fn(),
-    getVideoElement: vi.fn(() => null),
+    videoElement: vi.fn(() => null),
   }),
 }))
 

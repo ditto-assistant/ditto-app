@@ -304,7 +304,7 @@ export default function LiveMode() {
         {/* Video preview */}
         <VideoPreview
           cameraOn={liveMode.cameraOn()}
-          getVideoElement={liveMode.getVideoElement}
+          videoElement={liveMode.videoElement}
         />
 
         {/* Controls */}

@@ -166,7 +166,7 @@ interface LiveModeContextValue {
   toggleMute: () => void
   cameraOn: Accessor<boolean>
   toggleCamera: () => void
-  getVideoElement: () => HTMLVideoElement | null
+  videoElement: Accessor<HTMLVideoElement | null>
 }
 
 const LiveModeContext = createContext<LiveModeContextValue | undefined>(
@@ -840,7 +840,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     },
     cameraOn: camera.cameraOn,
     toggleCamera,
-    getVideoElement: camera.getVideoElement,
+    videoElement: camera.videoElement,
   }
 
   return (

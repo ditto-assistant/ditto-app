@@ -27,7 +27,7 @@ vi.mock("@/contexts/LiveModeContext", () => ({
     toggleMute: vi.fn(),
     cameraOn: () => false,
     toggleCamera: vi.fn(),
-    getVideoElement: () => null,
+    videoElement: () => null,
     stopLiveMode: vi.fn(),
   }),
 }))

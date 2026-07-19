@@ -3,24 +3,33 @@ import { cn } from "@/lib/utils"
 
 interface VideoPreviewProps {
   cameraOn: boolean
-  getVideoElement: () => HTMLVideoElement | null
+  videoElement: () => HTMLVideoElement | null
 }
 
 export default function VideoPreview(props: VideoPreviewProps) {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
 
+  // props.videoElement() must be called here (inside the effect body, not
+  // just destructured) so this effect re-runs reactively once the element
+  // becomes available — it starts out null while getUserMedia()/play() are
+  // still pending and only resolves to an element afterwards.
   createEffect(() => {
-    if (!containerRef) return
-    const el = props.getVideoElement()
-    if (props.cameraOn && el) {
-      el.className = "w-36 h-28 object-cover"
-      el.style.transform = "scaleX(-1)"
-      containerRef.prepend(el)
-    }
+    const el = props.videoElement()
+    if (!containerRef || !el) return
+
+    // The hook keeps this element attached off-screen (via inline styles)
+    // from the moment it's created so browsers actually decode frames before
+    // the preview becomes visible — clear that inline style entirely before
+    // applying the visible preview's own styling, otherwise the leftover
+    // opacity:0/1px sizing would keep it invisible after this move.
+    el.removeAttribute("style")
+    el.className = "w-36 h-28 object-cover"
+    el.style.transform = "scaleX(-1)"
+    containerRef.prepend(el)
 
     onCleanup(() => {
-      if (el?.parentNode === containerRef) {
+      if (el.parentNode === containerRef) {
         containerRef?.removeChild(el)
       }
     })
