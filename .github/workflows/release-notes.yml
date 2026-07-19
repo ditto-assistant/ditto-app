@@ -1,0 +1,193 @@
+name: Release Notes
+
+# Automated release-notes PR: after user-facing changes merge to main, a Claude
+# agent bumps the version, scaffolds the What's New JSON
+# (bun run generate:whats-new), writes user-facing notes from the merged
+# commits, and opens a PR for human review. Humans review + merge the PR; this
+# workflow never pushes to main directly.
+#
+# Loop safety — a merged release-notes PR must be a no-op trigger. Three
+# independent guards guarantee it:
+#   1. paths-ignore: the release-notes PR only touches package.json and
+#      src/components/WhatsNew/versions/**, both ignored below, so merging it
+#      does not trigger this workflow at all.
+#   2. Gate step: even if the workflow runs anyway (workflow_dispatch, or a
+#      push mixing other files), BASE is the most recent commit touching
+#      src/components/WhatsNew/versions — i.e. the release-notes merge itself
+#      right after it lands — and the job skips unless a commit AFTER BASE
+#      touches src/** outside the versions directory.
+#   3. Actor guard: pushes authored by bot accounts (github-actions[bot] and
+#      the optional release-notes GitHub App bot) skip the job entirely.
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      # Loop safety #1: these are exactly the paths a release-notes PR touches.
+      - "src/components/WhatsNew/versions/**"
+      - "package.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-notes
+  cancel-in-progress: false
+
+jobs:
+  release-notes:
+    # Loop safety #3: skip pushes made by any bot account.
+    if: ${{ !endsWith(github.actor, '[bot]') }}
+    runs-on: [self-hosted]
+    timeout-minutes: 30
+    # Job-level write perms exist only for the fallback default GITHUB_TOKEN
+    # path (push branch + open PR). When the GitHub App secrets are configured,
+    # the minted App token is used instead and carries its own permissions.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          clean: true
+          # Full history + tags: the gate walks commits since the last release
+          # notes, and the agent reads git tags to pick the next version.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Gate — skip unless user-facing code changed
+        id: gate
+        run: |
+          set -euo pipefail
+          # BASE = last commit that touched the release-notes data; everything
+          # after it is not yet covered by release notes.
+          BASE=$(git log -n1 --format=%H -- src/components/WhatsNew/versions)
+          if [ -z "$BASE" ]; then
+            # No release notes exist yet — cover the whole history.
+            BASE=$(git rev-list --max-parents=0 HEAD | tail -1)
+          fi
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # Loop safety #2: right after a release-notes PR merges, that merge
+          # commit IS BASE, so BASE..HEAD is empty and we skip. The versions
+          # directory is excluded from the "user-facing" check so a manual
+          # typo-fix to existing notes doesn't count either.
+          if git log --oneline "$BASE"..HEAD -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep -q .; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            git log --format='%h %s' "$BASE"..HEAD > "$RUNNER_TEMP/release-notes-commits.txt"
+            echo "Commits since last release notes ($BASE):"
+            cat "$RUNNER_TEMP/release-notes-commits.txt"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No user-facing src/ changes since $BASE; skipping."
+          fi
+
+      - name: Check for release-notes GitHub App credentials
+        id: app-check
+        if: steps.gate.outputs.run == 'true'
+        env:
+          APP_ID: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          APP_KEY: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+        run: |
+          if [ -n "$APP_ID" ] && [ -n "$APP_KEY" ]; then
+            echo "has_app=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_app=false" >> "$GITHUB_OUTPUT"
+            # Fallback: the default GITHUB_TOKEN still pushes the branch and
+            # opens the PR, but GitHub suppresses workflow triggers for
+            # GITHUB_TOKEN-created events — CI will NOT auto-run on the PR
+            # (re-run it manually or push an empty commit). Creating a GitHub
+            # App and setting RELEASE_NOTES_GITHUB_APP_ID /
+            # RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY upgrades this so CI runs
+            # normally on release-notes PRs.
+            echo "No GitHub App secrets; falling back to default GITHUB_TOKEN (CI will not auto-run on the PR)."
+          fi
+
+      - name: Mint GitHub App token
+        id: app-token
+        if: steps.gate.outputs.run == 'true' && steps.app-check.outputs.has_app == 'true'
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_NOTES_GITHUB_APP_ID }}
+          private-key: ${{ secrets.RELEASE_NOTES_GITHUB_APP_PRIVATE_KEY }}
+          owner: ditto-assistant
+          repositories: ditto-app
+
+      - name: Configure git identity and push auth
+        if: steps.gate.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Bot identity: commits/pushes from this workflow are made by a
+          # [bot] actor, which the actor guard above skips (loop safety #3).
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote set-url origin "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git"
+
+      - name: Generate release notes with Claude
+        if: steps.gate.outputs.run == 'true'
+        uses: anthropics/claude-code-action@beta
+        env:
+          # gh CLI auth for `gh pr create` inside the agent's Bash tool.
+          GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          direct_prompt: |
+            You are preparing the automated release-notes PR for HeyDitto
+            (this repo). Work on a new branch; never push to main.
+
+            1. Read the commit list since the last release notes from
+               ${{ runner.temp }}/release-notes-commits.txt.
+            2. Pick the new version:
+               - Run `git tag --list 'v*' --sort=-v:refname` — if tags exist,
+                 use the newest tag's version (strip the leading "v") as the
+                 new package.json version, provided it is greater than the
+                 current package.json version.
+               - Otherwise, minor-bump the current package.json version
+                 (x.y.z -> x.(y+1).0).
+               Edit ONLY the "version" field in package.json.
+            3. Run `bun install`, then `bun run generate:whats-new` to scaffold
+               src/components/WhatsNew/versions/<version>.json.
+            4. Replace the scaffold's placeholder content with real release
+               notes for the commits in the list. Rules:
+               - USER-FACING only: describe what users can now do and why it
+                 matters. No internal jargon, no file paths, no component or
+                 function names, no PR numbers.
+               - Feature "type" is one of "new", "improved", "fixed".
+               - Group into 2-4 sections with clear titles; 1-2 sentence
+                 descriptions; lead with the most impactful changes.
+               - Skip purely internal commits (CI, refactors, tests) — if
+                 nothing user-facing remains, say so and stop WITHOUT creating
+                 a branch or PR.
+               - Match the tone of the previous versions' JSON files in
+                 src/components/WhatsNew/versions/.
+            5. Run `bun run format` and `bun run lint`; fix any issues.
+            6. Create branch release-notes/v<version>, stage ONLY package.json
+               and src/components/WhatsNew/versions/<version>.json, and commit
+               with message "Release v<version>: <short headline>". Repo
+               convention: release commits do not mention Claude — no
+               Co-Authored-By or generated-with lines.
+            7. Push the branch and open a PR against main with
+               `gh pr create --title "Release v<version>: <short headline>"`
+               and a body summarizing the notes. End the body with:
+               🤖 Generated with [Claude Code](https://claude.com/claude-code)
+          allowed_tools: |
+            Bash(cat *)
+            Bash(bun install)
+            Bash(bun run generate:whats-new)
+            Bash(bun run format)
+            Bash(bun run lint)
+            Bash(git status*)
+            Bash(git log*)
+            Bash(git diff*)
+            Bash(git tag*)
+            Bash(git describe*)
+            Bash(git checkout -b release-notes/*)
+            Bash(git add package.json*)
+            Bash(git commit*)
+            Bash(git push*)
+            Bash(gh pr create*)
