@@ -68,6 +68,8 @@ interface ChatSocketContextValue {
   status: Accessor<ChatSocketStatus>
   /** The session's socket client, or null when signed out. */
   client: Accessor<ChatSocketClient | null>
+  /** Reactive capability check negotiated by the ticket/ready handshake. */
+  supports: (capability: string) => boolean
 }
 
 const ChatSocketContext = createContext<ChatSocketContextValue | undefined>(
@@ -96,6 +98,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
+  const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
   // not track its own writes (reading client() there would re-trigger it).
@@ -104,6 +107,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let currentThreadTopic = ""
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
+  let disposeCapabilities: (() => void) | null = null
 
   // Write a batch of per-agent queue patches, wrapped in the chat-scroll
   // capture/restore so a panel reflow never steals a mid-history reader's spot.
@@ -160,6 +164,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeStatus = null
     disposeEvents?.()
     disposeEvents = null
+    disposeCapabilities?.()
+    disposeCapabilities = null
+    setCapabilities([])
     currentThreadTopic = ""
     const closing = currentClient
     currentClient = null
@@ -201,6 +208,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         surfaceChatError(event)
         return
       }
+      if (event.type === "resume.miss" && event.threadID) {
+        conversation.clearRemoteStream(event.threadID, event.graphID, {
+          streamID: event.streamID || undefined,
+          turnID: event.turnID || event.messageID || undefined,
+        })
+        conversation.invalidateConversation(event.threadID, event.graphID)
+        return
+      }
 
       // 1. Queue writes → patch the per-agent ["chatQueue", agentID] cache that
       // the queued-messages panel + sidebar read. Cache writes are wrapped in
@@ -224,8 +239,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // them); render a REMOTE stream LIVE on the thread the user is viewing;
       // rehydrate a REMOTE stream's feed on its terminal frame.
       const streamPlan = planStreamEvent(event, {
-        isLocalEcho: (sessionId, clientMessageID) =>
-          conversation.isLocalEcho(sessionId, clientMessageID),
+        isLocalEcho: (sessionId, clientMessageID, graphID) =>
+          conversation.isLocalEcho(sessionId, clientMessageID, graphID),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
       })
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
@@ -237,30 +252,100 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (streamPlan.phase === "start") {
           conversation.startRemoteStream(
             streamPlan.sessionId,
-            streamPlan.content
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(
             streamPlan.sessionId,
-            streamPlan.content
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "reasoning-content") {
           conversation.appendRemoteReasoning(
             streamPlan.sessionId,
-            streamPlan.content
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "seed-memories") {
           conversation.addRemoteSeedMemories(
             streamPlan.sessionId,
-            streamPlan.data
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "prompt-moderation") {
+          conversation.flagRemoteInputForAndroidModeration(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-call-progress") {
+          conversation.addRemoteToolCallProgress(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-call-completed") {
+          conversation.addRemoteToolCallCompleted(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-result") {
+          conversation.addRemoteToolResult(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "image-partial") {
+          conversation.setRemoteImagePartial(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "image-completed") {
+          conversation.setRemoteImageCompleted(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "artifact-present") {
+          conversation.presentRemoteArtifact(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "usage") {
           conversation.setRemoteTokenUsage(
             streamPlan.sessionId,
-            streamPlan.usage
+            streamPlan.usage,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "pair-created") {
+          conversation.setRemotePairID(
+            streamPlan.sessionId,
+            streamPlan.pairId,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else {
-          conversation.completeRemoteReasoning(streamPlan.sessionId)
+          conversation.completeRemoteReasoning(
+            streamPlan.sessionId,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
         }
         return
       }
@@ -268,12 +353,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // Clear any live slot we were rendering for this session so the
         // refetched durable pair replaces the stream with no ghost/dupe (no-op
         // for a background session that never had a live slot).
-        conversation.clearRemoteStream(streamPlan.sessionId)
-        conversation.invalidateConversation(streamPlan.sessionId)
+        conversation.finishRemoteStream(
+          streamPlan.sessionId,
+          streamPlan.pairId,
+          streamPlan.graphId,
+          streamPlan.identity
+        )
         // Refresh thread-list ordering (a completed stream bumps updatedAt) —
         // SCOPED to the active graph and COALESCED so a burst of queued-turn
         // terminals triggers at most one sessions refetch, not one per terminal.
-        scheduleSessionsInvalidation(activeKgID())
+        scheduleSessionsInvalidation(streamPlan.graphId)
         return
       }
 
@@ -297,6 +386,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
       }
     })
+    disposeCapabilities = next.onCapabilities(setCapabilities)
     next.subscribe(userTopic(uid))
     next.connect()
     currentClient = next
@@ -334,7 +424,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   })
 
   return (
-    <ChatSocketContext.Provider value={{ status, client }}>
+    <ChatSocketContext.Provider
+      value={{
+        status,
+        client,
+        supports: (capability) => capabilities().includes(capability),
+      }}
+    >
       {props.children}
     </ChatSocketContext.Provider>
   )

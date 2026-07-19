@@ -97,6 +97,7 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).not.toBeNull()
     expect(get().streamingAssistant()!.pendingMessageId).toMatch(/^remote-/)
     expect(get().isSessionStreaming("main")).toBe(true)
+    expect(get().isAnySessionStreaming()).toBe(true)
 
     // Retrieval context arrives before reasoning/content on queued WS turns.
     const seedMemories = {
@@ -154,15 +155,53 @@ describe("remote stream ingestion", () => {
       { type: "text", content: "Queued question" },
     ])
 
+    get().flagRemoteInputForAndroidModeration("main", {
+      code: "moderation_blocked",
+      blockedCategories: ["violence"],
+    })
+    expect(
+      get()
+        .messages()
+        .find((m) => m.id === pendingId)?.input?.[0]?.safety
+    ).toMatchObject({
+      flagged: true,
+      explicit: true,
+      blockedCategories: ["violence"],
+      androidDisplayBlocked: true,
+    })
+
     // terminal → slot cleared, no lingering ghost assistant
     get().clearRemoteStream("main")
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
+    expect(get().isAnySessionStreaming()).toBe(false)
     expect(
       get()
         .messages()
         .some((m) => m.id === pendingId)
     ).toBe(false)
+  })
+
+  it("isolates identical session IDs across graphs", () => {
+    const get = renderProvider()
+
+    get().startRemoteStream("main", "Main graph question", "")
+    get().appendRemoteStream("main", "Main answer", "")
+    get().startRemoteStream("main", "Company graph question", "app_company")
+    get().appendRemoteStream("main", "Company answer", "app_company")
+
+    expect(get().isSessionStreaming("main", "")).toBe(true)
+    expect(get().isSessionStreaming("main", "app_company")).toBe(true)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Main answer" },
+    ])
+
+    get().clearRemoteStream("main", "app_company")
+    expect(get().isSessionStreaming("main", "app_company")).toBe(false)
+    expect(get().isSessionStreaming("main", "")).toBe(true)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Main answer" },
+    ])
   })
 
   it("does not refetch the unfinished pair on start", () => {
@@ -174,10 +213,197 @@ describe("remote stream ingestion", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
+  it("preserves an existing remote slot when a later stream.start has no prompt text", () => {
+    const get = renderProvider()
+
+    get().startRemoteStream("main", "Queued question")
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+    get().appendRemoteStream("main", "Hello")
+
+    get().startRemoteStream("main", "")
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "Hello" },
+    ])
+    const syntheticRow = get()
+      .messages()
+      .find((m) => m.id === pendingId)
+    expect(syntheticRow!.input).toEqual([
+      { type: "text", content: "Queued question" },
+    ])
+  })
+
+  it("keeps three interleaved turns isolated and ignores late older frames", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const turn1 = { streamID: "stream-1", turnID: "turn-1" }
+    const turn2 = { streamID: "stream-2", turnID: "turn-2" }
+    const turn3 = { streamID: "stream-3", turnID: "turn-3" }
+
+    get().startRemoteStream("main", "first", "", turn1)
+    get().appendRemoteStream("main", "first answer", "", turn1)
+    const firstPendingID = get().streamingAssistant()!.pendingMessageId
+
+    // A new start may be delivered before the prior terminal when REST fallback
+    // streams/replays cross. Retire turn 1 into the cache instead of merging its
+    // output into turn 2.
+    get().startRemoteStream("main", "second", "", turn2)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-2")
+    expect(get().streamingAssistant()!.output).toEqual([])
+    await vi.waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .some((message) => message.id === firstPendingID)
+      ).toBe(true)
+    })
+
+    get().appendRemoteStream("main", " late first", "", turn1)
+    get().finishRemoteStream("main", "pair-1", "", turn1)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-2")
+    get().appendRemoteStream("main", "second answer", "", turn2)
+
+    // Repeat the same boundary with a third queued turn. Turn 2 is retained,
+    // while its late terminal cannot clear or relabel turn 3.
+    get().startRemoteStream("main", "third", "", turn3)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-3")
+    expect(get().streamingAssistant()!.output).toEqual([])
+    get().finishRemoteStream("main", "pair-2", "", turn2)
+    get().appendRemoteStream("main", " late second", "", turn2)
+    get().appendRemoteStream("main", "third answer", "", turn3)
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe("remote-turn-3")
+    expect(get().streamingAssistant()!.output).toEqual([
+      { type: "text", content: "third answer" },
+    ])
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === "remote-turn-3")?.input
+    ).toEqual([{ type: "text", content: "third" }])
+  })
+
+  it("finalizes a remote pair into the cache before clearing its live slot", async () => {
+    const get = renderProvider()
+    await vi.waitFor(() => expect(get().isLoading()).toBe(false))
+    const identity = { streamID: "stream-final", turnID: "turn-final" }
+
+    get().startRemoteStream("main", "question", "", identity)
+    get().appendRemoteStream("main", "answer", "", identity)
+    const pendingID = get().streamingAssistant()!.pendingMessageId
+    get().setRemotePairID("main", "pair-final", "", identity)
+    get().finishRemoteStream("main", undefined, "", identity)
+
+    expect(get().streamingAssistant()).toBeNull()
+    expect(get().messages()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: pendingID,
+          input: [{ type: "text", content: "question" }],
+          output: [{ type: "text", content: "answer" }],
+        }),
+      ])
+    )
+  })
+
   it("does not append to a session with no live slot", () => {
     const get = renderProvider()
     get().appendRemoteStream("main", "orphan")
     expect(get().streamingAssistant()).toBeNull()
+  })
+
+  it("renders remote tool progress, results, and progressive images", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Make an image")
+
+    get().addRemoteToolCallProgress("main", {
+      id: "image-tool",
+      name: "create_image",
+      arguments: '{"title":"Sunrise"}',
+    })
+    get().addRemoteToolCallCompleted("main", {
+      id: "image-tool",
+      name: "create_image",
+    })
+    get().setRemoteImagePartial("main", {
+      id: "image-tool",
+      b64: "cHJldmlldw==",
+    })
+    get().setRemoteImageCompleted("main", {
+      id: "image-tool",
+      url: "https://example.com/final.png",
+      alt: "Sunrise",
+    })
+
+    get().addRemoteToolCallProgress("main", {
+      id: "search-tool",
+      name: "search",
+      arguments: '{"q":"weather"}',
+    })
+    get().addRemoteToolCallCompleted("main", {
+      id: "search-tool",
+      name: "search",
+    })
+    get().addRemoteToolResult("main", {
+      id: "search-tool",
+      output: '{"result":"clear"}',
+    })
+
+    expect(get().streamingAssistant()!.output).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          type: "tool_call",
+          toolCall: expect.objectContaining({ id: "image-tool" }),
+        }),
+        expect.objectContaining({
+          type: "tool_result_image",
+          content: "https://example.com/final.png",
+          toolCallResponse: expect.objectContaining({ id: "image-tool" }),
+        }),
+        expect.objectContaining({
+          type: "tool_result",
+          toolCallResponse: {
+            id: "search-tool",
+            output: '{"result":"clear"}',
+          },
+        }),
+      ])
+    )
+  })
+
+  it("keeps remote tool argument buffers isolated by session", () => {
+    const get = renderProvider()
+    get().startRemoteStream("main", "Visible turn")
+    get().addRemoteToolCallProgress("main", {
+      id: "visible-tool",
+      name: "search",
+      arguments: '{"q":"visible"}',
+    })
+
+    get().startRemoteStream("agent-b", "Background turn")
+    get().addRemoteToolCallProgress("agent-b", {
+      id: "background-tool",
+      name: "search",
+      arguments: '{"q":"background"}',
+    })
+
+    expect(get().streamingAssistant()!.streamingArgs()).toEqual(
+      new Map([["visible-tool", '{"q":"visible"}']])
+    )
+  })
+
+  it("does not clear a local optimistic SSE slot via remote cleanup", () => {
+    const get = renderProvider()
+
+    const pendingId = get().addOptimisticMessage(
+      [{ type: "text", content: "Local question" }],
+      "main",
+      "cm-local"
+    )
+    get().clearRemoteStream("main")
+
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
   })
 })
 

@@ -540,6 +540,33 @@ describe("promptStatusThreadWaiting", () => {
     ).toEqual({ sessionId: MAIN_SESSION_ID, waiting: true })
   })
 
+  it("maps stream terminal frames to their thread's waiting state", () => {
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.start",
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", waiting: true })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.done",
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", waiting: false })
+    expect(
+      promptStatusThreadWaiting(
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-stream"),
+        })
+      )
+    ).toEqual({ sessionId: "t-stream", waiting: false })
+  })
+
   it("ignores non-prompt.status and frames without a streaming flag", () => {
     expect(
       promptStatusThreadWaiting(event({ type: "stream.start" }))
@@ -552,9 +579,8 @@ describe("promptStatusThreadWaiting", () => {
 
 describe("planStreamEvent", () => {
   // `idle`: no local pair, and the user is viewing a DIFFERENT (inactive)
-  // thread than the frame's `main` session — so remote in-flight frames stay
-  // `ignore`. `streaming`: the session's local optimistic pair owns EVERY frame
-  // (mock echo-matches all), i.e. the single-turn dedupe case.
+  // thread than the frame's `main` session. Background frames still update
+  // their per-session slot so switching threads mid-stream has no gap.
   const idle = {
     isLocalEcho: () => false,
     activeSessionId: "inactive-session",
@@ -581,6 +607,64 @@ describe("planStreamEvent", () => {
         idle
       )
     ).toEqual({ kind: "none" })
+  })
+
+  it("uses explicit threadID when stream frames arrive on the user topic", () => {
+    expect(
+      planStreamEvent(
+        event({
+          type: "stream.start",
+          topic: userTopic(SELF),
+          threadID: MAIN_SESSION_ID,
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "",
+    })
+  })
+
+  it("reads stream.start prompt text and chat.content deltas from data payloads", () => {
+    expect(
+      planStreamEvent(
+        mainStream("stream.start", { data: { content: "Queued question" } }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "Queued question",
+    })
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", { data: { data: "token" } }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "token",
+    })
+    expect(
+      planStreamEvent(mainStream("chat.content", { data: "raw token" }), {
+        isLocalEcho: () => false,
+        activeSessionId: MAIN_SESSION_ID,
+      })
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "raw token",
+    })
   })
 
   it("suppresses a frame that IS this device's own local turn echo (dedupe)", () => {
@@ -630,6 +714,7 @@ describe("planStreamEvent", () => {
       )
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "start",
       content: "",
@@ -644,6 +729,7 @@ describe("planStreamEvent", () => {
       )
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "content",
       content: "tok",
@@ -654,7 +740,11 @@ describe("planStreamEvent", () => {
         mainStream("stream.done", { clientMessageID: "cmid-B" }),
         concurrent
       )
-    ).toEqual({ kind: "rehydrate", sessionId: MAIN_SESSION_ID })
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+    })
   })
 
   it("passes the frame's clientMessageID through to isLocalEcho", () => {
@@ -675,6 +765,7 @@ describe("planStreamEvent", () => {
   it("rehydrates a REMOTE stream's session on its terminal frame", () => {
     expect(planStreamEvent(mainStream("stream.done"), idle)).toEqual({
       kind: "rehydrate",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
     })
     expect(
@@ -682,16 +773,18 @@ describe("planStreamEvent", () => {
         event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") }),
         idle
       )
-    ).toEqual({ kind: "rehydrate", sessionId: "t-1" })
+    ).toEqual({ kind: "rehydrate", graphId: "", sessionId: "t-1" })
   })
 
   it("still rehydrates a terminal frame even for the ACTIVE thread (no live stream kind)", () => {
     expect(planStreamEvent(mainStream("stream.done"), viewingMain)).toEqual({
       kind: "rehydrate",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
     })
     expect(planStreamEvent(mainStream("stream.error"), viewingMain)).toEqual({
       kind: "rehydrate",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
     })
   })
@@ -699,6 +792,7 @@ describe("planStreamEvent", () => {
   it("renders in-flight REMOTE frames LIVE for the ACTIVE thread (stream kind)", () => {
     expect(planStreamEvent(mainStream("stream.start"), viewingMain)).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "start",
       content: "",
@@ -710,6 +804,7 @@ describe("planStreamEvent", () => {
       )
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "content",
       content: "tok",
@@ -724,6 +819,7 @@ describe("planStreamEvent", () => {
       )
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "reasoning-content",
       content: "thinking token",
@@ -732,6 +828,7 @@ describe("planStreamEvent", () => {
       planStreamEvent(mainStream("reasoning.complete"), viewingMain)
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "reasoning-complete",
       content: "",
@@ -747,10 +844,33 @@ describe("planStreamEvent", () => {
       planStreamEvent(mainStream("seed.memories", { data }), viewingMain)
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "seed-memories",
       data,
     })
+  })
+
+  it("routes tool and image frames through the remote stream plan", () => {
+    const cases = [
+      ["tool.call.progress", "tool-call-progress"],
+      ["tool.call.completed", "tool-call-completed"],
+      ["tool.result", "tool-result"],
+      ["image.partial", "image-partial"],
+      ["image.completed", "image-completed"],
+      ["artifact.present", "artifact-present"],
+      ["prompt.moderation", "prompt-moderation"],
+    ] as const
+    for (const [type, phase] of cases) {
+      const data = { id: "tool-1" }
+      expect(planStreamEvent(mainStream(type, { data }), idle)).toEqual({
+        kind: "stream",
+        graphId: "",
+        sessionId: MAIN_SESSION_ID,
+        phase,
+        data,
+      })
+    }
   })
 
   it("delivers validated token usage to a remote active-thread stream", () => {
@@ -768,6 +888,7 @@ describe("planStreamEvent", () => {
       planStreamEvent(mainStream("chat.usage", { data: usage }), viewingMain)
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "usage",
       usage,
@@ -800,6 +921,7 @@ describe("planStreamEvent", () => {
       )
     ).toEqual({
       kind: "stream",
+      graphId: "",
       sessionId: MAIN_SESSION_ID,
       phase: "content",
       content: "tok2",
@@ -812,44 +934,113 @@ describe("planStreamEvent", () => {
         event({
           type: "chat.content",
           topic: threadTopic(OWNER, "t-7"),
+          graphID: "app_7_owner",
           content: "hi",
         }),
         { isLocalEcho: () => false, activeSessionId: "t-7" }
       )
     ).toEqual({
       kind: "stream",
+      graphId: "app_7_owner",
       sessionId: "t-7",
       phase: "content",
       content: "hi",
     })
   })
 
-  it("ignores in-flight frames of a REMOTE stream on an INACTIVE thread", () => {
+  it("retains in-flight frames of a REMOTE stream on an INACTIVE thread", () => {
     expect(planStreamEvent(mainStream("stream.start"), idle)).toEqual({
-      kind: "ignore",
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "start",
+      content: "",
     })
     expect(planStreamEvent(mainStream("chat.content"), idle)).toEqual({
-      kind: "ignore",
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "",
     })
   })
 
-  it("passes the resolved session id (and clientMessageID) to isLocalEcho", () => {
-    const seen: Array<[string, string]> = []
+  it("passes the resolved graph, session, and clientMessageID to isLocalEcho", () => {
+    const seen: Array<[string, string, string]> = []
     planStreamEvent(
       event({
         type: "stream.done",
         topic: threadTopic(OWNER, "t-5"),
+        graphID: "app_5_owner",
         clientMessageID: "cmid-5",
       }),
       {
-        isLocalEcho: (sessionId, clientMessageID) => {
-          seen.push([sessionId, clientMessageID])
+        isLocalEcho: (sessionId, clientMessageID, graphID) => {
+          seen.push([graphID, sessionId, clientMessageID])
           return false
         },
         activeSessionId: "t-5",
       }
     )
-    expect(seen).toEqual([["t-5", "cmid-5"]])
+    expect(seen).toEqual([["app_5_owner", "t-5", "cmid-5"]])
+  })
+
+  it("preserves per-turn identity on every remote stream plan", () => {
+    expect(
+      planStreamEvent(
+        mainStream("chat.content", {
+          streamID: "stream-2",
+          turnID: "turn-2",
+          messageID: "turn-2",
+          content: "second",
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "content",
+      content: "second",
+      identity: { streamID: "stream-2", turnID: "turn-2" },
+    })
+  })
+
+  it("records pair.created and carries the pair through terminal finalization", () => {
+    expect(
+      planStreamEvent(
+        mainStream("pair.created", {
+          id: "pair-2",
+          streamID: "stream-2",
+          turnID: "turn-2",
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "stream",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      phase: "pair-created",
+      pairId: "pair-2",
+      identity: { streamID: "stream-2", turnID: "turn-2" },
+    })
+
+    expect(
+      planStreamEvent(
+        mainStream("stream.done", {
+          streamID: "stream-2",
+          turnID: "turn-2",
+          data: { pairID: "pair-2" },
+        }),
+        viewingMain
+      )
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: MAIN_SESSION_ID,
+      pairId: "pair-2",
+      identity: { streamID: "stream-2", turnID: "turn-2" },
+    })
   })
 })
 
@@ -1170,6 +1361,209 @@ describe("planQueueMessage", () => {
     expect(state.items).toEqual([])
   })
 
+  it("marks a queued row running when its stream starts", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        clientMessageID: "cm-1",
+        status: "queued",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: threadTopic(SELF, "main"),
+        clientMessageID: "cm-1",
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].status).toBe("running")
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("removes a running row when its stream finishes", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        clientMessageID: "cm-1",
+        status: "running",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.done",
+        topic: threadTopic(SELF, "main"),
+        clientMessageID: "cm-1",
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([])
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("marks the only active row running when stream.start omits row identifiers", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+        content: "queued prompt",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: threadTopic(SELF, "main"),
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toHaveLength(1)
+    expect(state.items[0].id).toBe("row-1")
+    expect(state.items[0].content).toBe("queued prompt")
+    expect(state.items[0].status).toBe("running")
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(1)
+  })
+
+  it("removes the only active row when stream.done omits row identifiers", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.done",
+        topic: threadTopic(SELF, "main"),
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items).toEqual([])
+    expect(state.queuedCount).toBe(0)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("does not guess which row changed when an id-less lifecycle frame is ambiguous", () => {
+    let initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
+    )
+    initial = applyQueueMessageEvent(
+      initial,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-2",
+        status: "queued",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: threadTopic(SELF, "main"),
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(state.items.map((row) => row.id)).toEqual(["row-1", "row-2"])
+    expect(state.queuedCount).toBe(2)
+    expect(state.runningCount).toBe(0)
+  })
+
+  it("falls back to event threadID for id-less stream lifecycle frames", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
+    )
+
+    const patches = planQueueMessage(
+      event({
+        type: "stream.start",
+        topic: userTopic(SELF),
+        threadID: "main",
+      })
+    )
+    const state = patches![0].apply(initial)
+
+    expect(patches![0].agentID).toBe("main")
+    expect(state.items[0].status).toBe("running")
+  })
+
+  it("uses prompt.status as a queue lifecycle fallback for a single active row", () => {
+    const initial = applyQueueMessageEvent(
+      undefined,
+      "main",
+      event({
+        type: "message",
+        agentID: "main",
+        id: "row-1",
+        status: "queued",
+      })
+    )
+
+    const runningPatches = planQueueMessage(
+      event({
+        type: "prompt.status",
+        data: { isStreaming: true, sessionID: "main" },
+      })
+    )
+    const runningState = runningPatches![0].apply(initial)
+    expect(runningPatches![0].agentID).toBe("main")
+    expect(runningState.items[0].status).toBe("running")
+    expect(runningState.queuedCount).toBe(0)
+    expect(runningState.runningCount).toBe(1)
+
+    const completedPatches = planQueueMessage(
+      event({
+        type: "prompt.status",
+        data: { isStreaming: false, sessionID: "main" },
+      })
+    )
+    const completedState = completedPatches![0].apply(runningState)
+    expect(completedState.items).toEqual([])
+    expect(completedState.queuedCount).toBe(0)
+    expect(completedState.runningCount).toBe(0)
+  })
+
   it("ignores messages without a queue-lifecycle status", () => {
     expect(
       planQueueMessage(event({ type: "message", agentID: "main", id: "a" }))
@@ -1186,9 +1580,15 @@ describe("planQueueMessage", () => {
     ).toBeNull()
   })
 
-  it("ignores non-message frames and rows with no resolvable agent id", () => {
+  it("ignores message lifecycle frames without identifiers or no resolvable agent id", () => {
     expect(
-      planQueueMessage(event({ type: "stream.done", status: "queued" }))
+      planQueueMessage(
+        event({
+          type: "message",
+          agentID: "main",
+          status: "queued",
+        })
+      )
     ).toBeNull()
     expect(
       planQueueMessage(event({ type: "message", id: "a", status: "queued" }))

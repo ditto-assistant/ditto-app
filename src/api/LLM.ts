@@ -30,6 +30,30 @@ const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
 const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
 const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
 
+export interface PromptRequestContext {
+  deviceID: string
+  appVersion: string
+  platform: string
+  androidStreamingModeration: string
+  timezoneOffset: number
+}
+
+export function getPromptRequestContext(
+  nativeEventSourceFetch = getNativeEventSourceFetch()
+): PromptRequestContext {
+  const platform = getPlatformString()
+  return {
+    deviceID: getDeviceID(),
+    appVersion: APP_VERSION,
+    platform,
+    androidStreamingModeration:
+      platform === "android" && !!nativeEventSourceFetch
+        ? ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        : "",
+    timezoneOffset: getUserTimezoneOffset(),
+  }
+}
+
 export interface PromptV2Content {
   type: PromptContentType
   content: string
@@ -535,8 +559,6 @@ export async function prompt(opts: {
     return text
   }
 
-  const timezoneOffset = getUserTimezoneOffset()
-
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
   const tok = await getToken()
@@ -544,9 +566,11 @@ export async function prompt(opts: {
   if (!tok.ok) throw new Error("Unable to get token")
 
   const nativeEventSourceFetch = getNativeEventSourceFetch()
-  const platform = getPlatformString()
+  const requestContext = getPromptRequestContext(nativeEventSourceFetch)
+  const { platform, timezoneOffset } = requestContext
   const useAndroidObfuscatedStreaming =
-    platform === "android" && !!nativeEventSourceFetch
+    requestContext.androidStreamingModeration ===
+    ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
   const approvedTextDisplay = createApprovedTextDisplayPacer({
     enabled:
       platform === "android" &&
@@ -591,14 +615,14 @@ export async function prompt(opts: {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${tok.ok.token}`,
-      "X-Device-ID": getDeviceID(),
-      "X-App-Version": APP_VERSION,
+      "X-Device-ID": requestContext.deviceID,
+      "X-App-Version": requestContext.appVersion,
       "X-Platform": platform,
       "X-Email": tok.ok.email ?? "",
     }
     if (useAndroidObfuscatedStreaming) {
       headers["X-Ditto-Android-Streaming-Moderation"] =
-        ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        requestContext.androidStreamingModeration
     }
     await fetchEventSource(routes.promptV2, {
       method: "POST",
