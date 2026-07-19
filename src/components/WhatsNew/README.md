@@ -7,63 +7,65 @@ This directory contains components related to the app update notification system
 1. **Update Notifications**: Users are notified when a new version is available
 2. **Forced Updates**: For outdated versions causing lazy loading errors
 3. **What's New Dialog**: Shows version change details after updating
-4. **Version-specific Content**: Each version can have its own component
+4. **Version-specific Content**: Each version's notes live in a JSON data file
+
+## How It Works
+
+Release notes are plain JSON data files, one per version, in the `versions`
+directory (e.g. `versions/0.42.0.json`). `versionsList.ts` discovers them with
+a non-eager `import.meta.glob`, so each version stays its own lazy-loaded
+chunk and no registry needs manual updating. A single shared component
+(`versions/VersionNotesView.tsx`) lazy-loads a version's JSON, validates it
+against the Zod schema in `versions/schema.ts` (dev/test builds only), and
+renders it with the components in `versions/VersionTemplate.tsx` — the only
+rendering code in the system.
 
 ## How to Add a New Version
 
-When you release a new version of the app, follow these steps to create a "What's New" entry:
+1. Bump the version in `package.json`.
 
-1. Create a new file in the `versions` directory. Name it using the format `V{version}.tsx` where `{version}` is the version number with dots replaced by underscores.
+2. Run the generator:
 
-   Example: For version 1.2.3, create `V1_2_3.tsx`
+   ```sh
+   bun run generate:whats-new
+   ```
 
-2. Use the template structure from `VersionTemplate.tsx` to create your version component:
+   This scaffolds `src/components/WhatsNew/versions/<version>.json`.
 
-```tsx
-import React from "react"
-import { VersionSection, Section } from "./VersionTemplate"
+3. Edit the JSON with real, user-facing notes:
 
-// Define sections for your version
-const sections: Section[] = [
-  {
-    title: "Section Title",
-    features: [
-      {
-        type: "new", // Options: "new", "improved", "fixed"
-        title: "Feature Title",
-        description: "Feature description",
-      },
-      // Add more features...
-    ],
-  },
-  // Add more sections...
-]
+   ```json
+   {
+     "sections": [
+       {
+         "title": "Section Title",
+         "features": [
+           {
+             "type": "new",
+             "title": "Feature Title",
+             "description": "Feature description"
+           }
+         ]
+       }
+     ]
+   }
+   ```
 
-// Create and export your component
-const V1_2_3 = () => (
-  <div>
-    {sections.map((section, index) => (
-      <VersionSection key={index} {...section} />
-    ))}
-  </div>
-)
+   `type` is one of `"new"`, `"improved"`, or `"fixed"`.
 
-export default V1_2_3
-```
+4. Format and lint:
 
-3. Update the `WhatsNew.tsx` file to include your new component:
+   ```sh
+   bun run format && bun run lint
+   ```
 
-```tsx
-// Import all version components
-import V1_2_3 from "./versions/V1_2_3"
-// Other imports...
+5. Commit. Nothing else needs updating — the glob picks the file up
+   automatically, and `versions/schema.test.ts` validates every JSON file in
+   CI.
 
-// Map versions to their components
-const versionComponents: Record<string, React.ComponentType> = {
-  "1.2.3": V1_2_3,
-  // Other versions...
-}
-```
+There is also an automated path: `.github/workflows/release-notes.yml` runs on
+merges to `main` and opens a release-notes PR (version bump + generated JSON)
+written by Claude.
 
 ## Testing the What's New Dialog
 
@@ -91,4 +93,10 @@ openWhatsNew("1.2.3") // Shows the What's New dialog for version 1.2.3
 - `WhatsNew.tsx`: Main component that manages the What's New dialog
 - `useWhatsNew.tsx`: Hook to control the What's New dialog
 - `useLazyLoadErrorHandler.tsx`: Hook that provides error boundaries for lazy loading errors
-- `VersionTemplate.tsx`: Template and shared components for version screens
+- `versionsList.ts`: Glob-based discovery of version JSON files; exports the sorted version list
+- `versions/<x.y.z>.json`: Per-version release-notes data
+- `versions/schema.ts`: Zod schema for the JSON files (+ `schema.test.ts` validating all of them)
+- `versions/VersionNotesView.tsx`: Shared lazy component that loads and renders a version's JSON
+- `versions/VersionTemplate.tsx`: Section/feature rendering components
+- `scripts/generate-whats-new.ts`: Scaffolds a new version JSON (`bun run generate:whats-new`)
+- `scripts/migrate-whats-new-to-json.ts`: One-shot codemod that converted the legacy per-version TSX files to JSON
