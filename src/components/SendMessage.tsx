@@ -171,6 +171,7 @@ function formatBytes(bytes: number): string {
 type UploadedDocument = {
   url: string
   originalFilename: string
+  storageKey?: string
   contentType:
     | "application/pdf"
     | "text/markdown"
@@ -182,6 +183,7 @@ type UploadedAudio = {
   url: string
   originalFilename: string
   contentType: string
+  storageKey?: string
 }
 
 type UploadProgressState = {
@@ -1165,11 +1167,7 @@ export default function SendMessage(props: SendMessageProps) {
       return {
         uploadedImageURIs: [] as string[],
         uploadedDocURIs: [] as UploadedDocument[],
-        uploadedAudioURIs: [] as {
-          url: string
-          originalFilename: string
-          contentType: string
-        }[],
+        uploadedAudioURIs: [] as UploadedAudio[],
       }
     }
 
@@ -1252,6 +1250,7 @@ export default function SendMessage(props: SendMessageProps) {
             url: res.downloadURL,
             originalFilename: res.filename,
             contentType: documentContentTypeFor(doc, res.contentType),
+            storageKey: res.storageKey || undefined,
           }
         })
       )
@@ -1264,6 +1263,7 @@ export default function SendMessage(props: SendMessageProps) {
             url: res.downloadURL,
             originalFilename: res.filename,
             contentType: res.contentType,
+            storageKey: res.storageKey || undefined,
           }
         })
       )
@@ -1378,16 +1378,22 @@ export default function SendMessage(props: SendMessageProps) {
           type: "image" as const,
           content: u,
         })),
-        ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType,
-          content: url,
-          originalFilename,
-        })),
-        ...uploadedAudioURIs.map(({ url, originalFilename, contentType }) => ({
-          type: contentType as AudioMimeType,
-          content: url,
-          originalFilename,
-        }))
+        ...uploadedDocURIs.map(
+          ({ url, originalFilename, contentType, storageKey }) => ({
+            type: contentType,
+            content: url,
+            originalFilename,
+            ...(storageKey ? { storageKey } : {}),
+          })
+        ),
+        ...uploadedAudioURIs.map(
+          ({ url, originalFilename, contentType, storageKey }) => ({
+            type: contentType as AudioMimeType,
+            content: url,
+            originalFilename,
+            ...(storageKey ? { storageKey } : {}),
+          })
+        )
       )
       const content =
         input.find((item) => item.type === "text")?.content ?? messageText
@@ -1739,16 +1745,20 @@ export default function SendMessage(props: SendMessageProps) {
             type: "image" as const,
             content: u,
           })),
-          ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-            type: contentType,
-            content: url,
-            originalFilename,
-          })),
+          ...uploadedDocURIs.map(
+            ({ url, originalFilename, contentType, storageKey }) => ({
+              type: contentType,
+              content: url,
+              originalFilename,
+              ...(storageKey ? { storageKey } : {}),
+            })
+          ),
           ...uploadedAudioURIs.map(
-            ({ url, originalFilename, contentType }) => ({
+            ({ url, originalFilename, contentType, storageKey }) => ({
               type: contentType as AudioMimeType,
               content: url,
               originalFilename,
+              ...(storageKey ? { storageKey } : {}),
             })
           )
         )
@@ -1785,16 +1795,20 @@ export default function SendMessage(props: SendMessageProps) {
             type: "image" as const,
             content: u,
           })),
-          ...uploadedDocURIs.map(({ url, originalFilename, contentType }) => ({
-            type: contentType,
-            content: url,
-            originalFilename,
-          })),
+          ...uploadedDocURIs.map(
+            ({ url, originalFilename, contentType, storageKey }) => ({
+              type: contentType,
+              content: url,
+              originalFilename,
+              ...(storageKey ? { storageKey } : {}),
+            })
+          ),
           ...uploadedAudioURIs.map(
-            ({ url, originalFilename, contentType }) => ({
+            ({ url, originalFilename, contentType, storageKey }) => ({
               type: contentType as AudioMimeType,
               content: url,
               originalFilename,
+              ...(storageKey ? { storageKey } : {}),
             })
           )
         )

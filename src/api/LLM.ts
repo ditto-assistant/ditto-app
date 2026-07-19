@@ -34,6 +34,7 @@ export interface PromptV2Content {
   type: PromptContentType
   content: string
   originalFilename?: string
+  storageKey?: string
   safety?: ContentSafety
 }
 

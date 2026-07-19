@@ -259,6 +259,7 @@ const mockUploadFile = vi.fn(
         downloadURL: string
         filename: string
         contentType: string
+        storageKey?: string
       }
     | Error
   > => ({
@@ -3667,6 +3668,13 @@ describe("SendMessage", () => {
       ) as HTMLInputElement
       const markdownFile = createTestFile("notes.md", "", 128)
 
+      mockUploadFile.mockResolvedValue({
+        downloadURL: "https://example.com/notes.md",
+        filename: "notes.md",
+        contentType: "text/markdown",
+        storageKey: "user-123/attachments/gallery/notes.md",
+      })
+
       Object.defineProperty(documentInput, "files", {
         value: createMockFileList([markdownFile]),
         writable: true,
@@ -3685,6 +3693,7 @@ describe("SendMessage", () => {
           type: string
           content: string
           originalFilename?: string
+          storageKey?: string
         }>
       }
       expect(promptCall.input).toEqual([
@@ -3696,6 +3705,7 @@ describe("SendMessage", () => {
           type: "text/markdown",
           content: "https://example.com/notes.md",
           originalFilename: "notes.md",
+          storageKey: "user-123/attachments/gallery/notes.md",
         },
       ])
     })

@@ -99,6 +99,7 @@ const validUploadFileResponse: UploadFileResponse = {
   size: 1024,
   expiration: "2026-03-01T00:00:00Z",
   converted: false,
+  storageKey: "uid-1/attachments/gallery/document.pdf",
 }
 
 const validDeleteConversationResponse: DeleteConversationResponse = {
@@ -131,11 +132,18 @@ describe("UploadFileResponseSchema", () => {
     size: z.number(),
     expiration: z.string(),
     converted: z.boolean(),
+    storageKey: z.string().optional().default(""),
   })
 
   it("should parse a valid upload file response with all fields", () => {
     const result = UploadFileResponseSchema.parse(validUploadFileResponse)
     expect(result).toEqual(validUploadFileResponse)
+  })
+
+  it("defaults storageKey for compatibility with older backends", () => {
+    const { storageKey: _, ...data } = validUploadFileResponse
+    const result = UploadFileResponseSchema.parse(data)
+    expect(result.storageKey).toBe("")
   })
 
   it("should reject missing fileID", () => {

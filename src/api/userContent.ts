@@ -18,6 +18,7 @@ const UploadFileResponseSchema = z.object({
   size: z.number(),
   expiration: z.string(),
   converted: z.boolean(),
+  storageKey: z.string().optional().default(""),
 })
 export type UploadFileResponse = z.infer<typeof UploadFileResponseSchema>
 

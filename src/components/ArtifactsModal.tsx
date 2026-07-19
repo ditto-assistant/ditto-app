@@ -2287,6 +2287,7 @@ const ArtifactChatBox: Component<{
           ),
           content: result.downloadURL,
           originalFilename: result.filename,
+          storageKey: result.storageKey || undefined,
         })
       }
 
@@ -2298,6 +2299,7 @@ const ArtifactChatBox: Component<{
           type: result.contentType as PromptV2Content["type"],
           content: result.downloadURL,
           originalFilename: result.filename,
+          storageKey: result.storageKey || undefined,
         } as PromptV2Content)
       }
 
