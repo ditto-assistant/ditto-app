@@ -35,10 +35,59 @@ permissions:
   contents: read
 
 jobs:
+  release:
+    # Tag-based semantic-release: cuts a git tag (vX.Y.Z) + GitHub Release from
+    # the conventional-commit headers merged to main. Deliberately NO
+    # @semantic-release/git commit-back and NO npm publish — branch protection
+    # (PRs required, linear history) blocks GITHUB_TOKEN pushes to main. Tags
+    # and Releases created with GITHUB_TOKEN do not retrigger workflows, so
+    # this is loop-safe. See release.config.js.
+    runs-on: [self-hosted]
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+
+      # semantic-release needs full history + tags to find the previous release.
+      - uses: actions/checkout@v4
+        with:
+          clean: true
+          fetch-depth: 0
+
+      - run: bun install --frozen-lockfile
+
+      # Exits 0 without releasing when no releasable commits landed since the
+      # last tag (e.g. chore/docs-only merges).
+      - name: Run semantic-release
+        run: bunx semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      # The version baked into the build: the newest release tag (whether or
+      # not this run cut one), falling back to package.json when no tag exists.
+      - name: Resolve version to deploy
+        id: version
+        run: |
+          set -euo pipefail
+          git fetch --tags --force --quiet
+          tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          version="${tag#v}"
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            version="$(bun -p "require('./package.json').version")"
+            echo "No release tag found; falling back to package.json version"
+          fi
+          echo "Deploying version: $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   build_and_deploy:
     # The deploy action is a Node action and does not require macOS. Keep deploys
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
     runs-on: [self-hosted]
+    needs: release
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
@@ -51,6 +100,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: bun run build
         env:
+          VITE_APP_VERSION: ${{ needs.release.outputs.version }}
           VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
           VITE_FIREBASE_AUTH_DOMAIN: ${{ secrets.VITE_FIREBASE_AUTH_DOMAIN }}
           VITE_FIREBASE_PROJECT_ID: ${{ secrets.VITE_FIREBASE_PROJECT_ID }}

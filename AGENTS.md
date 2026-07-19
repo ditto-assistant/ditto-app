@@ -63,6 +63,25 @@ The graph/company model (mirrors the backend AGENTS.md). Quick orientation:
   signature fails CI instead of throwing at runtime.
 - Create release notes: Use the `/release-notes` slash command
 
+## Versioning & Releases
+
+- **Tag-based semantic-release**: every merge to main runs the `release` job
+  in `.github/workflows/firebase-hosting-merge.yml`, which cuts a git tag
+  (`vX.Y.Z`) + GitHub Release from conventional-commit headers (feat → minor,
+  fix/perf → patch, `!`/BREAKING CHANGE → major). There is NO commit-back to
+  main (branch protection blocks it); the deploy build gets the tag version
+  injected as `VITE_APP_VERSION`, read by `src/lib/appVersion.ts`.
+- **PR-title convention**: PR titles become the squash-merge commit headers,
+  so CI (`.github/workflows/pr-title.yml`) requires
+  `<type>(<scope>)?: <subject>` with an optional leading `[backend:...]`
+  marker. The shared pattern lives in `scripts/release/commit-parser.mjs`.
+- **package.json `version` is a fallback**, used by dev/preview/simulator
+  builds where `VITE_APP_VERSION` is unset. It is kept roughly in sync by
+  release-notes PRs, not by automation.
+- What's New auto-opens only on minor-or-larger version changes
+  (`isMinorOrLargerUpdate` in `src/lib/appVersion.ts`); patch deploys skip the
+  modal.
+
 ## PR Preview Backend Pinning
 
 Firebase PR previews read the backend selection from the PR title. Add a
