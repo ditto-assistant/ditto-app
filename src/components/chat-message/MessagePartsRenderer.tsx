@@ -1768,6 +1768,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               e.stopPropagation()
               if (editableArtifactId) {
                 viewArtifact(editableArtifactId)
+              } else if (isMarkdownDocument || isCsvDocument) {
+                // Optimistic and legacy file parts may not have the backend's
+                // materialized artifact link yet. Keep document clicks inside
+                // Files; the media viewer can only render images/PDFs and shows
+                // a broken image for Markdown/CSV URLs.
+                viewArtifact()
               } else {
                 handleImageClick(part.content)
               }

@@ -2039,6 +2039,19 @@ describe("SendMessage", () => {
   // Message Submission — Success Flow
   // --------------------------------------------------------------------------
   describe("handleSubmit — success", () => {
+    it("refreshes finalized messages so attachment artifact IDs are hydrated", async () => {
+      mockMessage[1]("summarize this")
+      mockDocuments[1]([
+        new File(["# Notes"], "notes.md", { type: "text/markdown" }),
+      ])
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(mockRefetchConversationHistory).toHaveBeenCalledTimes(1)
+    })
+
     it("deletes the original pair once before regenerating an edited message", async () => {
       mockMessage[1]("revised text")
       mockEditingMessage[1]({

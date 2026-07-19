@@ -7,6 +7,7 @@ import {
 } from "@/lib/androidModeration"
 
 const mockViewArtifact = vi.fn()
+const mockHandleImageClick = vi.fn()
 const platformMock = vi.hoisted(() => ({
   info: {
     isMobile: false,
@@ -29,7 +30,7 @@ vi.mock("@/hooks/useArtifactViewer", () => ({
 
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({
-    handleImageClick: vi.fn(),
+    handleImageClick: mockHandleImageClick,
   }),
 }))
 
@@ -568,6 +569,25 @@ describe("MessagePartsRenderer attachments", () => {
     expect(
       screen.getByLabelText("Open Markdown file: notes.md")
     ).toBeInTheDocument()
+  })
+
+  it("opens an unlinked Markdown attachment in Files instead of the image viewer", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "text/markdown",
+        content: "https://example.com/notes.md",
+        originalFilename: "notes.md",
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="markdown-unlinked" />
+    ))
+
+    fireEvent.click(screen.getByLabelText("Open Markdown file: notes.md"))
+
+    expect(mockViewArtifact).toHaveBeenCalledWith()
+    expect(mockHandleImageClick).not.toHaveBeenCalled()
   })
 
   it("opens a Markdown attachment with an artifactId as an editable artifact", () => {

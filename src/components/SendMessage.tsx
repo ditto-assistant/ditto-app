@@ -1882,6 +1882,20 @@ export default function SendMessage(props: SendMessageProps) {
         if (!user.isLoading) {
           user.refetch()
         }
+        if (
+          uploadedDocURIs.some(
+            (document) =>
+              document.contentType === "text/markdown" ||
+              document.contentType === "text/csv"
+          )
+        ) {
+          // The optimistic input only has upload URLs. Once the backend saves
+          // the pair it materializes Markdown/CSV attachments as editable
+          // artifacts and returns their artifactId on conversation reads.
+          // Refresh now so a subsequent click opens the exact document instead
+          // of the Files root.
+          void refetchConversationHistory()
+        }
         // Invalidate conversation count so frontend stays in sync
         dispatchMemoryUpdated({ action: "created" })
       } catch (error) {
