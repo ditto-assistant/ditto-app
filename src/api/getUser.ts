@@ -51,6 +51,8 @@ const VoicePreferencesSchema = z.object({
 const DittoCodePreferencesSchema = z.object({
   model: z.string().optional().default(""),
   customInstructions: z.string().optional().default(""),
+  // Default execution harness for new agent jobs (#1962); "" = ditto-code.
+  harness: z.string().optional(),
 })
 
 // Per-role chat typography (user bubbles vs agent messages): font family + style.

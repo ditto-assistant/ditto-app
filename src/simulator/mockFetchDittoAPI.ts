@@ -346,6 +346,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
+  "multi_harness",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -680,6 +681,13 @@ const simulatorKeyStorageProviders = [
     keyType: "bearer",
     docsUrl: "https://www.firecrawl.dev/app/api-keys",
   },
+  {
+    id: "cursor",
+    displayName: "Cursor",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://cursor.com/settings",
+  },
 ]
 
 const simulatorKeyStorage = [
@@ -689,6 +697,16 @@ const simulatorKeyStorage = [
     enabled: true,
     keyHint: "sk-or-...demo",
     keyType: "bearer",
+  },
+  // Connected Anthropic key so the Claude Code harness (#1962) is selectable
+  // on the approval card / settings in the simulator; Codex + Cursor stay
+  // unconnected to exercise the disabled state.
+  {
+    configured: true,
+    provider: "claude",
+    enabled: true,
+    keyHint: "sk-ant-...demo",
+    keyType: "x-api-key",
   },
 ]
 
