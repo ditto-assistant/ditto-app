@@ -12,9 +12,17 @@ import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
-import { useAgentJobDetail } from "@/hooks/useAgentJobs"
+import {
+  invalidateAgentJobScope,
+  useAgentJobDetail,
+  useAgentJobScope,
+} from "@/hooks/useAgentJobs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
   HARNESS_DITTO_CODE,
@@ -22,6 +30,7 @@ import {
   type HarnessId,
   harnessOption,
 } from "@/lib/harness"
+import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
 
@@ -58,6 +67,10 @@ export const JobApprovalProposalSchema = z.object({
   timeoutSeconds: z.number().optional(),
   repoUrl: z.string().nullable().optional(),
   createdAt: z.string().optional(),
+  sourceArtifactId: z.string().optional(),
+  sourcePath: z.string().optional(),
+  baseRevision: z.number().int().positive().optional(),
+  kgID: z.string().optional(),
 })
 
 export type JobApprovalProposal = z.infer<typeof JobApprovalProposalSchema>
@@ -67,6 +80,16 @@ export function parseJobApprovalProposal(
 ): JobApprovalProposal | null {
   const result = JobApprovalProposalSchema.safeParse(value)
   return result.success ? result.data : null
+}
+
+export function parseJobApprovalProposalOutput(
+  output: string
+): JobApprovalProposal | null {
+  try {
+    return parseJobApprovalProposal(JSON.parse(output))
+  } catch {
+    return null
+  }
 }
 
 function formatTimeout(seconds: number | undefined): string {
@@ -91,14 +114,34 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   props
 ) => {
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const isDocx = () => props.proposal.executionKind === "docx"
   const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
+  const legacyScope = useAgentJobScope(() =>
+    isDocx() && props.proposal.kgID === undefined
+      ? props.proposal.jobId
+      : undefined
+  )
+  const proposalKgID = () =>
+    props.proposal.kgID ??
+    (isDocx()
+      ? legacyScope.isSuccess
+        ? legacyScope.data?.kgID
+        : undefined
+      : activeGraph().kgID)
+  const scopeReady = () => {
+    const graph = activeGraph()
+    const kgID = proposalKgID()
+    return isDocx()
+      ? docxProposalMatchesActiveGraph(graph, kgID)
+      : graph.ready && kgID !== undefined && graph.kgID === kgID
+  }
 
   // Self-heal from live status when this card was left actionable: if the job
   // was approved/cancelled elsewhere (jobs pane, another device) since this
   // history loaded, reflect that instead of showing a stale Approve button.
   const live = useAgentJobDetail(() =>
-    props.proposal.status === "awaiting_approval"
+    props.proposal.status === "awaiting_approval" && scopeReady()
       ? props.proposal.jobId
       : undefined
   )
@@ -112,6 +155,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const [harness, setHarness] = createSignal<HarnessId>(
     harnessOption(props.proposal.harness).id
   )
+  // BYO harnesses are gated behind multi_harness (#1962). When off, the backend
+  // forces every job to Ditto Code, so the picker is hidden and the card never
+  // offers a harness choice — the job simply runs on the free default.
+  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
   // All configured+enabled key providers, to gate BYO harness options.
   const keys = useUserKeyStorage()
   const enabledProviders = createMemo(() => {
@@ -209,28 +256,55 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       openHarnessConfig()
       return
     }
+    const kgID = proposalKgID()
+    if (!scopeReady() || kgID === undefined) {
+      setErrorMsg("Open the task's workspace before approving")
+      setOverride("error")
+      return
+    }
     setOverride("applying")
     setErrorMsg("")
     try {
       // Only send an override when the user changed it from the planned value,
-      // so ditto-code jobs keep sending a bare approve.
+      // so ditto-code jobs keep sending a bare approve (2-arg call).
       const chosen = harness()
-      await approveAgentJob(
-        uid,
-        props.proposal.jobId,
+      const harnessOverride =
         chosen !== harnessOption(props.proposal.harness).id ? chosen : undefined
-      )
+      if (harnessOverride) {
+        await approveAgentJob(uid, props.proposal.jobId, harnessOverride)
+      } else {
+        await approveAgentJob(uid, props.proposal.jobId)
+      }
       setOverride("applied")
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
       setOverride("error")
+    } finally {
+      invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
     }
+  }
+
+  const openExactTask = () => {
+    const uid = user()?.uid
+    const kgID = proposalKgID()
+    if (!uid || !scopeReady() || kgID === undefined) return
+    requestAgentTask({
+      jobId: props.proposal.jobId,
+      userId: uid,
+      kgID,
+    })
   }
 
   const onCancel = async () => {
     const uid = user()?.uid
     if (!uid) {
       setErrorMsg("Not signed in")
+      setOverride("error")
+      return
+    }
+    const kgID = proposalKgID()
+    if (!scopeReady() || kgID === undefined) {
+      setErrorMsg("Open the task's workspace before cancelling")
       setOverride("error")
       return
     }
@@ -242,6 +316,8 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to cancel job")
       setOverride("error")
+    } finally {
+      invalidateAgentJobScope(uid, kgID, props.proposal.jobId)
     }
   }
 
@@ -334,38 +410,40 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         <Show
           when={isDocx()}
           fallback={
-            <Show
-              when={local() === "pending"}
-              fallback={
-                <span>
-                  harness:{" "}
-                  <span class="font-mono text-foreground">
-                    {harnessOption(effectiveHarness()).label}
+            <Show when={multiHarness()}>
+              <Show
+                when={local() === "pending"}
+                fallback={
+                  <span>
+                    harness:{" "}
+                    <span class="font-mono text-foreground">
+                      {harnessOption(effectiveHarness()).label}
+                    </span>
                   </span>
-                </span>
-              }
-            >
-              <label class="flex items-center gap-1">
-                <span>harness:</span>
-                <select
-                  class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
-                  aria-label="Execution harness"
-                  value={harness()}
-                  onChange={(e) =>
-                    setHarness(e.currentTarget.value as HarnessId)
-                  }
-                >
-                  <For each={HARNESSES}>
-                    {(h) => (
-                      <option value={h.id}>
-                        {h.label}
-                        {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
-                        {!harnessAvailable(h.id) ? " — needs setup" : ""}
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </label>
+                }
+              >
+                <label class="flex items-center gap-1">
+                  <span>harness:</span>
+                  <select
+                    class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
+                    aria-label="Execution harness"
+                    value={harness()}
+                    onChange={(e) =>
+                      setHarness(e.currentTarget.value as HarnessId)
+                    }
+                  >
+                    <For each={HARNESSES}>
+                      {(h) => (
+                        <option value={h.id}>
+                          {h.label}
+                          {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
+                          {!harnessAvailable(h.id) ? " — needs setup" : ""}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
+              </Show>
             </Show>
           }
         >
@@ -435,7 +513,16 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           <Show
             when={needsConfig()}
             fallback={
-              <Button size="sm" onClick={onApply}>
+              <Button
+                size="sm"
+                onClick={onApply}
+                disabled={!scopeReady()}
+                title={
+                  !scopeReady()
+                    ? "Open this task's workspace to approve"
+                    : undefined
+                }
+              >
                 Approve &amp; run
               </Button>
             }
@@ -445,7 +532,15 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               Configure {harnessOption(harness()).label}
             </Button>
           </Show>
-          <Button size="sm" variant="outline" onClick={onCancel}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={onCancel}
+            disabled={!scopeReady()}
+            title={
+              !scopeReady() ? "Open this task's workspace to cancel" : undefined
+            }
+          >
             Cancel
           </Button>
         </Show>
@@ -456,10 +551,22 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
           </span>
         </Show>
         <Show when={local() === "applied"}>
-          <span class="flex items-center gap-1.5 text-sm text-green-700 dark:text-green-400">
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={openExactTask}
+            disabled={!scopeReady()}
+            title={
+              !scopeReady()
+                ? "Open this task's workspace to track it"
+                : undefined
+            }
+            class="min-h-11 gap-1.5 border-green-600/30 text-green-700 dark:text-green-400"
+            aria-label={`Track task ${props.proposal.jobId} in Tasks`}
+          >
             <Check size={14} />
-            Track progress in Agent Tasks
-          </span>
+            Track progress in Tasks
+          </Button>
         </Show>
         <Show when={local() === "cancelled"}>
           <span class="flex items-center gap-1.5 text-sm text-muted-foreground">

@@ -8,6 +8,12 @@ export type ArtifactWorkspaceFilter =
 export type ArtifactWorkspaceViewMode = "preview" | "edit"
 export type ArtifactWorkspaceScreen = "browser" | "viewer"
 
+export type ArtifactWorkspaceGraphState = {
+  alias: string
+  kgID: string
+  ready: boolean
+}
+
 export type ArtifactWorkspaceState = {
   selectedArtifactId: string | null
   selectedArtifactAgentId: string | null
@@ -21,7 +27,7 @@ type ArtifactWorkspaceStatePayload = {
   workspaces: Record<string, ArtifactWorkspaceState>
 }
 
-export const ARTIFACT_WORKSPACE_STATE_VERSION = 1
+export const ARTIFACT_WORKSPACE_STATE_VERSION = 2
 
 export const ARTIFACT_WORKSPACE_STATE_STORAGE_KEY =
   "ditto-artifact-workspace-state"
@@ -67,10 +73,26 @@ const normalizeAgentId = (agentId: string | null | undefined) =>
 const normalizeUserScope = (userId: string | null | undefined) =>
   userId?.trim() || "anonymous"
 
+const normalizeKnowledgeGraphScope = (kgID: string | null | undefined) =>
+  kgID?.trim() || "main"
+
+export const artifactWorkspaceGraphScope = (
+  graph: ArtifactWorkspaceGraphState
+) =>
+  graph.ready
+    ? normalizeKnowledgeGraphScope(graph.kgID)
+    : `unresolved:${encodeURIComponent(graph.alias.trim() || "unknown")}`
+
+export const canPersistArtifactWorkspaceState = (
+  graph: ArtifactWorkspaceGraphState
+) => graph.ready
+
 export const artifactWorkspaceStateKey = (
   userId: string | null | undefined,
+  kgID: string | null | undefined,
   agentId: string | null | undefined
-) => `${normalizeUserScope(userId)}::${normalizeAgentId(agentId)}`
+) =>
+  `${normalizeUserScope(userId)}::${normalizeKnowledgeGraphScope(kgID)}::${normalizeAgentId(agentId)}`
 
 export const normalizeArtifactWorkspaceState = (
   value: Partial<ArtifactWorkspaceState> | unknown

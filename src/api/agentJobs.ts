@@ -74,6 +74,41 @@ export const AgentJobSchema = z.object({
 })
 export type AgentJob = z.infer<typeof AgentJobSchema>
 
+export const DocxEditProposalSchema = z.object({
+  kind: z.literal("job_approval_proposal"),
+  executionKind: z.literal("docx"),
+  status: z.literal("awaiting_approval"),
+  jobId: z.string(),
+  workspaceId: z.string(),
+  prompt: z.string(),
+  model: z.string(),
+  billingMode: z.string(),
+  timeoutSeconds: z.number(),
+  createdAt: z.string(),
+  sourceArtifactId: z.string(),
+  sourcePath: z.string(),
+  baseRevision: z.number().int().positive(),
+  kgID: z.string(),
+})
+export type DocxEditProposal = z.infer<typeof DocxEditProposalSchema>
+
+export const AgentJobScopeSchema = z.object({
+  jobId: z.string(),
+  kgID: z.string(),
+})
+export type AgentJobScope = z.infer<typeof AgentJobScopeSchema>
+
+export interface CreateDocxEditProposalInput {
+  prompt: string
+  title?: string
+  artifactId: string
+  path: string
+  baseRevision: number
+  kgID: string
+  audience?: string
+  stylePreset?: string
+}
+
 export const AgentJobListResponseSchema = z.object({
   jobs: z
     .array(AgentJobSchema)
@@ -299,6 +334,26 @@ export async function approveAgentJob(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/approve`,
     ApproveAgentJobResponseSchema,
     { method: "POST", body: harness ? { harness } : undefined }
+  )
+}
+
+/** Hard-routed DOCX edit proposal. This endpoint can only plan DOCX Studio. */
+export async function createDocxEditProposal(
+  userId: string,
+  input: CreateDocxEditProposalInput
+): Promise<DocxEditProposal> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/docx/proposals`,
+    DocxEditProposalSchema,
+    { method: "POST", body: input }
+  )
+}
+
+/** Resolve a persisted job's canonical KG without guessing from active UI. */
+export async function getAgentJobScope(userId: string, jobId: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/scope`,
+    AgentJobScopeSchema
   )
 }
 

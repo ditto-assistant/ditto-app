@@ -346,6 +346,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
+  "multi_harness",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =

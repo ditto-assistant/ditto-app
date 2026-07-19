@@ -7,6 +7,7 @@ import {
   AgentJobEventsResponseSchema,
   AgentJobListResponseSchema,
   AgentJobSchema,
+  AgentJobScopeSchema,
   type AgentJobStatus,
   approveAgentJob,
   cancelAgentJob,
@@ -14,7 +15,7 @@ import {
   getAgentJobArtifacts,
 } from "@/api/agentJobs"
 import { chatSocketConnected } from "@/api/chatSocket"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -81,6 +82,17 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
       return terminal ? false : 5_000
     },
     staleTime: 0,
+  })
+}
+
+/** Server-authoritative KG resolver for legacy proposal envelopes without kgID. */
+export function useAgentJobScope(jobId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["agent-job-scope", jobId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/agent/jobs/${jobId()}/scope`,
+    schema: AgentJobScopeSchema,
+    enabled: () => !!jobId(),
+    staleTime: Number.POSITIVE_INFINITY,
   })
 }
 
@@ -287,40 +299,76 @@ export function useAgentJobEvents(
   }
 }
 
-function invalidateAgentJobQueries() {
-  queryClient.invalidateQueries({ queryKey: ["agent-jobs"] })
-  queryClient.invalidateQueries({ queryKey: ["agent-job"] })
+export function agentJobQueryMatchesScope(
+  queryKey: readonly unknown[],
+  userId: string,
+  kgID: string
+) {
+  return (
+    queryKey[0] === "agent-jobs" &&
+    queryKey[2] === kgID &&
+    queryKey[queryKey.length - 1] === userId
+  )
+}
+
+export function invalidateAgentJobScope(
+  userId: string,
+  kgID: string,
+  jobId?: string
+) {
+  queryClient.invalidateQueries({
+    predicate: (query) => {
+      const key = query.queryKey
+      return agentJobQueryMatchesScope(key, userId, kgID)
+    },
+  })
+  if (jobId) {
+    queryClient.invalidateQueries({
+      queryKey: ["agent-job", jobId, kgID, userId],
+      exact: true,
+    })
+  }
 }
 
 /** Hook providing approve, delete and cancel actions for agent jobs. */
 export function useAgentJobActions() {
   const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
+
+  const writableScope = () => {
+    const graph = activeGraph()
+    if (!graph.ready) throw new Error("Wait for the active workspace to load")
+    return graph.kgID
+  }
 
   const doApprove = async (jobId: string) => {
     const uid = user()?.uid
     if (!uid) return
+    const kgID = writableScope()
     // Invalidate even on failure so the caller re-resolves to the real status
     // (e.g. the job is already running because another device approved it)
     // instead of leaving a stale Approve button.
     try {
       await approveAgentJob(uid, jobId)
     } finally {
-      invalidateAgentJobQueries()
+      invalidateAgentJobScope(uid, kgID, jobId)
     }
   }
 
   const doDelete = async (jobId: string) => {
     const uid = user()?.uid
     if (!uid) return
+    const kgID = writableScope()
     await deleteAgentJob(uid, jobId)
-    invalidateAgentJobQueries()
+    invalidateAgentJobScope(uid, kgID, jobId)
   }
 
   const doCancel = async (jobId: string) => {
     const uid = user()?.uid
     if (!uid) return
+    const kgID = writableScope()
     await cancelAgentJob(uid, jobId)
-    invalidateAgentJobQueries()
+    invalidateAgentJobScope(uid, kgID, jobId)
   }
 
   return { approveJob: doApprove, deleteJob: doDelete, cancelJob: doCancel }

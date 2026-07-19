@@ -34,6 +34,8 @@ import {
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
 import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 
 // The backend default Ditto Code model (agentjobs.AgentModel) used when the
@@ -204,6 +206,9 @@ const DittoCodeTabContent: Component = () => {
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
   const keyStorageQuery = useUserKeyStorage()
+  // BYO harnesses (#1962) are gated behind multi_harness. When off, the backend
+  // forces every job to Ditto Code, so hide the default-harness picker entirely.
+  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
   // Raw provider ids with an enabled key, to gate BYO harness selection
   // (harness.keyProvider is a raw provider id like "claude"/"openai"/"cursor").
   const enabledKeyProviders = createMemo(() => {
@@ -334,95 +339,97 @@ const DittoCodeTabContent: Component = () => {
     <div class="mx-auto w-full max-w-3xl p-4 md:p-6">
       <div class="flex flex-col gap-5">
         <SettingsGroup title="Ditto Code">
-          <SettingsSection
-            title="Default harness"
-            description="Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in API Keys). You can still change the harness on each task's approval card."
-            icon={Terminal}
-          >
-            <div class="flex flex-col gap-2">
-              <For each={HARNESSES}>
-                {(h) => {
-                  const connected = () =>
-                    h.keyProvider === null ||
-                    enabledKeyProviders().has(h.keyProvider)
-                  const active = () =>
-                    (dittoCode.harness || HARNESS_DITTO_CODE) === h.id
-                  return (
-                    <div
-                      class={cn(
-                        "flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
-                        active()
-                          ? "border-primary/50 bg-primary/5"
-                          : "bg-background/60"
-                      )}
-                    >
-                      {/* The label area selects the harness (only when the
-                          account is connected); an unconnected BYO harness
-                          routes the user to configure it instead of being inert. */}
-                      <button
-                        type="button"
-                        disabled={dittoCode.isPending || !connected()}
-                        onClick={() =>
-                          dittoCode.save({
-                            harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
-                          })
-                        }
+          <Show when={multiHarness()}>
+            <SettingsSection
+              title="Default harness"
+              description="Which coding harness runs your agent tasks by default. Ditto Code is included free; Claude Code, Codex, and Cursor run on your own connected account (add the key in API Keys). You can still change the harness on each task's approval card."
+              icon={Terminal}
+            >
+              <div class="flex flex-col gap-2">
+                <For each={HARNESSES}>
+                  {(h) => {
+                    const connected = () =>
+                      h.keyProvider === null ||
+                      enabledKeyProviders().has(h.keyProvider)
+                    const active = () =>
+                      (dittoCode.harness || HARNESS_DITTO_CODE) === h.id
+                    return (
+                      <div
                         class={cn(
-                          "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left",
-                          connected() ? "cursor-pointer" : "cursor-default"
+                          "flex items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",
+                          active()
+                            ? "border-primary/50 bg-primary/5"
+                            : "bg-background/60"
                         )}
                       >
-                        <div class="min-w-0">
-                          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-                            {h.label}
-                            <Show when={h.id === HARNESS_DITTO_CODE}>
-                              <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-                                Free
-                              </span>
+                        {/* The label area selects the harness (only when the
+                          account is connected); an unconnected BYO harness
+                          routes the user to configure it instead of being inert. */}
+                        <button
+                          type="button"
+                          disabled={dittoCode.isPending || !connected()}
+                          onClick={() =>
+                            dittoCode.save({
+                              harness: h.id === HARNESS_DITTO_CODE ? "" : h.id,
+                            })
+                          }
+                          class={cn(
+                            "flex min-w-0 flex-1 items-center gap-2 rounded-sm text-left",
+                            connected() ? "cursor-pointer" : "cursor-default"
+                          )}
+                        >
+                          <div class="min-w-0">
+                            <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+                              {h.label}
+                              <Show when={h.id === HARNESS_DITTO_CODE}>
+                                <span class="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                                  Free
+                                </span>
+                              </Show>
+                            </div>
+                            <div class="truncate text-xs text-muted-foreground">
+                              {h.description}
+                            </div>
+                          </div>
+                        </button>
+                        <Show when={active()}>
+                          <Check class="h-4 w-4 shrink-0 text-primary" />
+                        </Show>
+                        <Show when={h.keyProvider && !connected()}>
+                          <div class="flex shrink-0 items-center gap-1.5">
+                            <Show when={h.keyDocsUrl}>
+                              <a
+                                href={h.keyDocsUrl!}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="rounded p-1 text-muted-foreground hover:text-foreground"
+                                title={`Get a ${h.label} API key`}
+                                aria-label={`Get a ${h.label} API key (opens docs)`}
+                              >
+                                <ExternalLink class="h-3.5 w-3.5" />
+                              </a>
                             </Show>
-                          </div>
-                          <div class="truncate text-xs text-muted-foreground">
-                            {h.description}
-                          </div>
-                        </div>
-                      </button>
-                      <Show when={active()}>
-                        <Check class="h-4 w-4 shrink-0 text-primary" />
-                      </Show>
-                      <Show when={h.keyProvider && !connected()}>
-                        <div class="flex shrink-0 items-center gap-1.5">
-                          <Show when={h.keyDocsUrl}>
-                            <a
-                              href={h.keyDocsUrl!}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              class="rounded p-1 text-muted-foreground hover:text-foreground"
-                              title={`Get a ${h.label} API key`}
-                              aria-label={`Get a ${h.label} API key (opens docs)`}
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              class="h-7"
+                              onClick={() => {
+                                setSettingsSurfaceTab("usage")
+                                requestSettings()
+                              }}
                             >
-                              <ExternalLink class="h-3.5 w-3.5" />
-                            </a>
-                          </Show>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            class="h-7"
-                            onClick={() => {
-                              setSettingsSurfaceTab("usage")
-                              requestSettings()
-                            }}
-                          >
-                            <KeyRound class="mr-1.5 h-3.5 w-3.5" />
-                            Configure
-                          </Button>
-                        </div>
-                      </Show>
-                    </div>
-                  )
-                }}
-              </For>
-            </div>
-          </SettingsSection>
+                              <KeyRound class="mr-1.5 h-3.5 w-3.5" />
+                              Configure
+                            </Button>
+                          </div>
+                        </Show>
+                      </div>
+                    )
+                  }}
+                </For>
+              </div>
+            </SettingsSection>
+          </Show>
           <SettingsSection
             title="Model"
             description="The model used for your Ditto Code (agent) executions. Only models that support tool calling are shown, since Ditto Code drives a coding agent."
