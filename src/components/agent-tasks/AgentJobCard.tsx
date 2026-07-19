@@ -3,6 +3,7 @@ import { Clock, StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { cn } from "@/lib/utils"
 import { StatusBadge } from "./StatusBadge"
+import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobCardProps {
   job: AgentJob
@@ -69,7 +70,9 @@ export function AgentJobCard(props: AgentJobCardProps) {
     props.job.status === "running" || props.job.status === "pending"
   const isLive = () => props.job.status === "running"
   const pipelineLabel = () =>
-    props.job.executionKind === "docx" ? "DOCX Studio" : "Ditto Code"
+    props.job.executionKind === "docx"
+      ? "DOCX Studio"
+      : harnessLabel(props.job.harness)
 
   const handleAction = async (
     e: MouseEvent,

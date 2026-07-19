@@ -22,6 +22,8 @@
     "import/no-commonjs": "error",
     "ditto-solid-query/no-query-result-destructure": "error",
     "ditto-solid-query/require-guarded-query-data": "error",
+    "ditto-solid-query/require-guarded-jsx-query-data": "error",
+    "ditto-solid-query/no-static-accessor-query-key": "error",
     "sort-imports": [
       "warn",
       {

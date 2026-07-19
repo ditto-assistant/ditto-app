@@ -28,6 +28,8 @@ export const AgentJobSchema = z.object({
   title: z.string().optional(),
   model: z.string(),
   billingMode: z.string(),
+  // Execution harness (#1962): 'ditto-code' (default) | 'claude-code' | 'codex' | 'cursor'.
+  harness: z.string().nullable().optional(),
   timeoutSeconds: z.number(),
   tools: z
     .array(z.string())
@@ -216,6 +218,8 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // Execution harness (#1962); omitted = user default → ditto-code.
+  harness?: string
   // The active knowledge graph to run in ("" / omitted = main). The server
   // gates a non-empty graph by write access and tags the job + its artifacts.
   kgID?: string
@@ -323,12 +327,13 @@ export type ApproveAgentJobResponse = z.infer<
  */
 export async function approveAgentJob(
   userId: string,
-  jobId: string
+  jobId: string,
+  harness?: string
 ): Promise<ApproveAgentJobResponse> {
   return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/approve`,
     ApproveAgentJobResponseSchema,
-    { method: "POST" }
+    { method: "POST", body: harness ? { harness } : undefined }
   )
 }
 

@@ -111,8 +111,8 @@ export function useCompanyMembers(companyId: Accessor<string>) {
 
 export function useCompanyDomains(companyId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: ["companyDomains", companyId()],
-    url: `/api/v5/companies/${encodeURIComponent(companyId())}/domains`,
+    queryKey: () => ["companyDomains", companyId()],
+    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/domains`,
     schema: CompanyDomainsListSchema,
     enabled: () => companyId().length > 0,
     fallback: { domains: [] as CompanyDomain[] },
@@ -121,8 +121,8 @@ export function useCompanyDomains(companyId: Accessor<string>) {
 
 export function useCompanyInvites(companyId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: ["companyInvites", companyId()],
-    url: `/api/v5/companies/${encodeURIComponent(companyId())}/invites`,
+    queryKey: () => ["companyInvites", companyId()],
+    url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/invites`,
     schema: CompanyInvitesListSchema,
     enabled: () => companyId().length > 0,
     fallback: { invites: [] as CompanyInvite[] },
@@ -131,8 +131,9 @@ export function useCompanyInvites(companyId: Accessor<string>) {
 
 export function useCompanyMetrics(companyId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: ["companyMetrics", companyId()],
-    url: `/api/v5/companies/${encodeURIComponent(companyId())}/metrics/subscribers`,
+    queryKey: () => ["companyMetrics", companyId()],
+    url: () =>
+      `/api/v5/companies/${encodeURIComponent(companyId())}/metrics/subscribers`,
     schema: CompanySubscriberMetricsSchema,
     enabled: () => companyId().length > 0,
     fallback: {
@@ -385,8 +386,9 @@ export function useDeleteCompanyDomain(companyId: Accessor<string>) {
 
 export function useCompanyInviteLinks(companyId: Accessor<string>) {
   return useDittoQuery({
-    queryKey: ["companyInviteLinks", companyId()],
-    url: `/api/v5/companies/${encodeURIComponent(companyId())}/invite-links`,
+    queryKey: () => ["companyInviteLinks", companyId()],
+    url: () =>
+      `/api/v5/companies/${encodeURIComponent(companyId())}/invite-links`,
     schema: CompanyInviteLinksListSchema,
     enabled: () => companyId().length > 0,
   })
