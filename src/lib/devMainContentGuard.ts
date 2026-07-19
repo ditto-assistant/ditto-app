@@ -19,6 +19,14 @@ import { queryClient } from "@/lib/queryClient"
  * the report as a regression only when the removal happens without a route
  * change.
  *
+ * Boot churn is suppressed: during initial load the skeleton→content swap
+ * legitimately replaces #main-content within the first moments of mount, so
+ * removals are only reported when the removed instance had been attached for
+ * at least STABLE_ATTACH_MS. A real regression inside that first window goes
+ * unreported — acceptable, since the failure mode we guard (losing a user's
+ * scroll/focus mid-session) requires the shell to have been up long enough
+ * for the user to have state worth losing.
+ *
  * Only ever called behind `import.meta.env.DEV || import.meta.env.MODE ===
  * "simulator"`, so production builds tree-shake both the call and this
  * module (Vite statically replaces import.meta.env.DEV/MODE, leaving a dead
@@ -27,6 +35,10 @@ import { queryClient } from "@/lib/queryClient"
 
 // Guard against duplicate observers across HMR re-evaluations of this module.
 const INSTALLED_FLAG = "__dittoMainContentGuardInstalled"
+
+// Removals of a #main-content younger than this are boot/transition churn
+// (measured ~135ms after page load in the simulator), not a regression.
+const STABLE_ATTACH_MS = 2000
 
 /** Pending queries with observers and no data — the suspension suspects. */
 function pendingQueryKeys(): readonly unknown[][] {
@@ -55,14 +67,37 @@ export function installDevMainContentGuard(): void {
   if (!root) return
   flagged[INSTALLED_FLAG] = true
 
+  let mainContentAttachedAt: number | null = document.getElementById(
+    "main-content"
+  )
+    ? performance.now()
+    : null
+
+  const containsMainContent = (node: Node): boolean => {
+    if (node.nodeType !== Node.ELEMENT_NODE) return false
+    const element = node as Element
+    return (
+      element.id === "main-content" ||
+      !!element.querySelector?.("#main-content")
+    )
+  }
+
   const observer = new MutationObserver((mutations) => {
     for (const mutation of mutations) {
+      for (const node of mutation.addedNodes) {
+        if (containsMainContent(node)) {
+          mainContentAttachedAt = performance.now()
+        }
+      }
       for (const node of mutation.removedNodes) {
-        if (node.nodeType !== Node.ELEMENT_NODE) continue
-        const element = node as Element
+        if (!containsMainContent(node)) continue
+        const attachedAt = mainContentAttachedAt
+        mainContentAttachedAt = null
+        // Boot/transition churn: the skeleton→content swap replaces a
+        // freshly-attached #main-content; only a settled shell counts.
         if (
-          element.id !== "main-content" &&
-          !element.querySelector?.("#main-content")
+          attachedAt === null ||
+          performance.now() - attachedAt < STABLE_ATTACH_MS
         ) {
           continue
         }

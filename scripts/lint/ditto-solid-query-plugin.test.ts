@@ -134,6 +134,87 @@ tester.run(
       `function Panel(props) {
         return <div>{props.data}</div>
       }`,
+      // Blessed error-state shape: isError means the query is settled, so the
+      // nothing-to-show gate `isError && !q.data` cannot suspend (short-
+      // circuit skips the read entirely while pending).
+      `function Grants() {
+        const query = useDittoQuery({ queryKey: "grants", url: "/grants", schema })
+        return (
+          <Switch>
+            <Match when={query.isError && !query.data}><ErrorState /></Match>
+            <Match when={query.isPending}><Skeleton /></Match>
+            <Match when={true}><List items={query.data?.rows ?? []} /></Match>
+          </Switch>
+        )
+      }`,
+      // Dominating ternary in JSX: read sits in the alternate of isPending.
+      `function Roster() {
+        const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+        return <div>{query.isPending ? <Skeleton /> : <List items={query.data?.rows ?? []} />}</div>
+      }`,
+      // Dominating logical guard: read in the right operand of isSuccess &&.
+      `function Title() {
+        const query = useDittoQuery({ queryKey: "title", url: "/title", schema })
+        return <div>{query.isSuccess && <h1>{query.data?.title}</h1>}</div>
+      }`,
+      // Switch ordering: an earlier <Match when={query.isPending}> captures
+      // the pending state before the content Match reads .data.
+      `function Surface() {
+        const query = useDittoQuery({ queryKey: "rows", url: "/rows", schema })
+        return (
+          <Switch fallback={<Empty />}>
+            <Match when={query.isError}><ErrorPanel /></Match>
+            <Match when={query.isPending}><Skeleton /></Match>
+            <Match when={true}><List items={query.data?.rows ?? []} /></Match>
+          </Switch>
+        )
+      }`,
+      // Component-body read guarded by a dominating isPending ternary.
+      `function Roster() {
+        const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+        const rows = query.isPending ? [] : (query.data?.rows ?? [])
+        return <List items={rows} />
+      }`,
+      // Component-body read dominated by an isPending early return.
+      `function Roster() {
+        const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+        if (query.isPending) return <Skeleton />
+        const rows = query.data?.rows ?? []
+        return <List items={rows} />
+      }`,
+      // Event-handler reads in the component body never run during render.
+      `function SaveBar() {
+        const query = useDittoQuery({ queryKey: "doc", url: "/doc", schema })
+        const handleSave = () => save(query.data)
+        return <button onClick={handleSave}>Save</button>
+      }`,
+      // createEffect / onMount callbacks never suspend.
+      `function Sync() {
+        const query = useDittoQuery({ queryKey: "doc", url: "/doc", schema })
+        createEffect(() => { if (query.data) persist(query.data) })
+        onMount(() => { hydrate(query.data) })
+        return <div />
+      }`,
+      // Async functions never suspend render tracking.
+      `function Exporter() {
+        const query = useDittoQuery({ queryKey: "doc", url: "/doc", schema })
+        async function exportDoc() { await upload(query.data) }
+        return <button onClick={exportDoc}>Export</button>
+      }`,
+      // try/catch-wrapped body reads are handled non-render code.
+      `function Meta() {
+        const query = useDittoQuery({ queryKey: "meta", url: "/meta", schema })
+        let parsed = null
+        try { parsed = JSON.parse(query.data?.raw ?? "{}") } catch {}
+        return <div>{parsed}</div>
+      }`,
+      // Lowercase non-JSX helper is not a component; body reads there are the
+      // derived-accessor rule's territory, not this rule's.
+      `function useRows() {
+        const query = useQuery(() => ({ queryKey: ["rows"], queryFn }))
+        const rows = query.data?.rows ?? []
+        return rows
+      }`,
     ],
     invalid: [
       // Fixture 1 (RecipeDetail pre-fix): .data read in the outermost <Show when>.
@@ -180,6 +261,52 @@ tester.run(
         }`,
         errors: [{ messageId: "missingJsxGuard" }],
       },
+      // Reviewer-verified bypass: a textual isPending occurrence elsewhere in
+      // the component does not dominate the JSX read.
+      {
+        code: `function Roster() {
+          const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+          const label = query.isPending ? "Loading" : "Ready"
+          return <section aria-label={label}><List items={query.data?.rows} /></section>
+        }`,
+        errors: [{ messageId: "missingJsxGuard" }],
+      },
+      // Guard in the WRONG branch: consequent of isPending reads .data while
+      // the query is pending.
+      {
+        code: `function Roster() {
+          const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+          return <div>{query.isPending ? <List items={query.data?.rows} /> : <Done />}</div>
+        }`,
+        errors: [{ messageId: "missingJsxGuard" }],
+      },
+      // Guard on a DIFFERENT query identifier does not protect this read.
+      {
+        code: `function Pair() {
+          const alpha = useQuery(() => ({ queryKey: ["alpha"], queryFn }))
+          const beta = useQuery(() => ({ queryKey: ["beta"], queryFn }))
+          return <Show when={alpha.isSuccess}><div>{beta.data?.title}</div></Show>
+        }`,
+        errors: [{ messageId: "missingJsxGuard" }],
+      },
+      // Reviewer-verified bypass: unguarded component-body initializer read.
+      {
+        code: `function Roster() {
+          const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+          const rows = query.data?.rows ?? []
+          return <ul>{rows.map((row) => <li>{row}</li>)}</ul>
+        }`,
+        errors: [{ messageId: "missingBodyGuard" }],
+      },
+      // isLoading is not a data-availability guard for body reads either.
+      {
+        code: `function Roster() {
+          const query = useDittoQuery({ queryKey: "roster", url: "/roster", schema })
+          const rows = query.isLoading ? [] : (query.data?.rows ?? [])
+          return <List items={rows} />
+        }`,
+        errors: [{ messageId: "isLoadingIsNotAGuard" }],
+      },
     ],
   }
 )
@@ -219,6 +346,10 @@ tester.run(
       }`,
       // Module-top-level constants are exempt.
       `const staticQuery = useQuery({ queryKey: ["boot", now()], queryFn })`,
+      // Template-string key without accessor calls is fine.
+      `function useGraph(kgID) {
+        return useDittoQuery({ queryKey: \`graph-\${kgID}\`, url: \`/api/v5/graphs/\${kgID}\`, schema })
+      }`,
     ],
     invalid: [
       // Fixture 3 (useGraphShares pre-fix): accessor baked into key and url.
@@ -239,6 +370,35 @@ tester.run(
           return useQuery({ queryKey: ["stream-status", user()?.uid], queryFn })
         }`,
         errors: [{ messageId: "staticQueryKey" }],
+      },
+      // Conditional-expression keys bake the accessor call too.
+      {
+        code: `function useThing(id) {
+          return useDittoQuery({
+            queryKey: id() ? ["thing", id()] : ["things"],
+            url: "/api/v5/things",
+            schema,
+          })
+        }`,
+        errors: [{ messageId: "staticQueryKey" }],
+      },
+      // Template-string keys with accessor calls bake the value at creation.
+      {
+        code: `function useGraph(kgID) {
+          return useDittoQuery({
+            queryKey: \`graph-\${kgID()}\`,
+            url: (userId) => \`/api/v5/graphs/\${kgID()}\`,
+            schema,
+          })
+        }`,
+        errors: [{ messageId: "staticQueryKey" }],
+      },
+      // Conditional url with an accessor call is baked at creation too.
+      {
+        code: `function useMode(flag) {
+          return useDittoQuery({ queryKey: ["mode"], url: flag() ? "/api/a" : "/api/b", schema })
+        }`,
+        errors: [{ messageId: "staticUrl" }],
       },
     ],
   }

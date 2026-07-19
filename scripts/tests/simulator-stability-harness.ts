@@ -45,6 +45,98 @@ declare global {
 
 const { version: APP_VERSION } = await import("../../package.json")
 
+// ---------------------------------------------------------------------------
+// Vacuous-pass protection: a scenario must not "pass" while the app it drove
+// was actually broken. Two failure classes are tracked per page and asserted
+// after every scenario:
+//   1. pageerror — any uncaught exception in the page fails the scenario.
+//   2. requestfailed against a localhost origin — the simulator serves the app
+//      from localhost and mocks every Ditto API call in-page, so a failed
+//      localhost request means a fetch escaped the mock layer (missing
+//      fixture) and died against a dead local backend (ERR_CONNECTION_REFUSED).
+//      Third-party hosts are excluded to keep offline CI runs deterministic,
+//      and net::ERR_ABORTED is routine SPA noise (navigation + AbortController
+//      cancellations), not a missing mock.
+// Scenarios that intentionally run offline can opt out of the network check
+// with `allowLocalNetworkFailures: true`; page errors always fail.
+// ---------------------------------------------------------------------------
+
+type PageIssues = {
+  pageErrors: string[]
+  failedLocalRequests: string[]
+}
+
+const pageIssuesByPage = new Map<Page, PageIssues>()
+
+const isLocalRequestUrl = (rawUrl: string) => {
+  try {
+    const { hostname } = new URL(rawUrl)
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]"
+    )
+  } catch {
+    return false
+  }
+}
+
+function trackPageIssues(page: Page) {
+  const issues: PageIssues = { pageErrors: [], failedLocalRequests: [] }
+  pageIssuesByPage.set(page, issues)
+  page.on("pageerror", (error) => {
+    console.error(`page error ${error.message}`)
+    issues.pageErrors.push(error.message)
+  })
+  page.on("requestfailed", (request) => {
+    const failure = request.failure()?.errorText ?? "unknown failure"
+    if (failure === "net::ERR_ABORTED") return
+    if (!isLocalRequestUrl(request.url())) return
+    const entry = `${failure} ${request.method()} ${request.url()}`
+    console.error(`request failed ${entry}`)
+    issues.failedLocalRequests.push(entry)
+  })
+}
+
+function resetPageIssues(page: Page) {
+  const issues = pageIssuesByPage.get(page)
+  if (!issues) return
+  issues.pageErrors = []
+  issues.failedLocalRequests = []
+}
+
+function describePageIssues(
+  page: Page,
+  options: { allowLocalNetworkFailures?: boolean }
+): string[] {
+  const issues = pageIssuesByPage.get(page)
+  if (!issues) return []
+  const problems: string[] = []
+  if (issues.pageErrors.length > 0) {
+    problems.push(
+      `${issues.pageErrors.length} unexpected page error(s): ${[
+        ...new Set(issues.pageErrors),
+      ]
+        .slice(0, 5)
+        .join(" | ")}`
+    )
+  }
+  if (
+    !options.allowLocalNetworkFailures &&
+    issues.failedLocalRequests.length > 0
+  ) {
+    problems.push(
+      `${issues.failedLocalRequests.length} failed local request(s) — missing simulator mock?: ${[
+        ...new Set(issues.failedLocalRequests),
+      ]
+        .slice(0, 5)
+        .join(" | ")}`
+    )
+  }
+  return problems
+}
+
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
 const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
   knowledgeGraphs: [
@@ -730,20 +822,35 @@ async function runMobileDrawerColdSettingsStability(page: Page) {
 async function runScenario(
   page: Page,
   id: string,
-  fn: () => Promise<Record<string, unknown> | void>
+  fn: () => Promise<Record<string, unknown> | void>,
+  options: { allowLocalNetworkFailures?: boolean } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
+  resetPageIssues(page)
   try {
     await waitForSimulator(page)
     await installStabilityProbe(page)
     const metrics = (await fn()) ?? {}
+    const issues = describePageIssues(page, options)
+    if (issues.length > 0) {
+      throw new Error(issues.join("; "))
+    }
     return { id, pass: true, durationMs: Date.now() - started, metrics }
   } catch (error) {
+    // Surface any tracked issues alongside the scenario's own failure — a
+    // missing mock often *causes* the assertion failure, so both belong in
+    // the report.
+    const issues = describePageIssues(page, options)
+    const baseMessage = error instanceof Error ? error.message : String(error)
+    const issueSuffix =
+      issues.length > 0 && !issues.every((issue) => baseMessage.includes(issue))
+        ? `; ${issues.join("; ")}`
+        : ""
     return {
       id,
       pass: false,
       durationMs: Date.now() - started,
-      error: error instanceof Error ? error.message : String(error),
+      error: `${baseMessage}${issueSuffix}`,
     }
   }
 }
@@ -762,14 +869,15 @@ async function main() {
     target.on("console", (message) => {
       if (message.type() === "error") console.error(message.text())
     })
-    target.on("pageerror", (error) =>
-      console.error(`page error ${error.message}`)
-    )
+    trackPageIssues(target)
   }
 
   const scenarios: Array<{
     id: string
     page?: Page
+    // Opt-out for intentionally-offline scenarios only: skips the failed
+    // localhost-request assertion (page errors still fail the scenario).
+    allowLocalNetworkFailures?: boolean
     run: () => Promise<Record<string, unknown> | void>
   }> = [
     {
@@ -804,7 +912,9 @@ async function main() {
   const results: ScenarioResult[] = []
   for (const scenario of scenarios) {
     results.push(
-      await runScenario(scenario.page ?? page, scenario.id, scenario.run)
+      await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
+        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+      })
     )
   }
 

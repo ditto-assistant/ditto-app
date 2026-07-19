@@ -69,6 +69,11 @@ export default function AppConsent() {
 
   // Server-driven consent request. Public-read so it can load regardless of
   // auth, but we only render the approve/decline UI once the user is allowed in.
+  // The function-form url is safe while signed out: with requiresAuth: false,
+  // useDittoQuery resolves it to a plain string before the fetch layer, so it
+  // never hits fetchWithDittoHeaders' signed-in-only user-ID-builder path
+  // (which would synthesize a 401). The function form keeps the request and
+  // cache key reactive to consentId().
   const consentQuery = useDittoQuery({
     queryKey: () => ["consentRequest", consentId()],
     url: () => `/api/v5/consent-requests/${encodeURIComponent(consentId())}`,
