@@ -2263,8 +2263,11 @@ const handleSimulatorRequest = (
   if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
     return { handled: true, status: 200, body: { iconURL: "" } }
   }
-  // Bare apps list/create (least specific — checked last).
-  if (path === "/api/v5/admin/apps") {
+  // Bare apps list/create (least specific — checked last). The Developer tab's
+  // useApps hook always lists with `?company=<id>` (AppsListResponseSchema), so
+  // match the query-string variant too; the simulator account owns no apps for
+  // any company, which renders the "Create your first app" empty state.
+  if (path === "/api/v5/admin/apps" || path.startsWith("/api/v5/admin/apps?")) {
     if (method === "GET") {
       return { handled: true, status: 200, body: { apps: [] } }
     }

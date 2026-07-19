@@ -59,6 +59,14 @@ interface DittoQueryOptions<
    * - Template function: (userId) => `/api/v2/users/${userId}`
    *
    * Relative paths are prefixed with BASE_URL automatically.
+   *
+   * With `requiresAuth: false` the function form is a REACTIVE PUBLIC URL: it
+   * is resolved to a plain string inside the reactive options scope (with ""
+   * as the userId argument — a public URL must not depend on the user id)
+   * before reaching the fetch layer. Use it when a public URL is built from
+   * signals (e.g. a route param) so the request tracks the signal. With auth
+   * required (the default), the function is handed to the fetch layer as a
+   * user-ID builder, which requires a signed-in user.
    */
   url: string | ((userId: string) => string)
 
@@ -176,11 +184,26 @@ export function useDittoQuery<
       enabled = enabled && !!userId
     }
 
+    // Public (requiresAuth: false) queries must resolve the function-URL form
+    // to a plain string HERE, inside the reactive options scope: the fetch
+    // layer (fetchWithDittoHeaders) treats EVERY function URL as an
+    // authenticated user-ID builder and synthesizes a 401 when nobody is
+    // signed in, which would break public screens (e.g. the OAuth consent
+    // page during the signed-out leg of its redirect flow). Resolving here
+    // keeps the fetch layer on its public string path, and reactivity is
+    // preserved because this options thunk re-runs whenever signals read by
+    // the url function change. Authenticated queries pass the builder through
+    // untouched so the fetch layer resolves the uid + auth headers itself.
+    const url =
+      !requiresAuth && typeof options.url === "function"
+        ? options.url("")
+        : options.url
+
     return {
       queryKey,
       queryFn: async (): Promise<TData> => {
         try {
-          const data = await fetchDittoAPIOrThrow(options.url, options.schema, {
+          const data = await fetchDittoAPIOrThrow(url, options.schema, {
             method: options.method,
             cache: options.cache,
             body:

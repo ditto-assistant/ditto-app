@@ -50,6 +50,12 @@ declare global {
       refetchConversations: () => Promise<void>
       refetchAdminFeatureFlags: () => Promise<void>
       resetAdminFeatureFlags: () => Promise<void>
+      /**
+       * Refetch the Settings -> Developer "My apps" list (["adminApps"]) in the
+       * background — used by the stability harness to assert the panel keeps
+       * scroll, focus, and input drafts across a refetch of its own query.
+       */
+      refetchDeveloperApps: () => Promise<void>
       refetchAppReview: () => Promise<void>
       refetchFeatures: () => Promise<void>
       /**
@@ -159,6 +165,9 @@ export function installSimulatorControls(
     },
     resetAdminFeatureFlags: async () => {
       await queryClient.resetQueries({ queryKey: ["adminFeatureFlags"] })
+    },
+    refetchDeveloperApps: async () => {
+      await queryClient.refetchQueries({ queryKey: ["adminApps"] })
     },
     refetchAppReview: async () => {
       await queryClient.refetchQueries({ queryKey: ["appReview"] })
