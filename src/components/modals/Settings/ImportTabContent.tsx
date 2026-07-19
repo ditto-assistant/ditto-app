@@ -3,6 +3,7 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  ExternalLink,
   Import,
   Loader2,
   RefreshCw,
@@ -62,6 +63,7 @@ import { fileMatchesAccept } from "./passport/accept"
 import { formatBytes, formatRelative } from "./passport/formatters"
 
 const POLL_INTERVAL_MS = 1200
+const IMPORT_DOCS_URL = "https://heyditto.ai/docs/importing-your-memory"
 
 // Mirrors the backend's MaxUploadBytes (200 MiB). Enforced client-side so an
 // oversized upload is rejected before the multipart round-trip — and, for the
@@ -119,7 +121,7 @@ export default function ImportTabContent() {
   // into. The post-commit insight panel re-keys on activeGraphAlias().
   const accessibleGraphs = useAccessibleKnowledgeGraphs()
   const activeGraph = createMemo(() => {
-    const list = accessibleGraphs.isLoading
+    const list = accessibleGraphs.isPending
       ? []
       : (accessibleGraphs.data?.knowledgeGraphs ?? [])
     return list.find((g) => g.alias === activeGraphAlias()) ?? null
@@ -373,7 +375,17 @@ export default function ImportTabContent() {
             vault folder, a Joplin export, or any folder of notes, and Ditto
             indexes everything: searchable, in your workspace, and available to
             every agent over MCP. To download a signed copy of your memory, see
-            the Passport tab.
+            the Passport tab.{" "}
+            <a
+              href={IMPORT_DOCS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 font-medium text-primary underline underline-offset-4 hover:text-primary/80"
+            >
+              Open the full import guide
+              <ExternalLink class="size-3.5" aria-hidden="true" />
+            </a>
+            .
           </p>
         </div>
       </header>

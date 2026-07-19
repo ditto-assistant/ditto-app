@@ -1,5 +1,11 @@
 # Run oxlint and oxfmt check
-export PATH="/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$PATH"
+# Prefer this checkout's own node_modules/.bin so the hook works in git
+# worktrees too (git rev-parse --show-toplevel resolves to the worktree root,
+# not the primary checkout). Global fallbacks keep working after it.
+export PATH="$(git rev-parse --show-toplevel)/node_modules/.bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.bun/bin:$PATH"
 
-oxlint || exit 1
+# Pin the config to this checkout: without -c, oxlint's nested-config walk can
+# climb past a worktree root and validate against another checkout's older
+# copy of the ditto-solid-query JS plugin.
+oxlint -c "$(git rev-parse --show-toplevel)/.oxlintrc.json" || exit 1
 oxfmt --check || exit 1

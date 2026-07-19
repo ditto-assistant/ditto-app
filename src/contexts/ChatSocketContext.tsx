@@ -179,7 +179,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     teardownClient()
     if (!uid) return
 
-    const next = createChatSocketClient({ userID: uid })
+    const next = createChatSocketClient({
+      userID: uid,
+      replayActiveStreams: true,
+    })
     disposeStatus = next.onStatus((nextStatus) => {
       setStatus(nextStatus)
       // Mirror open/closed health to the module-level signal so background

@@ -74,6 +74,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "reasoning.content",
   "reasoning.complete",
   "stream.done",
+  "stream.chat.done",
   "stream.error",
   "prompt.status",
   "sync.required",
@@ -416,8 +417,10 @@ export function createChatSocketClient(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let persistTimer: ReturnType<typeof setTimeout> | null = null
   let dialing = false
+  let backgrounded = false
 
   const topics = new Set<string>()
+  const activeStreams = new Set<string>()
   const lastEventIDs = readChatSocketLastEventIDs(userID)
   const pendingSends: string[] = []
   const statusListeners = new Set<(status: ChatSocketStatus) => void>()
@@ -476,6 +479,13 @@ export function createChatSocketClient(
     return typeof navigator === "undefined" || navigator.onLine !== false
   }
 
+  function isBackgrounded(): boolean {
+    return (
+      backgrounded ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    )
+  }
+
   function teardownSocket() {
     if (!socket) return
     const closing = socket
@@ -490,6 +500,15 @@ export function createChatSocketClient(
     } catch {
       // Already closed.
     }
+  }
+
+  function parkBackgroundSocketIfIdle(): boolean {
+    if (!started || !isBackgrounded() || activeStreams.size > 0) return false
+    clearReconnectTimer()
+    teardownSocket()
+    flushPersist()
+    setStatus("degraded")
+    return true
   }
 
   function sendFrame(frame: Record<string, unknown>): boolean {
@@ -528,7 +547,7 @@ export function createChatSocketClient(
 
   function scheduleReconnect() {
     if (!started || reconnectTimer !== null || dialing) return
-    if (!isOnline() || !chatSocketRoutesAvailable()) {
+    if (!isOnline() || isBackgrounded() || !chatSocketRoutesAvailable()) {
       // Parked: an online/visibility wakeup (or explicit connect()) resumes.
       return
     }
@@ -547,7 +566,7 @@ export function createChatSocketClient(
 
   async function openConnection() {
     if (!started || dialing || socket) return
-    if (!isOnline()) {
+    if (!isOnline() || isBackgrounded()) {
       setStatus("degraded")
       return
     }
@@ -586,8 +605,9 @@ export function createChatSocketClient(
     } finally {
       clearTimeout(mintTimer)
     }
-    if (!started || session !== mySession) {
+    if (!started || session !== mySession || isBackgrounded()) {
       dialing = false
+      if (started && session === mySession) setStatus("degraded")
       return
     }
 
@@ -671,7 +691,19 @@ export function createChatSocketClient(
       lastEventIDs[event.topic] = event.eventID
       schedulePersist()
     }
+    if (event.type === "stream.start" && event.streamID) {
+      activeStreams.add(event.streamID)
+    }
     emitEvent(event)
+    if (
+      (event.type === "stream.done" ||
+        event.type === "stream.chat.done" ||
+        event.type === "stream.error") &&
+      event.streamID
+    ) {
+      activeStreams.delete(event.streamID)
+      parkBackgroundSocketIfIdle()
+    }
   }
 
   function reconnectNow() {
@@ -696,16 +728,30 @@ export function createChatSocketClient(
   function handleVisibilityChange() {
     if (typeof document === "undefined") return
     if (document.visibilityState === "hidden") {
-      flushPersist()
+      backgrounded = true
+      parkBackgroundSocketIfIdle()
       return
     }
-    if (status === "degraded") reconnectNow()
+    backgrounded = false
+    reconnectNow()
+  }
+
+  function handlePageHide() {
+    backgrounded = true
+    parkBackgroundSocketIfIdle()
+  }
+
+  function handlePageShow() {
+    backgrounded = false
+    if (!isBackgrounded()) reconnectNow()
   }
 
   function addLifecycleListeners() {
     if (typeof window !== "undefined") {
       window.addEventListener("online", handleOnline)
       window.addEventListener("offline", handleOffline)
+      window.addEventListener("pagehide", handlePageHide)
+      window.addEventListener("pageshow", handlePageShow)
     }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibilityChange)
@@ -716,6 +762,8 @@ export function createChatSocketClient(
     if (typeof window !== "undefined") {
       window.removeEventListener("online", handleOnline)
       window.removeEventListener("offline", handleOffline)
+      window.removeEventListener("pagehide", handlePageHide)
+      window.removeEventListener("pageshow", handlePageShow)
     }
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", handleVisibilityChange)
@@ -748,6 +796,8 @@ export function createChatSocketClient(
       clearReconnectTimer()
       teardownSocket()
       pendingSends.length = 0
+      activeStreams.clear()
+      backgrounded = false
       flushPersist()
       setStatus("idle")
     },

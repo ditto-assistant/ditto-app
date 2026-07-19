@@ -97,7 +97,7 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
     accept:
       ".json,application/json,.zip,application/zip,application/x-zip-compressed",
     instructions:
-      "Export your Perplexity threads or library as JSON (or a .zip of them) and drop it here. Each thread's queries and answers become memories, with citations preserved.",
+      "If your Perplexity account provides a JSON data export, drop the .json or .zip here. Otherwise export sessions as Markdown and use Markdown / notes, or use Paste into any LLM.",
     enabled: true,
   },
   google_keep: {
@@ -114,7 +114,7 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
     accept:
       ".zip,application/zip,application/x-zip-compressed,.md,text/markdown,.txt,text/plain",
     instructions:
-      "Apple ships no structured export — share or save your notes as .txt/.md files into a folder, then pick it (Ditto zips it in your browser) or drop a .zip. Each note becomes a memory.",
+      "On Mac, open a note and choose File → Export as → Markdown. Save the notes into one folder, then pick that folder here (Ditto zips it in your browser) or drop a .zip.",
     enabled: true,
     supportsFolder: true,
   },

@@ -20,6 +20,11 @@ const mocks = vi.hoisted(() => ({
     mocks.settingsTab = tab
   }),
   navigate: vi.fn(),
+  isNative: false,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.isNative,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -205,6 +210,7 @@ describe("SettingsSurfaceContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mocks.settingsTab = "general"
+    mocks.isNative = false
   })
 
   it("uses the external settings menu instead of rendering mobile tab buttons", () => {
@@ -262,6 +268,15 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Storage settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  it("does not render Dev settings content from a native deep link", () => {
+    mocks.settingsTab = "dev"
+    mocks.isNative = true
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.queryByText("Dev settings content")).toBeNull()
+    expect(screen.getByText("Account settings content")).toBeInTheDocument()
   })
 
   it("exposes desktop settings navigation as a keyboardable tablist", () => {

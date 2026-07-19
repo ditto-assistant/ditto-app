@@ -245,6 +245,29 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
       hasPageModels(settledQueryData(googleAIModelsQuery))
     )
   })
+  // Declared before isLoadingPromptModels/isErrorPromptModels: createMemo
+  // evaluates eagerly at creation, and both memos call
+  // fallbackPromptModelsForActiveCatalog() on the cold openRouterOnly path —
+  // declaring these below them threw a TDZ ReferenceError on every cold-cache
+  // mount of Settings -> Models (caught by the mobile-drawer-cold-settings
+  // stability scenario).
+  const fallbackPromptModels = createMemo(() => {
+    const data = settledQueryData(modelsQuery)
+    if (!useFallbackPromptCatalog || !data) return []
+    return data.pages
+      .flatMap((page) => page.items ?? [])
+      .map((model) => ({
+        ...model,
+        catalogProvider: "openrouter" as const,
+        catalogLabel: model.catalogLabel || "OpenRouter",
+      }))
+  })
+
+  const fallbackPromptModelsForActiveCatalog = createMemo(() => {
+    if (!onlyOpenRouter || activeCatalog() !== "openrouter") return []
+    return fallbackPromptModels()
+  })
+
   // Only true while genuinely fetching — `!data` would stay true after a
   // failed fetch and trap the UI in a perpetual spinner.
   const isLoadingPromptModels = createMemo(() => {
@@ -349,23 +372,6 @@ export function useAllServices(opts?: UseAllServicesOptions): AllServicesData {
     }
     await Promise.allSettled(tasks)
   }
-
-  const fallbackPromptModels = createMemo(() => {
-    const data = settledQueryData(modelsQuery)
-    if (!useFallbackPromptCatalog || !data) return []
-    return data.pages
-      .flatMap((page) => page.items ?? [])
-      .map((model) => ({
-        ...model,
-        catalogProvider: "openrouter" as const,
-        catalogLabel: model.catalogLabel || "OpenRouter",
-      }))
-  })
-
-  const fallbackPromptModelsForActiveCatalog = createMemo(() => {
-    if (!onlyOpenRouter || activeCatalog() !== "openrouter") return []
-    return fallbackPromptModels()
-  })
 
   // Flatten all families into a flat model list
   const allPromptModels = createMemo(() => {

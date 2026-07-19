@@ -47,6 +47,10 @@ interface ThreadContextType {
   isFetching: Accessor<boolean>
   /** Fetching additional thread pages */
   isFetchingNextPage: Accessor<boolean>
+  /** Sessions fetch failed (after retries) with no data */
+  isError: Accessor<boolean>
+  /** Retry the sessions fetch after an error */
+  refetchThreads: () => Promise<unknown>
   /** More thread pages are available */
   hasNextPage: Accessor<boolean>
   fetchNextPage: () => Promise<unknown>
@@ -261,6 +265,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
         isFetchingNextPage: () => sessionsQuery.isFetchingNextPage,
+        isError: () => sessionsQuery.isError,
+        refetchThreads: () => sessionsQuery.refetch(),
         hasNextPage: () => !!sessionsQuery.hasNextPage,
         fetchNextPage: () => sessionsQuery.fetchNextPage(),
         createThread,

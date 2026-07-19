@@ -454,15 +454,33 @@ const AppsTabContent: Component = () => {
             <Show
               when={status()?.accounts && status()!.accounts.length > 0}
               fallback={
-                <div class="text-center py-6">
-                  <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
-                  <p class="text-sm text-muted-foreground">
-                    No Google accounts connected
-                  </p>
-                  <p class="text-xs text-muted-foreground mt-1">
-                    Connect your Google account to enable Workspace apps
-                  </p>
-                </div>
+                <Show
+                  when={!(googleStatus.isError && !googleStatus.data)}
+                  fallback={
+                    <div class="space-y-2" role="alert">
+                      <p class="text-sm text-destructive">
+                        We couldn&apos;t check your Google connection.
+                      </p>
+                      <Button
+                        onClick={() => void googleStatus.refetch()}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Try again
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div class="text-center py-6">
+                    <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
+                    <p class="text-sm text-muted-foreground">
+                      No Google accounts connected
+                    </p>
+                    <p class="text-xs text-muted-foreground mt-1">
+                      Connect your Google account to enable Workspace apps
+                    </p>
+                  </div>
+                </Show>
               }
             >
               <div class="divide-y divide-border">
@@ -848,9 +866,27 @@ const GitHubSection: Component = () => {
                     <Show
                       when={allRepos().length > 0}
                       fallback={
-                        <p class="text-xs text-muted-foreground/70 py-2">
-                          No repositories found.
-                        </p>
+                        <Show
+                          when={!(repos.isError && allRepos().length === 0)}
+                          fallback={
+                            <div class="space-y-2" role="alert">
+                              <p class="text-sm text-destructive">
+                                We couldn&apos;t load your repositories.
+                              </p>
+                              <Button
+                                onClick={() => void repos.refetch()}
+                                variant="outline"
+                                size="sm"
+                              >
+                                Try again
+                              </Button>
+                            </div>
+                          }
+                        >
+                          <p class="text-xs text-muted-foreground/70 py-2">
+                            No repositories found.
+                          </p>
+                        </Show>
                       }
                     >
                       {/* Search + filters */}
@@ -1225,8 +1261,10 @@ const SlackInstallRow: Component<{
             </p>
           </div>
           <ToolAccessMatrix
-            catalog={toolCatalog.data?.tools ?? []}
-            loading={toolCatalog.isLoading}
+            catalog={
+              toolCatalog.isPending ? [] : (toolCatalog.data?.tools ?? [])
+            }
+            loading={toolCatalog.isPending}
             error={toolCatalog.isError}
             allByDefault
             allowed={csv(allowedTools())}
@@ -1609,23 +1647,41 @@ const SlackSection: Component = () => {
             <Show
               when={status.data?.connected && installs().length > 0}
               fallback={
-                <div class="space-y-3">
-                  <Button
-                    onClick={connect}
-                    disabled={isConnecting()}
-                    variant="outline"
-                    class="gap-2"
-                  >
-                    <Show
-                      when={isConnecting()}
-                      fallback={<Slack class="h-4 w-4" />}
+                <Show
+                  when={!(status.isError && !status.data)}
+                  fallback={
+                    <div class="space-y-2" role="alert">
+                      <p class="text-sm text-destructive">
+                        We couldn&apos;t check your Slack connection.
+                      </p>
+                      <Button
+                        onClick={() => void status.refetch()}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Try again
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div class="space-y-3">
+                    <Button
+                      onClick={connect}
+                      disabled={isConnecting()}
+                      variant="outline"
+                      class="gap-2"
                     >
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                    </Show>
-                    {isConnecting() ? "Connecting..." : "Connect Slack"}
-                  </Button>
-                  <SlackSetupGuide connected={false} />
-                </div>
+                      <Show
+                        when={isConnecting()}
+                        fallback={<Slack class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                      {isConnecting() ? "Connecting..." : "Connect Slack"}
+                    </Button>
+                    <SlackSetupGuide connected={false} />
+                  </div>
+                </Show>
               }
             >
               <div class="space-y-3">

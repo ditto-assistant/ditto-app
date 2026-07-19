@@ -940,6 +940,20 @@ const simulatorMainModel = {
   zeroDataRetentionSupported: true,
 }
 
+const simulatorPassportVendors = [
+  { id: "paste", label: "Paste into any LLM" },
+  { id: "chatgpt", label: "ChatGPT export (.zip)" },
+  { id: "claude", label: "Claude export (.zip)" },
+  { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "perplexity", label: "Perplexity (threads .json)" },
+  { id: "ditto", label: "Ditto passport" },
+  { id: "obsidian", label: "Obsidian vault (folder)" },
+  { id: "joplin", label: "Joplin (.jex or folder)" },
+  { id: "markdown", label: "Markdown / notes (.zip)" },
+  { id: "google_keep", label: "Google Keep (Google Takeout)" },
+  { id: "apple_notes", label: "Apple Notes (folder)" },
+]
+
 const requestPathFor = (url: string | ((userId: string) => string)) => {
   const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
   if (rawURL.startsWith("http")) {
@@ -1984,6 +1998,14 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (method === "GET" && path === "/api/v5/passport/vendors") {
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorPassportVendors,
+    }
+  }
+
   // Group sharing fixture: a company-owned group with one external guest. This
   // keeps Settings -> Groups testable without Firebase or a staging backend.
   if (/^\/api\/v4\/users\/[^/]+\/kg\/sharing-settings/.test(path)) {
@@ -2259,8 +2281,11 @@ const handleSimulatorRequest = (
   if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
     return { handled: true, status: 200, body: { iconURL: "" } }
   }
-  // Bare apps list/create (least specific — checked last).
-  if (path === "/api/v5/admin/apps") {
+  // Bare apps list/create (least specific — checked last). The Developer tab's
+  // useApps hook always lists with `?company=<id>` (AppsListResponseSchema), so
+  // match the query-string variant too; the simulator account owns no apps for
+  // any company, which renders the "Create your first app" empty state.
+  if (path === "/api/v5/admin/apps" || path.startsWith("/api/v5/admin/apps?")) {
     if (method === "GET") {
       return { handled: true, status: 200, body: { apps: [] } }
     }

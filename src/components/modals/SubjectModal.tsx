@@ -136,7 +136,7 @@ export default function SubjectModal() {
               </div>
 
               <Show
-                when={!memoriesQuery.isLoading}
+                when={!memoriesQuery.isPending}
                 fallback={
                   <div class="flex items-center gap-2 py-6 text-sm text-muted-foreground">
                     <Loader2 class="h-4 w-4 animate-spin" />
