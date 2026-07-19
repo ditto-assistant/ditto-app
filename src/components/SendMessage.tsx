@@ -57,6 +57,9 @@ import {
 import { getSubscriptionTiers } from "@/api/subscriptions"
 import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
+import SenderTag, {
+  type SenderIdentity,
+} from "@/components/chat-message/SenderTag"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
@@ -86,6 +89,7 @@ import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { DEFAULT_PREFERENCES } from "@/constants"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
@@ -102,6 +106,7 @@ import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
+import { useSenderTagResolver } from "@/hooks/useSenderTagResolver"
 import { useUser } from "@/hooks/useUser"
 import { agentArtifactKeys } from "@/hooks/useAgentArtifacts"
 import { track } from "@/lib/analytics"
@@ -426,6 +431,8 @@ export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
+  const isGraphWritable = useSelectedKgWritable()
+  const resolveSenderTag = useSenderTagResolver()
   // images/documents/audios are provided by ComposeContext (not local signals)
   // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
   // on a viewport/scroll change — no longer discards pending attachments.
@@ -686,7 +693,8 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
-  const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
+  const canUseThreadQueue = () =>
+    activeGraph().ready && isGraphWritable() && !!authUser()?.uid
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
@@ -992,9 +1000,9 @@ export default function SendMessage(props: SendMessageProps) {
   // agent is streaming, or once a queue is already known — so the panel doesn't
   // vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(activeAgentId()),
+    queryKey: chatQueueKey(activeAgentId(), activeKgID()),
     queryFn: () =>
-      listChatMessagesREST(activeAgentId()).then((history) =>
+      listChatMessagesREST(activeAgentId(), activeKgID()).then((history) =>
         chatHistoryToQueueState(activeAgentId(), history)
       ),
     enabled:
@@ -1025,6 +1033,14 @@ export default function SendMessage(props: SendMessageProps) {
 
   const queueRowID = (row: ChatSocketEvent) =>
     row.id || row.messageID || row.clientMessageID
+  const queueSenderIdentity = (row: ChatSocketEvent): SenderIdentity | null => {
+    const uid = row.authorUID || authUser()?.uid || ""
+    if (!uid) return null
+    if (uid === authUser()?.uid) {
+      return { uid, label: "You", resolved: true }
+    }
+    return resolveSenderTag()(uid)
+  }
   const activeThreadTopic = () =>
     activeThreadChatTopicForGraph(
       activeGraph(),
@@ -3018,6 +3034,11 @@ export default function SendMessage(props: SendMessageProps) {
                                       {row.content}
                                     </div>
                                     <div class="flex items-center gap-1 text-[11px] text-muted-foreground">
+                                      <Show when={queueSenderIdentity(row)}>
+                                        {(identity) => (
+                                          <SenderTag identity={identity()} />
+                                        )}
+                                      </Show>
                                       <Show when={row.status === "running"}>
                                         <Loader2 class="h-3 w-3 shrink-0 animate-spin" />
                                       </Show>
@@ -3031,7 +3052,12 @@ export default function SendMessage(props: SendMessageProps) {
                                     to opacity-60 at rest and reveals full on hover /
                                     keyboard focus, while pointer/hover-less devices
                                     (mobile) keep them fully visible. */}
-                                  <Show when={row.status === "queued"}>
+                                  <Show
+                                    when={
+                                      row.status === "queued" &&
+                                      isGraphWritable()
+                                    }
+                                  >
                                     <div class="flex items-center gap-0.5 opacity-60 transition-opacity focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100">
                                       <Button
                                         type="button"

@@ -111,7 +111,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const scrollSnapshot = captureChatScrollState()
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.agentID),
+        chatQueueKey(patch.agentID, activeKgID()),
         (old) => patch.apply(old)
       )
     }
