@@ -153,22 +153,23 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-// Feature-flag tab gating reads useFeatures(); mock it (all flags on) so the
-// rollout-gated tabs (graphs/apps/developer/companies) stay visible in tests.
+// Feature-flag tab gating reads useFeatureFlags(); mock it (all flags on) so
+// the rollout-gated tabs (graphs/apps/developer/companies) stay visible in
+// tests.
+const ALL_FLAGS_ON = {
+  companies: true,
+  dedicated_graphs: true,
+  apps: true,
+  graph_sharing: true,
+  company_group_chat: true,
+}
 vi.mock("@/hooks/useFeatures", () => ({
   useFeatures: () => ({
     isLoading: false,
     isPending: false,
-    data: {
-      features: {
-        companies: true,
-        dedicated_graphs: true,
-        apps: true,
-        graph_sharing: true,
-        company_group_chat: true,
-      },
-    },
+    data: { features: ALL_FLAGS_ON },
   }),
+  useFeatureFlags: () => () => ALL_FLAGS_ON,
   useFeature: () => () => true,
 }))
 

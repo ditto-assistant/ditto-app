@@ -52,7 +52,7 @@ import { createPersistedScrollPositions } from "@/lib/scroll-position-persistenc
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
-import { useFeatures } from "@/hooks/useFeatures"
+import { useFeatureFlags } from "@/hooks/useFeatures"
 import {
   FLAG_APPS,
   FLAG_COMPANIES,
@@ -243,8 +243,12 @@ export function SettingsSurfaceContent(props: {
   const content = useSettingsContent()
   // Feature-flag gating for the rollout: hide a tab whose flag is off for this
   // user (the backend also 403s the create actions). Staff bypass is built into
-  // useFeature (the backend grants all flags to verified @omniaura.ai).
-  const features = useFeatures()
+  // the flags (the backend grants all flags to verified @omniaura.ai).
+  // useFeatureFlags (not raw useFeatures().data) because this runs in an eager
+  // memo under the settings <Suspense> boundary: a render-phase .data read at
+  // mount would install a stale suspense tracker that flashes the boundary —
+  // and blurs any focused input — on the next background features refetch.
+  const featureFlags = useFeatureFlags()
   const flagFor = (id: string): string | undefined =>
     id === "companies"
       ? FLAG_COMPANIES
@@ -253,10 +257,7 @@ export function SettingsSurfaceContent(props: {
         : id === "apps" || id === "developer"
           ? FLAG_APPS
           : undefined
-  const featureOn = (flag: string): boolean =>
-    features.isLoading || features.isPending
-      ? false
-      : features.data?.features?.[flag] === true
+  const featureOn = (flag: string): boolean => featureFlags()[flag] === true
   const visibleNavItems = createMemo(() =>
     settingsNavItems().filter((item) => {
       const flag = flagFor(item.id)
