@@ -70,6 +70,7 @@ export const UserPreferencesUpdateSchema = z
       .object({
         model: z.string(),
         customInstructions: z.string(),
+        harness: z.string().optional(),
       })
       .optional(),
     tools: z

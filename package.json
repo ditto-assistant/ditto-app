@@ -18,7 +18,7 @@
     "knip": "bun scripts/run-tool.ts knip",
     "format": "oxfmt",
     "format:check": "oxfmt --check",
-    "lint": "oxlint",
+    "lint": "oxlint -c .oxlintrc.json",
     "lint:fix": "oxlint --fix",
     "lint:copy": "faircopy lint",
     "check": "oxlint && oxfmt --check",

@@ -44,6 +44,7 @@ import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobQAPanel } from "./JobQAPanel"
+import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobDetailProps {
   job: AgentJob
@@ -131,7 +132,8 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isDocx = () => props.job.executionKind === "docx"
-  const pipelineLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
+  const pipelineLabel = () =>
+    isDocx() ? "DOCX Studio" : harnessLabel(props.job.harness)
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
   // The agent can only receive a steer/ask message once it has booted and

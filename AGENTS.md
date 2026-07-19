@@ -202,26 +202,17 @@ Any hook exposing `data`, a derived accessor over `.data`, or a `get`-property o
 - Keep **always-visible chrome that holds focus or scroll OUTSIDE the inner boundary.** The chat composer (`SendMessage`) lives outside the message-list `<Suspense>`, so a conversation re-suspend repaints only the messages and never tears down the focused textarea.
 - Fallbacks must be **real wireframe skeletons that reuse the surface's layout classes** (`main-surface-*`), not blank `<div>`s — same pattern as `AppSkeleton`/`ConversationSkeleton`, so the loading→loaded transition has no layout shift.
 
-**Pre-merge invariant check (do this for any change to a Suspense boundary, how a surface mounts, or a query key on a shared/always-mounted path):** in the live app, attach a `MutationObserver` to `#root` and confirm `#main-content` is **never removed** while navigating between surfaces, switching graphs (`?graph=`), or typing into a settings input on a cold cache.
+**Pre-merge invariant check (do this for any change to a Suspense boundary, how a surface mounts, or a query key on a shared/always-mounted path):** confirm `#main-content` is **never removed** while navigating between surfaces, switching graphs (`?graph=`), or typing into a settings input on a cold cache. This is automated in two layers — you should rarely need a manual observer:
 
-```js
-new MutationObserver((muts) =>
-  muts.forEach((m) =>
-    m.removedNodes.forEach((n) => {
-      if (
-        n.nodeType === 1 &&
-        (n.id === "main-content" || n.querySelector?.("#main-content"))
-      )
-        console.warn(
-          "[REGRESSION] #main-content remounted — a descendant suspended the app-wide boundary",
-          performance.now()
-        )
-    })
-  )
-).observe(document.getElementById("root"), { childList: true, subtree: true })
-```
+- **Dev/simulator builds install the observer for you**: `src/lib/devMainContentGuard.ts` (wired in `FullApp.tsx` `onMount`, dev/simulator only, tree-shaken from production) logs `[REGRESSION] #main-content remounted` with the pending query keys that suspended. If you see that log without a route change, a descendant is suspending the app-wide boundary: find the unguarded `.data` read (or the query that re-keyed/reset into `pending`) and either guard it at the source or add the missing inner `<Suspense>`.
+- **CI enforces it**: `bun run test:simulator-stability` includes `mobile-drawer-cold-settings-keeps-main-content` (cold cache + mobile drawer + Settings tabs — the exact iOS regression path from #2078's follow-up) plus desktop scroll/focus scenarios, all asserting zero `#main-content` removals.
 
-If `#main-content` is removed **without a route change**, a descendant is suspending the app-wide boundary: find the unguarded `.data` read (or the query that re-keyed/reset into `pending`) and either guard it at the source or add the missing inner `<Suspense>`.
+**Lint enforces the read-level guards** (`scripts/lint/ditto-solid-query-plugin.mjs`, all `"error"` in `.oxlintrc.json`):
+
+- `ditto-solid-query/require-guarded-query-data` — derived accessors reading `.data` need `isPending`/`isSuccess` guards.
+- `ditto-solid-query/require-guarded-jsx-query-data` — `.data` reads in JSX need a guard in the same component; flags `isLoading`-as-guard with a dedicated message (the #1845 landmine).
+- `ditto-solid-query/no-static-accessor-query-key` — accessor-parameterized hooks must use function-form `queryKey`/`url` so keys track the accessor (the useGraphShares class of bug).
+- `ditto-solid-query/no-query-result-destructure` — query proxies must not be destructured.
 
 ### useDittoQuery - Preferred Pattern for Data Fetching
 

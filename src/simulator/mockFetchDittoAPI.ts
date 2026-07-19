@@ -346,6 +346,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
+  "multi_harness",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -680,6 +681,13 @@ const simulatorKeyStorageProviders = [
     keyType: "bearer",
     docsUrl: "https://www.firecrawl.dev/app/api-keys",
   },
+  {
+    id: "cursor",
+    displayName: "Cursor",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://cursor.com/settings",
+  },
 ]
 
 const simulatorKeyStorage = [
@@ -689,6 +697,16 @@ const simulatorKeyStorage = [
     enabled: true,
     keyHint: "sk-or-...demo",
     keyType: "bearer",
+  },
+  // Connected Anthropic key so the Claude Code harness (#1962) is selectable
+  // on the approval card / settings in the simulator; Codex + Cursor stay
+  // unconnected to exercise the disabled state.
+  {
+    configured: true,
+    provider: "claude",
+    enabled: true,
+    keyHint: "sk-ant-...demo",
+    keyType: "x-api-key",
   },
 ]
 
@@ -2269,8 +2287,11 @@ const handleSimulatorRequest = (
   if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
     return { handled: true, status: 200, body: { iconURL: "" } }
   }
-  // Bare apps list/create (least specific — checked last).
-  if (path === "/api/v5/admin/apps") {
+  // Bare apps list/create (least specific — checked last). The Developer tab's
+  // useApps hook always lists with `?company=<id>` (AppsListResponseSchema), so
+  // match the query-string variant too; the simulator account owns no apps for
+  // any company, which renders the "Create your first app" empty state.
+  if (path === "/api/v5/admin/apps" || path.startsWith("/api/v5/admin/apps?")) {
     if (method === "GET") {
       return { handled: true, status: 200, body: { apps: [] } }
     }

@@ -13,7 +13,7 @@ import { useDittoQuery } from "@/lib/useDittoQuery"
 export function useKgKeyClaimPreview(token: Accessor<string>) {
   return useDittoQuery({
     queryKey: () => ["kg-key-claim", token()],
-    url: `/api/v5/kg/claims/${encodeURIComponent(token())}`,
+    url: () => `/api/v5/kg/claims/${encodeURIComponent(token())}`,
     schema: KgKeyClaimPreviewSchema,
     enabled: () => token().length > 0,
     staleTime: 30 * 1000,

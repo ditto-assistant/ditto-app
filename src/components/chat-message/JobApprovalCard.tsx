@@ -1,12 +1,14 @@
 import {
   AlertTriangle,
   Check,
+  ExternalLink,
   FileText,
+  KeyRound,
   Loader2,
   Terminal,
   X,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
 import { Button } from "@/components/ui/button"
@@ -18,6 +20,16 @@ import {
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useFeature } from "@/hooks/useFeatures"
+import { FLAG_MULTI_HARNESS } from "@/api/features"
+import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  HARNESS_DITTO_CODE,
+  HARNESSES,
+  type HarnessId,
+  harnessOption,
+} from "@/lib/harness"
 import { docxProposalMatchesActiveGraph } from "@/lib/docxProposalScope"
 
 type CardState = "pending" | "applying" | "applied" | "cancelled" | "error"
@@ -49,6 +61,9 @@ export const JobApprovalProposalSchema = z.object({
   executionKind: z.enum(["agent", "docx"]).optional(),
   model: z.string().optional(),
   billingMode: z.string().optional(),
+  // Execution harness the job will run with (#1962). Absent on older
+  // envelopes → treated as ditto-code by harnessOption().
+  harness: z.string().optional(),
   timeoutSeconds: z.number().optional(),
   repoUrl: z.string().nullable().optional(),
   createdAt: z.string().optional(),
@@ -133,6 +148,59 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   // Optimistic override for the in-flight click; null = derive from server.
   const [override, setOverride] = createSignal<CardState | null>(null)
   const [errorMsg, setErrorMsg] = createSignal("")
+
+  // Harness selection (#1962). Seeded from the proposed harness; the user can
+  // switch before approving. A BYO harness the user hasn't connected is shown
+  // but disabled (deep-linkable in Settings → API Keys).
+  const [harness, setHarness] = createSignal<HarnessId>(
+    harnessOption(props.proposal.harness).id
+  )
+  // BYO harnesses are gated behind multi_harness (#1962). When off, the backend
+  // forces every job to Ditto Code, so the picker is hidden and the card never
+  // offers a harness choice — the job simply runs on the free default.
+  const multiHarness = useFeature(FLAG_MULTI_HARNESS)
+  // All configured+enabled key providers, to gate BYO harness options.
+  const keys = useUserKeyStorage()
+  const enabledProviders = createMemo(() => {
+    if (keys.isPending) return new Set<string>()
+    const set = new Set<string>()
+    for (const k of keys.data?.keys ?? []) {
+      if (k.configured && k.enabled) set.add(k.provider)
+    }
+    return set
+  })
+  const harnessAvailable = (id: HarnessId) => {
+    const provider = harnessOption(id).keyProvider
+    return provider === null || enabledProviders().has(provider)
+  }
+  // Whether this job has been dispatched (approved), so the live row is
+  // authoritative. Reads the optimistic override + live status directly (not the
+  // `local` memo) to avoid a memo-in-memo that perturbs query evaluation.
+  const isDispatched = createMemo(() => {
+    const o = override()
+    if (o === "applied" || o === "applying") return true
+    const s = live.isPending ? undefined : live.data?.status
+    return !!s && s !== "awaiting_approval"
+  })
+  // The harness the job will actually run with.
+  //   - While still actionable, the user's dropdown pick (harness()) is truth —
+  //     the live job row hasn't been updated to the switched harness yet, so a
+  //     truthy live "ditto-code" must NOT short-circuit and hide the pick.
+  //   - Once dispatched, the server-authoritative job harness wins (reflecting
+  //     an approve-time override, incl. one made on another device).
+  const effectiveHarness = createMemo(() => {
+    if (!isDispatched()) return harness()
+    return (live.isPending ? undefined : live.data?.harness) || harness()
+  })
+  // The selected harness needs its account connected before it can run: the
+  // card swaps Approve for a Configure action rather than blocking silently.
+  const needsConfig = createMemo(
+    () => !keys.isPending && !harnessAvailable(harness())
+  )
+  const openHarnessConfig = () => {
+    setSettingsSurfaceTab("usage")
+    requestSettings()
+  }
   const local = createMemo<CardState>(() => {
     // Guard the .data read: an unguarded read while the query is enabled and
     // first-fetching suspends ChatFeed up to the app-level skeleton. Falling
@@ -182,6 +250,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
       setOverride("error")
       return
     }
+    // needsConfig() gates the Approve button (swapped for Configure), so this
+    // path is only reached for a runnable harness — guard defensively anyway.
+    if (needsConfig()) {
+      openHarnessConfig()
+      return
+    }
     const kgID = proposalKgID()
     if (!scopeReady() || kgID === undefined) {
       setErrorMsg("Open the task's workspace before approving")
@@ -191,7 +265,16 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     setOverride("applying")
     setErrorMsg("")
     try {
-      await approveAgentJob(uid, props.proposal.jobId)
+      // Only send an override when the user changed it from the planned value,
+      // so ditto-code jobs keep sending a bare approve (2-arg call).
+      const chosen = harness()
+      const harnessOverride =
+        chosen !== harnessOption(props.proposal.harness).id ? chosen : undefined
+      if (harnessOverride) {
+        await approveAgentJob(uid, props.proposal.jobId, harnessOverride)
+      } else {
+        await approveAgentJob(uid, props.proposal.jobId)
+      }
       setOverride("applied")
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Failed to approve job")
@@ -270,12 +353,12 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
               fallback={
                 isDocx()
                   ? "Design, compile, render, and visually inspect a real DOCX"
-                  : "Ditto Code coding harness — review and approve to run"
+                  : `${harnessOption(harness()).label} coding harness — review and approve to run`
               }
             >
               {isDocx()
                 ? "DOCX Studio is building and checking this document"
-                : "Ditto Code is working on this task"}
+                : `${harnessOption(effectiveHarness()).label} is working on this task`}
             </Show>
           </div>
         </div>
@@ -322,11 +405,62 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             </span>
           </span>
         </Show>
-        <span>
-          pipeline:{" "}
-          <span class="font-mono text-foreground">{agentLabel()}</span>
-        </span>
-        <Show when={props.proposal.model}>
+        {/* DOCX Studio jobs show a fixed pipeline; agent (code) jobs show the
+            execution-harness dropdown so the user can switch before approving. */}
+        <Show
+          when={isDocx()}
+          fallback={
+            <Show when={multiHarness()}>
+              <Show
+                when={local() === "pending"}
+                fallback={
+                  <span>
+                    harness:{" "}
+                    <span class="font-mono text-foreground">
+                      {harnessOption(effectiveHarness()).label}
+                    </span>
+                  </span>
+                }
+              >
+                <label class="flex items-center gap-1">
+                  <span>harness:</span>
+                  <select
+                    class="rounded border border-amber-200 bg-transparent px-1 py-0.5 font-mono text-foreground dark:border-amber-800"
+                    aria-label="Execution harness"
+                    value={harness()}
+                    onChange={(e) =>
+                      setHarness(e.currentTarget.value as HarnessId)
+                    }
+                  >
+                    <For each={HARNESSES}>
+                      {(h) => (
+                        <option value={h.id}>
+                          {h.label}
+                          {h.id === HARNESS_DITTO_CODE ? " (free)" : ""}
+                          {!harnessAvailable(h.id) ? " — needs setup" : ""}
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </label>
+              </Show>
+            </Show>
+          }
+        >
+          <span>
+            pipeline:{" "}
+            <span class="font-mono text-foreground">{agentLabel()}</span>
+          </span>
+        </Show>
+        {/* The model field only applies to Ditto Code (or DOCX Studio) — BYO
+            harnesses use their own account's model, so showing the Ditto Code
+            default is misleading; hide it for a non-ditto-code harness. */}
+        <Show
+          when={
+            props.proposal.model &&
+            (isDocx() || effectiveHarness() === HARNESS_DITTO_CODE)
+          }
+        >
           <span>
             model:{" "}
             <span class="font-mono text-foreground">
@@ -350,20 +484,54 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         </Show>
       </div>
 
+      {/* Selected a BYO harness that isn't connected yet: point the user to
+          configure it (deep-link to API Keys) + a docs link, instead of a dead
+          Approve button. */}
+      <Show when={local() === "pending" && needsConfig()}>
+        <div class="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-md border border-amber-200 bg-amber-100/50 px-2.5 py-2 text-[12px] text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+          <KeyRound size={14} class="shrink-0" />
+          <span class="min-w-0 flex-1">
+            Connect your {harnessOption(harness()).label} account to run this
+            harness.
+          </span>
+          <Show when={harnessOption(harness()).keyDocsUrl}>
+            <a
+              href={harnessOption(harness()).keyDocsUrl!}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-medium underline-offset-2 hover:underline"
+            >
+              Get a key
+              <ExternalLink size={12} />
+            </a>
+          </Show>
+        </div>
+      </Show>
+
       <div class="flex items-center gap-2 px-3 pb-3">
         <Show when={local() === "pending"}>
-          <Button
-            size="sm"
-            onClick={onApply}
-            disabled={!scopeReady()}
-            title={
-              !scopeReady()
-                ? "Open this task's workspace to approve"
-                : undefined
+          <Show
+            when={needsConfig()}
+            fallback={
+              <Button
+                size="sm"
+                onClick={onApply}
+                disabled={!scopeReady()}
+                title={
+                  !scopeReady()
+                    ? "Open this task's workspace to approve"
+                    : undefined
+                }
+              >
+                Approve &amp; run
+              </Button>
             }
           >
-            Approve &amp; run
-          </Button>
+            <Button size="sm" onClick={openHarnessConfig}>
+              <KeyRound size={14} class="mr-1.5" />
+              Configure {harnessOption(harness()).label}
+            </Button>
+          </Show>
           <Button
             size="sm"
             variant="outline"
