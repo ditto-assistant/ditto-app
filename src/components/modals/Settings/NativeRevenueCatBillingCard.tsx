@@ -49,13 +49,16 @@ import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManage
 import {
   getRevenueCatEntitlementId,
   hasRevenueCatCancelledRenewal,
+  isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatCustomerInfo,
   loadRevenueCatPlans,
   type NativeBillingPeriod,
   type NativePurchasePlan,
+  preflightRevenueCatSubscriptionPurchase,
   purchaseRevenueCatPlan,
   restoreRevenueCatPurchases,
+  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
   syncRevenueCatCustomerInfo,
 } from "@/lib/revenueCatPurchases"
 import { formatSubscriptionTokenGrant } from "@/lib/subscriptionTokenGrants"
@@ -95,6 +98,13 @@ type AccountPatch = Partial<Account>
 
 function wait(ms: number) {
   return new Promise((resolve) => window.setTimeout(resolve, ms))
+}
+
+function revenueCatBillingErrorMessage(error: unknown, fallback: string) {
+  if (isRevenueCatOwnershipConflict(error)) {
+    return REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+  }
+  return error instanceof Error ? error.message : fallback
 }
 
 function isSubscribed(user: ReturnType<typeof useUser>["data"] | undefined) {
@@ -377,6 +387,27 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   )
   const [lastAutoSyncedCancellation, setLastAutoSyncedCancellation] =
     createSignal("")
+  const [ownershipConflictAppUserID, setOwnershipConflictAppUserID] =
+    createSignal<string | null>(null)
+
+  const hasRevenueCatOwnershipConflict = () =>
+    !!authUser()?.uid && ownershipConflictAppUserID() === authUser()?.uid
+  const showRevenueCatBillingError = (
+    error: unknown,
+    fallback: string,
+    appUserID: string
+  ) => {
+    if (isRevenueCatOwnershipConflict(error)) {
+      setOwnershipConflictAppUserID(appUserID)
+    }
+    toast.error(revenueCatBillingErrorMessage(error, fallback))
+  }
+  const clearRevenueCatOwnershipConflict = (appUserID: string | undefined) => {
+    if (!appUserID) return
+    setOwnershipConflictAppUserID((current) =>
+      current === appUserID ? null : current
+    )
+  }
 
   const handleCreditTopUpConfirmed = (snapshot: CreditBalanceSnapshot) => {
     const patch: AccountPatch = {}
@@ -402,8 +433,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       ? null
       : (customerInfoQuery.data ?? null)
   )
+  const displayCustomerInfo = createMemo(() =>
+    hasRevenueCatOwnershipConflict() ? null : customerInfo()
+  )
   const activeProductIds = createMemo(() => {
-    const info = customerInfo()
+    const info = displayCustomerInfo()
     if (!info) return new Set<string>()
     return new Set(info.activeSubscriptions ?? [])
   })
@@ -454,7 +488,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       return plans().find((plan) => plan.tierNumber === testPlanTier) ?? null
     }
 
-    if (customerInfo() || !hasSubscription()) return null
+    if (displayCustomerInfo() || !hasSubscription()) return null
 
     const planTier = account()?.planTier ?? 0
     if (planTier <= 0) return null
@@ -507,14 +541,16 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
     ) {
       return currentPlan()?.id === plan.id
     }
-    if (customerInfo()) return false
+    if (displayCustomerInfo()) return false
 
     return hasSubscription() && plan.tierNumber === (account()?.planTier ?? 0)
   }
   const subscriptionInfoForPlan = (plan: NativePurchasePlan | null) => {
     if (!plan) return null
     return (
-      customerInfo()?.subscriptionsByProductIdentifier?.[plan.productId] ?? null
+      displayCustomerInfo()?.subscriptionsByProductIdentifier?.[
+        plan.productId
+      ] ?? null
     )
   }
   const backendSubscriptionIsEnding = () =>
@@ -546,7 +582,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       testFlightPlanTierNumber(account(), currentPlan()?.tierNumber)
     )
   const revenueCatCancellationSignature = createMemo(() => {
-    const info = customerInfo()
+    const info = displayCustomerInfo()
     if (!info || !hasRevenueCatCancelledRenewal(info)) return ""
 
     return (info.activeSubscriptions ?? [])
@@ -658,6 +694,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
   const reconcileAccount = async (
     options: ReconcileAccountOptions = {}
   ): Promise<"production" | "testflight" | null> => {
+    const appUserID = authUser()?.uid
     let lastError: unknown
     let sawSuccessfulRefresh = false
     let latestRefresh: RevenueCatRefreshResponse | null = null
@@ -667,10 +704,11 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         if (options.syncRevenueCatBeforeRefresh) {
           try {
             await syncRevenueCatCustomerInfo(
-              authUser()?.uid,
+              appUserID,
               options.syncRevenueCatReason ?? "purchase confirmation"
             )
           } catch (error) {
+            if (isRevenueCatOwnershipConflict(error)) throw error
             lastError = error
           }
         }
@@ -686,6 +724,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           }
           sawSuccessfulRefresh = true
         } catch (error) {
+          if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
         }
 
@@ -701,6 +740,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
           billingEnvironment()
         )
         if (match && (!options.requireRefreshSuccess || sawSuccessfulRefresh)) {
+          clearRevenueCatOwnershipConflict(appUserID)
           return match
         }
 
@@ -736,6 +776,7 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
             }))
           }
         } catch (error) {
+          if (isRevenueCatOwnershipConflict(error)) throw error
           lastError = error
         }
 
@@ -798,9 +839,42 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
 
     const startingAccount = account()
     const wasSubscribed = hasAppleManagedSubscription()
+    const requiresOwnershipPreflight =
+      !hasSubscription() &&
+      !hasActiveTestFlightSubscription(account(), billingEnvironment())
     const potentialScheduledPlanChange = isPotentialScheduledPlanChange(plan)
     setPurchasePlanId(plan.id)
     try {
+      if (requiresOwnershipPreflight) {
+        await preflightRevenueCatSubscriptionPurchase(appUserID)
+        const preflightRefresh = await refreshRevenueCatSubscription()
+        const preflightPatch =
+          accountPatchFromRevenueCatRefresh(preflightRefresh)
+        if (preflightPatch) {
+          setRefreshAccountPatch((current) => ({
+            ...(current ?? {}),
+            ...preflightPatch,
+          }))
+        }
+
+        const preflightAccount = applyAccountPatch(
+          startingAccount,
+          preflightPatch
+        )
+        if (
+          isSubscribed(preflightAccount) ||
+          hasActiveTestFlightSubscription(
+            preflightAccount,
+            billingEnvironment()
+          )
+        ) {
+          clearRevenueCatOwnershipConflict(appUserID)
+          await Promise.all([customerInfoQuery.refetch(), userQuery.refetch()])
+          toast.success("Existing Apple subscription restored")
+          return
+        }
+      }
+
       const purchase = await purchaseRevenueCatPlan(appUserID, plan.id)
       const scheduledPlanChange = potentialScheduledPlanChange
       if (scheduledPlanChange) setScheduledPlanId(plan.id)
@@ -854,10 +928,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
       toast.info("Purchase received. We are still confirming your account.")
     } catch (error) {
       if (isRevenueCatPurchaseCancelled(error)) return
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to complete subscription"
+      showRevenueCatBillingError(
+        error,
+        "Unable to complete subscription",
+        appUserID
       )
     } finally {
       setPurchasePlanId(null)
@@ -883,8 +957,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         toast.info("No active subscription was found for this account.")
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Unable to restore purchases"
+      showRevenueCatBillingError(
+        error,
+        "Unable to restore purchases",
+        appUserID
       )
     } finally {
       setIsRestoring(false)
@@ -918,10 +994,10 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         }
       }
     } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Unable to show subscription management"
+      showRevenueCatBillingError(
+        error,
+        "Unable to show subscription management",
+        appUserID
       )
     } finally {
       setIsManaging(false)

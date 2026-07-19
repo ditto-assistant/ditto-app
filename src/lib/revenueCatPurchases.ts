@@ -6,6 +6,7 @@ import type {
   PurchasesStoreTransaction,
 } from "@revenuecat/purchases-capacitor"
 import { isNativeIOSPlatform } from "@/lib/platform"
+import { getErrorCode } from "@/types/errors"
 
 export interface NativePurchasePlan {
   id: string
@@ -57,6 +58,16 @@ type RevenueCatPurchases = Awaited<
 
 const DEFAULT_REVENUECAT_ENTITLEMENT_ID = "pro"
 const PURCHASE_CANCELLED_ERROR_CODE = "1"
+const RECEIPT_ALREADY_IN_USE_ERROR_CODE = "7"
+const MISSING_RECEIPT_FILE_ERROR_CODE = "9"
+export const REVENUECAT_OWNERSHIP_CONFLICT_CODE =
+  "revenuecat_ownership_conflict"
+export const REVENUECAT_TRANSACTION_PENDING_CODE =
+  "revenuecat_transaction_pending"
+export const REVENUECAT_VERIFICATION_UNAVAILABLE_CODE =
+  "revenuecat_ownership_verification_unavailable"
+export const REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE =
+  "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support."
 const REVENUECAT_PURCHASE_ERROR_LABELS: Record<string, string> = {
   "0": "unknown purchase error",
   "1": "purchase cancelled",
@@ -199,9 +210,27 @@ function revenueCatErrorMessage(error: unknown): string {
   return ""
 }
 
+function revenueCatErrorCode(error: unknown): string {
+  const candidate = objectRecord(error)
+  if (!candidate) return ""
+
+  const directCode = stringValue(candidate.code)
+  if (directCode) return directCode
+
+  for (const nestedKey of ["data", "userInfo"]) {
+    const nested = objectRecord(candidate[nestedKey])
+    if (!nested) continue
+    for (const codeKey of ["code", "errorCode"]) {
+      const code = stringValue(nested[codeKey])
+      if (code) return code
+    }
+  }
+  return ""
+}
+
 export function revenueCatPurchaseErrorSummary(error: unknown): string | null {
   const candidate = objectRecord(error)
-  const code = candidate ? stringValue(candidate.code) : ""
+  const code = revenueCatErrorCode(error)
   const label = code ? REVENUECAT_PURCHASE_ERROR_LABELS[code] : undefined
   const message = revenueCatErrorMessage(error)
   const messageLower = message.toLowerCase()
@@ -230,6 +259,17 @@ export function revenueCatPurchaseErrorSummary(error: unknown): string | null {
   return /[.!?]$/.test(summary)
     ? `Store reported ${summary}`
     : `Store reported ${summary}.`
+}
+
+export function isRevenueCatReceiptAlreadyInUse(error: unknown): boolean {
+  return revenueCatErrorCode(error) === RECEIPT_ALREADY_IN_USE_ERROR_CODE
+}
+
+export function isRevenueCatOwnershipConflict(error: unknown): boolean {
+  return (
+    isRevenueCatReceiptAlreadyInUse(error) ||
+    getErrorCode(error) === REVENUECAT_OWNERSHIP_CONFLICT_CODE
+  )
 }
 
 async function setRevenueCatEmail(
@@ -759,6 +799,27 @@ export async function syncRevenueCatCustomerInfo(
     fallback.customerInfo
   )
   return fallback.customerInfo
+}
+
+export async function preflightRevenueCatSubscriptionPurchase(
+  appUserID: string | undefined
+): Promise<void> {
+  if (!appUserID) {
+    throw new Error("A signed-in Ditto account is required to subscribe.")
+  }
+
+  await initRevenueCatPurchases(appUserID)
+  requireIOSPurchaseSupport()
+
+  const { Purchases } = await getRevenueCatModule()
+  logRevenueCatDebug("checking Apple receipt ownership before subscription")
+  try {
+    await Purchases.syncPurchases()
+  } catch (error) {
+    logRevenueCatDebug("subscription ownership preflight failed", error)
+    if (revenueCatErrorCode(error) === MISSING_RECEIPT_FILE_ERROR_CODE) return
+    throw error
+  }
 }
 
 export async function purchaseRevenueCatPlan(

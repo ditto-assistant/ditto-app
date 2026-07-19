@@ -205,6 +205,16 @@ export function getErrorStatus(error: unknown): number | undefined {
   return undefined
 }
 
+export function getErrorCode(error: unknown): string | undefined {
+  const directCode = errorCodeFromRecord(asRecord(error))
+  if (directCode) return directCode
+
+  if (error instanceof Error && "cause" in error) {
+    return errorCodeFromRecord(asRecord(error.cause))
+  }
+  return undefined
+}
+
 export function hasErrorStatus(error: unknown, status: number): boolean {
   return getErrorStatus(error) === status
 }
@@ -341,4 +351,17 @@ function firstString(...values: unknown[]): string {
     if (typeof value === "string") return value
   }
   return ""
+}
+
+function errorCodeFromRecord(
+  record: Record<string, unknown> | null
+): string | undefined {
+  if (!record) return undefined
+  const code = firstString(
+    record.code,
+    asRecord(record.payload)?.code,
+    asRecord(record.problem)?.code,
+    asRecord(record.error)?.code
+  ).trim()
+  return code || undefined
 }
