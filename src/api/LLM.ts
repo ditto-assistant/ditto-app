@@ -544,6 +544,7 @@ export async function prompt(opts: {
   if (!tok.ok) throw new Error("Unable to get token")
 
   const nativeEventSourceFetch = getNativeEventSourceFetch()
+  let pairCreated = false
   const platform = getPlatformString()
   const useAndroidObfuscatedStreaming =
     platform === "android" && !!nativeEventSourceFetch
@@ -733,6 +734,7 @@ export async function prompt(opts: {
               // Backend sends: EventContent{ID: pairID} -> {"id": "pair-id"}
               const pairId: string = String(eventData?.id || "")
               if (pairId) {
+                pairCreated = true
                 devLog("✅ [LLM] Pair created", { pairId })
                 if (opts.onPairID) {
                   approvedTextDisplay
@@ -806,6 +808,13 @@ export async function prompt(opts: {
                 throw new ModerationBlockedError(moderationPayload)
               }
               const msg: string = String(eventData?.message || message.data)
+              if (pairCreated) {
+                console.warn(
+                  "Stream ended with an error after saving pair:",
+                  msg
+                )
+                break
+              }
               approvedTextDisplay.cancel()
               throw new Error(msg)
             }
