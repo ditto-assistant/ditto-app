@@ -2,4 +2,5 @@
 
 interface ImportMetaEnv {
   readonly VITE_DITTO_BACKEND_ALIAS?: string
+  readonly VITE_APP_VERSION?: string
 }

@@ -2,7 +2,7 @@ import { mergeProps, Show } from "solid-js"
 import Modal from "@/components/modals/Modal"
 import { ModalId } from "@/hooks/useModal"
 import { msg, T, useT, Var } from "@/i18n"
-import { version as appVersion } from "../../../package.json"
+import { APP_VERSION as appVersion } from "@/lib/appVersion"
 import { VERSION_COMPONENTS_BY_VERSION } from "./versionsList"
 import "./WhatsNew.css"
 

@@ -26,7 +26,7 @@ import useWhatsNew from "@/hooks/useWhatsNew"
 import { msg, T, useT, Var } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isNativePlatform } from "@/lib/platform"
-import { version as appVersion } from "../../../../package.json"
+import { APP_VERSION as appVersion } from "@/lib/appVersion"
 
 const DOCS_URL = "https://heyditto.ai/docs"
 
