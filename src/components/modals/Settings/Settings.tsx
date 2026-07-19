@@ -10,6 +10,7 @@ import {
   onCleanup,
   Show,
   Switch,
+  untrack,
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
@@ -47,6 +48,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
+import { createPersistedScrollPositions } from "@/lib/scroll-position-persistence"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import { cn } from "@/lib/utils"
@@ -266,12 +268,29 @@ export function SettingsSurfaceContent(props: {
     | ReturnType<typeof installSettingsScrollResetGuards>
     | undefined
 
+  // Per-tab scroll positions in sessionStorage so a WKWebView memory-pressure
+  // reload (which restores the last tab via settings:lastTab) also resumes the
+  // panel's scroll position instead of reopening at the top.
+  const settingsScrollPositions = createPersistedScrollPositions(
+    "settings:scrollTop:"
+  )
+  onCleanup(() => settingsScrollPositions.dispose())
+
   createEffect(() => {
     const element = settingsScrollRef
     if (!element) return
-    settingsScrollGuards = installSettingsScrollResetGuards(element)
+    const guards = installSettingsScrollResetGuards(element, {
+      // The guard only reports user-intended positions (it swallows the
+      // programmatic resets it reverts), so this feed is safe to persist as-is.
+      onRootMemoryChange: (scrollTop) =>
+        settingsScrollPositions.set(untrack(settingsSurfaceTab), scrollTop),
+    })
+    settingsScrollGuards = guards
+    guards.restoreRootScroll(
+      settingsScrollPositions.get(untrack(settingsSurfaceTab))
+    )
     onCleanup(() => {
-      settingsScrollGuards?.dispose()
+      guards.dispose()
       settingsScrollGuards = undefined
     })
   })
@@ -279,8 +298,10 @@ export function SettingsSurfaceContent(props: {
   createEffect(
     on(
       settingsSurfaceTab,
-      () => {
-        settingsScrollGuards?.reset(0)
+      (tab) => {
+        settingsScrollGuards?.restoreRootScroll(
+          settingsScrollPositions.get(tab)
+        )
       },
       { defer: true }
     )
@@ -465,7 +486,10 @@ export default SettingsSurfaceContent
 
 const SETTINGS_SCROLL_GUARD_SELECTOR = "[data-scroll-reset-guard]"
 
-function installSettingsScrollResetGuards(root: HTMLElement) {
+function installSettingsScrollResetGuards(
+  root: HTMLElement,
+  options: { onRootMemoryChange?: (scrollTop: number) => void } = {}
+) {
   const guards = new Map<
     HTMLElement,
     ReturnType<typeof installScrollResetGuard>
@@ -485,7 +509,15 @@ function installSettingsScrollResetGuards(root: HTMLElement) {
 
     for (const element of nextElements) {
       if (!guards.has(element)) {
-        guards.set(element, installScrollResetGuard(element))
+        guards.set(
+          element,
+          installScrollResetGuard(
+            element,
+            element === root
+              ? { onMemoryChange: options.onRootMemoryChange }
+              : undefined
+          )
+        )
       }
     }
   }
@@ -499,9 +531,20 @@ function installSettingsScrollResetGuards(root: HTMLElement) {
   observer?.observe(root, { childList: true, subtree: true })
 
   return {
-    reset: (scrollTop = 0) => {
+    /**
+     * Reset every guard for a tab change, then point the root panel at the
+     * tab's saved position. `remember` (not `reset`) hands the position to the
+     * guard's mutation-driven restore machinery, which finishes the job once
+     * the tab content mounts and grows tall enough to scroll.
+     */
+    restoreRootScroll: (savedScrollTop: number) => {
       for (const guard of guards.values()) {
-        guard.reset(scrollTop)
+        guard.reset(0)
+      }
+      const rootGuard = guards.get(root)
+      if (savedScrollTop > 0 && rootGuard) {
+        root.scrollTop = savedScrollTop
+        rootGuard.remember(savedScrollTop)
       }
     },
     dispose: () => {
