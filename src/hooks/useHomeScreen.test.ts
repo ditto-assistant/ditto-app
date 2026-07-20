@@ -5,8 +5,10 @@ import {
   requestAgentTasks,
   requestedFilesWorkspaceId,
   requestFiles,
+  requestFriends,
   requestMemories,
   requestNewChat,
+  requestSearch,
   requestSettings,
   requestSubjectView,
   returnFromFiles,
@@ -74,6 +76,27 @@ describe("useHomeScreen settings navigation", () => {
 
   it("resolves the developer tab", () => {
     expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
+  })
+})
+
+describe("useHomeScreen V2 primary navigation", () => {
+  beforeEach(() => {
+    resetHomeScreen()
+  })
+
+  it("opens Friends and Search as first-class surfaces", () => {
+    requestFriends()
+    expect(mainSurface()).toBe("friends")
+
+    requestSearch()
+    expect(mainSurface()).toBe("search")
+  })
+
+  it("returns from Settings to a V2 destination", () => {
+    requestFriends()
+    requestSettings()
+    returnFromSettings()
+    expect(mainSurface()).toBe("friends")
   })
 })
 

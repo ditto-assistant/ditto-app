@@ -11,6 +11,7 @@ import { toast } from "sonner-solid"
 import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
+import { V2Glyph } from "@/components/v2/V2Brand"
 import {
   Collapsible,
   CollapsibleContent,
@@ -26,6 +27,7 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
+import { isV2AppShell } from "@/lib/v2Shell"
 import MarkdownRenderer from "../MarkdownRenderer"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
@@ -212,13 +214,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     // Outer wrapper: stack messages vertically, align left/right
     <div
       class={cn(
-        "flex flex-col w-full", // stack each message
+        "chat-message-row flex flex-col w-full", // stack each message
         props.isUser ? "items-end" : "items-start" // shift row right/left via flex-col cross-axis
       )}
+      classList={{
+        "is-user": props.isUser,
+        "is-assistant": !props.isUser,
+      }}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
       <Show when={hasContent() || props.isOptimistic}>
-        <div class="max-w-[95%] pt-2 overflow-visible relative">
+        <div class="chat-message-bubble max-w-[95%] pt-2 overflow-visible relative">
           <Show
             when={isRealtimeSummary()}
             fallback={
@@ -227,7 +233,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 fallback={
                   <Card
                     class={cn(
-                      "py-0",
+                      "chat-message-card py-0",
                       props.isUser
                         ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
@@ -444,7 +450,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       {/* Gutter area with Avatar, Action Buttons, and Timestamp */}
       <div
         class={cn(
-          "mt-1.5 mb-1.5 flex items-center gap-2 w-full",
+          "chat-message-meta mt-1.5 mb-1.5 flex items-center gap-2 w-full",
           props.isUser ? "flex-row-reverse" : "flex-row"
         )}
       >
@@ -462,31 +468,44 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 : "User message"
           }
         >
-          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <Show when={!senderIdentity()}>
-              <AvatarImage
-                src={props.isUser ? avatar() : DITTO_AVATAR}
-                alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
-                class="object-cover"
-                draggable={false}
-              />
-            </Show>
-            <AvatarFallback
-              aria-hidden="true"
-              class={senderIdentity() ? "sender-avatar-fallback" : undefined}
-              style={
-                senderIdentity()
-                  ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
-                  : undefined
-              }
-            >
-              {senderIdentity()
-                ? senderInitials(senderIdentity()!)
-                : props.isUser
-                  ? "U"
-                  : "AI"}
-            </AvatarFallback>
-          </Avatar>
+          <Show
+            when={isV2AppShell() && !props.isUser}
+            fallback={
+              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+                <Show when={!senderIdentity()}>
+                  <Show when={!isV2AppShell() || !!props.userAvatarSrc}>
+                    <AvatarImage
+                      src={props.isUser ? avatar() : DITTO_AVATAR}
+                      alt={props.isUser ? "User Avatar" : "Ditto Avatar"}
+                      class="object-cover"
+                      draggable={false}
+                    />
+                  </Show>
+                </Show>
+                <AvatarFallback
+                  aria-hidden="true"
+                  class={
+                    senderIdentity() ? "sender-avatar-fallback" : undefined
+                  }
+                  style={
+                    senderIdentity()
+                      ? { "--sender-hue": senderHue(senderIdentity()!.uid) }
+                      : undefined
+                  }
+                >
+                  {senderIdentity()
+                    ? senderInitials(senderIdentity()!)
+                    : props.isUser
+                      ? "U"
+                      : "AI"}
+                </AvatarFallback>
+              </Avatar>
+            }
+          >
+            <span class="v2-message-glyph-avatar" aria-hidden="true">
+              <V2Glyph />
+            </span>
+          </Show>
         </div>
 
         {/* Unified flex container for both optimistic and non-optimistic states */}

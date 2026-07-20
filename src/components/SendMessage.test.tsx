@@ -930,20 +930,19 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
     disabled?: boolean
     "aria-label"?: string
     class?: string
+    onClick?: () => void
     onPointerDown?: () => void
-  }) =>
-    props.asChild ? (
-      <>{props.children}</>
-    ) : (
-      <button
-        disabled={props.disabled}
-        aria-label={props["aria-label"]}
-        class={props.class}
-        onPointerDown={props.onPointerDown}
-      >
-        {props.children}
-      </button>
-    ),
+  }) => (
+    <button
+      disabled={props.disabled}
+      aria-label={props["aria-label"]}
+      class={props.class}
+      onClick={props.onClick}
+      onPointerDown={props.onPointerDown}
+    >
+      {props.children}
+    </button>
+  ),
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
@@ -990,9 +989,31 @@ vi.mock("@/components/ui/tooltip", () => ({
       {props.children}
     </span>
   ),
-  TooltipTrigger: (props: { children: JSX.Element; asChild?: boolean }) => (
-    <>{props.children}</>
-  ),
+  TooltipTrigger: (props: {
+    children: JSX.Element
+    asChild?: boolean
+    as?: string
+    disabled?: boolean
+    "aria-label"?: string
+    class?: string
+    onClick?: () => void
+    onPointerDown?: () => void
+  }) =>
+    props.asChild ? (
+      <>{props.children}</>
+    ) : props.as === "div" ? (
+      <div class={props.class}>{props.children}</div>
+    ) : (
+      <button
+        disabled={props.disabled}
+        aria-label={props["aria-label"]}
+        class={props.class}
+        onClick={props.onClick}
+        onPointerDown={props.onPointerDown}
+      >
+        {props.children}
+      </button>
+    ),
 }))
 
 // Mock lucide-solid icons as simple spans
@@ -1002,6 +1023,7 @@ vi.mock("lucide-solid", () => ({
   Brain: () => <span data-testid="icon-brain" />,
   Bot: () => <span data-testid="icon-bot" />,
   Camera: () => <span data-testid="icon-camera" />,
+  Check: () => <span data-testid="icon-check" />,
   Coins: () => <span data-testid="icon-coins" />,
   CornerDownRight: () => <span data-testid="icon-steer" />,
   Expand: () => <span data-testid="icon-expand" />,
@@ -1014,11 +1036,16 @@ vi.mock("lucide-solid", () => ({
   Paperclip: () => <span data-testid="icon-paperclip" />,
   Pencil: () => <span data-testid="icon-pencil" />,
   PhoneCall: () => <span data-testid="icon-phone-call" />,
+  Plus: () => <span data-testid="icon-plus" />,
   SendHorizonal: () => <span data-testid="icon-send" />,
   Sparkles: () => <span data-testid="icon-sparkles" />,
   Square: () => <span data-testid="icon-square" />,
   Trash2: () => <span data-testid="icon-trash" />,
   X: () => <span data-testid="icon-x" />,
+}))
+
+vi.mock("@/lib/v2Shell", () => ({
+  isV2AppShell: () => false,
 }))
 
 // ============================================================================

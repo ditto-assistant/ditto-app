@@ -39,6 +39,8 @@ import { getUser } from "@/api/getUser"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import TermsOfServiceDialog from "@/components/ui/TermsOfServiceDialog"
+import { V2Glyph } from "@/components/v2/V2Brand"
+import "@/components/v2/v2-auth.css"
 import { DITTO_AVATAR } from "@/constants"
 import { useAuth } from "@/hooks/useAuth"
 import { track } from "@/lib/analytics"
@@ -52,6 +54,7 @@ import {
   setPendingRedirect,
 } from "@/lib/pendingRedirect"
 import { getPlatformInfo } from "@/lib/platform"
+import { isV2AppShell } from "@/lib/v2Shell"
 
 const VERIFICATION_MESSAGES = {
   EMAIL_NOT_VERIFIED: "Please verify your email before signing in.",
@@ -940,15 +943,24 @@ const Login = () => {
   return (
     <div
       data-login-scroll-root
-      class="flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 py-[clamp(0.75rem,2dvh,1.5rem)] [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8"
+      class={`flex h-dvh min-h-0 w-full justify-center overflow-y-auto overscroll-contain bg-background px-3 py-[clamp(0.75rem,2dvh,1.5rem)] [-webkit-overflow-scrolling:touch] [touch-action:pan-y] sm:px-6 sm:py-8 ${isV2AppShell() ? "v2-auth-shell" : ""}`}
     >
-      <div class="my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-paper">
-        <div class="border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
-          <img
-            src={DITTO_AVATAR}
-            alt="Ditto"
-            class="mx-auto mb-[clamp(0.5rem,1.5dvh,1rem)] size-[clamp(2.5rem,7dvh,3.5rem)] rounded-md"
-          />
+      <div class="v2-auth-card my-auto w-full max-w-md overflow-hidden rounded-lg border border-border bg-card shadow-paper">
+        <div class="v2-auth-header border-b border-border bg-muted/35 px-5 py-[clamp(1rem,3dvh,1.75rem)] sm:px-8 sm:py-7">
+          <Show
+            when={isV2AppShell()}
+            fallback={
+              <img
+                src={DITTO_AVATAR}
+                alt="Ditto"
+                class="mx-auto mb-[clamp(0.5rem,1.5dvh,1rem)] size-[clamp(2.5rem,7dvh,3.5rem)] rounded-md"
+              />
+            }
+          >
+            <span class="v2-auth-glyph" role="img" aria-label="Ditto">
+              <V2Glyph />
+            </span>
+          </Show>
           <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
             {createdAccountEmail()
               ? "Verify your email"

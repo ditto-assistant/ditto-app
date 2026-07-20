@@ -62,6 +62,8 @@ const ALL_SECTIONS: QuickSearchSection[] = [
 interface QuickSearchProps {
   isOpen: boolean
   onClose: () => void
+  /** Render as the primary Search surface instead of a modal dialog. */
+  presentation?: "dialog" | "surface"
   /** Anchor element for positioning (the search button) */
   anchorRef?: HTMLElement
   /** Which result sections to show. Defaults to all (the global ⌘K search). */
@@ -114,68 +116,24 @@ type QuickSearchNavigationResult =
       feature: Capability
     }
 
-// Per-type accent palette so each section reads as a distinct kind of result
-// at a glance. Each entry uses theme-aware `--construction-*` variables that
-// already define light/dark values, so no per-theme branching is needed.
-// Class strings are spelled out in full (not interpolated) so Tailwind can
-// statically detect and emit them.
+// Result kinds retain semantic grouping without introducing decorative color.
+// The approved V2 direction is monochrome; labels and icons carry the type.
 type AccentKey = "blue" | "gold" | "green" | "red" | "purple"
 
-const ACCENTS: Record<
-  AccentKey,
-  {
-    header: string
-    chip: string
-    rowSelected: string
-    rowHover: string
-    titleSelected: string
-  }
-> = {
-  blue: {
-    header: "text-[var(--construction-blue-text)]",
-    chip: "border-[var(--construction-blue)]/25 bg-[var(--construction-blue-light)] text-[var(--construction-blue-text)]",
-    rowSelected:
-      "bg-[var(--construction-blue-light)] border-[var(--construction-blue)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-blue-light)]/50 hover:border-[var(--construction-blue)]/15",
-    titleSelected: "text-[var(--construction-blue-text)] font-semibold",
-  },
-  gold: {
-    header: "text-[var(--construction-gold-text)]",
-    chip: "border-[var(--construction-gold)]/25 bg-[var(--construction-gold-light)] text-[var(--construction-gold-text)]",
-    rowSelected:
-      "bg-[var(--construction-gold-light)] border-[var(--construction-gold)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-gold-light)]/50 hover:border-[var(--construction-gold)]/15",
-    titleSelected: "text-[var(--construction-gold-text)] font-semibold",
-  },
-  green: {
-    header: "text-[var(--construction-green-text)]",
-    chip: "border-[var(--construction-green)]/25 bg-[var(--construction-green-light)] text-[var(--construction-green-text)]",
-    rowSelected:
-      "bg-[var(--construction-green-light)] border-[var(--construction-green)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-green-light)]/50 hover:border-[var(--construction-green)]/15",
-    titleSelected: "text-[var(--construction-green-text)] font-semibold",
-  },
-  red: {
-    header: "text-[var(--construction-red-text)]",
-    chip: "border-[var(--construction-red)]/25 bg-[var(--construction-red-light)] text-[var(--construction-red-text)]",
-    rowSelected:
-      "bg-[var(--construction-red-light)] border-[var(--construction-red)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-red-light)]/50 hover:border-[var(--construction-red)]/15",
-    titleSelected: "text-[var(--construction-red-text)] font-semibold",
-  },
-  purple: {
-    header: "text-[var(--construction-purple-text)]",
-    chip: "border-[var(--construction-purple)]/25 bg-[var(--construction-purple-light)] text-[var(--construction-purple-text)]",
-    rowSelected:
-      "bg-[var(--construction-purple-light)] border-[var(--construction-purple)]/30 shadow-sm",
-    rowHover:
-      "hover:bg-[var(--construction-purple-light)]/50 hover:border-[var(--construction-purple)]/15",
-    titleSelected: "text-[var(--construction-purple-text)] font-semibold",
-  },
+const MONOCHROME_ACCENT = {
+  header: "text-foreground",
+  chip: "border-border bg-muted text-foreground",
+  rowSelected: "border-border bg-muted shadow-sm",
+  rowHover: "hover:border-border hover:bg-muted/50",
+  titleSelected: "font-semibold text-foreground",
+}
+
+const ACCENTS: Record<AccentKey, typeof MONOCHROME_ACCENT> = {
+  blue: MONOCHROME_ACCENT,
+  gold: MONOCHROME_ACCENT,
+  green: MONOCHROME_ACCENT,
+  red: MONOCHROME_ACCENT,
+  purple: MONOCHROME_ACCENT,
 }
 
 const SECTION_HEADER_BASE =
@@ -186,6 +144,7 @@ const CHIP_BASE =
   "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border [&_svg]:h-4 [&_svg]:w-4"
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
+  const isSurface = () => props.presentation === "surface"
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
@@ -349,7 +308,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
 
   createEffect(() => {
-    if (!props.isOpen || !panelRef) return
+    if (!props.isOpen || !panelRef || isSurface()) return
 
     const activeElement = document.activeElement
     const returnFocusTo =
@@ -573,33 +532,52 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         ref={(dialog) => {
           panelRef = dialog
         }}
-        data-modal-root="true"
-        data-modal-z-index="130"
-        class="fixed inset-0"
-        style={{ "z-index": 130 }}
-        role="dialog"
-        aria-label="Quick search"
-        aria-modal="true"
+        data-modal-root={isSurface() ? undefined : "true"}
+        data-modal-z-index={isSurface() ? undefined : "130"}
+        class={isSurface() ? "h-full min-h-0" : "fixed inset-0"}
+        style={isSurface() ? undefined : { "z-index": 130 }}
+        role={isSurface() ? "search" : "dialog"}
+        aria-label={isSurface() ? "Search Ditto" : "Quick search"}
+        aria-modal={isSurface() ? undefined : "true"}
       >
         {/* Backdrop */}
-        <div
-          class="absolute inset-0 bg-foreground/10 backdrop-blur-[1px]"
-          onClick={props.onClose}
-          aria-hidden="true"
-        />
+        <Show when={!isSurface()}>
+          <div
+            class="absolute inset-0 bg-foreground/10 backdrop-blur-[1px]"
+            onClick={props.onClose}
+            aria-hidden="true"
+          />
+        </Show>
 
         {/* Search panel — always centered */}
         <div
           class={cn(
-            "absolute top-16 left-1/2 w-[min(480px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl border shadow-2xl overflow-hidden",
-            "border-border/60 dark:border-border/40",
-            "bg-background/95 dark:bg-background/95",
-            "backdrop-blur-xl",
-            "animate-in fade-in slide-in-from-top-2 duration-200"
+            "overflow-hidden bg-background",
+            isSurface()
+              ? "mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col px-4 pb-28 pt-6 sm:px-6 sm:pb-10 sm:pt-10"
+              : "absolute left-1/2 top-16 w-[min(480px,calc(100%-1.5rem))] -translate-x-1/2 rounded-2xl border border-border/60 bg-background/95 shadow-2xl backdrop-blur-xl animate-in fade-in slide-in-from-top-2 duration-200 dark:border-border/40 dark:bg-background/95"
           )}
         >
+          <Show when={isSurface()}>
+            <header class="mb-5">
+              <p class="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+                Find anything
+              </p>
+              <h1 class="mt-1 text-3xl font-semibold tracking-tight">Search</h1>
+              <p class="mt-2 text-sm text-muted-foreground">
+                Search real chats, settings, features, subjects, and memories.
+              </p>
+            </header>
+          </Show>
           {/* Search input */}
-          <div class="flex items-center gap-3 px-4 py-3 border-b border-border/50">
+          <div
+            class={cn(
+              "flex items-center gap-3 border-border/50",
+              isSurface()
+                ? "min-h-12 rounded-full border bg-muted/50 px-4"
+                : "border-b px-4 py-3"
+            )}
+          >
             <Search class="h-4 w-4 text-muted-foreground shrink-0" />
             <input
               ref={setInputRef}
@@ -626,17 +604,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             <Show when={unifiedSearch.isSearching}>
               <Loader2 class="h-4 w-4 text-muted-foreground animate-spin" />
             </Show>
-            <button
-              onClick={props.onClose}
-              class="p-1 hover:bg-muted rounded-md transition-colors"
-              aria-label="Close search"
-            >
-              <X class="h-4 w-4 text-muted-foreground" />
-            </button>
+            <Show when={!isSurface()}>
+              <button
+                onClick={props.onClose}
+                class="rounded-md p-1 transition-colors hover:bg-muted"
+                aria-label="Close search"
+              >
+                <X class="h-4 w-4 text-muted-foreground" />
+              </button>
+            </Show>
           </div>
 
           {/* Results */}
-          <div class="max-h-[60vh] overflow-y-auto overflow-x-hidden">
+          <div
+            class={cn(
+              "overflow-y-auto overflow-x-hidden",
+              isSurface() ? "min-h-0 flex-1 pt-3" : "max-h-[60vh]"
+            )}
+          >
             {/* Idle hint — skipped in picker mode, where agents render up front. */}
             <Show when={!inputValue().trim() && !props.showAgentsWhenEmpty}>
               <div class="px-4 py-8 text-center text-sm text-muted-foreground">

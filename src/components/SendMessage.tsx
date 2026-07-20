@@ -19,6 +19,7 @@ import {
   Paperclip,
   Pencil,
   PhoneCall,
+  Plus,
   SendHorizonal,
   Sparkles,
   Square,
@@ -65,6 +66,7 @@ import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { useTheme } from "@/components/theme-provider"
+import { V2Icon } from "@/components/v2/V2Brand"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -102,8 +104,13 @@ import { useCameraAvailability } from "@/hooks/useCameraAvailability"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { ModalId, useModal } from "@/hooks/useModal"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import {
+  requestAgentTasks,
+  requestSettings,
+  setSettingsSurfaceTab,
+} from "@/hooks/useHomeScreen"
 import { useLLMModelDetails } from "@/hooks/useModelDetails"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useReadAloud } from "@/hooks/useReadAloud"
@@ -158,6 +165,7 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getModelIcon } from "@/lib/vendor-utils"
+import { isV2AppShell } from "@/lib/v2Shell"
 import { RepoMentionPopover } from "@/components/RepoMentionPopover"
 import { useGitHubRepos } from "@/hooks/useGitHub"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -769,12 +777,20 @@ export default function SendMessage(props: SendMessageProps) {
   const hasCamera = () => cameraInfo().hasCamera
   const { hasAudioInput } = useAudioInputAvailability()
   const isNativeApp = isNativePlatform()
-  const shouldUseCompactMediaControls = isNativeApp || isMobile || isTablet
+  const isCompactViewport = useMediaQuery("(max-width: 767px)")
+  const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
+  const isCompactComposer = createMemo(
+    () =>
+      isCompactViewport() || (composerWidth() ?? Number.POSITIVE_INFINITY) < 470
+  )
+  const shouldUseCompactMediaControls = () =>
+    isNativeApp || isMobile || isTablet || isCompactComposer()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
-    () => isPhoneComposer() && (isIOS || isAndroid)
+    () => isCompactComposer() || (isPhoneComposer() && (isIOS || isAndroid))
   )
   const modelButtonMaxWidth = createMemo(() => {
+    if (isCompactComposer()) return "7.5rem"
     if (!isPhoneComposer()) return "14rem"
     return undefined
   })
@@ -837,6 +853,7 @@ export default function SendMessage(props: SendMessageProps) {
   const tiersQuery = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
+    placeholderData: { tiers: [] },
     staleTime: 5 * 60 * 1000,
     enabled: showSalesPitch(),
   }))
@@ -2884,6 +2901,21 @@ export default function SendMessage(props: SendMessageProps) {
     })
   })
 
+  // The composer can become phone-width inside the desktop split pane while
+  // the browser remains wide. Measure the actual presentation seam so media,
+  // model, voice, memory, and send controls compact before they overlap.
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let composerBodyRef: HTMLDivElement | undefined
+  onMount(() => {
+    if (!composerBodyRef || typeof ResizeObserver === "undefined") return
+    const updateComposerWidth = () =>
+      setComposerWidth(composerBodyRef?.getBoundingClientRect().width ?? null)
+    const observer = new ResizeObserver(updateComposerWidth)
+    observer.observe(composerBodyRef)
+    updateComposerWidth()
+    onCleanup(() => observer.disconnect())
+  })
+
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
     const messageEdit = editingMessage()
@@ -4246,7 +4278,10 @@ export default function SendMessage(props: SendMessageProps) {
           <AudioControlsOverlay />
         </Show>
 
-        <div class="composer-form-body px-3 py-2 relative w-full">
+        <div
+          ref={composerBodyRef}
+          class="composer-form-body px-3 py-2 relative w-full"
+        >
           <Show when={isDragOver()}>
             <div class="pointer-events-none absolute inset-2 z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10">
               <div class="flex flex-col items-center gap-2 text-primary">
@@ -4710,7 +4745,7 @@ export default function SendMessage(props: SendMessageProps) {
                       class="flex min-w-0 flex-1 items-center gap-1.5"
                     >
                       <Show
-                        when={!shouldUseCompactMediaControls && hasCamera()}
+                        when={!shouldUseCompactMediaControls() && hasCamera()}
                       >
                         <Tooltip>
                           <TooltipTrigger asChild>
@@ -4740,71 +4775,145 @@ export default function SendMessage(props: SendMessageProps) {
                         </Tooltip>
                       </Show>
 
-                      {/* Media dropdown menu */}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
+                      {/* Media/action dropdown menu */}
+                      <div class="v2-composer-plus-slot">
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
                             disabled={!!mediaInputDisabledReason()}
                             aria-label="Add media"
-                            class="h-10 w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
+                            class="inline-flex h-10 w-10 items-center justify-center rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             onPointerDown={vibrateLight}
                           >
-                            <Paperclip class="h-5 w-5" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start">
-                          <Show
-                            when={shouldUseCompactMediaControls && hasCamera()}
+                            <Plus class="h-5 w-5" />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="start"
+                            class={
+                              isV2AppShell()
+                                ? "v2-composer-action-menu"
+                                : undefined
+                            }
                           >
-                            <DropdownMenuItem
-                              onClick={() => {
-                                if (isSimulator) return gate()
-                                if (rejectUnsupportedImageInput()) return
-                                track("media", {
-                                  action: "view",
-                                  context: "camera",
-                                })
-                                props.onCameraOpen()
-                              }}
-                              disabled={!!imageInputDisabledReason()}
-                              onPointerDown={vibrateLight}
-                              class="h-12"
+                            <Show
+                              when={
+                                (shouldUseCompactMediaControls() ||
+                                  isV2AppShell()) &&
+                                hasCamera()
+                              }
                             >
-                              <Camera class="mr-2 h-4 w-4" />
-                              <span>Camera</span>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  if (isSimulator) return gate()
+                                  if (rejectUnsupportedImageInput()) return
+                                  track("media", {
+                                    action: "view",
+                                    context: "camera",
+                                  })
+                                  props.onCameraOpen()
+                                }}
+                                disabled={!!imageInputDisabledReason()}
+                                onPointerDown={vibrateLight}
+                                class={
+                                  isV2AppShell()
+                                    ? "v2-composer-menu-item"
+                                    : "h-12"
+                                }
+                              >
+                                <Show
+                                  when={isV2AppShell()}
+                                  fallback={<Camera class="mr-2 h-4 w-4" />}
+                                >
+                                  <V2Icon name="camera" />
+                                </Show>
+                                <span>Camera</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={!isV2AppShell() || !hasCamera()}>
+                              <DropdownMenuItem
+                                onClick={handleGalleryClick}
+                                disabled={!!imageInputDisabledReason()}
+                                onPointerDown={vibrateLight}
+                                class={
+                                  isV2AppShell()
+                                    ? "v2-composer-menu-item"
+                                    : "h-12"
+                                }
+                              >
+                                <Show
+                                  when={isV2AppShell()}
+                                  fallback={<Image class="mr-2 h-4 w-4" />}
+                                >
+                                  <V2Icon name="image" />
+                                </Show>
+                                <span>Photo</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <DropdownMenuItem
+                              onClick={handleDocumentClick}
+                              disabled={!!fileInputDisabledReason()}
+                              onPointerDown={vibrateLight}
+                              class={
+                                isV2AppShell()
+                                  ? "v2-composer-menu-item"
+                                  : "h-12"
+                              }
+                            >
+                              <Show
+                                when={isV2AppShell()}
+                                fallback={<FileText class="mr-2 h-4 w-4" />}
+                              >
+                                <V2Icon name="folder" />
+                              </Show>
+                              <span>
+                                {isV2AppShell() ? "Files" : "Document"}
+                              </span>
                             </DropdownMenuItem>
-                          </Show>
-                          <DropdownMenuItem
-                            onClick={handleGalleryClick}
-                            disabled={!!imageInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <Image class="mr-2 h-4 w-4" />
-                            <span>Photo</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={handleDocumentClick}
-                            disabled={!!fileInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <FileText class="mr-2 h-4 w-4" />
-                            <span>Document</span>
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            onClick={handleAudioClick}
-                            disabled={!!audioInputDisabledReason()}
-                            onPointerDown={vibrateLight}
-                            class="h-12"
-                          >
-                            <AudioLines class="mr-2 h-4 w-4" />
-                            <span>Audio</span>
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                            <Show when={!isV2AppShell()}>
+                              <DropdownMenuItem
+                                onClick={handleAudioClick}
+                                disabled={!!audioInputDisabledReason()}
+                                onPointerDown={vibrateLight}
+                                class="h-12"
+                              >
+                                <AudioLines class="mr-2 h-4 w-4" />
+                                <span>Audio</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={isV2AppShell() && hasAudioInput()}>
+                              <DropdownMenuItem
+                                onClick={startLiveMode}
+                                disabled={
+                                  isUploading() || isWaitingForResponse()
+                                }
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <V2Icon name="mic" />
+                                <span>Voice</span>
+                              </DropdownMenuItem>
+                            </Show>
+                            <Show when={isV2AppShell()}>
+                              <DropdownMenuItem
+                                onClick={requestAgentTasks}
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <V2Icon name="check" />
+                                <span>Create task</span>
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                onClick={() => setIsModelSwitchOpen(true)}
+                                disabled={isUploading()}
+                                onPointerDown={vibrateLight}
+                                class="v2-composer-menu-item"
+                              >
+                                <V2Icon name="bolt" />
+                                <span>Model route</span>
+                              </DropdownMenuItem>
+                            </Show>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
 
                       {/* Model switch button */}
                       <div
@@ -4923,44 +5032,46 @@ export default function SendMessage(props: SendMessageProps) {
                       data-testid="composer-trailing-actions"
                       class="flex shrink-0 items-center justify-end gap-1.5"
                     >
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            onClick={toggleMemoryRecall}
-                            aria-label={
-                              memoryRecallEnabled()
-                                ? "Memory recall on"
-                                : "Memory recall off"
-                            }
-                            aria-pressed={memoryRecallEnabled()}
-                            class={cn(
-                              "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
-                              !memoryRecallEnabled() &&
-                                "text-muted-foreground/60 ring-dashed"
-                            )}
-                            onPointerDown={vibrateLight}
-                          >
-                            <Brain
+                      <div class="v2-composer-memory-slot">
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              onClick={toggleMemoryRecall}
+                              aria-label={
+                                memoryRecallEnabled()
+                                  ? "Memory recall on"
+                                  : "Memory recall off"
+                              }
+                              aria-pressed={memoryRecallEnabled()}
                               class={cn(
-                                "h-5 w-5",
-                                !memoryRecallEnabled() && "opacity-50"
+                                "h-11 w-11 sm:h-10 sm:w-10 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all",
+                                !memoryRecallEnabled() &&
+                                  "text-muted-foreground/60 ring-dashed"
                               )}
-                              aria-hidden="true"
-                            />
-                          </Button>
-                        </TooltipTrigger>
-                        <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
-                          {memoryRecallEnabled()
-                            ? MEMORY_RECALL_ON_MESSAGE
-                            : MEMORY_RECALL_OFF_MESSAGE}
-                        </TooltipContent>
-                      </Tooltip>
+                              onPointerDown={vibrateLight}
+                            >
+                              <Brain
+                                class={cn(
+                                  "h-5 w-5",
+                                  !memoryRecallEnabled() && "opacity-50"
+                                )}
+                                aria-hidden="true"
+                              />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent class="max-w-[calc(100vw-1rem)] whitespace-normal">
+                            {memoryRecallEnabled()
+                              ? MEMORY_RECALL_ON_MESSAGE
+                              : MEMORY_RECALL_OFF_MESSAGE}
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
 
                       <Show when={hasAudioInput()}>
                         <Show
-                          when={shouldUseCompactMediaControls}
+                          when={shouldUseCompactMediaControls()}
                           fallback={
                             <>
                               <Tooltip>
@@ -5058,77 +5169,94 @@ export default function SendMessage(props: SendMessageProps) {
                         active agent streams AND the composer is empty; a typed
                         follow-up during a stream turns Send into Queue (same
                         icon, handleSubmit auto-enqueues). */}
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <Show
-                            when={
+                      <div class="v2-composer-send-slot">
+                        <Tooltip>
+                          <TooltipTrigger
+                            onClick={() => {
+                              if (
+                                isVisibleAgentStreaming() &&
+                                !composerHasText()
+                              ) {
+                                handleStopGeneration()
+                                return
+                              }
+                              handleSubmit()
+                            }}
+                            disabled={
+                              !(
+                                isVisibleAgentStreaming() && !composerHasText()
+                              ) &&
+                              (showSalesPitch() ||
+                                isUploading() ||
+                                isAuthLoading())
+                            }
+                            aria-label={
                               isVisibleAgentStreaming() && !composerHasText()
+                                ? "Stop generation"
+                                : isAuthLoading()
+                                  ? "Signing in..."
+                                  : isUploading()
+                                    ? "Uploading files..."
+                                    : shouldQueueSubmit()
+                                      ? "Queue message"
+                                      : editingMessage()
+                                        ? "Save message edit"
+                                        : "Send message"
                             }
-                            fallback={
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                onClick={() => handleSubmit()}
-                                disabled={
-                                  showSalesPitch() ||
-                                  isUploading() ||
-                                  isAuthLoading()
-                                }
-                                aria-label={
-                                  isAuthLoading()
-                                    ? "Signing in..."
-                                    : isUploading()
-                                      ? "Uploading files..."
-                                      : shouldQueueSubmit()
-                                        ? "Queue message"
-                                        : editingMessage()
-                                          ? "Save message edit"
-                                          : "Send message"
-                                }
-                                class="h-10 w-10 p-0 rounded-full border-none ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all bg-card hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
-                                onPointerDown={handleSendPointerDown}
-                              >
-                                <SendHorizonal class="h-5 w-5" />
-                              </Button>
+                            class={
+                              isVisibleAgentStreaming() && !composerHasText()
+                                ? "inline-flex h-10 w-10 items-center justify-center rounded-full bg-destructive text-destructive-foreground ring-2 ring-primary/50 shadow-lg shadow-primary/50"
+                                : "inline-flex h-10 w-10 items-center justify-center rounded-full border-none bg-card p-0 ring-1 ring-border shadow-sm shadow-paper hover:scale-110 hover:ring-primary hover:shadow-md transition-all hover:bg-card/90 focus:bg-card/90 disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100"
                             }
+                            onPointerDown={(event) => {
+                              if (
+                                isVisibleAgentStreaming() &&
+                                !composerHasText()
+                              ) {
+                                vibrateLight()
+                                return
+                              }
+                              handleSendPointerDown(event)
+                            }}
                           >
-                            <Button
-                              variant="destructive"
-                              size="icon"
-                              onClick={handleStopGeneration}
-                              aria-label="Stop generation"
-                              class="h-10 w-10 rounded-full ring-2 ring-primary/50 shadow-lg shadow-primary/50"
-                              onPointerDown={vibrateLight}
-                            >
-                              <Square class="h-5 w-5" />
-                            </Button>
-                          </Show>
-                        </TooltipTrigger>
-                        <TooltipContent>
-                          <Switch fallback={<>Send message</>}>
-                            <Match when={showSalesPitch()}>
-                              Buy credits or add an API key
-                            </Match>
-                            <Match when={isAuthLoading()}>Signing in...</Match>
-                            <Match when={isUploading()}>
-                              Uploading files...
-                            </Match>
-                            <Match
+                            <Show
                               when={
                                 isVisibleAgentStreaming() && !composerHasText()
                               }
+                              fallback={<SendHorizonal class="h-5 w-5" />}
                             >
-                              Stop generation
-                            </Match>
-                            <Match when={shouldQueueSubmit()}>
-                              Queue message
-                            </Match>
-                            <Match when={editingMessage()}>
-                              Save message edit
-                            </Match>
-                          </Switch>
-                        </TooltipContent>
-                      </Tooltip>
+                              <Square class="h-5 w-5" />
+                            </Show>
+                          </TooltipTrigger>
+                          <TooltipContent>
+                            <Switch fallback={<>Send message</>}>
+                              <Match when={showSalesPitch()}>
+                                Buy credits or add an API key
+                              </Match>
+                              <Match when={isAuthLoading()}>
+                                Signing in...
+                              </Match>
+                              <Match when={isUploading()}>
+                                Uploading files...
+                              </Match>
+                              <Match
+                                when={
+                                  isVisibleAgentStreaming() &&
+                                  !composerHasText()
+                                }
+                              >
+                                Stop generation
+                              </Match>
+                              <Match when={shouldQueueSubmit()}>
+                                Queue message
+                              </Match>
+                              <Match when={editingMessage()}>
+                                Save message edit
+                              </Match>
+                            </Switch>
+                          </TooltipContent>
+                        </Tooltip>
+                      </div>
                     </div>
                   </div>
                 </Show>

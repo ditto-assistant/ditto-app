@@ -43,8 +43,10 @@ import { cn } from "@/lib/utils"
 import "./WidescreenLayout.css"
 
 interface DesktopLayoutProps {
-  topBar: JSX.Element
+  topBar?: JSX.Element
   chatFeed: JSX.Element
+  leftSidebar?: JSX.Element
+  variant?: "legacy" | "v2"
 }
 
 /**
@@ -234,7 +236,13 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
   }
 
   return (
-    <div class="widescreen-layout fixed inset-0 flex h-svh overflow-hidden">
+    <div
+      class={cn(
+        "widescreen-layout fixed inset-0 flex h-svh overflow-hidden",
+        props.variant === "v2" && "bg-background"
+      )}
+      data-app-shell={props.variant === "v2" ? "v2" : "legacy"}
+    >
       {/* Skip to main content link for keyboard navigation */}
       <a
         href="#main-content"
@@ -243,8 +251,10 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
         Skip to main content
       </a>
 
-      {/* Background gradient */}
-      <div class="widescreen-background absolute inset-0" />
+      {/* Background gradient belongs only to the legacy presentation. */}
+      <Show when={props.variant !== "v2"}>
+        <div class="widescreen-background absolute inset-0" />
+      </Show>
 
       {/* Main content area */}
       <div class="widescreen-main flex-1 min-w-0">
@@ -252,17 +262,23 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
           <aside
             class={cn(
               "widescreen-left-sidebar",
-              leftSidebarCompact() && "widescreen-left-sidebar-compact"
+              !props.leftSidebar &&
+                leftSidebarCompact() &&
+                "widescreen-left-sidebar-compact"
             )}
             aria-label="Ditto navigation"
           >
             <Suspense fallback={<LeftSidebarFallback />}>
-              <MenuPanelContent
-                onClose={() => undefined}
-                persistent
-                compact={leftSidebarCompact()}
-                onToggleCompact={() => setLeftSidebarCompact((value) => !value)}
-              />
+              {props.leftSidebar ?? (
+                <MenuPanelContent
+                  onClose={() => undefined}
+                  persistent
+                  compact={leftSidebarCompact()}
+                  onToggleCompact={() =>
+                    setLeftSidebarCompact((value) => !value)
+                  }
+                />
+              )}
             </Suspense>
           </aside>
 
@@ -373,6 +389,11 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       </button>
                       <button
                         type="button"
+                        aria-label={
+                          runningJobCount() > 0
+                            ? `Agent Tasks, ${runningJobCount()} running`
+                            : "Agent Tasks"
+                        }
                         class={cn(
                           "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
                           rightPaneTab() === "agent-tasks"
