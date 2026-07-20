@@ -1,0 +1,101 @@
+.v2-auth-shell {
+  color-scheme: dark;
+  --background: #090909;
+  --foreground: #f7f7f7;
+  --card: #161616;
+  --card-foreground: #f7f7f7;
+  --popover: #161616;
+  --popover-foreground: #f7f7f7;
+  --primary: #f7f7f7;
+  --primary-foreground: #161616;
+  --secondary: #242424;
+  --secondary-foreground: #f7f7f7;
+  --muted: #242424;
+  --muted-foreground: #a4a4a4;
+  --accent: #242424;
+  --accent-foreground: #f7f7f7;
+  --border: #353535;
+  --input: #242424;
+  --ring: #f7f7f7;
+  background: #090909 !important;
+  color: #f7f7f7;
+  font-family:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.v2-auth-shell .v2-auth-card {
+  border-color: #353535 !important;
+  border-radius: 24px !important;
+  background: #161616 !important;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 0.32) !important;
+}
+
+.v2-auth-shell .v2-auth-header {
+  border-color: #353535 !important;
+  background: #161616 !important;
+}
+
+.v2-auth-glyph {
+  display: grid;
+  width: 58px;
+  height: 58px;
+  margin: 0 auto clamp(0.5rem, 1.5dvh, 1rem);
+  place-items: center;
+  color: #f7f7f7;
+}
+
+.v2-auth-glyph .v2-glyph {
+  display: block;
+  width: 54px;
+  height: 54px;
+}
+
+.v2-auth-glyph .v2-glyph-dot {
+  fill: currentColor;
+}
+
+.v2-auth-glyph .v2-glyph-bowl {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: butt;
+}
+
+.v2-auth-shell input {
+  min-height: 46px;
+  border-color: #353535 !important;
+  border-radius: 14px !important;
+  background: #242424 !important;
+  color: #f7f7f7 !important;
+  box-shadow: none !important;
+}
+
+.v2-auth-shell button {
+  min-height: 44px;
+  border-color: #353535 !important;
+  border-radius: 14px !important;
+  box-shadow: none !important;
+}
+
+.v2-auth-shell button:focus-visible,
+.v2-auth-shell input:focus-visible,
+.v2-auth-shell a:focus-visible {
+  outline: 3px solid #f7f7f7;
+  outline-offset: 2px;
+}
+
+.v2-auth-shell [data-slot="button"][data-variant="default"] {
+  background: #f7f7f7 !important;
+  color: #161616 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v2-auth-shell *,
+  .v2-auth-shell *::before,
+  .v2-auth-shell *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+  }
+}

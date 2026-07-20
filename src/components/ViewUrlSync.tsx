@@ -5,9 +5,11 @@ import {
   memoriesTab,
   requestAgentTasks,
   requestFiles,
+  requestFriends,
   requestMainAgent,
   requestMemories,
   requestNewChat,
+  requestSearch,
   requestSettings,
   setMemoriesTab,
   setSettingsSurfaceTab,
@@ -72,6 +74,12 @@ export default function ViewUrlSync() {
             break
           case "files":
             requestFiles()
+            break
+          case "friends":
+            requestFriends()
+            break
+          case "search":
+            requestSearch()
             break
           case "settings":
             requestSettings()

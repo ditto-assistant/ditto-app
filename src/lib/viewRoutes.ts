@@ -17,7 +17,9 @@ import {
  *   /                    new-chat (home)
  *   /chat                chat surface, main thread
  *   /chat/:threadId      chat surface, specific thread
+ *   /friends             friends
  *   /files               files
+ *   /search              universal search
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
  *   /agents              agent-tasks
@@ -53,6 +55,20 @@ export function parsePathToView(pathname: string): ParsedView {
     case "files":
       return {
         surface: "files",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "friends":
+      return {
+        surface: "friends",
+        threadId: null,
+        settingsTab: null,
+        memoriesTab: null,
+      }
+    case "search":
+      return {
+        surface: "search",
         threadId: null,
         settingsTab: null,
         memoriesTab: null,
@@ -121,6 +137,10 @@ export function buildViewPath(args: {
         : "/chat"
     case "files":
       return "/files"
+    case "friends":
+      return "/friends"
+    case "search":
+      return "/search"
     case "settings":
       return `/settings/${args.settingsTab}`
     case "memories":

@@ -16,6 +16,7 @@ import {
   CompanyJoinOptionsListSchema,
   type CompanyLifecycleSummary,
   CompanyLifecycleSummarySchema,
+  type CompanyMember,
   CompanyMembersListSchema,
   type CompanySubscriberMetrics,
   CompanySubscriberMetricsSchema,
@@ -105,6 +106,7 @@ export function useCompanyMembers(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
     schema: CompanyMembersListSchema,
     enabled: () => companyId().length > 0,
+    placeholderData: { members: [] as CompanyMember[] },
     staleTime: 60 * 1000,
   })
 }

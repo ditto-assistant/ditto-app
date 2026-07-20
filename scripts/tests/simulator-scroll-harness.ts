@@ -604,13 +604,13 @@ async function main() {
           await page.evaluate(() => {
             window.__dittoSimulator!.openAgentTasks()
           })
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Close" }).last().click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -639,13 +639,13 @@ async function main() {
             .locator(".widescreen-sidebar-view-header")
             .getByRole("button", { name: /^Agent Tasks/ })
             .click()
-          await page.getByRole("button", { name: "New Agent Task" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("button", { name: "New Task" }).click()
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Cancel" }).click()
-          await page.getByRole("dialog", { name: "New Agent Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New Task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })
@@ -1025,14 +1025,38 @@ async function main() {
             return { skipped: "mobile drawer is not present on desktop" }
           }
           await setScrollFraction(page, 0.35)
-          await page.locator('button[aria-label="Open menu"]').last().click()
-          await page.getByRole("button", { name: "Memories" }).click()
+          const isV2Shell =
+            (await page.locator('[data-app-shell="v2"]').count()) > 0
+          if (isV2Shell) {
+            await page
+              .getByRole("button", { name: "Files", exact: true })
+              .last()
+              .click()
+          } else {
+            await page.locator('button[aria-label="Open menu"]').last().click()
+            await page.getByRole("button", { name: "Memories" }).click()
+          }
           await page.waitForFunction(
             () => !document.querySelector(".messages-scroll-view"),
             undefined,
             { timeout: 45_000 }
           )
-          await page.locator('button[aria-label="Open menu"]').last().click()
+          if (isV2Shell) {
+            await page
+              .getByRole("button", { name: "Chats", exact: true })
+              .last()
+              .click()
+            await page
+              .locator(".messages-scroll-view")
+              .waitFor({ state: "attached", timeout: 45_000 })
+            await page
+              .getByRole("button", {
+                name: "Open account and workspace sidebar",
+              })
+              .click()
+          } else {
+            await page.locator('button[aria-label="Open menu"]').last().click()
+          }
           await page.getByRole("button", { name: "Launch" }).click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
