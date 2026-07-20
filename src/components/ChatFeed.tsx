@@ -149,6 +149,16 @@ import {
   FilesSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
+import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
+import V2FilesSurface from "@/components/v2/V2FilesSurface"
+import V2AccountSurface from "@/components/v2/V2AccountSurface"
+import { V2Glyph } from "@/components/v2/V2Brand"
+import V2HomeSurface, {
+  V2ThreadEmptyState,
+} from "@/components/v2/V2HomeSurface"
+import V2SearchSurface from "@/components/v2/V2SearchSurface"
+import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
+import { isV2AppShell } from "@/lib/v2Shell"
 
 const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
   bucket.name?.trim() || bucket.bucket || "Hippius bucket"
@@ -608,6 +618,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     () => isNewChatSurface() && !isLoading() && failedPrompts().length === 0
   )
   const showFiles = createMemo(() => mainSurface() === "files")
+  const showFriends = createMemo(() => mainSurface() === "friends")
+  const showSearch = createMemo(() => mainSurface() === "search")
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
@@ -724,11 +736,34 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           SettingsSurface already has its own boundary via LazyShow.
         */}
         <Match when={showFiles()}>
-          <Suspense fallback={<FilesSkeleton />}>
-            <FilesSurface
-              initialWorkspaceId={filesInitialWorkspaceId()}
-              sessions={sessions()}
-            />
+          <Suspense
+            fallback={
+              isV2AppShell() ? <V2SurfaceSkeleton /> : <FilesSkeleton />
+            }
+          >
+            <Show
+              when={isV2AppShell()}
+              fallback={
+                <FilesSurface
+                  initialWorkspaceId={filesInitialWorkspaceId()}
+                  sessions={sessions()}
+                />
+              }
+            >
+              <V2FilesSurface />
+            </Show>
+          </Suspense>
+        </Match>
+
+        <Match when={showFriends()}>
+          <Suspense fallback={<V2SurfaceSkeleton />}>
+            <V2FriendsSurface />
+          </Suspense>
+        </Match>
+
+        <Match when={showSearch()}>
+          <Suspense fallback={<V2SurfaceSkeleton />}>
+            <V2SearchSurface />
           </Suspense>
         </Match>
 
@@ -737,7 +772,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
               LazyShow provides the inner Settings boundary, but nothing else
               stands between SettingsSurface and the app-wide AppSkeleton. */}
           <Suspense fallback={<SettingsSkeleton />}>
-            <SettingsSurface />
+            <Show when={isV2AppShell()} fallback={<SettingsSurface />}>
+              <V2AccountSurface settingsSurface={<SettingsSurface />} />
+            </Show>
           </Suspense>
         </Match>
 
@@ -784,7 +821,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </Match>
 
                 <Match when={showHome() && !activeThreadId()}>
-                  <NewChat />
+                  <Show when={isV2AppShell()} fallback={<NewChat />}>
+                    <V2HomeSurface />
+                  </Show>
                 </Match>
 
                 {/* Failed cold load: no rendered messages to fall back on, so
@@ -805,11 +844,18 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 </Match>
 
                 <Match when={!hasContent() && activeThreadId()}>
-                  <ThreadEmptyState />
+                  <Show when={isV2AppShell()} fallback={<ThreadEmptyState />}>
+                    <V2ThreadEmptyState />
+                  </Show>
                 </Match>
 
                 <Match when={!hasContent()}>
-                  <OnboardingEmptyState />
+                  <Show
+                    when={isV2AppShell()}
+                    fallback={<OnboardingEmptyState />}
+                  >
+                    <V2ThreadEmptyState />
+                  </Show>
                 </Match>
 
                 <Match when={hasContent()}>
@@ -1845,20 +1891,25 @@ const SummarizingIndicator: Component = () => {
         </Card>
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
-        <div
-          class="shrink-0"
-          role="img"
-          aria-label={t(msg("Ditto assistant message"))}
-        >
-          <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
-            <AvatarImage
-              src={DITTO_AVATAR}
-              alt={t(msg("Ditto Avatar"))}
-              class="object-cover"
-              draggable={false}
-            />
-            <AvatarFallback aria-hidden="true">AI</AvatarFallback>
-          </Avatar>
+        <div class="shrink-0" role="img" aria-label="Ditto assistant message">
+          <Show
+            when={isV2AppShell()}
+            fallback={
+              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+                <AvatarImage
+                  src={DITTO_AVATAR}
+                  alt="Ditto Avatar"
+                  class="object-cover"
+                  draggable={false}
+                />
+                <AvatarFallback aria-hidden="true">AI</AvatarFallback>
+              </Avatar>
+            }
+          >
+            <span class="v2-message-glyph-avatar" aria-hidden="true">
+              <V2Glyph thinking />
+            </span>
+          </Show>
         </div>
       </div>
     </div>

@@ -81,6 +81,7 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
       !status.isPending &&
       status.status === "success" &&
       !!status.data?.connected,
+    placeholderData: [],
     staleTime: 60_000,
     retry: (failureCount, err) =>
       !(err instanceof GitHubReauthorizationRequiredError) && failureCount < 3,
