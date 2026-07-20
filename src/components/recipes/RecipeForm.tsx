@@ -504,6 +504,389 @@ function blankEdge(from: string, to: string, kind: EdgeKind): EdgeForm {
   }
 }
 
+// restitchEdgesAfterRemoval drops every edge touching a removed step and re-links
+// its forward predecessors to its forward successors with seq edges, so deleting
+// a middle node keeps the graph connected instead of orphaning the tail. A no-op
+// on a linear recipe (no edges).
+export function restitchEdgesAfterRemoval(
+  edges: EdgeForm[],
+  removedKey: string
+): EdgeForm[] {
+  const preds = edges
+    .filter((e) => e.to === removedKey && e.kind !== "loop_back")
+    .map((e) => e.from)
+  const succs = edges
+    .filter((e) => e.from === removedKey && e.kind !== "loop_back")
+    .map((e) => e.to)
+  const kept = edges.filter((e) => e.from !== removedKey && e.to !== removedKey)
+  const has = (from: string, to: string) =>
+    kept.some((e) => e.from === from && e.to === to)
+  for (const p of preds)
+    for (const s of succs)
+      if (p !== s && !has(p, s)) kept.push(blankEdge(p, s, "seq"))
+  return kept
+}
+
+// --- client-side graph validation ---
+// Mirrors the backend author-time invariants (pkg/services/recipes/graph.go:
+// ValidateGraph + validateNode + concurrentWriteConflict) so a valid-looking
+// graph is caught inline, named to the offending node, instead of 400-ing with
+// an opaque toast on save.
+
+const MAX_RECIPE_STEPS = 20
+const MAX_FANOUT_ITEMS = 50
+
+const isValidConditionOp = (op: string): boolean =>
+  (CONDITION_OPS as readonly string[]).includes(op)
+
+// The minimal node/edge shapes the invariants read — satisfied by both the
+// form's write spec (RecipeStepSpec/RecipeEdgeSpec) and static template specs.
+interface GraphNodeLike {
+  key?: string
+  name?: string
+  kind: NodeKind
+  outputKey?: string
+  control?: NodeControl | null
+}
+interface GraphEdgeLike {
+  from: string
+  to: string
+  kind?: EdgeKind
+  guard?: StepCondition | null
+  maxIterations?: number
+}
+
+export interface GraphValidationError {
+  message: string
+  // The offending node key, so the canvas can highlight it.
+  nodeKey?: string
+}
+
+const edgeKind = (e: GraphEdgeLike): EdgeKind => e.kind ?? "seq"
+
+// validateRecipeGraph returns the first violated graph invariant, or null when
+// the graph is valid. Empty edges = an implicit linear chain (trivially valid
+// topology), but per-node control checks still run.
+export function validateRecipeGraph(
+  steps: GraphNodeLike[],
+  edges: GraphEdgeLike[] | undefined,
+  ownRecipeId?: string
+): GraphValidationError | null {
+  if (steps.length === 0)
+    return { message: "A recipe needs at least one step." }
+  if (steps.length > MAX_RECIPE_STEPS)
+    return { message: `Too many steps (max ${MAX_RECIPE_STEPS}).` }
+
+  // Stable internal id per node: the step key, else a positional id for keyless
+  // linear steps (whose edges are always empty, so the id stays internal).
+  const ids = steps.map((n, i) =>
+    n.key && n.key.trim() ? n.key : `__node${i}`
+  )
+  const nameOf = new Map<string, string>()
+  steps.forEach((n, i) => nameOf.set(ids[i], n.name?.trim() || `Step ${i + 1}`))
+  const nodeSet = new Set(ids)
+  const label = (id: string) => nameOf.get(id) ?? id
+  const rawEdges = edges ?? []
+
+  // Dangling endpoints + loop_back bounds.
+  for (const e of rawEdges) {
+    if (!nodeSet.has(e.from))
+      return { message: "A connection starts from an unknown step." }
+    if (!nodeSet.has(e.to))
+      return { message: "A connection points to an unknown step." }
+    if (
+      edgeKind(e) === "loop_back" &&
+      !(e.maxIterations && e.maxIterations > 0)
+    )
+      return {
+        nodeKey: e.to,
+        message: `${label(e.to)}: a loop-back needs a positive max iterations.`,
+      }
+  }
+
+  // Adjacency: explicit edges, or the implicit linear chain when none are given.
+  const out = new Map<string, GraphEdgeLike[]>()
+  for (const id of ids) out.set(id, [])
+  if (rawEdges.length === 0) {
+    for (let i = 0; i + 1 < ids.length; i++)
+      out.get(ids[i])!.push({ from: ids[i], to: ids[i + 1], kind: "seq" })
+  } else {
+    for (const e of rawEdges) out.get(e.from)!.push(e)
+  }
+  const forwardOut = (id: string) =>
+    (out.get(id) ?? []).filter((e) => edgeKind(e) !== "loop_back")
+
+  // Entry: the first node (position order) with no forward in-edge.
+  const hasForwardIn = new Set<string>()
+  for (const es of out.values())
+    for (const e of es) if (edgeKind(e) !== "loop_back") hasForwardIn.add(e.to)
+  const entry = ids.find((id) => !hasForwardIn.has(id)) ?? ids[0]
+
+  // Bounded cycles: the seq/branch/parallel sub-graph must be a DAG (loops must
+  // use a bounded loop_back edge). Checked first for a clearer message.
+  const cycleNode = findForwardCycle(ids, forwardOut)
+  if (cycleNode)
+    return {
+      nodeKey: cycleNode,
+      message: `${label(cycleNode)}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations).`,
+    }
+
+  // Reachability from the entry over ALL out-edges (loop_back included).
+  const reached = new Set<string>([entry])
+  const queue = [entry]
+  while (queue.length) {
+    const id = queue.shift()!
+    for (const e of out.get(id) ?? [])
+      if (!reached.has(e.to)) {
+        reached.add(e.to)
+        queue.push(e.to)
+      }
+  }
+  if (reached.size !== nodeSet.size) {
+    const unreached = ids.find((id) => !reached.has(id))
+    if (unreached)
+      return {
+        nodeKey: unreached,
+        message: `${label(unreached)} is unreachable from the start (a disconnected step or a second start point).`,
+      }
+  }
+
+  // At least one reachable terminal (a run must be able to end).
+  let hasTerminal = false
+  for (const id of reached)
+    if ((out.get(id) ?? []).length === 0) {
+      hasTerminal = true
+      break
+    }
+  if (!hasTerminal)
+    return {
+      message:
+        "The graph can never complete — no end point is reachable (a loop with no exit).",
+    }
+
+  // Per-node control checks.
+  for (let i = 0; i < steps.length; i++) {
+    const err = validateGraphNode(
+      steps[i],
+      ids[i],
+      out.get(ids[i]) ?? [],
+      label,
+      ownRecipeId
+    )
+    if (err) return err
+  }
+
+  // Concurrent-writer safety: two nodes that can run in parallel (neither reaches
+  // the other over forward edges) must not write the same output key.
+  return findConcurrentWriteConflict(steps, ids, forwardOut, label)
+}
+
+// findForwardCycle detects a cycle over the non-loop_back edges (white/gray/black
+// DFS). Returns a node id on the cycle, or null when the sub-graph is a DAG.
+function findForwardCycle(
+  ids: string[],
+  forwardOut: (id: string) => GraphEdgeLike[]
+): string | null {
+  const color = new Map<string, number>() // 0 white, 1 gray, 2 black
+  let found: string | null = null
+  const dfs = (id: string): boolean => {
+    color.set(id, 1)
+    for (const e of forwardOut(id)) {
+      const c = color.get(e.to) ?? 0
+      if (c === 1) {
+        found = e.to
+        return true
+      }
+      if (c === 0 && dfs(e.to)) return true
+    }
+    color.set(id, 2)
+    return false
+  }
+  for (const id of ids) if ((color.get(id) ?? 0) === 0 && dfs(id)) return found
+  return null
+}
+
+// findConcurrentWriteConflict returns the first pair of potentially-concurrent
+// nodes writing the same output key, or null. Mirrors the backend
+// concurrentPairs (graph.go): two nodes are concurrent only when a FORK ancestor
+// (a non-router node with ≥2 forward out-edges) can make both live in the same
+// run. Nodes separated ONLY by a ROUTER are mutually exclusive (the router picks
+// one branch) and are NOT a conflict — so two router branches computing the same
+// output key are allowed, matching the executor.
+function findConcurrentWriteConflict(
+  steps: GraphNodeLike[],
+  ids: string[],
+  forwardOut: (id: string) => GraphEdgeLike[],
+  label: (id: string) => string
+): GraphValidationError | null {
+  // Forward closure INCLUDING the root, for each node.
+  const closureIncl = (root: string): Set<string> => {
+    const seen = new Set<string>([root])
+    const stack = [root]
+    while (stack.length) {
+      const n = stack.pop()!
+      for (const e of forwardOut(n))
+        if (!seen.has(e.to)) {
+          seen.add(e.to)
+          stack.push(e.to)
+        }
+    }
+    return seen
+  }
+  const kindOf = new Map<string, string>()
+  steps.forEach((n, i) => kindOf.set(ids[i], n.kind))
+
+  // Mark pairs that can be simultaneously live: for every non-router fork node,
+  // the forward closures of any two of its branches are pairwise concurrent.
+  const concurrent = new Map<string, Set<string>>()
+  const mark = (x: string, y: string) => {
+    if (x === y) return
+    if (!concurrent.has(x)) concurrent.set(x, new Set())
+    concurrent.get(x)!.add(y)
+    if (!concurrent.has(y)) concurrent.set(y, new Set())
+    concurrent.get(y)!.add(x)
+  }
+  for (const id of ids) {
+    if (kindOf.get(id) === "router") continue // router branches are exclusive
+    const outs = forwardOut(id)
+    for (let i = 0; i < outs.length; i++)
+      for (let j = i + 1; j < outs.length; j++) {
+        const si = closureIncl(outs[i].to)
+        const sj = closureIncl(outs[j].to)
+        for (const x of si) for (const y of sj) mark(x, y)
+      }
+  }
+
+  const writers: { id: string; key: string }[] = []
+  steps.forEach((n, i) => {
+    const k = n.outputKey?.trim()
+    if (k) writers.push({ id: ids[i], key: k })
+  })
+  for (let i = 0; i < writers.length; i++)
+    for (let j = i + 1; j < writers.length; j++) {
+      const a = writers[i]
+      const b = writers[j]
+      if (a.key !== b.key) continue
+      if (!concurrent.get(a.id)?.has(b.id)) continue
+      return {
+        nodeKey: b.id,
+        message: `${label(a.id)} and ${label(b.id)} can run in parallel but both write "${a.key}" — give each a distinct output key.`,
+      }
+    }
+  return null
+}
+
+// validateGraphNode enforces per-kind constraints given a node's out-edges. A
+// null/undefined guard is an unguarded edge; only routers may branch on guards.
+function validateGraphNode(
+  node: GraphNodeLike,
+  id: string,
+  outEdges: GraphEdgeLike[],
+  label: (id: string) => string,
+  ownRecipeId?: string
+): GraphValidationError | null {
+  const name = label(id)
+  // loop_back guard checks apply to every kind; a loop_back out of a router is
+  // meaningless (routers branch, they don't loop).
+  for (const e of outEdges) {
+    if (edgeKind(e) !== "loop_back") continue
+    if (node.kind === "router")
+      return {
+        nodeKey: id,
+        message: `${name}: a router can't have a loop-back edge — route with branch edges instead.`,
+      }
+    if (e.guard) {
+      if (!e.guard.key?.trim())
+        return {
+          nodeKey: id,
+          message: `${name}: a loop-back guard needs a context key.`,
+        }
+      if (!isValidConditionOp(e.guard.op))
+        return {
+          nodeKey: id,
+          message: `${name}: unknown loop-back guard operator.`,
+        }
+    }
+  }
+
+  switch (node.kind) {
+    case "router": {
+      let defaults = 0
+      for (const e of outEdges) {
+        if (!e.guard) {
+          defaults++
+          continue
+        }
+        if (!e.guard.key?.trim())
+          return {
+            nodeKey: id,
+            message: `${name}: a branch guard needs a context key.`,
+          }
+        if (!isValidConditionOp(e.guard.op))
+          return {
+            nodeKey: id,
+            message: `${name}: unknown branch guard operator.`,
+          }
+      }
+      if (defaults > 1)
+        return {
+          nodeKey: id,
+          message: `${name}: a router allows at most one unguarded default branch (got ${defaults}).`,
+        }
+      if (outEdges.length === 0)
+        return {
+          nodeKey: id,
+          message: `${name}: a router needs at least one branch to route to.`,
+        }
+      return null
+    }
+    case "fanout": {
+      const c = node.control
+      if (!c || !c.sourceKey?.trim())
+        return {
+          nodeKey: id,
+          message: `${name}: fan-out needs a source list (context key) to map over.`,
+        }
+      if (!c.subGoal?.trim())
+        return {
+          nodeKey: id,
+          message: `${name}: fan-out needs a per-item sub-goal.`,
+        }
+      if (!c.maxItems || c.maxItems <= 0 || c.maxItems > MAX_FANOUT_ITEMS)
+        return {
+          nodeKey: id,
+          message: `${name}: fan-out max items must be between 1 and ${MAX_FANOUT_ITEMS}.`,
+        }
+      return null
+    }
+    case "subrecipe": {
+      const c = node.control
+      if (!c || !c.recipeId?.trim())
+        return {
+          nodeKey: id,
+          message: `${name}: a sub-recipe needs a recipe id to call.`,
+        }
+      if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
+        return {
+          nodeKey: id,
+          message: `${name}: a sub-recipe can't call its own recipe.`,
+        }
+      return null
+    }
+    default: {
+      // agentic / script: a guarded forward edge does nothing (only routers
+      // branch on guards) — reject it so a dead "conditional" edge can't ship.
+      for (const e of outEdges)
+        if (edgeKind(e) !== "loop_back" && e.guard)
+          return {
+            nodeKey: id,
+            message: `${name}: a guarded connection only works out of a router — add a router to branch on a condition.`,
+          }
+      return null
+    }
+  }
+}
+
 // nodeSummary is the one-line description shown on a canvas node card.
 function nodeSummary(s: StepForm): string {
   switch (s.kind) {
@@ -798,8 +1181,33 @@ export const RecipeForm: Component<{
     )
   }
 
-  const removeStep = (i: number) =>
+  const removeStep = (i: number) => {
+    // Capture the key before the store mutation so we can prune the deleted
+    // step's edges. Without this the edges would reference a step that no longer
+    // exists (dangling endpoints → save fails), and the tail would orphan.
+    const removed = f.steps[i]
     set("steps", (steps) => steps.filter((_, idx) => idx !== i))
+    if (removed && f.edges.length > 0)
+      set("edges", (edges) => restitchEdgesAfterRemoval(edges, removed.key))
+  }
+
+  // Edit one field of the selected step. When a step's kind first becomes
+  // "fanout", seed its control with real defaults ({maxItems:20, concurrency:4})
+  // so the caps actually persist — the display fallback `?? 20` alone left
+  // control undefined, which serialized maxItems to 0 and failed validation.
+  function setStepField<K extends keyof StepForm>(k: K, v: StepForm[K]) {
+    const idx = selectedIndex()
+    if (idx < 0) return
+    set("steps", idx, k, v as never)
+    if (k === "kind" && v === "fanout") {
+      const cur = f.steps[idx].control ?? {}
+      set("steps", idx, "control", {
+        ...cur,
+        maxItems: cur.maxItems ?? 20,
+        concurrency: cur.concurrency ?? 4,
+      })
+    }
+  }
 
   const moveStep = (i: number, dir: -1 | 1) => {
     const j = i + dir
@@ -840,6 +1248,17 @@ export const RecipeForm: Component<{
           return `${label}: the run-only-if condition needs a value to compare against.`
       }
     }
+    // Graph invariants (reachability, bounded cycles, router/fanout/subrecipe
+    // shape, concurrent-write safety) — validate the normalized write spec so a
+    // seq/parallel edge never carries a stale guard. Surfaced before save so the
+    // graph never 400s server-side with an opaque toast.
+    const spec = toSpec(f)
+    const graphErr = validateRecipeGraph(
+      spec.steps,
+      spec.edges,
+      props.recipe?.id
+    )
+    if (graphErr) return graphErr.message
     return null
   })
 
@@ -995,12 +1414,25 @@ export const RecipeForm: Component<{
     setSelectedEdgeKey(null)
   }
 
-  // Keep a valid selection as steps are added/removed.
+  // Auto-open the first step's inspector exactly once (on first mount, so
+  // opening a recipe shows an editor immediately). After that, an explicit close
+  // (X / scrim tap) MUST stick — re-selecting keys[0] whenever selection is null
+  // made the mobile bottom sheet + scrim undismissable. Track an explicit flag
+  // so we never auto-reselect after the user has interacted.
+  let hasAutoSelected = selectedKey() != null
   createEffect(() => {
     const keys = f.steps.map((s) => s.key)
     const cur = selectedKey()
-    if (cur && !keys.includes(cur)) setSelectedKey(keys[0] ?? null)
-    else if (!cur && keys.length) setSelectedKey(keys[0])
+    if (cur && !keys.includes(cur)) {
+      // The selected step was deleted/replaced — clear the selection (don't jump
+      // to keys[0], which would reopen the inspector the user just dismissed).
+      setSelectedKey(null)
+    } else if (cur) {
+      hasAutoSelected = true
+    } else if (!hasAutoSelected && keys.length) {
+      hasAutoSelected = true
+      setSelectedKey(keys[0])
+    }
   })
 
   // Node/edge display models the canvas renders (presentation-only).
@@ -1033,6 +1465,9 @@ export const RecipeForm: Component<{
         to: e.to,
         kind: e.kind,
         guardLabel: conditionLabel(e.guard) || undefined,
+        // Full guard so the canvas connect-popover can pre-fill it when the user
+        // re-drags an existing connection (avoids silently wiping a branch guard).
+        guard: conditionToSpec(e.guard) ?? null,
         maxIterations: e.maxIterations || undefined,
       }))
   )
@@ -1196,6 +1631,18 @@ export const RecipeForm: Component<{
             : "Your progress autosaves as a draft."}{" "}
           You can leave anytime and pick it back up from the list.
         </p>
+      </Show>
+
+      {/* Persistent warning when a draft autosave failed — never let progress
+          silently stop being saved. */}
+      <Show when={!editingActive() && autosaveEnabled() && draft.lastError()}>
+        <div
+          role="alert"
+          class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+        >
+          Couldn't save your draft. Your recent changes aren't stored yet —
+          check your connection; they'll save on the next successful change.
+        </div>
       </Show>
 
       {/* Agentic authoring: describe the whole flow once and let the model
@@ -1610,9 +2057,7 @@ export const RecipeForm: Component<{
                     retargetEdge(sel.key, oldTo, newTo)
                   }
                   onRemoveBranch={(to) => removeEdge(sel.key, to)}
-                  onField={(k, v) =>
-                    set("steps", selectedIndex(), k, v as never)
-                  }
+                  onField={setStepField}
                   onRemove={() => removeStep(selectedIndex())}
                   onMove={(dir) => moveStep(selectedIndex(), dir)}
                   onClose={() => setSelectedKey(null)}

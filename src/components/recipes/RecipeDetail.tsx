@@ -53,17 +53,37 @@ export const RecipeDetail: Component<{
 }> = (props) => {
   const [editing, setEditing] = createSignal(false)
   const [showInputs, setShowInputs] = createSignal(false)
+  // The full recipe the form edits — snapshotted at Edit-click time so the form
+  // is NEVER seeded from the partial list row (which omits steps/edges/inputs);
+  // seeding from that and saving would wipe the whole graph.
+  const [editSnapshot, setEditSnapshot] = createSignal<Recipe | null>(null)
   // The list omits steps/edges/inputSchema (json omitempty), so fetch the full
-  // recipe for the flow graph, steps, and inputs — falling back to the list row.
+  // recipe for the flow graph, steps, and inputs — falling back to the list row
+  // for read-only display only (never for editing).
   const detail = useRecipe(() => props.recipe.id)
   const recipe = () => (detail.isSuccess ? detail.data : props.recipe)
   const runs = useRecipeRuns(() => props.recipe.id)
   const runNow = useRunRecipeNow()
   const del = useDeleteRecipe()
 
+  // Guard on isSuccess: an unguarded runs.data read in render scope would suspend
+  // the whole surface while the first fetch is pending.
+  const runsList = () => (runs.isSuccess ? (runs.data?.runs ?? []) : [])
+
   const inputParams = () => recipe().inputSchema ?? []
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe()))
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+
+  const startEdit = () => {
+    // Only reachable when detail.isSuccess (the button is disabled otherwise),
+    // so detail.data is the fully-loaded recipe.
+    setEditSnapshot(detail.isSuccess ? detail.data : props.recipe)
+    setEditing(true)
+  }
+  const stopEdit = () => {
+    setEditing(false)
+    setEditSnapshot(null)
+  }
 
   const startRun = (inputs?: Record<string, unknown>) => {
     runNow.mutate({ id: props.recipe.id, inputs })
@@ -74,7 +94,7 @@ export const RecipeDetail: Component<{
     <Show
       when={!editing()}
       fallback={
-        <RecipeForm recipe={recipe()} onDone={() => setEditing(false)} />
+        <RecipeForm recipe={editSnapshot() ?? recipe()} onDone={stopEdit} />
       }
     >
       <div class="flex flex-col gap-4">
@@ -112,7 +132,10 @@ export const RecipeDetail: Component<{
             <Button
               size="sm"
               variant="outline"
-              onClick={() => setEditing(true)}
+              // Disabled until the full recipe has loaded — editing a partial
+              // list row (no steps/edges) and saving would wipe the graph.
+              disabled={!detail.isSuccess}
+              onClick={startEdit}
             >
               <Pencil size={14} /> Edit
             </Button>
@@ -191,13 +214,13 @@ export const RecipeDetail: Component<{
         <section>
           <h4 class="mb-1 text-sm font-medium">Run history</h4>
           <Show
-            when={(runs.data?.runs ?? []).length > 0}
+            when={runsList().length > 0}
             fallback={
               <Show
                 when={runs.isError}
                 fallback={
                   <Show
-                    when={runs.isLoading}
+                    when={runs.isPending}
                     fallback={
                       <p class="text-xs text-muted-foreground">
                         No runs yet. Click “Run now”, or ask Ditto in chat to
@@ -216,7 +239,7 @@ export const RecipeDetail: Component<{
             }
           >
             <div class="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-              <For each={runs.data?.runs ?? []}>
+              <For each={runsList()}>
                 {(r) => (
                   <button
                     type="button"

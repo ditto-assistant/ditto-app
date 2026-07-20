@@ -204,22 +204,25 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           name: "Deep dive",
           kind: "agentic",
           goal: "Write a thorough, well-structured deep dive on the requested topic (inputs.topic) from the fetched sources (gathered.pages): background, current state, key players, trade-offs, and what to watch next. Cite links.",
-          outputKey: "brief",
+          // Distinct output keys: the two branches are mutually exclusive, but a
+          // shared output key still trips the concurrent-write guard. Save reads
+          // whichever branch ran.
+          outputKey: "deepBrief",
         },
         {
           key: "quick",
           name: "Quick summary",
           kind: "agentic",
           goal: "Write a tight 5-bullet summary of the requested topic (inputs.topic) from the fetched sources (gathered.pages), most important first, each with a link.",
-          outputKey: "brief",
+          outputKey: "quickBrief",
         },
         {
           key: "save",
           name: "Save the brief",
           kind: "script",
           script:
-            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "research/" + stamp + ".md", title: "Research brief", content: context.brief })\nreturn "saved " + stamp',
-          inputMapping: { brief: "brief" },
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst brief = context.deepBrief || context.quickBrief\ntools.save_artifact({ path: "research/" + stamp + ".md", title: "Research brief", content: brief })\nreturn "saved " + stamp',
+          inputMapping: { deepBrief: "deepBrief", quickBrief: "quickBrief" },
         },
       ],
       edges: [
@@ -282,7 +285,6 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           goal: "Critique the draft (context.draft) for clarity, accuracy, and engagement. If it is genuinely strong, reply with exactly the word APPROVED. Otherwise list 2–3 concrete, specific fixes.",
           outputKey: "feedback",
         },
-        { key: "route", name: "Approved?", kind: "router" },
         {
           key: "publish",
           name: "Publish",
@@ -292,11 +294,13 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
           inputMapping: { draft: "draft" },
         },
       ],
+      // The loop lives on the critique step: while the feedback isn't APPROVED it
+      // loops back to redraft (capped at 3 passes), otherwise it falls through to
+      // publish. Loops are back-edges off any step — a router can't hold one.
       edges: [
         { from: "draft", to: "review", kind: "seq" },
-        { from: "review", to: "route", kind: "seq" },
         {
-          from: "route",
+          from: "review",
           to: "draft",
           kind: "loop_back",
           maxIterations: 3,
@@ -307,7 +311,7 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
             otherwise: "skip",
           },
         },
-        { from: "route", to: "publish", kind: "seq" },
+        { from: "review", to: "publish", kind: "seq" },
       ],
     },
   },

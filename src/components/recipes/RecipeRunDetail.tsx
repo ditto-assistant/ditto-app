@@ -31,7 +31,12 @@ export const RecipeRunDetail: Component<{
   onBack: () => void
 }> = (props) => {
   const detail = useRecipeRunDetail(() => props.runId)
-  const recipe = useRecipe(() => detail.data?.recipeId)
+  // Guard the key accessor: reading detail.data while the run is still pending
+  // suspends the whole Settings pane. Resolve the recipe id only once the run
+  // has loaded.
+  const recipe = useRecipe(() =>
+    detail.isSuccess ? detail.data?.recipeId : undefined
+  )
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
@@ -60,11 +65,13 @@ export const RecipeRunDetail: Component<{
       iterations,
     }
   })
+  // Guard on isSuccess before reading recipe.data — an unguarded read here
+  // suspends to the app-wide boundary while the recipe is still loading.
   const canvasNodes = createMemo(() =>
-    recipe.data ? recipeToCanvasNodes(recipe.data) : []
+    recipe.isSuccess ? recipeToCanvasNodes(recipe.data) : []
   )
   const canvasEdges = createMemo(() =>
-    recipe.data ? recipeToCanvasEdges(recipe.data) : []
+    recipe.isSuccess ? recipeToCanvasEdges(recipe.data) : []
   )
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest"
 
+import type { EdgeKind } from "@/api/recipes"
 import { RECIPE_TEMPLATES } from "./recipeTemplates"
 import {
+  canReach,
   type CanvasEdge,
   type CanvasNode,
   layoutRecipe,
@@ -45,6 +47,80 @@ describe("layoutRecipe", () => {
     const xs = new Set([...placed.values()].map((p) => p.x))
     expect(xs.size).toBe(1) // one column
     expect(spine).toEqual(["a", "b", "c"])
+  })
+
+  it("stays bounded on a cyclic graph instead of exploding vertically", () => {
+    // An 8-node ring of seq edges (a→b→…→h→a) has no valid topological rank.
+    // The relaxation must not ratchet ranks up unboundedly.
+    const keys = ["a", "b", "c", "d", "e", "f", "g", "h"]
+    const nodes: CanvasNode[] = keys.map((k) => ({ key: k, kind: "script" }))
+    const edges: CanvasEdge[] = keys.map((k, i) => ({
+      from: k,
+      to: keys[(i + 1) % keys.length],
+      kind: "seq" as EdgeKind,
+    }))
+    const { height, order } = layoutRecipe(nodes, edges)
+    const maxRank = Math.max(...order.map((p) => p.rank))
+    // Every rank must stay below the node count — no ratcheting past n.
+    expect(maxRank).toBeLessThan(nodes.length)
+    // Height stays in a sane range (would be ~9000px if it exploded).
+    expect(height).toBeLessThan(2000)
+  })
+
+  it("ignores a self-edge (a→a) instead of pushing ranks by node count", () => {
+    const nodes: CanvasNode[] = [
+      { key: "a", kind: "script" },
+      { key: "b", kind: "script" },
+    ]
+    const edges: CanvasEdge[] = [
+      { from: "a", to: "a", kind: "seq" },
+      { from: "a", to: "b", kind: "seq" },
+    ]
+    const { placed } = layoutRecipe(nodes, edges)
+    expect(placed.get("a")!.rank).toBe(0)
+    expect(placed.get("b")!.rank).toBe(1)
+  })
+
+  it("compacts ranks to contiguous integers (no empty vertical bands)", () => {
+    // Two disjoint forward chains: a→b and c→d. Ranks used are {0,1}; there must
+    // be no gap that reserves an empty node-height band.
+    const nodes: CanvasNode[] = [
+      { key: "a", kind: "script" },
+      { key: "b", kind: "script" },
+      { key: "c", kind: "script" },
+      { key: "d", kind: "script" },
+    ]
+    const edges: CanvasEdge[] = [
+      { from: "a", to: "b", kind: "seq" },
+      { from: "c", to: "d", kind: "seq" },
+    ]
+    const { order } = layoutRecipe(nodes, edges)
+    const ranks = [...new Set(order.map((p) => p.rank))].sort((x, y) => x - y)
+    // Contiguous from 0 with step 1.
+    ranks.forEach((r, i) => expect(r).toBe(i))
+  })
+})
+
+describe("canReach", () => {
+  const edges: CanvasEdge[] = [
+    { from: "a", to: "b", kind: "seq" },
+    { from: "b", to: "c", kind: "seq" },
+    { from: "c", to: "a", kind: "loop_back" },
+  ]
+
+  it("follows forward edges transitively", () => {
+    expect(canReach(edges, "a", "c")).toBe(true)
+    expect(canReach(edges, "a", "b")).toBe(true)
+  })
+
+  it("does not traverse loop_back edges", () => {
+    // c only reaches a via a loop_back, which must be ignored.
+    expect(canReach(edges, "c", "a")).toBe(false)
+  })
+
+  it("detects that connecting c→a (seq) would close a cycle", () => {
+    // a already reaches c, so a new forward c→a would form a cycle.
+    expect(canReach(edges, "a", "c")).toBe(true)
   })
 })
 

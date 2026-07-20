@@ -76,20 +76,56 @@ export const COMPACT_DIMS: CanvasDims = {
 }
 
 /**
+ * canReach returns true if `to` is reachable from `from` by following forward
+ * (non-loop_back) edges. Used to detect when adding a new forward edge from→to
+ * would close a cycle (i.e. `to` can already reach `from`), so the connect UI
+ * can offer only a loop_back instead of a rank-breaking forward edge.
+ */
+export function canReach(
+  edges: CanvasEdge[],
+  from: string,
+  to: string
+): boolean {
+  if (from === to) return true
+  const adj = new Map<string, string[]>()
+  for (const e of edges) {
+    if (e.kind === "loop_back" || e.from === e.to) continue
+    const arr = adj.get(e.from) ?? []
+    arr.push(e.to)
+    adj.set(e.from, arr)
+  }
+  const seen = new Set<string>()
+  const stack = [from]
+  while (stack.length) {
+    const cur = stack.pop()!
+    if (cur === to) return true
+    if (seen.has(cur)) continue
+    seen.add(cur)
+    for (const next of adj.get(cur) ?? []) stack.push(next)
+  }
+  return false
+}
+
+/**
  * layoutRecipe places nodes on the canvas. `nodes` order is the recipe's
  * position order; `edges` are the explicit typed edges (empty = linear chain).
  */
 export function layoutRecipe(
   nodes: CanvasNode[],
   edges: CanvasEdge[],
-  dims: CanvasDims = CANVAS_DIMS
+  dims: CanvasDims = CANVAS_DIMS,
+  // Extra blank space reserved on the LEFT of the canvas so loop-back arcs and
+  // their labels (which bend to negative x relative to a node) stay inside the
+  // scrollable extent instead of being clipped by overflow-auto. Every node x
+  // and the total width are shifted right by this amount.
+  leftGutter = 0
 ): CanvasLayout {
   const placed = new Map<string, PlacedNode>()
   if (nodes.length === 0) {
     return {
       placed,
       order: [],
-      width: dims.padX * 2,
+      width: dims.padX * 2 + leftGutter,
       height: dims.padY * 2,
       dims,
       spine: [],
@@ -107,21 +143,45 @@ export function layoutRecipe(
   if (linear) {
     ids.forEach((id, i) => rank.set(id, i))
   } else {
+    // Only rank over forward edges whose BOTH endpoints exist and that aren't
+    // self-loops (a→a would otherwise ratchet a node's rank up by nodes.length
+    // and blow the canvas vertically). loop_back edges never rank.
     const forward = edges.filter(
-      (e) => e.kind !== "loop_back" && idSet.has(e.from) && idSet.has(e.to)
+      (e) =>
+        e.kind !== "loop_back" &&
+        e.from !== e.to &&
+        idSet.has(e.from) &&
+        idSet.has(e.to)
     )
+    // Longest-path relaxation. If the graph has a cycle the relaxation never
+    // converges, so we hard-cap iterations at nodes.length and clamp every rank
+    // to < nodes.length. A cycle should be prevented upstream (the connect
+    // popover disables edges that would form one), but this keeps a stray cycle
+    // from producing thousands of px of dead vertical space.
     for (let iter = 0; iter < nodes.length; iter++) {
       let changed = false
       for (const e of forward) {
         const a = rank.get(e.from) ?? 0
         const b = rank.get(e.to) ?? 0
-        if (b < a + 1) {
+        if (b < a + 1 && a + 1 < nodes.length) {
           rank.set(e.to, a + 1)
           changed = true
         }
       }
       if (!changed) break
     }
+  }
+
+  // Compact ranks to contiguous integers (0,1,2,…): a non-linear graph can leave
+  // gaps (e.g. every node jumped to rank 2 with nothing at rank 1), and an empty
+  // rank would otherwise reserve a full node-height band of blank canvas.
+  if (!linear) {
+    const used = [...new Set(ids.map((id) => rank.get(id) ?? 0))].sort(
+      (a, b) => a - b
+    )
+    const remap = new Map<number, number>()
+    used.forEach((r, i) => remap.set(r, i))
+    ids.forEach((id) => rank.set(id, remap.get(rank.get(id) ?? 0) ?? 0))
   }
 
   // Group nodes by rank, preserving position order for stable lanes.
@@ -145,7 +205,7 @@ export function layoutRecipe(
     group.forEach((node, lane) => {
       const p: PlacedNode = {
         key: node.key,
-        x: startX + lane * (dims.nodeW + dims.gapX),
+        x: leftGutter + startX + lane * (dims.nodeW + dims.gapX),
         y: dims.padY + r * (dims.nodeH + dims.gapY),
         w: dims.nodeW,
         h: dims.nodeH,
@@ -164,7 +224,7 @@ export function layoutRecipe(
   return {
     placed,
     order,
-    width: fullWidth,
+    width: fullWidth + leftGutter,
     height,
     dims,
     spine: linear ? ids : [],

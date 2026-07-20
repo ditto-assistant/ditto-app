@@ -138,6 +138,9 @@ export function useCreateRecipe() {
     mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
+      // match it, so the detail view keeps stale steps/edges without this.
+      queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create", context: r.id })
       toast.success("Recipe created")
     },
@@ -154,6 +157,9 @@ export function useUpdateRecipe() {
         unwrap(await updateRecipe(user()!.uid, id, spec)),
       onSuccess: (_r, vars) => {
         queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        // The detail query is keyed ["recipe", id, userId] — not a prefix of
+        // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
+        queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
         track("recipes", { action: "update", context: vars.id })
         toast.success("Recipe updated")
       },
@@ -209,8 +215,10 @@ export function useResolveRecipeAction() {
           : rejectRecipeAction(user()!.uid, actionId))
       ),
     onSuccess: (_r, vars) => {
-      if (vars.runId)
+      if (vars.runId) {
         queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
+        queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
+      }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",

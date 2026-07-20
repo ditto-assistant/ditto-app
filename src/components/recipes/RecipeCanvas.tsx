@@ -1,4 +1,7 @@
 import {
+  CheckCircle2,
+  Circle,
+  CircleDot,
   Code2,
   GitBranch,
   Layers,
@@ -6,8 +9,18 @@ import {
   Sparkles,
   Workflow,
   X,
+  XCircle,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  onCleanup,
+  onMount,
+  Show,
+} from "solid-js"
+import { Key } from "@solid-primitives/keyed"
 import {
   CONDITION_OPS,
   type ConditionOp,
@@ -19,6 +32,7 @@ import {
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
 import {
+  canReach,
   CANVAS_DIMS,
   type CanvasEdge,
   type CanvasNode,
@@ -60,6 +74,9 @@ export interface CanvasEdgeVM {
   to: string
   kind: EdgeKind
   guardLabel?: string
+  // Structured guard (optional) — when the parent supplies it, re-dragging an
+  // existing connection can pre-fill the popover's key/op/value controls.
+  guard?: StepCondition | null
   maxIterations?: number
   // Synthesized spine connector for a linear recipe (not a stored edge, so not
   // selectable/deletable — it just visualizes the implicit top-to-bottom flow).
@@ -162,6 +179,23 @@ export const RecipeCanvas: Component<{
       : base
   }
 
+  // Loop-back edges bend to negative x (left of their node). Reserve a left
+  // gutter proportional to how many there are, and give each a distinct index
+  // so co-located loops arc at different depths instead of stacking. Implicit
+  // spine connectors are always seq, so loop edges only ever come from props.
+  const loopEdges = createMemo(() =>
+    props.edges.filter((e) => e.from && e.to && e.kind === "loop_back")
+  )
+  const loopIndexOf = createMemo(() => {
+    const m = new Map<string, number>()
+    loopEdges().forEach((e, i) => m.set(`${e.from}>${e.to}`, i))
+    return m
+  })
+  const loopGutter = createMemo(() => {
+    const n = loopEdges().length
+    return n > 0 ? 30 + 24 * n : 0
+  })
+
   const model = createMemo(() => {
     const nodes: CanvasNode[] = props.nodes.map((n) => ({
       key: n.key,
@@ -170,7 +204,7 @@ export const RecipeCanvas: Component<{
     const edges: CanvasEdge[] = props.edges
       .filter((e) => e.from && e.to)
       .map((e) => ({ from: e.from, to: e.to, kind: e.kind }))
-    return layoutRecipe(nodes, edges, dims())
+    return layoutRecipe(nodes, edges, dims(), loopGutter())
   })
 
   const vmByKey = createMemo(() => new Map(props.nodes.map((n) => [n.key, n])))
@@ -190,6 +224,12 @@ export const RecipeCanvas: Component<{
       })
     return out
   })
+
+  // Stable identity for an edge VM so <Key> reconciles by id instead of by the
+  // freshly-allocated object reference (a background refetch / any store write
+  // otherwise tears down and rebuilds every edge path + label).
+  const edgeKey = (e: CanvasEdgeVM) =>
+    e.id ?? `${e.from}>${e.to}>${e.kind}${e.implicit ? ":i" : ""}`
 
   // For each edge, its index + count among the edges leaving the same node — so
   // a router with several branches can stagger its labels vertically instead of
@@ -235,27 +275,39 @@ export const RecipeCanvas: Component<{
   // A drag just fired, so the trailing click on the node must not select it.
   let clickSuppressed = false
 
+  // Absolute x where a loop-back arc/label bends, left of the node. Each loop is
+  // pushed further left by its index so co-located loops don't overlap.
+  const loopBendX = (a: PlacedNode, b: PlacedNode, e: CanvasEdgeVM) => {
+    const idx = loopIndexOf().get(`${e.from}>${e.to}`) ?? 0
+    return Math.min(a.x, b.x) - (30 + 24 * idx)
+  }
   const seqPath = (a: PlacedNode, b: PlacedNode) => {
     const x1 = a.x + a.w / 2
     const y1 = a.y + a.h
     const x2 = b.x + b.w / 2
     const y2 = b.y
+    // Rank-skipping edge: route it laterally around the intervening lane instead
+    // of drawing a straight line through the cards that sit between the ranks.
+    if (Math.abs(b.rank - a.rank) > 1) {
+      const bend = Math.max(x1, x2) + dims().nodeW / 2 + dims().gapX / 2
+      return `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`
+    }
     const my = (y1 + y2) / 2
     return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`
   }
-  const loopPath = (a: PlacedNode, b: PlacedNode) => {
+  const loopPath = (a: PlacedNode, b: PlacedNode, e: CanvasEdgeVM) => {
     const x1 = a.x + 6
     const y1 = a.y + a.h / 2
     const x2 = b.x + 6
     const y2 = b.y + b.h / 2
-    const bend = Math.min(a.x, b.x) - 30
+    const bend = loopBendX(a, b, e)
     return `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`
   }
   const edgePath = (e: CanvasEdgeVM): string => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
     if (!a || !b) return ""
-    return e.kind === "loop_back" ? loopPath(a, b) : seqPath(a, b)
+    return e.kind === "loop_back" ? loopPath(a, b, e) : seqPath(a, b)
   }
 
   const edgeTaken = (e: CanvasEdgeVM) =>
@@ -269,7 +321,8 @@ export const RecipeCanvas: Component<{
     return "var(--muted-foreground)"
   }
 
-  const nodeState = (key: string) => {
+  type RunState = "idle" | "failed" | "active" | "done" | "pending"
+  const nodeState = (key: string): RunState => {
     const h = props.highlight
     if (!h) return "idle"
     if (h.failedNodeIds?.has(key)) return "failed"
@@ -277,30 +330,75 @@ export const RecipeCanvas: Component<{
     if (h.doneNodeIds?.has(key)) return "done"
     return "pending"
   }
+  // Run-state conveyed by icon + text label, not color alone (a11y).
+  const RUN_STATE_META: Record<
+    Exclude<RunState, "idle">,
+    { label: string; icon: Component<{ size?: number; class?: string }> }
+  > = {
+    done: { label: "Completed", icon: CheckCircle2 },
+    failed: { label: "Failed", icon: XCircle },
+    active: { label: "Running", icon: CircleDot },
+    pending: { label: "Pending", icon: Circle },
+  }
 
-  // Midpoint of an edge, for the delete affordance and guard labels.
+  // A spoken description of a node's connections for screen readers, wired via
+  // aria-describedby so an SR user hears how the step is wired without needing
+  // the (aria-hidden) SVG edge layer.
+  const connectionsText = (key: string): string => {
+    const nameOf = (k: string) => vmByKey().get(k)?.name || k
+    const outs = props.edges.filter((e) => e.from === key)
+    const ins = props.edges.filter((e) => e.to === key)
+    const parts: string[] = []
+    for (const e of outs) {
+      const verb =
+        e.kind === "loop_back"
+          ? "loops back to"
+          : e.kind === "branch"
+            ? "branches to"
+            : e.kind === "parallel"
+              ? "runs in parallel with"
+              : "continues to"
+      parts.push(
+        `${verb} ${nameOf(e.to)}${e.guardLabel ? ` if ${e.guardLabel}` : ""}`
+      )
+    }
+    for (const e of ins) parts.push(`follows ${nameOf(e.from)}`)
+    return parts.length ? parts.join("; ") : "not yet connected"
+  }
+
+  // Midpoint of an edge, for the delete affordance and guard labels. `loopLabel`
+  // signals a loop-back label anchored at the bend (left-aligned there).
   const edgeMid = (e: CanvasEdgeVM) => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
-    if (!a || !b) return { x: 0, y: 0 }
+    if (!a || !b) return { x: 0, y: 0, loop: false }
     if (e.kind === "loop_back") {
-      return { x: Math.min(a.x, b.x) - 30, y: (a.y + b.y) / 2 + a.h / 2 }
+      return {
+        x: loopBendX(a, b, e),
+        y: (a.y + b.y) / 2 + a.h / 2,
+        loop: true,
+      }
     }
     return {
       x: (a.x + a.w / 2 + b.x + b.w / 2) / 2,
       y: (a.y + a.h + b.y) / 2,
+      loop: false,
     }
   }
 
-  // --- connect drag handlers ---
-  const nodeUnderPointer = (
-    clientX: number,
-    clientY: number
-  ): string | null => {
-    const els = document.elementsFromPoint(clientX, clientY)
-    for (const el of els) {
-      const key = (el as HTMLElement).dataset?.nodeKey
-      if (key) return key
+  // A single active-drag teardown so an in-flight drag is always cleaned up on
+  // unmount (window listeners would otherwise leak). Each drag registers its
+  // teardown here; the teardown clears it.
+  let activeDragTeardown: (() => void) | null = null
+  onCleanup(() => activeDragTeardown?.())
+
+  // Pure hit-test: which node box contains this canvas-space point. Replaces
+  // document.elementsFromPoint (which forces a layout flush on every call) with
+  // a scan over boxes the layout already computed.
+  const nodeAtCanvasPoint = (cx: number, cy: number): string | null => {
+    for (const p of model().order) {
+      if (cx >= p.x && cx <= p.x + p.w && cy >= p.y && cy <= p.y + p.h)
+        return p.key
     }
     return null
   }
@@ -311,42 +409,81 @@ export const RecipeCanvas: Component<{
     ev.stopPropagation()
     setDragFrom(from)
     const target = ev.currentTarget as HTMLElement
-    target.setPointerCapture(ev.pointerId)
+    const pointerId = ev.pointerId
+    target.setPointerCapture(pointerId)
 
-    const move = (e: PointerEvent) => {
+    // rAF-throttle the move handler so we do at most one path/hover update per
+    // frame instead of one per (unbounded) pointermove event.
+    let raf = 0
+    let lastMove: PointerEvent | null = null
+    const applyMove = () => {
+      raf = 0
+      const e = lastMove
+      if (!e) return
       const rect = canvasRef?.getBoundingClientRect()
-      if (!rect) return
       const a = model().placed.get(from)
-      if (!a) return
+      if (!rect || !a) return
       const x1 = a.x + a.w / 2
       const y1 = a.y + a.h
-      const x2 = e.clientX - rect.left
-      const y2 = e.clientY - rect.top
-      const my = (y1 + y2) / 2
-      setDragPath(`M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`)
-      const over = nodeUnderPointer(e.clientX, e.clientY)
+      const cx = e.clientX - rect.left
+      const cy = e.clientY - rect.top
+      const my = (y1 + cy) / 2
+      setDragPath(`M ${x1} ${y1} C ${x1} ${my}, ${cx} ${my}, ${cx} ${cy}`)
+      const over = nodeAtCanvasPoint(cx, cy)
       setHoverTarget(over && over !== from ? over : null)
     }
-    const up = (e: PointerEvent) => {
-      target.releasePointerCapture(ev.pointerId)
+    const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      lastMove = e
+      if (!raf) raf = requestAnimationFrame(applyMove)
+    }
+    const teardown = () => {
+      if (raf) cancelAnimationFrame(raf)
+      try {
+        target.releasePointerCapture(pointerId)
+      } catch {
+        /* pointer already released */
+      }
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
-      const over = nodeUnderPointer(e.clientX, e.clientY)
+      window.removeEventListener("pointercancel", cancel)
+      activeDragTeardown = null
+    }
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      teardown()
       const rect = canvasRef?.getBoundingClientRect()
+      const over = rect
+        ? nodeAtCanvasPoint(e.clientX - rect.left, e.clientY - rect.top)
+        : null
       setDragFrom(null)
       setDragPath("")
       setHoverTarget(null)
       if (over && over !== from && rect) {
-        setPending({
-          from,
-          to: over,
-          x: e.clientX - rect.left,
-          y: e.clientY - rect.top,
-        })
+        // Clamp the popover origin inside the scrollable canvas extent so it is
+        // never opened off-screen on either axis.
+        const px = Math.min(
+          Math.max(4, e.clientX - rect.left),
+          Math.max(4, model().width - 232)
+        )
+        const py = Math.min(
+          Math.max(4, e.clientY - rect.top),
+          Math.max(4, model().height - 220)
+        )
+        setPending({ from, to: over, x: px, y: py })
       }
     }
+    const cancel = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      teardown()
+      setDragFrom(null)
+      setDragPath("")
+      setHoverTarget(null)
+    }
+    activeDragTeardown = teardown
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", cancel)
   }
 
   const confirmConnect = (
@@ -368,8 +505,17 @@ export const RecipeCanvas: Component<{
     const spine = model().spine
     if (spine.length < 2) return
     const startY = ev.clientY
+    const pointerId = ev.pointerId
     let dragging = false
+    // Capture on the node button so move/up target it even off the canvas.
+    const target = ev.currentTarget as HTMLElement
+    try {
+      target.setPointerCapture(pointerId)
+    } catch {
+      /* capture unsupported */
+    }
     const move = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
       if (!dragging && Math.abs(e.clientY - startY) < 5) return
       dragging = true
       setReorderKey(key)
@@ -387,42 +533,70 @@ export const RecipeCanvas: Component<{
       }
       setDropIndex(idx)
     }
-    const up = () => {
+    const teardown = () => {
+      try {
+        target.releasePointerCapture(pointerId)
+      } catch {
+        /* already released */
+      }
       window.removeEventListener("pointermove", move)
       window.removeEventListener("pointerup", up)
+      window.removeEventListener("pointercancel", cancel)
+      activeDragTeardown = null
+    }
+    const finish = (commit: boolean) => {
+      teardown()
       if (dragging) {
+        // Suppress the trailing click on the source button. With no reliable
+        // pointer-capture guarantee across browsers, reset on the next task so a
+        // missed trailing click can't leave the flag stuck and swallow the next
+        // node's click.
         clickSuppressed = true
-        const di = dropIndex()
-        const from = spine.indexOf(key)
-        if (di != null && di !== from && di !== from + 1) {
-          // Removing the item shifts later indices left by one.
-          props.onReorder?.(key, di > from ? di - 1 : di)
+        setTimeout(() => {
+          clickSuppressed = false
+        }, 0)
+        if (commit) {
+          const di = dropIndex()
+          const from = spine.indexOf(key)
+          if (di != null && di !== from && di !== from + 1) {
+            // Removing the item shifts later indices left by one.
+            props.onReorder?.(key, di > from ? di - 1 : di)
+          }
         }
       }
       setReorderKey(null)
       setDropIndex(null)
       setGhost(null)
     }
+    const up = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      finish(true)
+    }
+    const cancel = (e: PointerEvent) => {
+      if (e.pointerId !== pointerId) return
+      finish(false)
+    }
+    activeDragTeardown = teardown
     window.addEventListener("pointermove", move)
     window.addEventListener("pointerup", up)
+    window.addEventListener("pointercancel", cancel)
   }
 
   // --- keyboard navigation ---
-  // Arrow keys move selection to the spatially nearest node in that direction
-  // (Enter/Space select via the button's native click). Non-pointer connect is
-  // handled by the advanced Connections editor.
+  // Arrow keys move FOCUS (roving tabindex) to the spatially nearest node in
+  // that direction — they do not select, so the inspector isn't thrashed on
+  // every hop. Enter/Space select via the button's native click. We only
+  // preventDefault (swallowing page scroll) when a neighbor actually exists in
+  // that direction.
   const DIRS: Record<string, [number, number]> = {
     ArrowUp: [0, -1],
     ArrowDown: [0, 1],
     ArrowLeft: [-1, 0],
     ArrowRight: [1, 0],
   }
-  const arrowNav = (e: KeyboardEvent, key: string) => {
-    const d = DIRS[e.key]
-    if (!d) return
-    e.preventDefault()
+  const spatialNeighbor = (key: string, d: [number, number]): string | null => {
     const cur = model().placed.get(key)
-    if (!cur) return
+    if (!cur) return null
     let best: string | null = null
     let bestScore = Infinity
     for (const p of model().order) {
@@ -438,14 +612,24 @@ export const RecipeCanvas: Component<{
         best = p.key
       }
     }
-    if (best) {
-      props.onSelect?.(best)
-      const el = canvasRef?.querySelector<HTMLElement>(
-        `[data-node-key="${best}"]`
-      )
-      el?.focus()
-    }
+    return best
   }
+  const arrowNav = (e: KeyboardEvent, key: string) => {
+    const d = DIRS[e.key]
+    if (!d) return
+    const best = spatialNeighbor(key, d)
+    if (!best) return // no neighbor that way → let the arrow scroll the page
+    e.preventDefault()
+    const el = canvasRef?.querySelector<HTMLElement>(
+      `[data-node-key="${best}"]`
+    )
+    el?.focus()
+  }
+  // Roving tabindex: exactly one node is in the tab order (the selected one, or
+  // the first if nothing is selected), so Tab lands once and arrows move within.
+  const rovingKey = createMemo(
+    () => props.selectedKey ?? model().order[0]?.key ?? null
+  )
 
   // Y of the drop indicator line for the current dropIndex (between spine nodes).
   const dropLineY = (): number | null => {
@@ -506,6 +690,8 @@ export const RecipeCanvas: Component<{
         <div
           ref={(el) => (canvasRef = el)}
           class="relative mx-auto"
+          role="list"
+          aria-label="Recipe steps"
           style={{
             width: `${model().width}px`,
             height: `${model().height}px`,
@@ -532,24 +718,25 @@ export const RecipeCanvas: Component<{
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
               </marker>
             </defs>
-            <For each={renderEdges()}>
+            <Key each={renderEdges()} by={edgeKey}>
               {(e) => {
                 const selected = () =>
-                  !e.implicit && props.selectedEdge === `${e.from}>${e.to}`
+                  !e().implicit &&
+                  props.selectedEdge === `${e().from}>${e().to}`
                 return (
                   <g
-                    opacity={hasHighlight() && !edgeTaken(e) ? 0.25 : 1}
+                    opacity={hasHighlight() && !edgeTaken(e()) ? 0.25 : 1}
                     style={{ transition: "opacity .3s" }}
                   >
                     {/* Wide transparent hit area — click to select/edit a real
                         edge (implicit spine connectors aren't editable). */}
                     <Show
                       when={
-                        !e.implicit && !props.readOnly && props.onSelectEdge
+                        !e().implicit && !props.readOnly && props.onSelectEdge
                       }
                     >
                       <path
-                        d={edgePath(e)}
+                        d={edgePath(e())}
                         fill="none"
                         stroke="transparent"
                         stroke-width="16"
@@ -559,17 +746,17 @@ export const RecipeCanvas: Component<{
                         }}
                         onClick={(ev) => {
                           ev.stopPropagation()
-                          props.onSelectEdge?.(e.from, e.to)
+                          props.onSelectEdge?.(e().from, e().to)
                         }}
                       />
                     </Show>
                     <path
-                      d={edgePath(e)}
+                      d={edgePath(e())}
                       fill="none"
-                      stroke={selected() ? "var(--primary)" : edgeColor(e)}
-                      stroke-width={edgeTaken(e) || selected() ? 3 : 1.75}
+                      stroke={selected() ? "var(--primary)" : edgeColor(e())}
+                      stroke-width={edgeTaken(e()) || selected() ? 3 : 1.75}
                       stroke-dasharray={
-                        e.kind === "branch" || e.kind === "loop_back"
+                        e().kind === "branch" || e().kind === "loop_back"
                           ? "6 5"
                           : undefined
                       }
@@ -579,7 +766,7 @@ export const RecipeCanvas: Component<{
                   </g>
                 )
               }}
-            </For>
+            </Key>
             {/* Provenance links (Context lens) — where the selected node's
                 inputs come from. Drawn under the nodes, subtle and dotted. */}
             <For each={provenanceLinks()}>
@@ -601,46 +788,82 @@ export const RecipeCanvas: Component<{
           {/* Edge guard / loop labels — wrapping pills placed in the gap so a
               long condition stays readable and never bleeds sideways into a
               node (SVG <text> couldn't wrap or mask the line behind it). */}
-          <For each={renderEdges()}>
+          <Key each={renderEdges()} by={edgeKey}>
             {(e) => (
-              <Show when={e.guardLabel || e.kind === "loop_back"}>
+              <Show when={e().guardLabel || e().kind === "loop_back"}>
                 {(() => {
-                  const m = edgeMid(e)
+                  const m = () => edgeMid(e())
                   const isSel = () =>
-                    !e.implicit && props.selectedEdge === `${e.from}>${e.to}`
-                  const col = () => (isSel() ? "var(--primary)" : edgeColor(e))
-                  const text =
-                    (e.kind === "loop_back"
-                      ? `↺ ≤${e.maxIterations || 1} `
-                      : "") + (e.guardLabel ?? "")
+                    !e().implicit &&
+                    props.selectedEdge === `${e().from}>${e().to}`
+                  const col = () =>
+                    isSel() ? "var(--primary)" : edgeColor(e())
+                  const text = () =>
+                    (e().kind === "loop_back"
+                      ? `↺ ≤${e().maxIterations || 1} `
+                      : "") + (e().guardLabel ?? "")
                   return (
                     <div
-                      class="pointer-events-none absolute z-[8] max-w-[9.5rem] -translate-x-1/2 -translate-y-1/2 break-words rounded-md border px-1.5 py-0.5 text-center text-[10px] font-semibold leading-tight shadow-sm"
+                      aria-hidden="true"
+                      class="pointer-events-none absolute z-[8] max-w-[9.5rem] break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm"
+                      classList={{
+                        // Loop labels sit at the bend in the left gutter and are
+                        // left-aligned so they read outward into open space;
+                        // in-gap labels are centered on the edge midpoint.
+                        "-translate-y-1/2 text-left": m().loop,
+                        "-translate-x-1/2 -translate-y-1/2 text-center":
+                          !m().loop,
+                      }}
                       style={{
-                        left: `${m.x}px`,
-                        top: `${m.y + labelDY(e)}px`,
+                        left: `${m().x}px`,
+                        top: `${m().y + labelDY(e())}px`,
                         color: col(),
                         "border-color": col(),
                         background:
                           "color-mix(in oklch, var(--card) 92%, transparent)",
-                        opacity: hasHighlight() && !edgeTaken(e) ? "0.3" : "1",
+                        opacity:
+                          hasHighlight() && !edgeTaken(e()) ? "0.3" : "1",
                         transition: "opacity .3s",
                       }}
-                      title={text.trim()}
+                      title={text().trim()}
                     >
-                      {text.trim()}
+                      {text().trim()}
                     </div>
                   )
                 })()}
               </Show>
             )}
-          </For>
+          </Key>
+
+          {/* Screen-reader edge list — the SVG edge layer is aria-hidden, so
+              this gives keyboard/SR users a way to select (edit) a connection's
+              guard/loop cap. Visually hidden; visual users click the edge. */}
+          <Show when={props.onSelectEdge}>
+            <ul class="sr-only">
+              <For each={props.edges}>
+                {(e) => (
+                  <li>
+                    <button
+                      type="button"
+                      onClick={() => props.onSelectEdge?.(e.from, e.to)}
+                    >
+                      {`Edit ${EDGE_KIND_LABEL[e.kind]} connection from ${
+                        vmByKey().get(e.from)?.name ?? e.from
+                      } to ${vmByKey().get(e.to)?.name ?? e.to}${
+                        e.guardLabel ? ` when ${e.guardLabel}` : ""
+                      }`}
+                    </button>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
 
           {/* Edge delete handles (editor only) */}
           <Show when={!props.readOnly && props.onRemoveEdge}>
-            <For each={props.edges}>
+            <Key each={props.edges} by={edgeKey}>
               {(e) => {
-                const m = () => edgeMid(e)
+                const m = () => edgeMid(e())
                 return (
                   <button
                     type="button"
@@ -649,14 +872,16 @@ export const RecipeCanvas: Component<{
                       left: `${m().x - 10}px`,
                       top: `${m().y - 10}px`,
                     }}
-                    aria-label="Remove connection"
-                    onClick={() => props.onRemoveEdge?.(e.from, e.to)}
+                    aria-label={`Remove connection from ${
+                      vmByKey().get(e().from)?.name ?? e().from
+                    } to ${vmByKey().get(e().to)?.name ?? e().to}`}
+                    onClick={() => props.onRemoveEdge?.(e().from, e().to)}
                   >
                     <X size={12} />
                   </button>
                 )
               }}
-            </For>
+            </Key>
           </Show>
 
           {/* Drop indicator while dragging a node to reorder */}
@@ -671,51 +896,73 @@ export const RecipeCanvas: Component<{
             />
           </Show>
 
-          {/* Nodes */}
-          <For each={model().order}>
+          {/* Nodes — keyed by stable node key so a store write / background
+              refetch reuses each card's DOM instead of tearing the whole list
+              down (which recreates every node + edge on every keystroke). */}
+          <Key each={model().order} by="key">
             {(p) => {
-              const vm = () => vmByKey().get(p.key)
-              const st = () => nodeState(p.key)
-              const iters = () => props.highlight?.iterations?.[p.key] ?? 0
+              const key = p().key // stable within this <Key> entry
+              const vm = () => vmByKey().get(key)
+              const st = () => nodeState(key)
+              const iters = () => props.highlight?.iterations?.[key] ?? 0
               return (
                 <Show when={vm()}>
                   {(node) => (
                     <button
                       type="button"
-                      data-node-key={p.key}
+                      role="listitem"
+                      data-node-key={key}
+                      tabindex={rovingKey() === key ? 0 : -1}
+                      aria-describedby={`rc-desc-${key}`}
+                      aria-current={st() === "active" ? "step" : undefined}
                       class="group/node absolute flex flex-col overflow-hidden rounded-xl border bg-background text-left shadow-sm transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       classList={{
                         "border-primary ring-2 ring-ring":
-                          props.selectedKey === p.key,
-                        "border-border": props.selectedKey !== p.key,
-                        "border-primary/70": hoverTarget() === p.key,
+                          props.selectedKey === key,
+                        "border-border": props.selectedKey !== key,
+                        "border-primary/70": hoverTarget() === key,
                         "!border-emerald-500": st() === "done",
                         "!border-destructive": st() === "failed",
                         "!border-primary shadow-lg": st() === "active",
                         "opacity-60": st() === "pending",
-                        "z-30 opacity-50 shadow-xl": reorderKey() === p.key,
+                        "z-30 opacity-50 shadow-xl": reorderKey() === key,
                         "cursor-grab":
                           !props.readOnly &&
                           !!props.onReorder &&
                           model().spine.length > 1,
                       }}
                       style={{
-                        left: `${p.x}px`,
-                        top: `${p.y}px`,
-                        width: `${p.w}px`,
-                        "min-height": `${p.h}px`,
-                        "touch-action": "none",
+                        left: `${p().x}px`,
+                        top: `${p().y}px`,
+                        width: `${p().w}px`,
+                        // Fixed height (not min-height) so the port/"+"/drop
+                        // affordances — pinned at the layout height — always line
+                        // up with the card edge. nodeH already reserves room for
+                        // the worst case (context lens on); overflow is clipped.
+                        height: `${p().h}px`,
+                        // Only claim the touch gesture when the canvas is
+                        // editable; a read-only run/detail view must stay
+                        // vertically scrollable on touch.
+                        "touch-action": props.readOnly ? undefined : "none",
                       }}
-                      onPointerDown={(ev) => startReorder(ev, p.key)}
-                      onKeyDown={(ev) => arrowNav(ev, p.key)}
+                      onPointerDown={(ev) => startReorder(ev, key)}
+                      onKeyDown={(ev) => arrowNav(ev, key)}
                       onClick={() => {
                         if (clickSuppressed) {
                           clickSuppressed = false
                           return
                         }
-                        props.onSelect?.(p.key)
+                        props.onSelect?.(key)
                       }}
                     >
+                      {/* SR-only wiring description (aria-describedby target). */}
+                      <span id={`rc-desc-${key}`} class="sr-only">
+                        {`${KIND_LABEL[node().kind]} step. ${connectionsText(key)}.${
+                          st() !== "idle"
+                            ? ` Status: ${RUN_STATE_META[st() as Exclude<RunState, "idle">].label}.`
+                            : ""
+                        }`}
+                      </span>
                       {/* kind accent stripe */}
                       <span
                         class="absolute inset-y-0 left-0 w-1"
@@ -742,6 +989,32 @@ export const RecipeCanvas: Component<{
                             })()}
                             {KIND_LABEL[node().kind]}
                           </span>
+                          {/* Run-state icon (not color alone) with an SR label. */}
+                          <Show when={st() !== "idle"}>
+                            {(() => {
+                              const meta = () =>
+                                RUN_STATE_META[
+                                  st() as Exclude<RunState, "idle">
+                                ]
+                              const Icon = meta().icon
+                              return (
+                                <span
+                                  class="flex items-center"
+                                  classList={{
+                                    "text-emerald-500": st() === "done",
+                                    "text-destructive": st() === "failed",
+                                    "text-primary": st() === "active",
+                                    "text-muted-foreground": st() === "pending",
+                                  }}
+                                  role="img"
+                                  aria-label={meta().label}
+                                  title={meta().label}
+                                >
+                                  <Icon size={13} />
+                                </span>
+                              )
+                            })()}
+                          </Show>
                           <Show when={node().costLabel}>
                             <span class="ml-auto font-mono text-[10px] tabular-nums text-muted-foreground">
                               {node().costLabel}
@@ -789,7 +1062,7 @@ export const RecipeCanvas: Component<{
                             and the key it adds (context modification). */}
                         <Show when={props.showContext && props.context}>
                           {(() => {
-                            const nc = () => props.context!.nodes[p.key]
+                            const nc = () => props.context!.nodes[key]
                             const reads = () => new Set(nc()?.reads ?? [])
                             const avail = () => nc()?.available ?? []
                             const shown = () => avail().slice(0, 4)
@@ -848,28 +1121,33 @@ export const RecipeCanvas: Component<{
                 </Show>
               )
             }}
-          </For>
+          </Key>
 
-          {/* Out-ports (drag to connect) — editor only */}
+          {/* Out-ports (drag to connect) — editor only. Sits just left of the
+              bottom-edge midpoint so it doesn't overlap the "+" add-step target
+              (which is offset to the right + below and wins the z-order). */}
           <Show when={!props.readOnly && props.onConnect}>
-            <For each={model().order}>
-              {(p) => (
-                <div
-                  class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-all duration-150 group-hover/canvas:opacity-100 hover:scale-150 hover:!bg-primary hover:shadow-md pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100"
-                  classList={{
-                    "!opacity-100":
-                      dragFrom() === p.key || props.selectedKey === p.key,
-                  }}
-                  style={{
-                    // Centered exactly on the midpoint of the node's bottom edge.
-                    left: `${p.x + p.w / 2}px`,
-                    top: `${p.y + p.h}px`,
-                  }}
-                  title="Drag to another step to connect (branch, loop, or run in parallel)"
-                  onPointerDown={(ev) => startConnect(ev, p.key)}
-                />
-              )}
-            </For>
+            <Key each={model().order} by="key">
+              {(p) => {
+                const key = p().key
+                return (
+                  <div
+                    class="absolute z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 cursor-crosshair touch-none rounded-full border-2 border-primary bg-background opacity-0 shadow-sm transition-all duration-150 group-hover/canvas:opacity-100 hover:scale-150 hover:!bg-primary hover:shadow-md pointer-coarse:h-4 pointer-coarse:w-4 pointer-coarse:opacity-100"
+                    classList={{
+                      "!opacity-100":
+                        dragFrom() === key || props.selectedKey === key,
+                    }}
+                    style={{
+                      // Nudged left of center so it clears the "+" click target.
+                      left: `${p().x + p().w / 2 - 16}px`,
+                      top: `${p().y + p().h}px`,
+                    }}
+                    title="Drag to another step to connect (branch, loop, or run in parallel)"
+                    onPointerDown={(ev) => startConnect(ev, key)}
+                  />
+                )
+              }}
+            </Key>
           </Show>
 
           {/* "+" add-between handles on the linear spine — editor only */}
@@ -882,10 +1160,13 @@ export const RecipeCanvas: Component<{
                     {(pa) => (
                       <button
                         type="button"
-                        class="absolute z-10 flex -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-border bg-background text-muted-foreground opacity-0 transition-all group-hover/canvas:opacity-80 pointer-coarse:opacity-80 hover:!border-solid hover:!border-primary hover:!bg-primary hover:!text-primary-foreground hover:!opacity-100 focus-visible:opacity-100"
+                        class="absolute z-30 flex -translate-x-1/2 items-center justify-center rounded-full border border-dashed border-border bg-background text-muted-foreground opacity-0 transition-all group-hover/canvas:opacity-80 pointer-coarse:opacity-80 hover:!border-solid hover:!border-primary hover:!bg-primary hover:!text-primary-foreground hover:!opacity-100 focus-visible:opacity-100"
                         style={{
                           left: `${pa().x + pa().w / 2}px`,
-                          top: `${pa().y + pa().h + dims().gapY / 2 - 11}px`,
+                          // Push the "+" clear of the out-port. In compact density
+                          // gapY is tiny (16), so floor the drop at 22px below the
+                          // card edge; the higher z-order also keeps it clickable.
+                          top: `${pa().y + pa().h + Math.max(dims().gapY / 2, 22) - 11}px`,
                           width: "22px",
                           height: "22px",
                         }}
@@ -925,15 +1206,27 @@ export const RecipeCanvas: Component<{
               coordinates match the layout space the drop point was measured in
               (the canvas is centered via mx-auto within the scroll container). */}
           <Show when={pending()}>
-            {(p) => (
-              <ConnectPopover
-                x={p().x}
-                y={p().y}
-                contextKeys={props.contextKeys ?? []}
-                onCancel={() => setPending(null)}
-                onConfirm={confirmConnect}
-              />
-            )}
+            {(p) => {
+              // Is this pair already connected? Then we're editing an existing
+              // connection — pre-select its kind/guard and re-title accordingly.
+              const existing = () =>
+                props.edges.find((e) => e.from === p().from && e.to === p().to)
+              // Which forward edge kinds are safe: a forward edge to a node that
+              // already reaches `from` would create a cycle, so offer only a
+              // loop_back in that case.
+              const wouldCycle = () => canReach(props.edges, p().to, p().from)
+              return (
+                <ConnectPopover
+                  x={p().x}
+                  y={p().y}
+                  contextKeys={props.contextKeys ?? []}
+                  existing={existing()}
+                  wouldCycle={wouldCycle()}
+                  onCancel={() => setPending(null)}
+                  onConfirm={confirmConnect}
+                />
+              )
+            }}
           </Show>
         </div>
       </Show>
@@ -1044,11 +1337,15 @@ const selectClass =
   "h-8 rounded-md border border-input bg-background px-2 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 
 // ConnectPopover picks the edge kind for a just-drawn connection, and — for
-// branch/loop_back — a guard (and a loop cap). Confirming emits the edge.
+// branch/loop_back — a guard (and a loop cap). Confirming emits the edge. When
+// the drop target already reaches the source over forward edges, only loop_back
+// is offered (a forward edge there would create a cycle the layout can't rank).
 const ConnectPopover: Component<{
   x: number
   y: number
   contextKeys: string[]
+  existing?: CanvasEdgeVM
+  wouldCycle: boolean
   onCancel: () => void
   onConfirm: (
     kind: EdgeKind,
@@ -1056,11 +1353,26 @@ const ConnectPopover: Component<{
     maxIterations: number
   ) => void
 }> = (props) => {
-  const [kind, setKind] = createSignal<EdgeKind | null>(null)
-  const [key, setKey] = createSignal("")
-  const [op, setOp] = createSignal<ConditionOp>("truthy")
-  const [value, setValue] = createSignal("")
-  const [max, setMax] = createSignal(3)
+  const initialKind = props.existing?.kind ?? null
+  const preGuarded = initialKind === "branch" || initialKind === "loop_back"
+  const [kind, setKind] = createSignal<EdgeKind | null>(
+    preGuarded ? initialKind : null
+  )
+  const [key, setKey] = createSignal(props.existing?.guard?.key ?? "")
+  const [op, setOp] = createSignal<ConditionOp>(
+    props.existing?.guard?.op ?? "truthy"
+  )
+  const [value, setValue] = createSignal(props.existing?.guard?.value ?? "")
+  const [max, setMax] = createSignal(props.existing?.maxIterations ?? 3)
+
+  // Only loop_back is safe when the connection would otherwise close a cycle.
+  const availableKinds = (): EdgeKind[] =>
+    props.wouldCycle
+      ? ["loop_back"]
+      : ["seq", "branch", "loop_back", "parallel"]
+
+  const title = () =>
+    props.existing ? "Change this connection" : "Connect as…"
 
   const needsGuard = () => kind() === "branch" || kind() === "loop_back"
   const buildGuard = (): StepCondition | null =>
@@ -1082,14 +1394,36 @@ const ConnectPopover: Component<{
     setKind(k)
   }
 
+  // Escape + outside-click close, mirroring ContextKeyPicker. Autofocus the
+  // first control so keyboard users land inside the dialog immediately.
+  let ref: HTMLDivElement | undefined
+  const onDocPointer = (e: PointerEvent) => {
+    if (ref && !ref.contains(e.target as Node)) props.onCancel()
+  }
+  onMount(() => {
+    document.addEventListener("pointerdown", onDocPointer)
+    queueMicrotask(() =>
+      ref?.querySelector<HTMLElement>("button, input, select")?.focus()
+    )
+  })
+  onCleanup(() => document.removeEventListener("pointerdown", onDocPointer))
+
   return (
     <div
+      ref={(el) => (ref = el)}
       class="absolute z-30 flex w-56 flex-col gap-1 rounded-xl border border-border-strong bg-popover p-2 shadow-xl"
       style={{
         left: `${Math.max(4, props.x)}px`,
-        top: `${props.y}px`,
+        top: `${Math.max(4, props.y)}px`,
       }}
-      role="menu"
+      role="dialog"
+      aria-label={title()}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation()
+          props.onCancel()
+        }
+      }}
     >
       <Show
         when={!kind()}
@@ -1158,9 +1492,15 @@ const ConnectPopover: Component<{
         }
       >
         <p class="px-2 py-1 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-          Connect as…
+          {title()}
         </p>
-        <For each={["seq", "branch", "loop_back", "parallel"] as EdgeKind[]}>
+        <Show when={props.wouldCycle}>
+          <p class="mx-1 mb-1 rounded-md bg-amber-500/15 px-2 py-1 text-[10.5px] leading-snug text-amber-700 dark:text-amber-400">
+            That step already leads here, so a forward connection would create a
+            loop. Add a <span class="font-semibold">loop back</span> instead.
+          </p>
+        </Show>
+        <For each={availableKinds()}>
           {(k) => (
             <button
               type="button"

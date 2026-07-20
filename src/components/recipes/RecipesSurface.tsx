@@ -156,7 +156,7 @@ const RecipesSurface: Component = () => {
                       }
                     >
                       <Show
-                        when={!query.isLoading}
+                        when={!query.isPending}
                         fallback={
                           <p class="text-sm text-muted-foreground">Loading…</p>
                         }
