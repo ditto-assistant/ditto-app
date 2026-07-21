@@ -197,12 +197,22 @@ function initialState(a?: Automation): FormState {
   }
 }
 
-// Quick-start templates shown in create mode.
-interface Template {
+// One-step ("simple") workflow templates. Exported so the unified workflow
+// template gallery (workflowTemplates.ts) can present them alongside the
+// multi-step graph templates in a single place. `apply` is a portable subset of
+// the form state — its keys are all FormState keys, applied verbatim.
+export interface SimpleWorkflowTemplate {
   label: string
-  apply: Partial<FormState>
+  apply: {
+    name: string
+    description?: string
+    cronExpr?: string
+    executionMode?: "agentic" | "script"
+    goal?: string
+    script?: string
+  }
 }
-const TEMPLATES: Template[] = [
+export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
   {
     label: "Daily memory digest",
     apply: {
@@ -599,12 +609,6 @@ export const AutomationForm: Component<{
     return null
   })
 
-  const applyTemplate = (t: Template) => {
-    for (const [k, v] of Object.entries(t.apply)) {
-      set(k as keyof FormState, v as never)
-    }
-  }
-
   const save = async (e: Event) => {
     e.preventDefault()
     if (validationError()) return
@@ -717,25 +721,8 @@ export const AutomationForm: Component<{
         </div>
       </Show>
 
-      <Show when={!isEdit() && !props.initialSpec}>
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs text-muted-foreground">
-            Start from a template:
-          </span>
-          <For each={TEMPLATES}>
-            {(t) => (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => applyTemplate(t)}
-              >
-                {t.label}
-              </Button>
-            )}
-          </For>
-        </div>
-      </Show>
+      {/* Templates are presented once, in the unified Workflows gallery above
+          this form (all one-step and multi-step templates in one place). */}
 
       <Section title="Basics">
         <Grid>

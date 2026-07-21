@@ -7,7 +7,7 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
-import { Component, createMemo, For, Show } from "solid-js"
+import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
@@ -39,6 +39,8 @@ import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
+import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
+import type { WorkflowTemplate } from "./workflowTemplates"
 
 /**
  * WorkflowsSurface is the unified management surface for "Workflows" — a
@@ -139,7 +141,37 @@ const WorkflowsSurface: Component = () => {
   })
   // Simple-first: "New workflow" opens the simple automation form (goal/script +
   // optional schedule); "Make it multi-step" promotes to the graph canvas.
-  const openNew = () => automationForm.openNew()
+  const openNew = () => {
+    setSimpleSeed(null)
+    setGraphSeed(null)
+    automationForm.openNew()
+  }
+
+  // Template seeds. A picked one-step ("simple") template re-seeds the open
+  // create form (keyed remount via the nonce); a multi-step ("graph") template
+  // opens the step canvas pre-built. Cleared when the form closes or a fresh
+  // blank workflow is started.
+  const [simpleSeed, setSimpleSeed] = createSignal<{
+    spec: AutomationWriteSpec
+    n: number
+  } | null>(null)
+  const [graphSeed, setGraphSeed] = createSignal<RecipeWriteSpec | null>(null)
+  let seedNonce = 0
+  const isCreatingNew = () =>
+    automationForm.target() === "new" || recipeForm.target() === "new"
+  const pickTemplate = (t: WorkflowTemplate) => {
+    if (t.kind === "graph") {
+      setSimpleSeed(null)
+      setGraphSeed(t.spec)
+      automationForm.close()
+      recipeForm.openNew()
+    } else {
+      setGraphSeed(null)
+      setSimpleSeed({ spec: t.spec, n: ++seedNonce })
+      if (recipeForm.hasRoute()) recipeForm.close()
+      if (automationForm.target() !== "new") automationForm.openNew()
+    }
+  }
 
   // Promotion: turn a simple (agentic/script) workflow into a scheduled
   // multi-step one WITHOUT dropping its schedule. Create a recipe seeded with the
@@ -272,7 +304,11 @@ const WorkflowsSurface: Component = () => {
                     >
                       <RecipeForm
                         recipe={formRecipe()}
-                        onDone={() => recipeForm.close()}
+                        initialSpec={graphSeed() ?? undefined}
+                        onDone={() => {
+                          setGraphSeed(null)
+                          recipeForm.close()
+                        }}
                         onDraftId={recipeForm.reflectCreatedId}
                       />
                     </Show>
@@ -286,12 +322,28 @@ const WorkflowsSurface: Component = () => {
                       </p>
                     }
                   >
-                    <AutomationForm
-                      automation={formAutomation()}
-                      onDone={() => automationForm.close()}
-                      onDraftId={automationForm.reflectCreatedId}
-                      onPromoteToGraph={handlePromote}
-                    />
+                    <div class="flex flex-col gap-4">
+                      {/* One home for every starter template (1-step + multi-step),
+                          collapsed so a new workflow opens straight into the
+                          simple editor. */}
+                      <Show when={isCreatingNew() && !formAutomation()}>
+                        <WorkflowTemplateGallery onPick={pickTemplate} />
+                      </Show>
+                      {/* Keyed so picking a one-step template re-seeds this create
+                          form (remount); a blank new form keeps a stable key. */}
+                      <Show when={`seed-${simpleSeed()?.n ?? 0}`} keyed>
+                        <AutomationForm
+                          automation={formAutomation()}
+                          initialSpec={simpleSeed()?.spec}
+                          onDone={() => {
+                            setSimpleSeed(null)
+                            automationForm.close()
+                          }}
+                          onDraftId={automationForm.reflectCreatedId}
+                          onPromoteToGraph={handlePromote}
+                        />
+                      </Show>
+                    </div>
                   </Show>
                 </Show>
               }

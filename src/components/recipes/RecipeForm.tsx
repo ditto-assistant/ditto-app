@@ -1722,8 +1722,10 @@ export const RecipeForm: Component<{
         </div>
       </Show>
 
-      {/* Quick-start templates + tips (create mode only). */}
-      <Show when={!isEdit()}>
+      {/* Quick-start templates + tips (create mode only). Hidden when the form
+          was seeded from a template/promotion — the unified Workflows gallery
+          already made that choice, so a second picker here would only confuse. */}
+      <Show when={!isEdit() && !props.initialSpec}>
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-center gap-3">
             <button
