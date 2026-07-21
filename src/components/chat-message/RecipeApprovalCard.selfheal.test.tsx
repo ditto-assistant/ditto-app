@@ -1,0 +1,115 @@
+/// <reference lib="dom" />
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { JSX } from "solid-js"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+
+const mocks = vi.hoisted(() => ({
+  mutateAsync: vi.fn(),
+  byKeyData: undefined as unknown,
+  byKeyPending: false,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+
+vi.mock("@/hooks/useRecipes", () => ({
+  useCreateRecipe: () => ({
+    isPending: false,
+    mutateAsync: mocks.mutateAsync,
+  }),
+  useRecipeByKey: () => ({
+    get data() {
+      return mocks.byKeyData
+    },
+    get isPending() {
+      return mocks.byKeyPending
+    },
+  }),
+}))
+
+vi.mock("@/components/recipes/RecipeForm", () => ({
+  RecipeForm: () => null,
+}))
+
+import { RecipeApprovalCard } from "./RecipeApprovalCard"
+
+const withQuery = (ui: () => JSX.Element) => {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return () => (
+    <QueryClientProvider client={queryClient}>{ui()}</QueryClientProvider>
+  )
+}
+
+const proposal = {
+  kind: "recipe_proposal" as const,
+  status: "awaiting_confirmation",
+  spec: {
+    name: "Email summary",
+    description: "Summarize recent email",
+    steps: [
+      {
+        name: "Summarize",
+        kind: "agentic" as const,
+        goal: "Summarize recent email",
+        allowedTools: [],
+        autoApproveTools: [],
+      },
+    ],
+  },
+  stepSummary: ["Summarize recent email"],
+}
+
+describe("RecipeApprovalCard self-heal", () => {
+  beforeEach(() => {
+    mocks.mutateAsync.mockReset()
+    mocks.byKeyData = undefined
+    mocks.byKeyPending = false
+  })
+
+  it("renders the Create recipe button before the proposal is applied", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+
+    expect(
+      screen.getByRole("button", { name: /create recipe/i })
+    ).toBeInTheDocument()
+  })
+
+  it("stamps the idempotency key on the complete recipe spec", async () => {
+    mocks.mutateAsync.mockResolvedValue({ id: "recipe-1" })
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /create recipe/i }))
+
+    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mocks.mutateAsync.mock.calls[0][0]).toEqual({
+      ...proposal.spec,
+      idempotencyKey: "call-1",
+    })
+  })
+
+  it("self-heals after the recipe has already been created", () => {
+    mocks.byKeyData = { id: "recipe-1", name: "Email summary" }
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+
+    expect(screen.getByText(/recipe created/i)).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: /create recipe/i })
+    ).not.toBeInTheDocument()
+  })
+})

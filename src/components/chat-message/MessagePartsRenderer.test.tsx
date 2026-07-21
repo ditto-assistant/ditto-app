@@ -46,6 +46,28 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAutomations", () => ({
+  useAutomationByKey: () => ({ data: undefined, isPending: false }),
+  useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useRecipes", () => ({
+  useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useRecipeByKey: () => ({ data: undefined, isPending: false }),
+  useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
+}))
+
+vi.mock("@/hooks/useFeedbackReports", () => ({
+  useCreateFeedbackReport: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
+  useFeedbackReportByToolCall: () => ({
+    data: undefined,
+    isPending: false,
+  }),
+}))
+
 vi.mock("@/lib/platform", () => ({
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
@@ -206,6 +228,174 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(activityToggle).toHaveAttribute("aria-expanded", "false")
     expect(screen.getByText("Searching the web...")).toBeInTheDocument()
     expect(screen.getByText("1 action")).toBeInTheDocument()
+  })
+
+  it.each([
+    {
+      name: "automation",
+      toolName: "create_automation",
+      buttonName: /create automation/i,
+      proposal: {
+        kind: "automation_proposal",
+        status: "awaiting_confirmation",
+        scheduleSummary: "Every day at 9am",
+        implications: null,
+        spec: {
+          enabled: null,
+          name: "Morning digest",
+          description: "Review recent email",
+          triggerType: "cron",
+          cronExpr: "0 9 * * *",
+          timezone: "America/Chicago",
+          runAt: null,
+          executionMode: "agentic",
+          goal: "Review recent email",
+          allowedTools: null,
+          autoApproveTools: null,
+          startAt: null,
+          expiresAt: null,
+        },
+      },
+    },
+    {
+      name: "recipe",
+      toolName: "create_recipe",
+      buttonName: /create recipe/i,
+      proposal: {
+        kind: "recipe_proposal",
+        status: "awaiting_confirmation",
+        stepSummary: ["Summarize recent email"],
+        implications: null,
+        spec: {
+          enabled: null,
+          name: "Email summary",
+          steps: [
+            {
+              name: "Summarize",
+              kind: "agentic",
+              goal: "Summarize recent email",
+              allowedTools: null,
+              autoApproveTools: null,
+            },
+          ],
+        },
+      },
+    },
+    {
+      name: "recipe run",
+      toolName: "apply_recipe",
+      buttonName: /run now/i,
+      proposal: {
+        kind: "recipe_run_proposal",
+        status: "awaiting_confirmation",
+        recipeId: "recipe-1",
+        recipeName: "Email summary",
+        stepSummary: ["Summarize recent email"],
+      },
+    },
+    {
+      name: "feedback",
+      toolName: "file_feedback_for_team",
+      buttonName: /send to team/i,
+      proposal: {
+        kind: "feedback_proposal",
+        status: "awaiting_confirmation",
+        message: "Feedback drafted but not sent.",
+        spec: {
+          requestedFollowUp: null,
+          category: "bug",
+          title: "Missing proposal card",
+          summary: "The proposal card is hidden.",
+          userMessageQuote: "There is no Apply button.",
+          reproductionSteps: null,
+          conversationExcerpt: null,
+          attachmentMetadata: null,
+          metadata: null,
+        },
+      },
+    },
+  ])("opens the activity group for a $name proposal", (testCase) => {
+    const toolCallId = `call-${testCase.name}`
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: toolCallId,
+          name: testCase.toolName,
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: toolCallId,
+          output: JSON.stringify(testCase.proposal),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix={`${testCase.name}-proposal`}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+    const actionButtons = screen.getAllByRole("button", {
+      name: testCase.buttonName,
+    })
+    expect(
+      actionButtons.some((button) => !button.hasAttribute("aria-expanded"))
+    ).toBe(true)
+  })
+
+  it("keeps malformed proposal output in the collapsed generic result view", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-malformed-proposal",
+          name: "create_automation",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-malformed-proposal",
+          output: "automation proposal unavailable",
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="malformed-proposal" />
+    ))
+
+    const activityToggle = screen.getByRole("button", { name: /Worked/i })
+    expect(activityToggle).toHaveAttribute("aria-expanded", "false")
+
+    fireEvent.click(activityToggle)
+
+    const proposalButtons = screen.getAllByRole("button", {
+      name: /^Create automation$/i,
+    })
+    expect(
+      proposalButtons.every((button) => button.hasAttribute("aria-expanded"))
+    ).toBe(true)
+    fireEvent.click(proposalButtons[proposalButtons.length - 1])
+
+    expect(
+      screen.getByText("automation proposal unavailable")
+    ).toBeInTheDocument()
   })
 
   it("uses document-specific metadata for DOCX generation", () => {

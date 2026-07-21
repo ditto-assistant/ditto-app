@@ -396,6 +396,23 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
+const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
+  "automation_proposal",
+  "capability_walkthrough",
+  "feedback_proposal",
+  "job_approval_proposal",
+  "recipe_proposal",
+  "recipe_run_proposal",
+  "settings_proposal",
+  "workflow_approval_proposal",
+])
+
+const isInteractiveToolResult = (part: ContentV2) => {
+  if (part.type !== "tool_result") return false
+  const kind = parseRecord(part.toolCallResponse?.output)?.kind
+  return typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)
+}
+
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
   isNativePlatform() &&
   getPlatformInfo().isAndroid &&
@@ -1834,25 +1851,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
-    // A proposal that needs the user's Apply/Approve click (agent job, agent
-    // workflow, or a set_* settings change) defaults its activity group open —
-    // otherwise the card is buried in a collapsed "Worked" row and acting on it
-    // costs an extra expand click.
-    const hasApprovalProposal = createMemo(() =>
-      groupProps.items.some((item) => {
-        if (item.part.type !== "tool_result") return false
-        const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
-        return (
-          kind === "job_approval_proposal" ||
-          kind === "workflow_approval_proposal" ||
-          kind === "settings_proposal" ||
-          kind === "feedback_proposal" ||
-          kind === "capability_walkthrough"
-        )
-      })
+    // Tool results that need a user action default their activity group open;
+    // otherwise the primary card is buried in a collapsed "Worked" row.
+    const hasInteractiveToolResult = createMemo(() =>
+      groupProps.items.some((item) => isInteractiveToolResult(item.part))
     )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? hasApprovalProposal()
+      collapsedStates()[groupProps.groupKey] ?? hasInteractiveToolResult()
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
