@@ -362,8 +362,11 @@ export const AutomationForm: Component<{
   initialSpec?: AutomationWriteSpec
   onDone: () => void
   // Called after a successful create (distinct from onDone, which also fires on
-  // cancel) so an embedding card can mark itself applied.
-  onCreated?: () => void
+  // cancel) so an embedding card can retain the persisted values.
+  onCreated?: (automation: Automation) => void
+  // Stable identity for an in-chat proposal. It must survive the Edit path so
+  // the approval card can find this same automation after navigation/reload.
+  idempotencyKey?: string
   // Fired when autosave first creates the draft row, so the surface can reflect
   // the new id into the URL and a refresh resumes this in-progress form.
   onDraftId?: (id: string) => void
@@ -450,7 +453,11 @@ export const AutomationForm: Component<{
         ([spec, ready]) => {
           if (!ready) return
           if (spec.executionMode === "recipe" && boundKgId() !== "") return
-          draft.autosave({ ...spec, kgId: boundKgId() })
+          draft.autosave({
+            ...spec,
+            kgId: boundKgId(),
+            idempotencyKey: props.idempotencyKey,
+          })
         },
         { defer: true }
       )
@@ -654,24 +661,26 @@ export const AutomationForm: Component<{
         // PATCH: no kgId — the binding is immutable after create.
         await update.mutateAsync({ id: props.automation!.id, spec: toSpec(f) })
       } else {
+        let created: Automation
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
         // automation (no duplicate). Falls back to create if no draft exists yet.
         const id = await draft.stop()
         if (id) {
           // Promotion PATCH: the row keeps the kgId it was created with.
-          await update.mutateAsync({
+          created = await update.mutateAsync({
             id,
             spec: { ...toSpec(f), status: "active" },
           })
         } else {
-          await create.mutateAsync({
+          created = await create.mutateAsync({
             ...toSpec(f),
             status: "active",
             kgId: boundKgId(),
+            idempotencyKey: props.idempotencyKey,
           })
         }
-        props.onCreated?.()
+        props.onCreated?.(created)
       }
       props.onDone()
     } catch {
@@ -707,7 +716,7 @@ export const AutomationForm: Component<{
       </h3>
 
       {/* Autosave notice: this is a draft that persists in the list to resume. */}
-      <Show when={!editingActive()}>
+      <Show when={!editingActive() && autosaveEnabled()}>
         <p class="text-xs text-muted-foreground">
           {resuming()
             ? "Resuming your saved draft."

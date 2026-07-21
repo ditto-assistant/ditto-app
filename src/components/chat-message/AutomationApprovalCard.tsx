@@ -6,13 +6,25 @@ import {
   Pencil,
   X,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { z } from "zod"
-import type { AutomationWriteSpec } from "@/api/automations"
+import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { AutomationForm } from "@/components/automations/AutomationForm"
 import { formatCron } from "@/components/automations/cronFormat"
-import { useAutomationByKey, useCreateAutomation } from "@/hooks/useAutomations"
+import {
+  useAutomationByKey,
+  useCreateAutomation,
+  useSetAutomationEnabled,
+} from "@/hooks/useAutomations"
 
 /**
  * AutomationApprovalProposalSchema mirrors the backend automationProposal
@@ -101,6 +113,7 @@ export const AutomationApprovalCard: Component<{
   idempotencyKey?: string
 }> = (props) => {
   const mutation = useCreateAutomation()
+  const setEnabled = useSetAutomationEnabled()
   // The proposal seed is inert on reload (the backend never persists an applied
   // status), so treat it as one input and derive the real state below.
   const seededApplied = () =>
@@ -108,8 +121,12 @@ export const AutomationApprovalCard: Component<{
   // Optimistic override for the in-flight click / dismiss; null = derive from
   // seed + self-heal query.
   const [override, setOverride] = createSignal<
-    "applying" | "applied" | "cancelled" | "error" | null
+    "applying" | "cancelling" | "dismissed" | "error" | null
   >(null)
+  // Retain the server response so edited fields immediately replace the
+  // proposal summary and remain the source of truth until the cache catches up.
+  const [persistedAutomation, setPersistedAutomation] =
+    createSignal<Automation | null>(null)
   const [editing, setEditing] = createSignal(false)
   const [errorMsg, setErrorMsg] = createSignal("")
 
@@ -118,21 +135,42 @@ export const AutomationApprovalCard: Component<{
   // by-key lookup returns it and we render terminal instead of a fresh Apply
   // button. Gated so the fetch fires only when actually needed.
   const healEnabled = () =>
-    !!props.idempotencyKey && !seededApplied() && override() === null
+    !!props.idempotencyKey &&
+    !seededApplied() &&
+    !persistedAutomation() &&
+    override() === null
   const healed = useAutomationByKey(() => props.idempotencyKey, healEnabled)
 
+  // Guard the query data read at the source. This card lives in ChatFeed, so a
+  // cold by-key lookup must never suspend the surrounding message surface.
+  const healedAutomation = (): Automation | null =>
+    healed.isPending ? null : (healed.data ?? null)
+  const currentAutomation = (): Automation | null =>
+    persistedAutomation() ?? healedAutomation()
+
   const state = createMemo<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
+    | "pending"
+    | "applying"
+    | "applied"
+    | "cancelling"
+    | "cancelled"
+    | "dismissed"
+    | "error"
   >(() => {
     const o = override()
     if (o) return o
+    const automation = currentAutomation()
+    if (automation?.status === "active")
+      return automation.enabled ? "applied" : "cancelled"
     if (seededApplied()) return "applied"
-    if (!healed.isPending && healed.data) return "applied"
     return "pending"
   })
   const setState = setOverride
 
-  const spec = () => props.proposal.spec
+  // Once created, render the persisted entity rather than the original
+  // proposal. This keeps edited schedules and other form changes visible.
+  const spec = (): AutomationWriteSpec =>
+    currentAutomation() ?? props.proposal.spec
   const implications = createMemo(() => props.proposal.implications ?? [])
 
   // Prefer a friendly, human-readable schedule for recurring automations;
@@ -167,18 +205,42 @@ export const AutomationApprovalCard: Component<{
   })
 
   const onApply = async () => {
+    setErrorMsg("")
     setState("applying")
     try {
       const key = props.idempotencyKey
-      await mutation.mutateAsync(
+      const created = await mutation.mutateAsync(
         key ? { ...spec(), idempotencyKey: key } : spec()
       )
-      setState("applied")
+      setPersistedAutomation(created)
+      setState(null)
     } catch (e) {
       setState("error")
       setErrorMsg(
         e instanceof Error ? e.message : "Failed to create automation"
       )
+    }
+  }
+
+  const onCancelAutomation = async () => {
+    const automation = currentAutomation()
+    if (!automation) return
+    setErrorMsg("")
+    setState("cancelling")
+    try {
+      const cancelled = await setEnabled.mutateAsync({
+        id: automation.id,
+        enabled: false,
+        idempotencyKey: props.idempotencyKey,
+      })
+      setPersistedAutomation(cancelled)
+      setState(null)
+    } catch (e) {
+      setErrorMsg(
+        e instanceof Error ? e.message : "Failed to cancel automation"
+      )
+      // Keep the entity applied so the user can retry cancellation.
+      setState(null)
     }
   }
 
@@ -201,7 +263,11 @@ export const AutomationApprovalCard: Component<{
               } as AutomationWriteSpec
             }
             autosave={false}
-            onCreated={() => setState("applied")}
+            idempotencyKey={props.idempotencyKey}
+            onCreated={(automation) => {
+              setPersistedAutomation(automation)
+              setState(null)
+            }}
             onDone={() => setEditing(false)}
           />
         </div>
@@ -258,51 +324,91 @@ export const AutomationApprovalCard: Component<{
               </div>
             </Show>
 
-            <Show when={state() === "error"}>
+            <Show when={errorMsg()}>
               <p class="mt-2 text-xs text-destructive" role="alert">
                 {errorMsg()}
               </p>
             </Show>
 
             <div class="mt-3 flex gap-2" aria-live="polite">
-              <Show
-                when={state() !== "applied" && state() !== "cancelled"}
-                fallback={
+              <Switch>
+                <Match
+                  when={
+                    state() === "pending" ||
+                    state() === "applying" ||
+                    state() === "error"
+                  }
+                >
+                  <Button
+                    size="sm"
+                    onClick={onApply}
+                    disabled={state() === "applying"}
+                  >
+                    <Show when={state() === "applying"} fallback={<>Apply</>}>
+                      <Loader2 size={14} class="animate-spin" /> Applying…
+                    </Show>
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setEditing(true)}
+                    disabled={state() === "applying"}
+                  >
+                    <Pencil size={14} /> Edit
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setState("dismissed")}
+                    disabled={state() === "applying"}
+                  >
+                    <X size={14} /> Dismiss
+                  </Button>
+                </Match>
+                <Match
+                  when={
+                    (state() === "applied" || state() === "cancelling") &&
+                    currentAutomation()
+                  }
+                >
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={onCancelAutomation}
+                    disabled={state() === "cancelling"}
+                  >
+                    <Show
+                      when={state() === "cancelling"}
+                      fallback={
+                        <>
+                          <X size={14} /> Cancel automation
+                        </>
+                      }
+                    >
+                      <Loader2 size={14} class="animate-spin" /> Canceling…
+                    </Show>
+                  </Button>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    {state() === "applied" ? "Automation created" : "Dismissed"}
+                    Automation created
                   </span>
-                }
-              >
-                <Button
-                  size="sm"
-                  onClick={onApply}
-                  disabled={state() === "applying"}
-                >
-                  <Show
-                    when={state() === "applying"}
-                    fallback={<>Create automation</>}
-                  >
-                    <Loader2 size={14} class="animate-spin" /> Creating…
-                  </Show>
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setEditing(true)}
-                  disabled={state() === "applying"}
-                >
-                  <Pencil size={14} /> Edit
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setState("cancelled")}
-                  disabled={state() === "applying"}
-                >
-                  <X size={14} /> Dismiss
-                </Button>
-              </Show>
+                </Match>
+                <Match when={state() === "applied"}>
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} /> Automation created
+                  </span>
+                </Match>
+                <Match when={state() === "cancelled"}>
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} /> Automation cancelled
+                  </span>
+                </Match>
+                <Match when={state() === "dismissed"}>
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <X size={14} /> Dismissed
+                  </span>
+                </Match>
+              </Switch>
             </div>
           </div>
         </div>

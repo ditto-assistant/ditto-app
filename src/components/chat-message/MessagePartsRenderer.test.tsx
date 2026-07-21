@@ -49,6 +49,10 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useSetAutomationEnabled: () => ({
+    isPending: false,
+    mutateAsync: vi.fn(),
+  }),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -234,7 +238,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     {
       name: "automation",
       toolName: "create_automation",
-      buttonName: /create automation/i,
+      buttonName: /^apply$/i,
       proposal: {
         kind: "automation_proposal",
         status: "awaiting_confirmation",
