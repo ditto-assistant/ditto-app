@@ -437,6 +437,75 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
   })
 
+  it("renders the backend automation proposal when optional controls use zero values", () => {
+    const proposal = {
+      kind: "automation_proposal",
+      status: "awaiting_confirmation",
+      scheduleSummary: 'Runs on schedule "0 * * * *" (UTC)',
+      implications: ["This automation will run save_artifact automatically."],
+      spec: {
+        enabled: null,
+        name: "Hourly Market Prices Tracker",
+        kgId: "",
+        description: "Fetches current market prices every hour",
+        status: "",
+        triggerType: "cron",
+        cronExpr: "0 * * * *",
+        timezone: "UTC",
+        runAt: null,
+        executionMode: "agentic",
+        goal: "Fetch market prices and append them to an artifact",
+        script: "",
+        model: "",
+        recipeId: "",
+        startAt: null,
+        expiresAt: null,
+        idempotencyKey: "",
+        concurrencyPolicy: "",
+        allowedTools: null,
+        autoApproveTools: ["save_artifact"],
+        maxCostMillicents: 0,
+        budgetMillicents: 0,
+        maxRuns: 0,
+        disableOnFailureCount: 0,
+        timeoutSeconds: 0,
+        maxToolCalls: 0,
+        maxTurns: 0,
+      },
+    }
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-automation-backend-zero-values",
+          name: "create_automation",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-automation-backend-zero-values",
+          output: JSON.stringify(proposal),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix="automation-backend-zero-values"
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+    expect(
+      screen.queryByText(/"kind": "automation_proposal"/i)
+    ).not.toBeInTheDocument()
+  })
+
   it("keeps malformed proposal output in the collapsed generic result view", () => {
     const parts: ContentV2[] = [
       {

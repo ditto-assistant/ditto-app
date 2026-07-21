@@ -74,7 +74,14 @@ export const AutomationWriteSpecSchema = z.object({
   disableOnFailureCount: z.number().optional(),
   startAt: z.string().nullable().optional(),
   expiresAt: z.string().nullable().optional(),
-  concurrencyPolicy: z.enum(["skip", "allow"]).optional(),
+  // The proposal builder serializes the Go zero value when the model omits
+  // concurrency_policy. The create endpoint treats "" as the default "skip",
+  // so normalize it here instead of rejecting the otherwise valid proposal and
+  // falling through to the raw JSON tool-result view.
+  concurrencyPolicy: z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.enum(["skip", "allow"]).optional()
+  ),
 })
 
 export const AutomationApprovalProposalSchema = z.object({

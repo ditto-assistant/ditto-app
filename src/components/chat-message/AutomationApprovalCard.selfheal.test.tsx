@@ -214,6 +214,15 @@ describe("AutomationApprovalCard self-heal", () => {
     expect(parsed.success && parsed.data.spec.kgId).toBe("app_myapp_u1")
   })
 
+  it("normalizes the backend empty concurrency policy to the default", () => {
+    const parsed = AutomationApprovalProposalSchema.safeParse({
+      ...proposal,
+      spec: { ...proposal.spec, concurrencyPolicy: "" },
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.spec.concurrencyPolicy).toBeUndefined()
+  })
+
   it("keeps proposal identity and Main scope when Edit opens after reload", () => {
     render(
       withQuery(() => (
