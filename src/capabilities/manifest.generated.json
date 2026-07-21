@@ -1936,6 +1936,49 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.connections",
+      "title": "Connections",
+      "summary": "Connect your own chat apps (Bluesky, Beeper, Telegram, Slack, WhatsApp, Google Messages, Discord) so Ditto can read them. Each connected app becomes its own agent with its own memory graph you can search alongside Ditto. Read-only: Ditto never sends messages.",
+      "category": "integrations",
+      "kind": "settings-tab",
+      "deepLink": "/settings/connections",
+      "exampleQueries": [
+        "connect my Bluesky",
+        "let Ditto read my Telegram",
+        "how do I connect a chat app",
+        "import my messages into Ditto"
+      ],
+      "howTo": [
+        "Open Settings → Connections",
+        "Pick a chat app and follow its sign-in (Bluesky uses a handle + app password)",
+        "Ditto reads your recent messages and files them into a per-app memory graph",
+        "Ask Ditto about something you said there to confirm it recalls it"
+      ],
+      "keywords": [
+        "connections",
+        "connect",
+        "chat apps",
+        "bluesky",
+        "beeper",
+        "telegram",
+        "whatsapp",
+        "slack",
+        "discord",
+        "signal",
+        "messenger",
+        "integrations",
+        "connectors",
+        "google messages"
+      ],
+      "requires": [],
+      "platforms": [
+        "web",
+        "ios",
+        "android"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.danger",
       "title": "Danger Zone",
       "summary": "Danger zone — permanently delete your account.",

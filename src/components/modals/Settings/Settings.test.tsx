@@ -49,6 +49,7 @@ vi.mock("lucide-solid", () => {
     MemoryStick: Icon,
     Network: Icon,
     Palette: Icon,
+    Plug: Icon,
     Settings: Icon,
     ShieldCheck: Icon,
     Skull: Icon,

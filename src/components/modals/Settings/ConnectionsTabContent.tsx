@@ -164,8 +164,8 @@ export default function ConnectionsTabContent() {
           <h2 class="text-lg font-semibold tracking-tight">Connections</h2>
           <p class="text-sm text-muted-foreground">
             Connect your chat apps so Ditto can read them. Each connected app
-            becomes its own agent — with its own memory graph — that you can
-            talk to and search, right alongside Ditto.
+            becomes its own agent, with its own memory graph, that you can talk
+            to and search, right alongside Ditto.
           </p>
         </div>
       </header>
