@@ -15,6 +15,7 @@ export const RecipeRunProposalSchema = z.object({
   status: z.string(),
   recipeId: z.string(),
   recipeName: z.string(),
+  kgId: z.string().default(""),
   stepSummary: z.array(z.string()).nullable().optional(),
   context: z.unknown().optional(),
 })
@@ -56,6 +57,7 @@ export const RecipeRunProposalCard: Component<{
     try {
       await runNow.mutateAsync({
         id: props.proposal.recipeId,
+        kgId: props.proposal.kgId,
         context: props.proposal.context,
       })
       setState("started")

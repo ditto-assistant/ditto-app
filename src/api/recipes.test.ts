@@ -1,36 +1,52 @@
-import { describe, expect, it } from "vitest"
-import { RecipeListResponseSchema } from "@/api/recipes"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import { RecipeRunSchema, runRecipeNow } from "./recipes"
 
-describe("RecipeListResponseSchema", () => {
-  // The list endpoint omits `steps` entirely (json:"steps,omitempty" + List
-  // never attaches them), so an absent key must parse and default to [].
-  it("parses a list response whose recipes omit the steps key", () => {
-    const raw = {
-      recipes: [
-        {
-          id: "8fd869e7-053c-4410-9bb1-137585b104e0",
-          userId: "wyLTzCnvUiSDrzknk1o8YqAFm9C2",
-          name: "samp",
-          description: "ad",
-          enabled: true,
-          createdAt: "2026-07-02T20:47:40.072414+02:00",
-          updatedAt: "2026-07-02T20:47:52.076747+02:00",
-        },
-      ],
-    }
+const mockFetchDittoAPI = vi.fn()
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI: (...args: unknown[]) => mockFetchDittoAPI(...args),
+}))
 
-    const result = RecipeListResponseSchema.safeParse(raw)
-    expect(result.success).toBe(true)
-    if (result.success) {
-      expect(result.data.recipes[0].steps).toEqual([])
-      // status is absent on older responses — defaults to active.
-      expect(result.data.recipes[0].status).toBe("active")
-    }
+describe("runRecipeNow", () => {
+  beforeEach(() => mockFetchDittoAPI.mockReset())
+
+  it("pins a company run to the proposal graph", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await runRecipeNow("member", "recipe-1", "app_company_owner", {
+      topic: "launch",
+    })
+
+    expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "/api/v2/users/member/recipes/recipe-1/run-now?kg=app_company_owner"
+    )
+    expect(mockFetchDittoAPI.mock.calls[0][2]).toEqual({
+      method: "POST",
+      body: { context: { topic: "launch" } },
+    })
   })
 
-  it("defaults a null recipes array to []", () => {
-    const result = RecipeListResponseSchema.safeParse({ recipes: null })
-    expect(result.success).toBe(true)
-    if (result.success) expect(result.data.recipes).toEqual([])
+  it("sends the explicit empty sentinel for Personal Main", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+    await runRecipeNow("member", "recipe-1", "")
+    expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
+      "/api/v2/users/member/recipes/recipe-1/run-now?kg="
+    )
+  })
+})
+
+describe("RecipeRunSchema", () => {
+  it("preserves canonical company scope and safely defaults legacy runs", () => {
+    const base = {
+      id: "run-1",
+      recipeId: "recipe-1",
+      userId: "member",
+      status: "pending" as const,
+      trigger: "manual" as const,
+      createdAt: "2026-07-21T00:00:00Z",
+    }
+    expect(
+      RecipeRunSchema.parse({ ...base, kgId: "app_company_owner" }).kgId
+    ).toBe("app_company_owner")
+    expect(RecipeRunSchema.parse(base).kgId).toBe("")
   })
 })

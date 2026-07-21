@@ -156,6 +156,7 @@ export const RecipeRunSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
   userId: z.string(),
+  kgId: z.string().default(""),
   status: z.enum([
     "pending",
     "running",
@@ -303,10 +304,11 @@ export function deleteRecipe(
 export function runRecipeNow(
   userId: string,
   id: string,
+  kgId: string,
   context?: unknown
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
-    `${base(userId)}/${encodeURIComponent(id)}/run-now`,
+    `${base(userId)}/${encodeURIComponent(id)}/run-now?kg=${encodeURIComponent(kgId)}`,
     RecipeRunSchema,
     { method: "POST", body: context ? { context } : {} }
   )
