@@ -11198,7 +11198,11 @@ const CsvTablePreview: Component<{
           props.class
         )}
         style={{
-          "touch-action": "pan-y",
+          // The CSV grid can be wider than its container (`w-max` table), so it
+          // must scroll on both axes. `pan-y` alone lets the browser claim the
+          // horizontal gesture, leaving a visible scrollbar that touch can't
+          // move; `pan-x pan-y` allows one-finger panning in either direction.
+          "touch-action": "pan-x pan-y",
           "-webkit-overflow-scrolling": "touch",
         }}
       >
