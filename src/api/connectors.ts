@@ -5,26 +5,40 @@ import { Result } from "@/types/common"
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
 //   app_password → handle + app password (e.g. Bluesky)
-//   token        → base URL + token (e.g. Beeper desktop API)
-//   phone        → phone number (Telegram; scaffolded server-side, disabled UI)
-//   oauth        → server-driven redirect flow (no inline form)
+//   token        → base URL + token (e.g. Beeper desktop API; Discord)
+//   phone        → phone number (Telegram; scaffolded server-side)
+//   oauth        → server-driven redirect flow (Slack; no inline form)
+//   qr           → scan a QR to link a device (WhatsApp, Google Messages)
 export const ConnectorAuthKindSchema = z.enum([
   "app_password",
   "token",
   "phone",
   "oauth",
+  "qr",
 ])
 export type ConnectorAuthKind = z.infer<typeof ConnectorAuthKindSchema>
 
+// ToS/ban exposure of linking an account, surfaced as a badge on scaffolds.
+export const ConnectorRiskSchema = z.enum(["low", "medium", "high"])
+export type ConnectorRisk = z.infer<typeof ConnectorRiskSchema>
+
 // A connector the backend can connect to (the catalog entry). `logoKey` is the
 // brand key the UI resolves to a logo (see ConnectorLogo); it falls back to
-// `id` when absent.
+// `id` when absent. `enabled`/`comingSoon` gate whether the UI shows a real
+// connect form or a "coming soon" state, and the setup/risk fields render the
+// scaffold's guidance.
 export const ConnectorSchema = z.object({
   id: z.string(),
   name: z.string(),
   authKind: ConnectorAuthKindSchema,
   logoKey: z.string().optional().default(""),
   description: z.string().optional().default(""),
+  enabled: z.boolean().optional().default(true),
+  comingSoon: z.boolean().optional().default(false),
+  officialApi: z.boolean().optional().default(false),
+  risk: ConnectorRiskSchema.optional(),
+  setupSummary: z.string().optional().default(""),
+  setupUrl: z.string().optional().default(""),
 })
 export type Connector = z.infer<typeof ConnectorSchema>
 

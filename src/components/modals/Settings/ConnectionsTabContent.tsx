@@ -304,6 +304,10 @@ const ConnectorCard: Component<{
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
   const logoKey = () => props.connector.logoKey || props.connector.id
+  // A scaffolded provider whose live client isn't wired yet: render a "coming
+  // soon" state instead of a connect form.
+  const isComingSoon = () =>
+    props.connector.comingSoon || props.connector.enabled === false
 
   return (
     <div class="flex flex-col gap-3 rounded-lg border bg-card p-4">
@@ -394,28 +398,36 @@ const ConnectorCard: Component<{
           </div>
         </Match>
 
-        {/* Not connected: a Connect button that reveals the inline form. */}
+        {/* Not connected + coming soon: the live client isn't wired yet, so show
+            a disabled state plus a link to the provider's setup docs. */}
+        <Match when={!props.connection && isComingSoon()}>
+          <div class="flex items-center justify-between gap-2">
+            <Show when={props.connector.setupUrl}>
+              <a
+                href={props.connector.setupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Setup
+                <ExternalLink class="h-3 w-3" aria-hidden="true" />
+              </a>
+            </Show>
+            <Button size="sm" variant="secondary" disabled class="ml-auto">
+              Coming soon
+            </Button>
+          </div>
+        </Match>
+
+        {/* Not connected + available: a Connect button that reveals the form. */}
         <Match when={!props.connection}>
           <Show
             when={props.formOpen}
             fallback={
               <div class="flex justify-end">
-                <Button
-                  size="sm"
-                  onClick={props.onToggleForm}
-                  disabled={props.connector.authKind === "phone"}
-                >
-                  <Show
-                    when={props.connector.authKind === "phone"}
-                    fallback={
-                      <>
-                        <Plus class="h-3.5 w-3.5" aria-hidden="true" />
-                        Connect
-                      </>
-                    }
-                  >
-                    Coming soon
-                  </Show>
+                <Button size="sm" onClick={props.onToggleForm}>
+                  <Plus class="h-3.5 w-3.5" aria-hidden="true" />
+                  Connect
                 </Button>
               </div>
             }
