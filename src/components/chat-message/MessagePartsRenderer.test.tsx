@@ -359,6 +359,84 @@ describe("MessagePartsRenderer activity grouping", () => {
     ).toBe(true)
   })
 
+  it.each([
+    {
+      name: "double-encoded JSON",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify(JSON.stringify(proposal)),
+    },
+    {
+      name: "a JSON code fence",
+      output: (proposal: Record<string, unknown>) =>
+        `Proposal ready:\n\`\`\`json\n${JSON.stringify(proposal)}\n\`\`\`\nClick Apply to save it.`,
+    },
+    {
+      name: "a wrapped output field",
+      output: (proposal: Record<string, unknown>) =>
+        JSON.stringify({ output: JSON.stringify(proposal) }),
+    },
+    {
+      name: "an already-decoded object",
+      output: (proposal: Record<string, unknown>) =>
+        proposal as unknown as string,
+    },
+  ])("renders an automation card from $name", (testCase) => {
+    const proposal = {
+      kind: "automation_proposal",
+      status: "awaiting_confirmation",
+      scheduleSummary: "Every day at 9am",
+      implications: null,
+      spec: {
+        enabled: null,
+        name: "Morning digest",
+        description: "Review recent email",
+        triggerType: "cron",
+        cronExpr: "0 9 * * *",
+        timezone: "America/Chicago",
+        runAt: null,
+        executionMode: "agentic",
+        goal: "Review recent email",
+        allowedTools: null,
+        autoApproveTools: null,
+        startAt: null,
+        expiresAt: null,
+      },
+    }
+    const toolCallId = `call-automation-${testCase.name}`
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: toolCallId,
+          name: "create_automation",
+          args: "{}",
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: toolCallId,
+          output: testCase.output(proposal),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts}
+        keyPrefix={`automation-${testCase.name}`}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeInTheDocument()
+  })
+
   it("keeps malformed proposal output in the collapsed generic result view", () => {
     const parts: ContentV2[] = [
       {

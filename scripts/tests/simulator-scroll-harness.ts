@@ -1068,6 +1068,30 @@ async function main() {
         },
       },
       {
+        id: "automation-proposal-card-visible",
+        run: async () => {
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-automation-proposal")
+          })
+          const message = page.locator(
+            '[data-message-id="sim-automation-proposal-memory"]'
+          )
+          await message.waitFor({ state: "attached", timeout: 45_000 })
+          await message
+            .getByRole("button", { name: /^Apply$/i })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          const activityToggle = message.getByRole("button", {
+            name: /Worked/i,
+          })
+          if ((await activityToggle.getAttribute("aria-expanded")) !== "true") {
+            throw new Error(
+              "automation proposal rendered inside a collapsed activity group"
+            )
+          }
+          return { cardVisible: true, activityExpanded: true }
+        },
+      },
+      {
         id: "image-mutation-mid-scroll",
         run: async () => {
           await openImageGalleryThread(page)

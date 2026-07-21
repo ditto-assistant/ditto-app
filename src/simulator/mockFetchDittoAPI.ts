@@ -1330,6 +1330,16 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { suggestions: [] } }
   }
   if (
+    method === "GET" &&
+    /\/api\/v2\/users\/[^/?]+\/automation-by-key\/[^/?]+(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "automation not found" },
+    }
+  }
+  if (
     method === "POST" &&
     /\/api\/v5\/agents\/[^/?]+\/chat\/messages\/claim(?:\?|$)/.test(path)
   ) {

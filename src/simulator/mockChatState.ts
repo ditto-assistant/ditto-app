@@ -63,6 +63,51 @@ const usageFooterRacePart: ContentV2 = {
   }),
 }
 
+const automationProposal = {
+  kind: "automation_proposal",
+  status: "awaiting_confirmation",
+  scheduleSummary: "Every weekday at 9:00 AM",
+  implications: null,
+  spec: {
+    enabled: null,
+    name: "Morning inbox review",
+    description: "Review recent email every weekday morning",
+    triggerType: "cron",
+    cronExpr: "0 9 * * 1-5",
+    timezone: "America/Chicago",
+    runAt: null,
+    executionMode: "agentic",
+    goal: "Review recent email and summarize anything important",
+    allowedTools: null,
+    autoApproveTools: null,
+    startAt: null,
+    expiresAt: null,
+  },
+}
+
+const automationProposalParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-automation-proposal-call",
+      name: "create_automation",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-automation-proposal-call",
+      // Persisted tool output can retain a transport wrapper around the actual
+      // proposal. This fixture guards the chat-rehydration path that previously
+      // rendered the raw payload instead of the interactive card.
+      output: JSON.stringify({ output: JSON.stringify(automationProposal) }),
+    },
+  },
+]
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
@@ -107,6 +152,16 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T01:15:00.000Z",
     updatedAt: "2026-04-30T01:15:00.000Z",
   },
+  {
+    id: "sim-automation-proposal",
+    type: "chat",
+    title: "Automation Proposal QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:20:00.000Z",
+    updatedAt: "2026-04-30T01:20:00.000Z",
+  },
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -123,6 +178,21 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  [
+    "sim-automation-proposal",
+    [
+      makeSimulatorPartsMemory(
+        "sim-automation-proposal-memory",
+        [
+          makeText(
+            "Every weekday at 9, review my inbox for anything important."
+          ),
+        ],
+        automationProposalParts,
+        "2026-04-30T01:20:00.000Z"
+      ),
+    ],
+  ],
   [
     "sim-usage-footer-race",
     [
