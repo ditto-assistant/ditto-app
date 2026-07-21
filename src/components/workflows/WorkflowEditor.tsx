@@ -6,9 +6,14 @@ import type { RecipeWriteSpec } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { useCreateAutomation } from "@/hooks/useAutomations"
-import { useCreateRecipe } from "@/hooks/useRecipes"
+import {
+  useCreateAutomation,
+  useDeleteAutomation,
+  useUpdateAutomation,
+} from "@/hooks/useAutomations"
+import { useCreateRecipe, useUpdateRecipe } from "@/hooks/useRecipes"
 import { CronBuilder } from "@/components/automations/CronBuilder"
+import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -54,10 +59,24 @@ const blankStep = (): WFStep => ({
  * mechanics.
  */
 export const WorkflowEditor: Component<{
-  // Seed the steps + name (from a template). Steps derived from a graph
-  // template's node list; branches are an advanced concern handled elsewhere.
+  // Seed the steps + name (from a template, or an existing workflow being
+  // edited). Steps derived from a linear step flow; branches live in the
+  // advanced editor.
   seedName?: string
   seedSteps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+  seedSchedule?: {
+    runMode: RunMode
+    cronExpr?: string
+    runAt?: string
+    timezone?: string
+  }
+  // When set, this is an EDIT: the backend rows already backing the workflow, so
+  // save updates/reconciles them instead of creating fresh ones. keepAutomation
+  // carries the existing schedule row's full spec so a save preserves its
+  // advanced settings (budget, tools, limits) the simple editor doesn't expose.
+  existing?: WorkflowBacking & { keepAutomation?: AutomationWriteSpec }
+  // Open the run history for the workflow being edited.
+  onViewRuns?: () => void
   onDone: () => void
   onSaved?: () => void
   // Escape hatch for branches/loops/parallel: hand the current steps to the
@@ -77,15 +96,24 @@ export const WorkflowEditor: Component<{
   const [f, set] = createStore<WFState>({
     name: props.seedName ?? "",
     steps: seeded(),
-    runMode: "manual",
-    cronExpr: "0 9 * * *",
-    runAt: "",
-    timezone: browserTimezone(),
+    runMode: props.seedSchedule?.runMode ?? "manual",
+    cronExpr: props.seedSchedule?.cronExpr || "0 9 * * *",
+    runAt: props.seedSchedule?.runAt ?? "",
+    timezone: props.seedSchedule?.timezone || browserTimezone(),
   })
 
+  const isEdit = () => !!props.existing
   const createRecipe = useCreateRecipe()
+  const updateRecipe = useUpdateRecipe()
   const createAutomation = useCreateAutomation()
-  const saving = () => createRecipe.isPending || createAutomation.isPending
+  const updateAutomation = useUpdateAutomation()
+  const deleteAutomation = useDeleteAutomation()
+  const saving = () =>
+    createRecipe.isPending ||
+    updateRecipe.isPending ||
+    createAutomation.isPending ||
+    updateAutomation.isPending ||
+    deleteAutomation.isPending
 
   const addStep = () =>
     set(
@@ -131,25 +159,48 @@ export const WorkflowEditor: Component<{
     inputSchema: [],
   })
 
+  const scheduleSpec = (recipeId: string): AutomationWriteSpec => ({
+    // Preserve the existing schedule row's advanced settings, then override the
+    // fields this editor owns.
+    ...props.existing?.keepAutomation,
+    name: f.name.trim(),
+    executionMode: "recipe",
+    recipeId,
+    goal: "",
+    script: "",
+    triggerType: f.runMode === "once" ? "once" : "cron",
+    cronExpr: f.runMode === "cron" ? f.cronExpr : "",
+    runAt:
+      f.runMode === "once" && f.runAt ? new Date(f.runAt).toISOString() : null,
+    timezone: f.timezone,
+  })
+
   const save = async (e: Event) => {
     e.preventDefault()
     if (validationError()) return
+    const plan = planWorkflowSave(props.existing ?? {}, f.runMode !== "manual")
     try {
-      const recipe = await createRecipe.mutateAsync(toRecipeSpec())
-      if (f.runMode !== "manual") {
-        const spec: AutomationWriteSpec = {
-          name: f.name.trim(),
-          executionMode: "recipe",
-          recipeId: recipe.id,
-          triggerType: f.runMode === "once" ? "once" : "cron",
-          cronExpr: f.runMode === "cron" ? f.cronExpr : "",
-          runAt:
-            f.runMode === "once" && f.runAt
-              ? new Date(f.runAt).toISOString()
-              : null,
-          timezone: f.timezone,
-        }
-        await createAutomation.mutateAsync(spec)
+      // 1. The steps always live in a recipe: create or update it.
+      let recipeId = props.existing?.recipeId ?? ""
+      if (plan.recipe === "create") {
+        recipeId = (await createRecipe.mutateAsync(toRecipeSpec())).id
+      } else {
+        await updateRecipe.mutateAsync({ id: recipeId, spec: toRecipeSpec() })
+      }
+      // 2. Reconcile the schedule (an automation that triggers the recipe).
+      switch (plan.automation) {
+        case "create":
+          await createAutomation.mutateAsync(scheduleSpec(recipeId))
+          break
+        case "update":
+          await updateAutomation.mutateAsync({
+            id: props.existing!.automationId!,
+            spec: scheduleSpec(recipeId),
+          })
+          break
+        case "delete":
+          await deleteAutomation.mutateAsync(props.existing!.automationId!)
+          break
       }
       props.onSaved?.()
       props.onDone()
@@ -174,12 +225,25 @@ export const WorkflowEditor: Component<{
         <ArrowLeft size={14} /> Cancel
       </button>
 
-      <div>
-        <h3 class="text-lg font-semibold">New workflow</h3>
-        <p class="mt-0.5 text-sm text-muted-foreground">
-          One or more steps Ditto runs for you. Each step is an AI goal or a bit
-          of code; results flow from one step to the next.
-        </p>
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-lg font-semibold">
+            {isEdit() ? "Edit workflow" : "New workflow"}
+          </h3>
+          <p class="mt-0.5 text-sm text-muted-foreground">
+            One or more steps Ditto runs for you. Each step is an AI goal or a
+            bit of code; results flow from one step to the next.
+          </p>
+        </div>
+        <Show when={isEdit() && props.onViewRuns}>
+          <button
+            type="button"
+            class="shrink-0 text-sm text-primary hover:underline"
+            onClick={() => props.onViewRuns?.()}
+          >
+            View runs
+          </button>
+        </Show>
       </div>
 
       <label class="flex flex-col gap-1.5">
@@ -324,7 +388,11 @@ export const WorkflowEditor: Component<{
 
       <div class="flex items-center gap-2">
         <Button type="submit" disabled={saving() || !!validationError()}>
-          {saving() ? "Saving…" : "Create workflow"}
+          {saving()
+            ? "Saving…"
+            : isEdit()
+              ? "Save workflow"
+              : "Create workflow"}
         </Button>
         <Button type="button" variant="outline" onClick={props.onDone}>
           Cancel

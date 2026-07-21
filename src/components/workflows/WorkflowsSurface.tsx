@@ -7,7 +7,14 @@ import {
   Trash2,
 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
@@ -24,6 +31,7 @@ import {
 import {
   useCreateRecipe,
   useDeleteRecipe,
+  useRecipe,
   useRecipesList,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
@@ -140,16 +148,158 @@ const WorkflowsSurface: Component = () => {
         : recipesQ.data?.recipes.find((x) => x.id === id),
     listReady: () => !recipesQ.isPending,
   })
-  // Creation is a single page: the WorkflowEditor (name + inline steps +
-  // optional schedule). "New workflow" opens it blank; a template seeds it.
+  // Creation AND editing happen on one page: the WorkflowEditor (name + inline
+  // steps + optional schedule). "New workflow" opens it blank; a template or an
+  // existing workflow seeds it.
+  type EditorSchedule = {
+    runMode: "manual" | "once" | "cron"
+    cronExpr?: string
+    runAt?: string
+    timezone?: string
+  }
   const [creatingNew, setCreatingNew] = createSignal(false)
   const [editorSeed, setEditorSeed] = createSignal<{
     name?: string
     steps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+    schedule?: EditorSchedule
+    existing?: {
+      automationId?: string
+      recipeId?: string
+      keepAutomation?: AutomationWriteSpec
+    }
     n: number
   } | null>(null)
   const [graphSeed, setGraphSeed] = createSignal<RecipeWriteSpec | null>(null)
   let seedNonce = 0
+
+  // Editing a multi-step workflow needs the recipe's steps (the list omits step
+  // bodies), so we fetch them, then seed the editor — unless the flow branches
+  // (has edges or control nodes), in which case it opens the advanced canvas.
+  const [editLoad, setEditLoad] = createSignal<{
+    automationId?: string
+    keepAutomation?: AutomationWriteSpec
+    recipeId: string
+    name: string
+    schedule: EditorSchedule
+  } | null>(null)
+
+  // The existing schedule row's full spec, so a simple-editor save preserves its
+  // budget/tools/limits (fields the editor doesn't surface).
+  const automationToSpec = (a: Automation): AutomationWriteSpec => ({
+    name: a.name,
+    description: a.description,
+    triggerType: a.triggerType,
+    cronExpr: a.cronExpr,
+    timezone: a.timezone,
+    runAt: a.runAt,
+    executionMode: a.executionMode,
+    goal: a.goal,
+    script: a.script,
+    recipeId: a.recipeId,
+    model: a.model,
+    allowedTools: a.allowedTools,
+    autoApproveTools: a.autoApproveTools,
+    maxCostMillicents: a.maxCostMillicents,
+    timeoutSeconds: a.timeoutSeconds,
+    maxToolCalls: a.maxToolCalls,
+    maxTurns: a.maxTurns,
+    budgetMillicents: a.budgetMillicents,
+    maxRuns: a.maxRuns,
+    disableOnFailureCount: a.disableOnFailureCount,
+    startAt: a.startAt,
+    expiresAt: a.expiresAt,
+    concurrencyPolicy: a.concurrencyPolicy,
+  })
+  const editRecipeQ = useRecipe(() => editLoad()?.recipeId)
+  createEffect(() => {
+    const el = editLoad()
+    if (!el || !editRecipeQ.isSuccess) return
+    const r = editRecipeQ.data
+    if (!r || r.id !== el.recipeId) return
+    const linear =
+      (r.edges?.length ?? 0) === 0 &&
+      r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
+    setEditLoad(null)
+    if (!linear) {
+      recipeForm.openExisting(r) // branches/loops → advanced canvas
+      return
+    }
+    setEditorSeed({
+      name: el.name,
+      steps: r.steps.map((s) => ({
+        type: s.kind === "script" ? "script" : "agentic",
+        goal: s.goal,
+        script: s.script,
+      })),
+      schedule: el.schedule,
+      existing: {
+        automationId: el.automationId,
+        recipeId: el.recipeId,
+        keepAutomation: el.keepAutomation,
+      },
+      n: ++seedNonce,
+    })
+    setCreatingNew(true)
+  })
+
+  // <input type=datetime-local> local wall-clock from an ISO string.
+  const toLocalInput = (iso?: string | null): string => {
+    if (!iso) return ""
+    const d = new Date(iso)
+    const pad = (n: number) => String(n).padStart(2, "0")
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+  }
+  const automationSchedule = (a: Automation): EditorSchedule =>
+    a.triggerType === "cron"
+      ? { runMode: "cron", cronExpr: a.cronExpr, timezone: a.timezone }
+      : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
+
+  // Open a workflow in the single-page editor. Simple automations seed directly;
+  // multi-step workflows load their steps first (see editLoad effect).
+  const editWorkflow = (row: WorkflowRow) => {
+    if (row.kind === "automation") {
+      const a = row.automation
+      if (a.executionMode === "recipe" && a.recipeId) {
+        setEditLoad({
+          automationId: a.id,
+          keepAutomation: automationToSpec(a),
+          recipeId: a.recipeId,
+          name: a.name,
+          schedule: automationSchedule(a),
+        })
+      } else {
+        setEditorSeed({
+          name: a.name,
+          steps: [
+            {
+              type: a.executionMode === "script" ? "script" : "agentic",
+              goal: a.goal,
+              script: a.script,
+            },
+          ],
+          schedule: automationSchedule(a),
+          existing: { automationId: a.id, keepAutomation: automationToSpec(a) },
+          n: ++seedNonce,
+        })
+        setCreatingNew(true)
+      }
+    } else {
+      setEditLoad({
+        recipeId: row.recipe.id,
+        name: row.recipe.name,
+        schedule: { runMode: "manual" },
+      })
+    }
+  }
+  // "View runs" from the editor → the detail view (run history) for that row.
+  const viewRunsFor = (existing?: {
+    automationId?: string
+    recipeId?: string
+  }) => {
+    closeEditor()
+    if (existing?.automationId) openAutomation(existing.automationId)
+    else if (existing?.recipeId) openRecipe(existing.recipeId)
+  }
 
   const openNew = () => {
     setEditorSeed(null)
@@ -505,14 +655,7 @@ const WorkflowsSurface: Component = () => {
                                           recipe={
                                             (row as { recipe: Recipe }).recipe
                                           }
-                                          onOpen={() => {
-                                            const r = (
-                                              row as { recipe: Recipe }
-                                            ).recipe
-                                            if (r.status === "draft")
-                                              recipeForm.openExisting(r)
-                                            else openRecipe(r.id)
-                                          }}
+                                          onOpen={() => editWorkflow(row)}
                                           onRun={(id) =>
                                             runRecipe.mutate({ id })
                                           }
@@ -529,14 +672,7 @@ const WorkflowsSurface: Component = () => {
                                         }
                                         scheduleLabel={scheduleLabel}
                                         usage={automationUsage}
-                                        onOpen={() => {
-                                          const a = (
-                                            row as { automation: Automation }
-                                          ).automation
-                                          if (a.status === "draft")
-                                            automationForm.openExisting(a)
-                                          else openAutomation(a.id)
-                                        }}
+                                        onOpen={() => editWorkflow(row)}
                                         onRun={(id) => runAutomation.mutate(id)}
                                         onToggle={(id, enabled) =>
                                           setEnabled.mutate({ id, enabled })
@@ -567,6 +703,9 @@ const WorkflowsSurface: Component = () => {
                   <WorkflowEditor
                     seedName={editorSeed()?.name}
                     seedSteps={editorSeed()?.steps}
+                    seedSchedule={editorSeed()?.schedule}
+                    existing={editorSeed()?.existing}
+                    onViewRuns={() => viewRunsFor(editorSeed()?.existing)}
                     onDone={closeEditor}
                     onSaved={() => {
                       automationsQ.refetch()
