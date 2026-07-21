@@ -8,13 +8,16 @@ import FeedbackCommentDialog from "./FeedbackCommentDialog"
 const [open, setOpen] = createSignal(false)
 const [pairId, setPairId] = createSignal<string | null>(null)
 const [feedbackType, setFeedbackType] = createSignal<FeedbackType | null>(null)
+const [kgId, setKgId] = createSignal<string | null>(null)
 
 export function openFeedbackCommentDialog(
   targetPairId: string,
-  type: FeedbackType
+  type: FeedbackType,
+  targetKgId: string
 ) {
   setPairId(targetPairId)
   setFeedbackType(type)
+  setKgId(targetKgId)
   requestAnimationFrame(() => setOpen(true))
 }
 
@@ -22,6 +25,7 @@ function closeFeedbackCommentDialog() {
   setOpen(false)
   setPairId(null)
   setFeedbackType(null)
+  setKgId(null)
 }
 
 const FeedbackCommentModalHost = () => {
@@ -30,8 +34,9 @@ const FeedbackCommentModalHost = () => {
   const handleSubmit = async (comment: string) => {
     const currentPairId = pairId()
     const currentFeedbackType = feedbackType()
+    const currentKgId = kgId()
 
-    if (!currentPairId || !currentFeedbackType) {
+    if (!currentPairId || !currentFeedbackType || currentKgId === null) {
       toast.error("Failed to add comment")
       return
     }
@@ -43,6 +48,7 @@ const FeedbackCommentModalHost = () => {
 
     const result = await submitPairFeedback({
       pairId: currentPairId,
+      kgId: currentKgId,
       feedbackType: currentFeedbackType,
       comment,
     })

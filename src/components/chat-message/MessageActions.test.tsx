@@ -26,6 +26,16 @@ vi.mock("@/lib/analytics", () => ({
 }))
 
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  findKnowledgeGraphByAlias: () => undefined,
+  useAccessibleKnowledgeGraphs: () => ({
+    data: { knowledgeGraphs: [] },
+    isLoading: false,
+    isPending: false,
+  }),
+  useResolvedAccessibleKnowledgeGraphAlias: () => ({
+    data: undefined,
+    isSuccess: false,
+  }),
   useSelectedKgWritable: () => isWritableMock,
 }))
 
