@@ -162,6 +162,9 @@ export const RecipeCanvas: Component<{
   onRemoveEdge?: (from: string, to: string) => void
   // Reorder a node to a new position index (linear spine only).
   onReorder?: (key: string, toIndex: number) => void
+  // Drop a node onto another node's row to run them in parallel: the dragged
+  // node forks from the target's predecessor and rejoins at its successor.
+  onMakeParallel?: (draggedKey: string, targetKey: string) => void
   // Edge selection (click an edge to edit it in the parent's inspector).
   selectedEdge?: string | null // "from>to"
   onSelectEdge?: (from: string, to: string) => void
@@ -270,6 +273,19 @@ export const RecipeCanvas: Component<{
   // --- drag-to-reorder state (linear spine only) ---
   const [reorderKey, setReorderKey] = createSignal<string | null>(null)
   const [dropIndex, setDropIndex] = createSignal<number | null>(null)
+  // Target node whose row the dragged node will join as a parallel step (drop
+  // sideways onto a row); mutually exclusive with dropIndex (drop between rows to
+  // reorder). Null when neither drop zone is active.
+  const [parallelTarget, setParallelTarget] = createSignal<string | null>(null)
+
+  // A node can host a parallel sibling only if it has a forward predecessor to
+  // fork from — otherwise the new sibling would be a second entry (rejected by
+  // ValidateGraph's single-entry rule). The entry/first node therefore offers no
+  // parallel drop zone.
+  const forwardEdgesNow = () =>
+    props.edges.length ? props.edges : renderEdges()
+  const canParallelWith = (key: string) =>
+    forwardEdgesNow().some((e) => e.to === key && e.kind !== "loop_back")
   // Live ghost card following the pointer during a reorder or connect drag.
   const [ghost, setGhost] = createSignal<{ x: number; y: number } | null>(null)
   // A drag just fired, so the trailing click on the node must not select it.
@@ -501,10 +517,15 @@ export const RecipeCanvas: Component<{
   // drop indicator shows where it will land. Below the threshold it's a click
   // (select). Only meaningful when the recipe is a linear chain.
   const startReorder = (ev: PointerEvent, key: string) => {
-    if (props.readOnly || !props.onReorder) return
+    if (props.readOnly) return
     const spine = model().spine
-    if (spine.length < 2) return
+    const canReorder = !!props.onReorder && spine.length >= 2
+    const canParallel = !!props.onMakeParallel && model().order.length >= 2
+    // Drag serves two drops: reorder (linear spine, drop between rows) and
+    // make-parallel (drop sideways onto another row). Start if either applies.
+    if (!canReorder && !canParallel) return
     const startY = ev.clientY
+    const startX = ev.clientX
     const pointerId = ev.pointerId
     let dragging = false
     // Capture on the node button so move/up target it even off the canvas.
@@ -516,13 +537,44 @@ export const RecipeCanvas: Component<{
     }
     const move = (e: PointerEvent) => {
       if (e.pointerId !== pointerId) return
-      if (!dragging && Math.abs(e.clientY - startY) < 5) return
+      if (
+        !dragging &&
+        Math.abs(e.clientY - startY) < 5 &&
+        Math.abs(e.clientX - startX) < 5
+      )
+        return
       dragging = true
       setReorderKey(key)
       setGhost({ x: e.clientX, y: e.clientY })
       const rect = canvasRef?.getBoundingClientRect()
       if (!rect) return
       const y = e.clientY - rect.top
+      const x = e.clientX - rect.left
+      // Prefer a make-parallel drop: pointer within a row's vertical band and to
+      // the RIGHT of that row's node → the dragged node joins that row.
+      if (canParallel) {
+        let par: string | null = null
+        let parX = -Infinity
+        for (const p of model().order) {
+          if (p.key === key) continue
+          const inRow = y >= p.y && y <= p.y + p.h
+          const besideRight = x > p.x + p.w * 0.75
+          if (inRow && besideRight && canParallelWith(p.key) && p.x > parX) {
+            par = p.key
+            parX = p.x
+          }
+        }
+        if (par) {
+          setParallelTarget(par)
+          setDropIndex(null)
+          return
+        }
+      }
+      setParallelTarget(null)
+      if (!canReorder) {
+        setDropIndex(null)
+        return
+      }
       let idx = spine.length
       for (let i = 0; i < spine.length; i++) {
         const p = model().placed.get(spine[i])
@@ -556,16 +608,22 @@ export const RecipeCanvas: Component<{
           clickSuppressed = false
         }, 0)
         if (commit) {
-          const di = dropIndex()
-          const from = spine.indexOf(key)
-          if (di != null && di !== from && di !== from + 1) {
-            // Removing the item shifts later indices left by one.
-            props.onReorder?.(key, di > from ? di - 1 : di)
+          const par = parallelTarget()
+          if (par && par !== key) {
+            props.onMakeParallel?.(key, par)
+          } else {
+            const di = dropIndex()
+            const from = spine.indexOf(key)
+            if (di != null && di !== from && di !== from + 1) {
+              // Removing the item shifts later indices left by one.
+              props.onReorder?.(key, di > from ? di - 1 : di)
+            }
           }
         }
       }
       setReorderKey(null)
       setDropIndex(null)
+      setParallelTarget(null)
       setGhost(null)
     }
     const up = (e: PointerEvent) => {
@@ -896,6 +954,30 @@ export const RecipeCanvas: Component<{
             />
           </Show>
 
+          {/* Make-parallel placeholder: a dashed node outline in the target's
+              row, showing where the dragged node will land as a parallel step. */}
+          <Show when={parallelTarget()}>
+            {(tk) => (
+              <Show when={model().placed.get(tk())}>
+                {(t) => (
+                  <div
+                    class="pointer-events-none absolute z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10"
+                    style={{
+                      left: `${t().x + dims().nodeW + dims().gapX}px`,
+                      top: `${t().y}px`,
+                      width: `${dims().nodeW}px`,
+                      height: `${t().h}px`,
+                    }}
+                  >
+                    <span class="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
+                      Parallel step
+                    </span>
+                  </div>
+                )}
+              </Show>
+            )}
+          </Show>
+
           {/* Nodes — keyed by stable node key so a store write / background
               refetch reuses each card's DOM instead of tearing the whole list
               down (which recreates every node + edge on every keystroke). */}
@@ -926,10 +1008,13 @@ export const RecipeCanvas: Component<{
                         "!border-primary shadow-lg": st() === "active",
                         "opacity-60": st() === "pending",
                         "z-30 opacity-50 shadow-xl": reorderKey() === key,
+                        // Highlight the row being joined during a parallel drag.
+                        "!border-primary ring-2 ring-primary/50":
+                          parallelTarget() === key,
                         "cursor-grab":
                           !props.readOnly &&
-                          !!props.onReorder &&
-                          model().spine.length > 1,
+                          model().order.length > 1 &&
+                          (!!props.onReorder || !!props.onMakeParallel),
                       }}
                       style={{
                         left: `${p().x}px`,

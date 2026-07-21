@@ -86,6 +86,7 @@ import {
   type NodeContext,
   RecipeCanvas,
 } from "./RecipeCanvas"
+import { computeParallelRewire } from "./recipeParallel"
 import { ContextKeyPicker } from "./ContextKeyPicker"
 
 // Rough per-run footprint of one agentic step — enough system/context/tool
@@ -1556,6 +1557,33 @@ export const RecipeForm: Component<{
   const removeEdge = (from: string, to: string) =>
     set("edges", (arr) => arr.filter((e) => !(e.from === from && e.to === to)))
 
+  // Make the dragged node a PARALLEL step of the target's row: it forks from the
+  // target's forward predecessor(s) and rejoins at its forward successor(s), so
+  // both run concurrently and reconverge downstream (the layout then renders them
+  // side by side on one row). The dragged node's old forward edges are removed
+  // and its previous neighbors re-stitched so nothing is orphaned. Same-key
+  // output conflicts are caught by the existing graph validation on save.
+  const makeParallel = (draggedKey: string, targetKey: string) => {
+    set("edges", (prev) => {
+      const rewired = computeParallelRewire(
+        prev.map((e) => ({ from: e.from, to: e.to, kind: e.kind })),
+        f.steps.map((s) => s.key),
+        draggedKey,
+        targetKey
+      )
+      if (!rewired) return prev // no-op (self, or target is the entry node)
+      // Rebuild EdgeForm[], preserving guard/maxIterations on surviving edges and
+      // materializing the rest as blank seq/parallel edges.
+      const byPair = new Map(prev.map((e) => [`${e.from}>${e.to}`, e]))
+      return rewired.map((r) => {
+        const existing = byPair.get(`${r.from}>${r.to}`)
+        return existing
+          ? { ...existing, kind: r.kind }
+          : blankEdge(r.from, r.to, r.kind)
+      })
+    })
+  }
+
   // Patch one edge in place (identified by its from→to pair). Used by the router
   // panel to retype a branch or edit its guard/loop cap without leaving the step.
   const updateEdge = (from: string, to: string, patch: Partial<EdgeForm>) =>
@@ -1996,6 +2024,7 @@ export const RecipeForm: Component<{
           onConnect={connectEdge}
           onRemoveEdge={removeEdge}
           onReorder={reorderStep}
+          onMakeParallel={makeParallel}
         />
 
         <div class="flex flex-wrap items-center gap-2">

@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest"
+import { computeParallelRewire, type RewireEdge } from "./recipeParallel"
+
+const e = (from: string, to: string, kind = "seq"): RewireEdge => ({
+  from,
+  to,
+  kind: kind as RewireEdge["kind"],
+})
+// Compact "from>to:kind" set for order-independent assertions.
+const set = (edges: RewireEdge[]) =>
+  new Set(edges.map((x) => `${x.from}>${x.to}:${x.kind}`))
+
+describe("computeParallelRewire", () => {
+  it("forks a node into a linear chain: a→b→c, make c parallel to b", () => {
+    // a→b→c: dropping c onto b's row → a forks to {b,c}, both join at... c had
+    // no successor, so c just forks from a. b's successor was c; after detaching
+    // c, b→(nothing). Result: a→b (parallel), a→c (parallel).
+    const out = computeParallelRewire(
+      [e("a", "b"), e("b", "c")],
+      ["a", "b", "c"],
+      "c",
+      "b"
+    )
+    expect(out).not.toBeNull()
+    // c detached from b→c; a re-stitched to b's chain; a forks to b and c.
+    expect(set(out!)).toEqual(
+      set([e("a", "b", "parallel"), e("a", "c", "parallel")])
+    )
+  })
+
+  it("forks and joins with a shared successor: a→b→d, a→? make c parallel to b (c standalone)", () => {
+    // a→b→d and a separate c wired a→c→d. Make c parallel to b: c should fork
+    // from a and join at d (same as b).
+    const out = computeParallelRewire(
+      [e("a", "b"), e("b", "d"), e("a", "c"), e("c", "d")],
+      ["a", "b", "c", "d"],
+      "c",
+      "b"
+    )!
+    expect(out).not.toBeNull()
+    // c keeps forking from a (now parallel) and joining at d; b unchanged fork.
+    expect(set(out)).toEqual(
+      set([
+        e("a", "b", "parallel"),
+        e("b", "d", "seq"),
+        e("a", "c", "parallel"),
+        e("c", "d", "seq"),
+      ])
+    )
+  })
+
+  it("materializes the implicit spine when there are no explicit edges", () => {
+    // Linear a,b,c with NO edges → make c parallel to b.
+    const out = computeParallelRewire([], ["a", "b", "c"], "c", "b")!
+    expect(out).not.toBeNull()
+    // spine a→b→c materialized, then c forks from a alongside b.
+    expect(set(out)).toEqual(
+      set([e("a", "b", "parallel"), e("a", "c", "parallel")])
+    )
+  })
+
+  it("re-stitches the dragged node's old neighbors so nothing is orphaned", () => {
+    // a→b→c→d. Make c parallel to b: c detaches from b→c→d, so b→d is stitched;
+    // then c forks from a alongside b and joins at b's successor (now d).
+    const out = computeParallelRewire(
+      [e("a", "b"), e("b", "c"), e("c", "d")],
+      ["a", "b", "c", "d"],
+      "c",
+      "b"
+    )!
+    expect(out).not.toBeNull()
+    const s = set(out)
+    // b's chain stays connected to d, c forks from a and joins d.
+    expect(s.has("b>d:seq")).toBe(true) // re-stitched
+    expect(s.has("a>b:parallel")).toBe(true)
+    expect(s.has("a>c:parallel")).toBe(true)
+    expect(s.has("c>d:seq")).toBe(true) // joined at b's successor
+    // The old c edges are gone.
+    expect(s.has("b>c:seq")).toBe(false)
+  })
+
+  it("is a no-op when dropping onto itself", () => {
+    expect(
+      computeParallelRewire([e("a", "b")], ["a", "b"], "a", "a")
+    ).toBeNull()
+  })
+
+  it("is a no-op when the target is the entry node (no predecessor to fork)", () => {
+    // Make b parallel to a (the entry). a has no predecessor → can't fork.
+    expect(
+      computeParallelRewire([e("a", "b")], ["a", "b"], "b", "a")
+    ).toBeNull()
+  })
+
+  it("leaves loop_back edges untouched", () => {
+    // a→b, b→a loop_back(cap), b→c. Make c parallel to b.
+    const out = computeParallelRewire(
+      [e("a", "b"), e("b", "a", "loop_back"), e("b", "c")],
+      ["a", "b", "c"],
+      "c",
+      "b"
+    )!
+    expect(out).not.toBeNull()
+    // the loop_back survives.
+    expect(set(out).has("b>a:loop_back")).toBe(true)
+  })
+})
