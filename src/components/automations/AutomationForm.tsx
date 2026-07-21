@@ -384,6 +384,15 @@ export const AutomationForm: Component<{
   // Passed the current draft spec so the surface can seed the recipe. Only
   // rendered when set and the mode isn't already a recipe.
   onPromoteToGraph?: (current: AutomationWriteSpec) => void
+  // Workflow mode: this form IS the unified "workflow" editor (not the raw
+  // automation form). Hides the automation-native "recipe" mode/picker (a
+  // workflow reaches multiple steps only via "Add steps"), and relabels
+  // "automation" → "workflow" throughout. The in-chat create_automation card
+  // leaves this off to keep its original automation UX.
+  workflow?: boolean
+  // In workflow mode, open the step canvas for an existing multi-step workflow
+  // (an automation already wired to a recipe).
+  onEditSteps?: (recipeId: string) => void
 }> = (props) => {
   // An existing live automation is an "edit" (no autosave — don't mutate a live,
   // scheduled automation mid-edit). A draft passed in is being "resumed":
@@ -601,9 +610,9 @@ export const AutomationForm: Component<{
     }
     if (f.triggerType === "once" && !f.runAt) return "A run time is required."
     if (f.executionMode === "agentic" && !f.goal.trim())
-      return "A goal is required for agentic automations."
+      return "A goal is required."
     if (f.executionMode === "script" && !f.script.trim())
-      return "A script is required for script automations."
+      return "A script is required."
     if (f.executionMode === "recipe" && !f.recipeId)
       return "Choose a recipe to schedule."
     return null
@@ -655,10 +664,14 @@ export const AutomationForm: Component<{
 
       <h3 class="text-lg font-semibold">
         {editingActive()
-          ? "Edit automation"
+          ? props.workflow
+            ? "Edit workflow"
+            : "Edit automation"
           : resuming()
             ? "Resume draft"
-            : "New automation"}
+            : props.workflow
+              ? "New workflow"
+              : "New automation"}
       </h3>
 
       {/* Autosave notice: this is a draft that persists in the list to resume. */}
@@ -677,7 +690,9 @@ export const AutomationForm: Component<{
         <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
           <div class="flex items-center gap-1.5 text-sm font-medium text-foreground">
             <Sparkles size={14} class="text-primary" />
-            Generate an automation from a description
+            {props.workflow
+              ? "Generate a workflow from a description"
+              : "Generate an automation from a description"}
           </div>
           <p class="mt-0.5 text-xs text-muted-foreground">
             Describe what should happen and when. Ditto drafts the schedule and
@@ -825,95 +840,126 @@ export const AutomationForm: Component<{
       </Section>
 
       <Section title="What it does">
-        <Field label="Mode">
-          {(id) => (
-            <select
-              id={id}
-              class={selectClass}
-              value={f.executionMode}
-              onChange={(e) =>
-                set(
-                  "executionMode",
-                  e.currentTarget.value as "agentic" | "script" | "recipe"
-                )
-              }
-            >
-              <option class={optionClass} value="agentic">
-                Agentic (natural-language goal)
-              </option>
-              <option class={optionClass} value="script">
-                Script (Code Mode)
-              </option>
-              <option class={optionClass} value="recipe">
-                Recipe (saved multi-step flow)
-              </option>
-            </select>
-          )}
-        </Field>
-
-        {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
-        <p class="text-xs text-muted-foreground">
-          <Show when={f.executionMode === "agentic"}>
-            Describe the outcome; Ditto plans each run using the model. Switch
-            to Script for fixed, repeatable steps with no model cost.
-          </Show>
-          <Show when={f.executionMode === "script"}>
-            Runs a fixed JavaScript snippet that calls tools for the same result
-            every time, with no model cost.
-          </Show>
-          <Show when={f.executionMode === "recipe"}>
-            Runs one of your saved multi-step flows on this schedule. The
-            schedule is just the trigger; the steps live in the flow.
-          </Show>
-        </p>
-
-        {/* Simple → multi-step: hand the current goal/script + schedule to the
-            graph canvas. Hidden once already multi-step. */}
-        <Show when={props.onPromoteToGraph && f.executionMode !== "recipe"}>
-          <button
-            type="button"
-            class="self-start text-xs font-medium text-primary hover:underline"
-            onClick={() => props.onPromoteToGraph?.(toSpec(f))}
-          >
-            + Make it multi-step (build a graph of steps)
-          </button>
-        </Show>
-
-        <Show when={f.executionMode === "recipe"}>
-          <Field
-            label="Steps"
-            hint="Manage multi-step flows in Settings → Workflows. Only enabled flows run."
-          >
+        {/* In workflow mode an existing multi-step workflow (recipe mode) shows an
+            "Edit steps" affordance instead of the raw recipe picker. */}
+        <Show
+          when={!(props.workflow && f.executionMode === "recipe")}
+          fallback={
+            <div class="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/20 p-3">
+              <p class="text-sm text-muted-foreground">
+                This is a multi-step workflow. Its steps run on the schedule
+                below.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => props.onEditSteps?.(f.recipeId)}
+              >
+                Edit steps
+              </Button>
+            </div>
+          }
+        >
+          <Field label={props.workflow ? "How it works" : "Mode"}>
             {(id) => (
-              <Show
-                when={(recipesList.data?.recipes ?? []).length > 0}
-                fallback={
-                  <p class="text-sm text-muted-foreground">
-                    No multi-step flows yet — build one from a workflow first.
-                  </p>
+              <select
+                id={id}
+                class={selectClass}
+                value={f.executionMode}
+                onChange={(e) =>
+                  set(
+                    "executionMode",
+                    e.currentTarget.value as "agentic" | "script" | "recipe"
+                  )
                 }
               >
-                <select
-                  id={id}
-                  class={selectClass}
-                  value={f.recipeId}
-                  onChange={(e) => set("recipeId", e.currentTarget.value)}
-                >
-                  <option class={optionClass} value="">
-                    Choose a recipe…
+                <option class={optionClass} value="agentic">
+                  {props.workflow
+                    ? "Describe a goal (AI)"
+                    : "Agentic (natural-language goal)"}
+                </option>
+                <option class={optionClass} value="script">
+                  {props.workflow
+                    ? "Write code (Code Mode)"
+                    : "Script (Code Mode)"}
+                </option>
+                {/* "Recipe" mode is an internal detail in workflow mode — reached
+                    only via "Add steps", never chosen from this menu. */}
+                <Show when={!props.workflow}>
+                  <option class={optionClass} value="recipe">
+                    Recipe (saved multi-step flow)
                   </option>
-                  <For each={recipesList.data?.recipes ?? []}>
-                    {(r) => (
-                      <option class={optionClass} value={r.id}>
-                        {r.name} ({r.steps.length} step
-                        {r.steps.length === 1 ? "" : "s"})
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </Show>
+                </Show>
+              </select>
             )}
           </Field>
+
+          {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
+          <p class="text-xs text-muted-foreground">
+            <Show when={f.executionMode === "agentic"}>
+              Describe the outcome; Ditto plans each run using the model. Switch
+              to code for fixed, repeatable steps with no model cost.
+            </Show>
+            <Show when={f.executionMode === "script"}>
+              Runs a fixed JavaScript snippet that calls tools for the same
+              result every time, with no model cost.
+            </Show>
+            <Show when={f.executionMode === "recipe"}>
+              Runs one of your saved multi-step flows on this schedule. The
+              schedule is just the trigger; the steps live in the flow.
+            </Show>
+          </p>
+
+          {/* Simple → multi-step: hand the current goal/script + schedule to the
+              step canvas. */}
+          <Show when={props.onPromoteToGraph && f.executionMode !== "recipe"}>
+            <button
+              type="button"
+              class="self-start text-sm font-medium text-primary hover:underline"
+              onClick={() => props.onPromoteToGraph?.(toSpec(f))}
+            >
+              + Add steps (turn this into a multi-step workflow)
+            </button>
+          </Show>
+
+          {/* Raw recipe picker: automation form only (in-chat card). */}
+          <Show when={!props.workflow && f.executionMode === "recipe"}>
+            <Field
+              label="Steps"
+              hint="Manage multi-step flows in Settings → Workflows. Only enabled flows run."
+            >
+              {(id) => (
+                <Show
+                  when={(recipesList.data?.recipes ?? []).length > 0}
+                  fallback={
+                    <p class="text-sm text-muted-foreground">
+                      No multi-step flows yet — build one from a workflow first.
+                    </p>
+                  }
+                >
+                  <select
+                    id={id}
+                    class={selectClass}
+                    value={f.recipeId}
+                    onChange={(e) => set("recipeId", e.currentTarget.value)}
+                  >
+                    <option class={optionClass} value="">
+                      Choose a recipe…
+                    </option>
+                    <For each={recipesList.data?.recipes ?? []}>
+                      {(r) => (
+                        <option class={optionClass} value={r.id}>
+                          {r.name} ({r.steps.length} step
+                          {r.steps.length === 1 ? "" : "s"})
+                        </option>
+                      )}
+                    </For>
+                  </select>
+                </Show>
+              )}
+            </Field>
+          </Show>
         </Show>
 
         <Show when={f.executionMode === "agentic"}>
@@ -1257,7 +1303,9 @@ export const AutomationForm: Component<{
             ? "Saving…"
             : isEdit()
               ? "Save changes"
-              : "Create automation"}
+              : props.workflow
+                ? "Create workflow"
+                : "Create automation"}
         </Button>
         <Button type="button" variant="outline" onClick={props.onDone}>
           Cancel

@@ -181,16 +181,20 @@ const WorkflowsSurface: Component = () => {
   // create one so the schedule still survives. Finally open the graph canvas.
   const handlePromote = async (spec: AutomationWriteSpec) => {
     const draftId = formAutomation()?.id
+    // Everything needs a non-empty name (the create endpoints reject a blank one,
+    // which is what produced the 400 when promoting an un-named draft).
+    const name = spec.name?.trim() || "New workflow"
+    const isScript = spec.executionMode === "script"
     const recipeSpec: RecipeWriteSpec = {
-      name: spec.name || "Untitled workflow",
+      name,
       description: spec.description,
       status: "draft",
       steps: [
         {
-          name: spec.name || "Step 1",
-          kind: spec.executionMode === "script" ? "script" : "agentic",
-          goal: spec.executionMode === "agentic" ? spec.goal : undefined,
-          script: spec.executionMode === "script" ? spec.script : undefined,
+          name: "Step 1",
+          kind: isScript ? "script" : "agentic",
+          goal: isScript ? undefined : spec.goal,
+          script: isScript ? spec.script : undefined,
           allowedTools: spec.allowedTools,
           autoApproveTools: spec.autoApproveTools,
           onError: "stop",
@@ -201,23 +205,43 @@ const WorkflowsSurface: Component = () => {
     }
     try {
       const recipe = await createRecipe.mutateAsync(recipeSpec)
+      // Preserve the schedule by wiring the SAME workflow to the new recipe (or
+      // creating one if autosave hadn't yet). Best-effort: if this fails the
+      // recipe still exists, so we open its canvas rather than stranding the user.
       const recipeMode: AutomationWriteSpec = {
         ...spec,
+        name,
         executionMode: "recipe",
         recipeId: recipe.id,
         goal: "",
         script: "",
       }
-      if (draftId) {
-        await updateAutomation.mutateAsync({ id: draftId, spec: recipeMode })
-      } else {
-        await createAutomation.mutateAsync({ ...recipeMode, status: "draft" })
+      try {
+        if (draftId) {
+          await updateAutomation.mutateAsync({ id: draftId, spec: recipeMode })
+        } else {
+          await createAutomation.mutateAsync({ ...recipeMode, status: "draft" })
+        }
+      } catch {
+        // Scheduling wiring failed; the recipe is still valid to edit.
       }
+      setSimpleSeed(null)
       automationForm.close()
       recipeForm.openExisting(recipe)
     } catch {
-      // Mutation onError surfaces a toast; leave the simple form open to retry.
+      // The recipe itself failed; onError toasts. Leave the simple form open.
     }
+  }
+
+  // Open the step canvas for an existing multi-step workflow (its linked recipe).
+  const openRecipeCanvas = (recipeId: string) => {
+    if (!recipeId) return
+    const r = recipesQ.isSuccess
+      ? recipesQ.data.recipes.find((x) => x.id === recipeId)
+      : undefined
+    automationForm.close()
+    if (r) recipeForm.openExisting(r)
+    else openRecipe(recipeId)
   }
   const formAutomation = (): Automation | undefined => {
     const t = automationForm.target()
@@ -333,6 +357,7 @@ const WorkflowsSurface: Component = () => {
                           form (remount); a blank new form keeps a stable key. */}
                       <Show when={`seed-${simpleSeed()?.n ?? 0}`} keyed>
                         <AutomationForm
+                          workflow
                           automation={formAutomation()}
                           initialSpec={simpleSeed()?.spec}
                           onDone={() => {
@@ -341,6 +366,7 @@ const WorkflowsSurface: Component = () => {
                           }}
                           onDraftId={automationForm.reflectCreatedId}
                           onPromoteToGraph={handlePromote}
+                          onEditSteps={openRecipeCanvas}
                         />
                       </Show>
                     </div>
