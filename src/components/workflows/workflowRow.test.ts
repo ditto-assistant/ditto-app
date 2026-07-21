@@ -1,0 +1,84 @@
+import { describe, expect, it } from "vitest"
+import type { Automation } from "@/api/automations"
+import type { Recipe } from "@/api/recipes"
+import { buildWorkflowRows } from "./workflowRow"
+
+// Minimal factories — the dedup logic only reads id/updatedAt/status/
+// executionMode/recipeId, so partials cast to the full type keep tests focused.
+const auto = (p: Partial<Automation>): Automation =>
+  ({
+    id: "a1",
+    name: "Auto",
+    status: "active",
+    executionMode: "agentic",
+    recipeId: "",
+    updatedAt: "2026-07-20T00:00:00Z",
+    ...p,
+  }) as Automation
+
+const recipe = (p: Partial<Recipe>): Recipe =>
+  ({
+    id: "r1",
+    name: "Recipe",
+    status: "active",
+    updatedAt: "2026-07-20T00:00:00Z",
+    steps: [],
+    ...p,
+  }) as Recipe
+
+describe("buildWorkflowRows", () => {
+  it("lists an agentic automation as an automation row", () => {
+    const rows = buildWorkflowRows([auto({ id: "a1" })], [])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: "automation", id: "a1" })
+  })
+
+  it("lists a standalone recipe as a recipe row", () => {
+    const rows = buildWorkflowRows([], [recipe({ id: "r1" })])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: "recipe", id: "r1" })
+  })
+
+  it("dedups a scheduled recipe: shows the automation ONCE, not its recipe", () => {
+    const rows = buildWorkflowRows(
+      [auto({ id: "a1", executionMode: "recipe", recipeId: "r1" })],
+      [recipe({ id: "r1" })]
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ kind: "automation", id: "a1" })
+    expect(rows.some((row) => row.kind === "recipe")).toBe(false)
+  })
+
+  it("dedups even when the referencing automation is a DRAFT", () => {
+    const rows = buildWorkflowRows(
+      [
+        auto({
+          id: "a1",
+          status: "draft",
+          executionMode: "recipe",
+          recipeId: "r1",
+        }),
+      ],
+      [recipe({ id: "r1" })]
+    )
+    expect(rows).toHaveLength(1)
+    expect(rows[0].kind).toBe("automation")
+  })
+
+  it("keeps an unreferenced recipe alongside a recipe-mode automation for a different recipe", () => {
+    const rows = buildWorkflowRows(
+      [auto({ id: "a1", executionMode: "recipe", recipeId: "r1" })],
+      [recipe({ id: "r1" }), recipe({ id: "r2" })]
+    )
+    expect(rows).toHaveLength(2)
+    expect(rows.find((r) => r.kind === "recipe")?.id).toBe("r2")
+  })
+
+  it("sorts newest-updated first", () => {
+    const rows = buildWorkflowRows(
+      [auto({ id: "a1", updatedAt: "2026-07-01T00:00:00Z" })],
+      [recipe({ id: "r1", updatedAt: "2026-07-19T00:00:00Z" })]
+    )
+    expect(rows.map((r) => r.id)).toEqual(["r1", "a1"])
+  })
+})

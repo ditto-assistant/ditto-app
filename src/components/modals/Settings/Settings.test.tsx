@@ -56,6 +56,13 @@ vi.mock("lucide-solid", () => {
   }
 })
 
+// Stub the heavy Workflows surface (transitively pulls in RecipeForm →
+// RecipeCanvas and a wide icon set) — this test exercises Settings tab wiring,
+// not the surface. Mirrors how the other heavy tab contents are mocked below.
+vi.mock("@/components/workflows/WorkflowsSurface", () => ({
+  default: () => <div data-testid="workflows-surface" />,
+}))
+
 vi.mock("@/api/userContent", () => ({
   deleteUserAccount: vi.fn(),
 }))

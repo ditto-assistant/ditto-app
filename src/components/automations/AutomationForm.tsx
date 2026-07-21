@@ -369,6 +369,11 @@ export const AutomationForm: Component<{
   // no existing entity) sets this false so a Cancel/Dismiss doesn't strand a
   // status:'draft' row created on first edit.
   autosave?: boolean
+  // "Make it multi-step": promote this simple (agentic/script) workflow to the
+  // recipe graph canvas, carrying the current goal/script + schedule forward.
+  // Passed the current draft spec so the surface can seed the recipe. Only
+  // rendered when set and the mode isn't already a recipe.
+  onPromoteToGraph?: (current: AutomationWriteSpec) => void
 }> = (props) => {
   // An existing live automation is an "edit" (no autosave — don't mutate a live,
   // scheduled automation mid-edit). A draft passed in is being "resumed":
@@ -870,23 +875,34 @@ export const AutomationForm: Component<{
             every time, with no model cost.
           </Show>
           <Show when={f.executionMode === "recipe"}>
-            Runs one of your saved recipes on this schedule as an ordered
-            multi-step flow. The automation is just the trigger; the recipe owns
-            the steps.
+            Runs one of your saved multi-step flows on this schedule. The
+            schedule is just the trigger; the steps live in the flow.
           </Show>
         </p>
 
+        {/* Simple → multi-step: hand the current goal/script + schedule to the
+            graph canvas. Hidden once already multi-step. */}
+        <Show when={props.onPromoteToGraph && f.executionMode !== "recipe"}>
+          <button
+            type="button"
+            class="self-start text-xs font-medium text-primary hover:underline"
+            onClick={() => props.onPromoteToGraph?.(toSpec(f))}
+          >
+            + Make it multi-step (build a graph of steps)
+          </button>
+        </Show>
+
         <Show when={f.executionMode === "recipe"}>
           <Field
-            label="Recipe"
-            hint="Manage recipes in Settings → Recipes. Only enabled recipes run."
+            label="Steps"
+            hint="Manage multi-step flows in Settings → Workflows. Only enabled flows run."
           >
             {(id) => (
               <Show
                 when={(recipesList.data?.recipes ?? []).length > 0}
                 fallback={
                   <p class="text-sm text-muted-foreground">
-                    No recipes yet — create one in Settings → Recipes first.
+                    No multi-step flows yet — build one from a workflow first.
                   </p>
                 }
               >

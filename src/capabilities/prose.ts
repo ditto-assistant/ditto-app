@@ -168,39 +168,23 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Ditto Code", "Pick a model and add instructions"],
   },
   {
-    tab: "automations",
+    tab: "workflows",
     category: "code",
     summary:
-      "Create and manage scheduled automations — recurring or one-time jobs (a goal Ditto pursues, a deterministic script, or a saved recipe) that run unattended on a cron schedule, with run history, budgets, and approval controls.",
+      "Create and manage workflows — a workflow is a unit of work Ditto runs for you (a goal it pursues, a deterministic Code Mode script, or a multi-step graph of steps), one time or on a schedule, with run history, budgets, and approval controls. Start simple and 'Make it multi-step' to build a graph when you need branching, loops, or parallel steps.",
     exampleQueries: [
       "run something every morning",
       "schedule a daily digest",
-      "manage my automations",
-      "why didn't my automation run",
-    ],
-    howTo: [
-      "Open Settings → Automations (or just ask in chat — Ditto proposes one for you to Apply)",
-      "Describe the job or pick a template; generate a draft from plain language if you like",
-      "Set the schedule (cron or one-time), review tools and limits, then create it",
-      "Watch runs, outputs, and any pending approvals on the same page",
-    ],
-  },
-  {
-    tab: "recipes",
-    category: "code",
-    summary:
-      "Build recipes — ordered multi-step flows that chain deterministic Code Mode scripts with agentic reasoning steps, thread outputs between steps, and gate steps with run-only-if conditions.",
-    exampleQueries: [
       "build a multi-step workflow",
       "chain steps together",
-      "manage my recipes",
-      "run a step only if something happened",
+      "manage my workflows",
+      "why didn't my workflow run",
     ],
     howTo: [
-      "Open Settings → Recipes (or ask in chat — Ditto proposes a recipe for you to Apply)",
-      "Add steps: script steps are free and deterministic, agentic steps reason with a model",
-      "Name each step's output and reference it downstream; add run-only-if conditions to skip steps or stop early",
-      "Run it manually, or schedule it by creating an automation that triggers the recipe",
+      "Open Settings → Workflows (or just ask in chat — Ditto proposes one for you to Apply)",
+      "Describe the job; set an optional schedule (cron or one-time), review tools and limits, then create it",
+      "Need multiple steps? Click 'Make it multi-step' to build a graph — script steps are free and deterministic, agentic steps reason with a model; thread each step's output downstream and gate steps with run-only-if conditions",
+      "Run it now or on its schedule; watch runs, outputs, and any pending approvals on the same page",
     ],
   },
   {
@@ -216,7 +200,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: [
       "Open Settings → Code Mode to browse the tool reference",
       "Each tool shows its exact call path, typed inputs, and returns",
-      "The same reference is available beside the script editors in Automations and Recipes",
+      "The same reference is available beside the script editors in Workflows",
     ],
   },
   {
@@ -502,7 +486,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Ask Ditto to run something on a schedule — a daily digest, a weekly report, a topic watch — and it drafts a scheduled automation you approve with one click. Runs happen unattended; destructive actions park for your approval.",
     category: "code",
     kind: "agent-tool",
-    deepLink: "/settings/automations",
+    deepLink: "/settings/workflows",
     exampleQueries: [
       "every morning summarize my memories",
       "check the news for me daily",
@@ -511,8 +495,8 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
-      "Ditto returns an automation proposal card — review the schedule and job",
-      "Click Apply to create it; manage runs on Settings → Automations",
+      "Ditto returns a workflow proposal card — review the schedule and job",
+      "Click Apply to create it; manage runs on Settings → Workflows",
       "Scripts run free per-run; agentic runs use a model you can pin and budget",
     ],
     keywords: [
@@ -531,17 +515,17 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "Ditto designs multi-step recipes from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, outputs thread between steps, and run-only-if conditions branch or stop the run.",
     category: "code",
     kind: "agent-tool",
-    deepLink: "/settings/recipes",
+    deepLink: "/settings/workflows",
     exampleQueries: [
       "build a workflow that researches then reports",
       "gather data, summarize it, then save it",
       "make a pipeline with an approval step",
-      "design a recipe for me",
+      "design a multi-step workflow for me",
     ],
     howTo: [
-      "Describe the whole flow in chat — Ditto proposes a recipe card to Apply",
-      "Or open Settings → Recipes and build/edit steps by hand (templates included)",
-      "Run it manually, or schedule it with an automation",
+      "Describe the whole flow in chat — Ditto proposes a workflow card to Apply",
+      "Or open Settings → Workflows and build/edit steps by hand (templates included)",
+      "Run it now or on a schedule — the schedule is a field on the workflow",
       "Each run shows per-step status, cost, outputs, and any skipped steps",
     ],
     keywords: [

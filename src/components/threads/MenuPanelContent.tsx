@@ -144,7 +144,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openMemories,
       selected: mainSurface() === "memories",
     },
-    // Automations now lives under Settings → Automations (reach it from there).
+    // Automations now lives under Settings → Workflows (reach it from there).
   ]
 
   const closeControl = () => {
