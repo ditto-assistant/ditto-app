@@ -602,8 +602,14 @@ const CodeModeSection: Component = () => {
 const GitHubSection: Component = () => {
   const status = useGitHubStatus()
   const repos = useGitHubRepos()
-  const { connect, disconnect, isConnecting, isDisconnecting } =
-    useGitHubOAuth()
+  const {
+    connect,
+    disconnect,
+    prepareAppInstallation,
+    isConnecting,
+    isDisconnecting,
+    isInstalling,
+  } = useGitHubOAuth()
   const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [search, setSearch] = createSignal("")
@@ -839,16 +845,36 @@ const GitHubSection: Component = () => {
                         Install the app on your GitHub account to grant access
                         to your private repositories and organizations.
                       </p>
-                      <a
+                      <Button
+                        as="a"
                         href="https://github.com/apps/ditto-code/installations/new"
                         target="_blank"
                         rel="noopener noreferrer"
+                        variant="outline"
+                        size="sm"
+                        class="mt-1 min-h-11 gap-2"
+                        aria-busy={isInstalling()}
+                        aria-disabled={isInstalling()}
+                        onClick={(event: MouseEvent) => {
+                          if (isInstalling()) {
+                            event.preventDefault()
+                            return
+                          }
+                          prepareAppInstallation()
+                        }}
                       >
-                        <Button variant="outline" size="sm" class="gap-2 mt-1">
+                        <Show
+                          when={!isInstalling()}
+                          fallback={
+                            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                          }
+                        >
                           <Github class="h-3.5 w-3.5" />
-                          Install on GitHub
-                        </Button>
-                      </a>
+                        </Show>
+                        {isInstalling()
+                          ? "Checking installation..."
+                          : "Install on GitHub"}
+                      </Button>
                     </div>
                   </Show>
 
