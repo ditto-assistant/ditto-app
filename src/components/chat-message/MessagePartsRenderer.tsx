@@ -245,21 +245,27 @@ const ARTIFACT_OPERATION_META: Record<
   },
 }
 
-const parseRecord = (value: unknown): Record<string, unknown> | null => {
+const parseRecord = (
+  value: unknown,
+  depth = 0
+): Record<string, unknown> | null => {
+  if (depth > 4) return null
   if (!value) return null
   if (typeof value === "object" && !Array.isArray(value)) {
     return value as Record<string, unknown>
   }
   if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
   try {
-    const parsed = JSON.parse(value)
-    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>
-    }
+    // Tool output crosses SSE, persisted-memory, and cross-device boundaries.
+    // Depending on the producer it can arrive already decoded, JSON-encoded
+    // twice, or inside a markdown JSON fence. Normalize those transport shapes
+    // before asking the proposal-specific Zod schema to validate the payload.
+    return parseRecord(JSON.parse(fenced?.[1] ?? trimmed), depth + 1)
   } catch {
     return null
   }
-  return null
 }
 
 const getArtifactOperation = (...values: unknown[]) => {
@@ -395,6 +401,49 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_call",
   "tool_result",
 ])
+
+const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
+  "automation_proposal",
+  "capability_walkthrough",
+  "feedback_proposal",
+  "job_approval_proposal",
+  "recipe_proposal",
+  "recipe_run_proposal",
+  "settings_proposal",
+  "workflow_approval_proposal",
+])
+
+const INTERACTIVE_TOOL_RESULT_WRAPPERS = [
+  "output",
+  "result",
+  "data",
+  "toolCallResponse",
+  "response",
+]
+
+const getInteractiveToolResultRecord = (
+  value: unknown,
+  depth = 0
+): Record<string, unknown> | null => {
+  if (depth > 4) return null
+  const record = parseRecord(value)
+  if (!record) return null
+  const kind = record.kind
+  if (typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)) {
+    return record
+  }
+  for (const key of INTERACTIVE_TOOL_RESULT_WRAPPERS) {
+    if (!(key in record)) continue
+    const nested = getInteractiveToolResultRecord(record[key], depth + 1)
+    if (nested) return nested
+  }
+  return null
+}
+
+const isInteractiveToolResult = (part: ContentV2) => {
+  if (part.type !== "tool_result") return false
+  return !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
+}
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
   isNativePlatform() &&
@@ -903,7 +952,17 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
       }
       case "tool_result":
         if (!part.toolCallResponse) return null
-        const { output } = part.toolCallResponse
+        const rawOutput: unknown = part.toolCallResponse.output
+        const output =
+          typeof rawOutput === "string"
+            ? rawOutput
+            : (() => {
+                try {
+                  return JSON.stringify(rawOutput)
+                } catch {
+                  return String(rawOutput ?? "")
+                }
+              })()
         const toolResultKey = `${key}-tool-result`
 
         // Parse output
@@ -915,6 +974,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           parsedOutput = output
           isStringFallback = true
         }
+        const interactiveOutput = getInteractiveToolResultRecord(rawOutput)
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
@@ -977,35 +1037,29 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
-        if (!isStringFallback && parsedOutput?.kind === "settings_proposal") {
-          const proposal = parseSettingsProposal(parsedOutput)
+        if (interactiveOutput?.kind === "settings_proposal") {
+          const proposal = parseSettingsProposal(interactiveOutput)
           if (proposal) {
             return <SettingsProposalCard proposal={proposal} />
           }
         }
 
-        if (
-          !isStringFallback &&
-          parsedOutput?.kind === "workflow_approval_proposal"
-        ) {
-          const proposal = parseWorkflowApprovalProposal(parsedOutput)
+        if (interactiveOutput?.kind === "workflow_approval_proposal") {
+          const proposal = parseWorkflowApprovalProposal(interactiveOutput)
           if (proposal) {
             return <WorkflowApprovalCard proposal={proposal} />
           }
         }
 
-        if (
-          !isStringFallback &&
-          parsedOutput?.kind === "job_approval_proposal"
-        ) {
-          const proposal = parseJobApprovalProposal(parsedOutput)
+        if (interactiveOutput?.kind === "job_approval_proposal") {
+          const proposal = parseJobApprovalProposal(interactiveOutput)
           if (proposal) {
             return <JobApprovalCard proposal={proposal} />
           }
         }
 
-        if (!isStringFallback && parsedOutput?.kind === "automation_proposal") {
-          const proposal = parseAutomationApprovalProposal(parsedOutput)
+        if (interactiveOutput?.kind === "automation_proposal") {
+          const proposal = parseAutomationApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
               <AutomationApprovalCard
@@ -1016,8 +1070,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (!isStringFallback && parsedOutput?.kind === "recipe_proposal") {
-          const proposal = parseRecipeApprovalProposal(parsedOutput)
+        if (interactiveOutput?.kind === "recipe_proposal") {
+          const proposal = parseRecipeApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
               <RecipeApprovalCard
@@ -1028,8 +1082,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (!isStringFallback && parsedOutput?.kind === "feedback_proposal") {
-          const proposal = parseFeedbackApprovalProposal(parsedOutput)
+        if (interactiveOutput?.kind === "feedback_proposal") {
+          const proposal = parseFeedbackApprovalProposal(interactiveOutput)
           if (proposal) {
             return (
               <FeedbackApprovalCard
@@ -1040,18 +1094,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (!isStringFallback && parsedOutput?.kind === "recipe_run_proposal") {
-          const proposal = parseRecipeRunProposal(parsedOutput)
+        if (interactiveOutput?.kind === "recipe_run_proposal") {
+          const proposal = parseRecipeRunProposal(interactiveOutput)
           if (proposal) {
             return <RecipeRunProposalCard proposal={proposal} />
           }
         }
 
-        if (
-          !isStringFallback &&
-          parsedOutput?.kind === "capability_walkthrough"
-        ) {
-          const walkthrough = parseCapabilityWalkthrough(parsedOutput)
+        if (interactiveOutput?.kind === "capability_walkthrough") {
+          const walkthrough = parseCapabilityWalkthrough(interactiveOutput)
           if (walkthrough) {
             return <WalkthroughCard walkthrough={walkthrough} />
           }
@@ -1834,25 +1885,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     items: ActivityPartItem[]
   }> = (groupProps) => {
     const [hasOpened, setHasOpened] = createSignal(false)
-    // A proposal that needs the user's Apply/Approve click (agent job, agent
-    // workflow, or a set_* settings change) defaults its activity group open —
-    // otherwise the card is buried in a collapsed "Worked" row and acting on it
-    // costs an extra expand click.
-    const hasApprovalProposal = createMemo(() =>
-      groupProps.items.some((item) => {
-        if (item.part.type !== "tool_result") return false
-        const kind = parseRecord(item.part.toolCallResponse?.output)?.kind
-        return (
-          kind === "job_approval_proposal" ||
-          kind === "workflow_approval_proposal" ||
-          kind === "settings_proposal" ||
-          kind === "feedback_proposal" ||
-          kind === "capability_walkthrough"
-        )
-      })
+    // Tool results that need a user action default their activity group open;
+    // otherwise the primary card is buried in a collapsed "Worked" row.
+    const hasInteractiveToolResult = createMemo(() =>
+      groupProps.items.some((item) => isInteractiveToolResult(item.part))
     )
     const getActivityOpen = () =>
-      collapsedStates()[groupProps.groupKey] ?? hasApprovalProposal()
+      collapsedStates()[groupProps.groupKey] ?? hasInteractiveToolResult()
     const activitySummary = createMemo(() => {
       let reasoningCount = 0
       let seedMemoryCount = 0
