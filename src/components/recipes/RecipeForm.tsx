@@ -574,7 +574,7 @@ export function validateRecipeGraph(
   ownRecipeId?: string
 ): GraphValidationError | null {
   if (steps.length === 0)
-    return { message: "A recipe needs at least one step." }
+    return { message: "A workflow needs at least one step." }
   if (steps.length > MAX_RECIPE_STEPS)
     return { message: `Too many steps (max ${MAX_RECIPE_STEPS}).` }
 
@@ -1162,7 +1162,7 @@ export const RecipeForm: Component<{
       setGenNote(
         res.err
           ? `Couldn't generate: ${res.err}`
-          : "Couldn't generate a recipe."
+          : "Couldn't generate a workflow."
       )
       return
     }
@@ -1645,10 +1645,10 @@ export const RecipeForm: Component<{
 
       <h3 class="text-lg font-semibold">
         {editingActive()
-          ? "Edit recipe"
+          ? "Edit workflow"
           : resuming()
             ? "Resume draft"
-            : "New recipe"}
+            : "New workflow"}
       </h3>
 
       {/* Autosave notice: this is a draft that persists in the list to resume. */}
@@ -1679,7 +1679,7 @@ export const RecipeForm: Component<{
         <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
           <div class="flex items-center gap-1.5 text-sm font-medium text-foreground">
             <Sparkles size={14} class="text-primary" />
-            Generate a recipe from a description
+            Generate a workflow from a description
           </div>
           <p class="mt-0.5 text-xs text-muted-foreground">
             Describe what you want to happen. Ditto designs the ordered steps,
@@ -1742,7 +1742,7 @@ export const RecipeForm: Component<{
               class="text-xs font-medium text-primary hover:underline"
               onClick={() => setShowTips((v) => !v)}
             >
-              {showTips() ? "Hide tips" : "Tips for strong recipes"}
+              {showTips() ? "Hide tips" : "Tips for strong workflows"}
             </button>
           </div>
 
@@ -1822,7 +1822,7 @@ export const RecipeForm: Component<{
                 id={id}
                 value={f.description}
                 onInput={(e) => set("description", e.currentTarget.value)}
-                placeholder="What this recipe does, in one line"
+                placeholder="What this workflow does, in one line"
               />
             )}
           </Field>

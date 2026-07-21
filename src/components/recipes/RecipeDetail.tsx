@@ -103,7 +103,7 @@ export const RecipeDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> All recipes
+          <ArrowLeft size={14} /> All workflows
         </button>
 
         <div class="flex items-start justify-between gap-3">
@@ -143,9 +143,9 @@ export const RecipeDetail: Component<{
               size="sm"
               variant="ghost"
               title="Delete"
-              aria-label="Delete recipe"
+              aria-label="Delete workflow"
               onClick={() => {
-                if (confirm(`Delete recipe "${props.recipe.name}"?`))
+                if (confirm(`Delete workflow "${props.recipe.name}"?`))
                   del.mutate(props.recipe.id, { onSuccess: props.onDeleted })
               }}
             >

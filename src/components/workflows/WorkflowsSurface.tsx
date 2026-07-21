@@ -41,6 +41,7 @@ import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
 import type { WorkflowTemplate } from "./workflowTemplates"
+import { WorkflowEditor } from "./WorkflowEditor"
 
 /**
  * WorkflowsSurface is the unified management surface for "Workflows" — a
@@ -139,38 +140,56 @@ const WorkflowsSurface: Component = () => {
         : recipesQ.data?.recipes.find((x) => x.id === id),
     listReady: () => !recipesQ.isPending,
   })
-  // Simple-first: "New workflow" opens the simple automation form (goal/script +
-  // optional schedule); "Make it multi-step" promotes to the graph canvas.
-  const openNew = () => {
-    setSimpleSeed(null)
-    setGraphSeed(null)
-    automationForm.openNew()
-  }
-
-  // Template seeds. A picked one-step ("simple") template re-seeds the open
-  // create form (keyed remount via the nonce); a multi-step ("graph") template
-  // opens the step canvas pre-built. Cleared when the form closes or a fresh
-  // blank workflow is started.
-  const [simpleSeed, setSimpleSeed] = createSignal<{
-    spec: AutomationWriteSpec
+  // Creation is a single page: the WorkflowEditor (name + inline steps +
+  // optional schedule). "New workflow" opens it blank; a template seeds it.
+  const [creatingNew, setCreatingNew] = createSignal(false)
+  const [editorSeed, setEditorSeed] = createSignal<{
+    name?: string
+    steps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
     n: number
   } | null>(null)
   const [graphSeed, setGraphSeed] = createSignal<RecipeWriteSpec | null>(null)
   let seedNonce = 0
-  const isCreatingNew = () =>
-    automationForm.target() === "new" || recipeForm.target() === "new"
+
+  const openNew = () => {
+    setEditorSeed(null)
+    setGraphSeed(null)
+    setCreatingNew(true)
+  }
+  const closeEditor = () => {
+    setCreatingNew(false)
+    setEditorSeed(null)
+  }
+  // A one-step ("simple") template seeds the single-page editor. A multi-step
+  // ("graph") template is inherently a graph (branches/loops), so it opens the
+  // advanced canvas pre-built instead of flattening onto the linear editor.
   const pickTemplate = (t: WorkflowTemplate) => {
     if (t.kind === "graph") {
-      setSimpleSeed(null)
+      setCreatingNew(false)
       setGraphSeed(t.spec)
       automationForm.close()
       recipeForm.openNew()
     } else {
       setGraphSeed(null)
-      setSimpleSeed({ spec: t.spec, n: ++seedNonce })
-      if (recipeForm.hasRoute()) recipeForm.close()
-      if (automationForm.target() !== "new") automationForm.openNew()
+      setEditorSeed({
+        name: t.spec.name,
+        steps: [
+          {
+            type: t.spec.executionMode === "script" ? "script" : "agentic",
+            goal: t.spec.goal,
+            script: t.spec.script,
+          },
+        ],
+        n: ++seedNonce,
+      })
+      setCreatingNew(true)
     }
+  }
+  // The editor's "Advanced" escape hands its current steps to the graph canvas.
+  const openAdvancedFromEditor = (spec: RecipeWriteSpec) => {
+    setCreatingNew(false)
+    setGraphSeed(spec)
+    recipeForm.openNew()
   }
 
   // Promotion: turn a simple (agentic/script) workflow into a scheduled
@@ -225,7 +244,6 @@ const WorkflowsSurface: Component = () => {
       } catch {
         // Scheduling wiring failed; the recipe is still valid to edit.
       }
-      setSimpleSeed(null)
       automationForm.close()
       recipeForm.openExisting(recipe)
     } catch {
@@ -311,230 +329,253 @@ const WorkflowsSurface: Component = () => {
       <div class="main-surface-body">
         <div class="native-bottom-reachability-scroll h-full overflow-y-auto px-4 py-4 sm:px-6">
           <div class="mx-auto max-w-4xl">
-            {/* Form routes take precedence (automation first, then recipe). */}
+            {/* Single-page creation takes precedence over everything. */}
             <Show
-              when={!automationForm.hasRoute() && !recipeForm.hasRoute()}
+              when={creatingNew()}
               fallback={
                 <Show
-                  when={automationForm.hasRoute()}
+                  when={!automationForm.hasRoute() && !recipeForm.hasRoute()}
                   fallback={
                     <Show
-                      when={!recipeForm.isResolving()}
+                      when={automationForm.hasRoute()}
                       fallback={
-                        <p class="text-sm text-muted-foreground">
-                          Loading draft…
-                        </p>
+                        <Show
+                          when={!recipeForm.isResolving()}
+                          fallback={
+                            <p class="text-sm text-muted-foreground">
+                              Loading draft…
+                            </p>
+                          }
+                        >
+                          <RecipeForm
+                            recipe={formRecipe()}
+                            initialSpec={graphSeed() ?? undefined}
+                            onDone={() => {
+                              setGraphSeed(null)
+                              recipeForm.close()
+                            }}
+                            onDraftId={recipeForm.reflectCreatedId}
+                          />
+                        </Show>
                       }
                     >
-                      <RecipeForm
-                        recipe={formRecipe()}
-                        initialSpec={graphSeed() ?? undefined}
-                        onDone={() => {
-                          setGraphSeed(null)
-                          recipeForm.close()
-                        }}
-                        onDraftId={recipeForm.reflectCreatedId}
-                      />
-                    </Show>
-                  }
-                >
-                  <Show
-                    when={!automationForm.isResolving()}
-                    fallback={
-                      <p class="text-sm text-muted-foreground">
-                        Loading draft…
-                      </p>
-                    }
-                  >
-                    <div class="flex flex-col gap-4">
-                      {/* One home for every starter template (1-step + multi-step),
-                          collapsed so a new workflow opens straight into the
-                          simple editor. */}
-                      <Show when={isCreatingNew() && !formAutomation()}>
-                        <WorkflowTemplateGallery onPick={pickTemplate} />
-                      </Show>
-                      {/* Keyed so picking a one-step template re-seeds this create
-                          form (remount); a blank new form keeps a stable key. */}
-                      <Show when={`seed-${simpleSeed()?.n ?? 0}`} keyed>
+                      <Show
+                        when={!automationForm.isResolving()}
+                        fallback={
+                          <p class="text-sm text-muted-foreground">
+                            Loading draft…
+                          </p>
+                        }
+                      >
+                        {/* Editing an existing draft/simple workflow. */}
                         <AutomationForm
                           workflow
                           automation={formAutomation()}
-                          initialSpec={simpleSeed()?.spec}
-                          onDone={() => {
-                            setSimpleSeed(null)
-                            automationForm.close()
-                          }}
+                          onDone={() => automationForm.close()}
                           onDraftId={automationForm.reflectCreatedId}
                           onPromoteToGraph={handlePromote}
                           onEditSteps={openRecipeCanvas}
                         />
                       </Show>
-                    </div>
-                  </Show>
-                </Show>
-              }
-            >
-              {/* Run detail (disambiguated by ?a=/?r=), then detail, then list. */}
-              <Show
-                when={!selectedRunId()}
-                fallback={
-                  <Show
-                    when={selectedRecipeId()}
-                    fallback={
-                      <AutomationRunDetail
-                        runId={selectedRunId() as string}
-                        onBack={() => openRun(null)}
-                      />
-                    }
-                  >
-                    <RecipeRunDetail
-                      runId={selectedRunId() as string}
-                      onBack={() => openRun(null)}
-                    />
-                  </Show>
-                }
-              >
-                <Show
-                  when={!selectedAutomation() && !selectedRecipe()}
-                  fallback={
-                    <Show
-                      when={selectedRecipe()}
-                      fallback={
-                        <AutomationDetail
-                          automation={selectedAutomation() as Automation}
-                          onBack={() => openAutomation(null)}
-                          onSelectRun={openRun}
-                          onDeleted={() => openAutomation(null)}
-                        />
-                      }
-                    >
-                      <RecipeDetail
-                        recipe={selectedRecipe() as Recipe}
-                        onBack={() => openRecipe(null)}
-                        onSelectRun={openRun}
-                        onDeleted={() => openRecipe(null)}
-                      />
                     </Show>
                   }
                 >
-                  <div class="flex flex-col gap-4">
-                    <div class="flex items-start justify-between gap-3">
-                      <div class="min-w-0">
-                        <p class="text-sm text-muted-foreground">
-                          Workflows are units of work Ditto runs for you — a
-                          quick goal, a deterministic script, or a multi-step
-                          flow — one time or on a schedule. Build one here, or
-                          ask in chat: "every morning, summarize what I saved
-                          yesterday." Destructive actions wait for your approval
-                          unless pre-authorized.
-                        </p>
-                        <Show when={cap() > 0 && activeAutomations() > 0}>
-                          <p class="mt-1 text-xs text-muted-foreground/70">
-                            {activeAutomations()} of {cap()} scheduled workflows
-                            used
-                          </p>
-                        </Show>
-                      </div>
-                      <Show when={!isEmpty()}>
-                        <Button size="sm" class="shrink-0" onClick={openNew}>
-                          <Plus size={15} /> New
-                        </Button>
-                      </Show>
-                    </div>
-
-                    <Show
-                      when={!listError()}
-                      fallback={
-                        <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-                          <span>Couldn't load workflows.</span>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              automationsQ.refetch()
-                              recipesQ.refetch()
-                            }}
-                          >
-                            Retry
-                          </Button>
-                        </div>
-                      }
-                    >
+                  {/* Run detail (disambiguated by ?a=/?r=), then detail, then list. */}
+                  <Show
+                    when={!selectedRunId()}
+                    fallback={
                       <Show
-                        when={!listPending()}
+                        when={selectedRecipeId()}
                         fallback={
-                          <p class="text-sm text-muted-foreground">Loading…</p>
+                          <AutomationRunDetail
+                            runId={selectedRunId() as string}
+                            onBack={() => openRun(null)}
+                          />
                         }
                       >
+                        <RecipeRunDetail
+                          runId={selectedRunId() as string}
+                          onBack={() => openRun(null)}
+                        />
+                      </Show>
+                    }
+                  >
+                    <Show
+                      when={!selectedAutomation() && !selectedRecipe()}
+                      fallback={
                         <Show
-                          when={rows().length > 0}
+                          when={selectedRecipe()}
                           fallback={
-                            <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
-                              <CalendarClock class="h-7 w-7 text-muted-foreground" />
-                              <p class="text-sm text-muted-foreground">
-                                No workflows yet. Create one here, or ask Ditto
-                                in chat — e.g. "Every morning at 9am, summarize
-                                the memories I saved yesterday."
+                            <AutomationDetail
+                              automation={selectedAutomation() as Automation}
+                              onBack={() => openAutomation(null)}
+                              onSelectRun={openRun}
+                              onDeleted={() => openAutomation(null)}
+                            />
+                          }
+                        >
+                          <RecipeDetail
+                            recipe={selectedRecipe() as Recipe}
+                            onBack={() => openRecipe(null)}
+                            onSelectRun={openRun}
+                            onDeleted={() => openRecipe(null)}
+                          />
+                        </Show>
+                      }
+                    >
+                      <div class="flex flex-col gap-4">
+                        <div class="flex items-start justify-between gap-3">
+                          <div class="min-w-0">
+                            <p class="text-sm text-muted-foreground">
+                              Workflows are units of work Ditto runs for you — a
+                              quick goal, a deterministic script, or a
+                              multi-step flow — one time or on a schedule. Build
+                              one here, or ask in chat: "every morning,
+                              summarize what I saved yesterday." Destructive
+                              actions wait for your approval unless
+                              pre-authorized.
+                            </p>
+                            <Show when={cap() > 0 && activeAutomations() > 0}>
+                              <p class="mt-1 text-xs text-muted-foreground/70">
+                                {activeAutomations()} of {cap()} scheduled
+                                workflows used
                               </p>
-                              <Button onClick={openNew}>
-                                <Plus size={15} /> New workflow
+                            </Show>
+                          </div>
+                          <Show when={!isEmpty()}>
+                            <Button
+                              size="sm"
+                              class="shrink-0"
+                              onClick={openNew}
+                            >
+                              <Plus size={15} /> New
+                            </Button>
+                          </Show>
+                        </div>
+
+                        <Show
+                          when={!listError()}
+                          fallback={
+                            <div class="flex flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+                              <span>Couldn't load workflows.</span>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => {
+                                  automationsQ.refetch()
+                                  recipesQ.refetch()
+                                }}
+                              >
+                                Retry
                               </Button>
                             </div>
                           }
                         >
-                          <div class="flex flex-col gap-2">
-                            <For each={rows()}>
-                              {(row) => (
-                                <Show
-                                  when={row.kind === "automation"}
-                                  fallback={
-                                    <RecipeRow
-                                      recipe={
-                                        (row as { recipe: Recipe }).recipe
+                          <Show
+                            when={!listPending()}
+                            fallback={
+                              <p class="text-sm text-muted-foreground">
+                                Loading…
+                              </p>
+                            }
+                          >
+                            <Show
+                              when={rows().length > 0}
+                              fallback={
+                                <div class="flex flex-col items-center gap-3 rounded-md border border-dashed border-border p-8 text-center">
+                                  <CalendarClock class="h-7 w-7 text-muted-foreground" />
+                                  <p class="text-sm text-muted-foreground">
+                                    No workflows yet. Create one here, or ask
+                                    Ditto in chat — e.g. "Every morning at 9am,
+                                    summarize the memories I saved yesterday."
+                                  </p>
+                                  <Button onClick={openNew}>
+                                    <Plus size={15} /> New workflow
+                                  </Button>
+                                </div>
+                              }
+                            >
+                              <div class="flex flex-col gap-2">
+                                <For each={rows()}>
+                                  {(row) => (
+                                    <Show
+                                      when={row.kind === "automation"}
+                                      fallback={
+                                        <RecipeRow
+                                          recipe={
+                                            (row as { recipe: Recipe }).recipe
+                                          }
+                                          onOpen={() => {
+                                            const r = (
+                                              row as { recipe: Recipe }
+                                            ).recipe
+                                            if (r.status === "draft")
+                                              recipeForm.openExisting(r)
+                                            else openRecipe(r.id)
+                                          }}
+                                          onRun={(id) =>
+                                            runRecipe.mutate({ id })
+                                          }
+                                          onDelete={(id) =>
+                                            delRecipe.mutate(id)
+                                          }
+                                        />
                                       }
-                                      onOpen={() => {
-                                        const r = (row as { recipe: Recipe })
-                                          .recipe
-                                        if (r.status === "draft")
-                                          recipeForm.openExisting(r)
-                                        else openRecipe(r.id)
-                                      }}
-                                      onRun={(id) => runRecipe.mutate({ id })}
-                                      onDelete={(id) => delRecipe.mutate(id)}
-                                    />
-                                  }
-                                >
-                                  <AutomationRow
-                                    automation={
-                                      (row as { automation: Automation })
-                                        .automation
-                                    }
-                                    scheduleLabel={scheduleLabel}
-                                    usage={automationUsage}
-                                    onOpen={() => {
-                                      const a = (
-                                        row as { automation: Automation }
-                                      ).automation
-                                      if (a.status === "draft")
-                                        automationForm.openExisting(a)
-                                      else openAutomation(a.id)
-                                    }}
-                                    onRun={(id) => runAutomation.mutate(id)}
-                                    onToggle={(id, enabled) =>
-                                      setEnabled.mutate({ id, enabled })
-                                    }
-                                    onDelete={(id) => delAutomation.mutate(id)}
-                                  />
-                                </Show>
-                              )}
-                            </For>
-                          </div>
+                                    >
+                                      <AutomationRow
+                                        automation={
+                                          (row as { automation: Automation })
+                                            .automation
+                                        }
+                                        scheduleLabel={scheduleLabel}
+                                        usage={automationUsage}
+                                        onOpen={() => {
+                                          const a = (
+                                            row as { automation: Automation }
+                                          ).automation
+                                          if (a.status === "draft")
+                                            automationForm.openExisting(a)
+                                          else openAutomation(a.id)
+                                        }}
+                                        onRun={(id) => runAutomation.mutate(id)}
+                                        onToggle={(id, enabled) =>
+                                          setEnabled.mutate({ id, enabled })
+                                        }
+                                        onDelete={(id) =>
+                                          delAutomation.mutate(id)
+                                        }
+                                      />
+                                    </Show>
+                                  )}
+                                </For>
+                              </div>
+                            </Show>
+                          </Show>
                         </Show>
-                      </Show>
+                      </div>
                     </Show>
-                  </div>
+                  </Show>
                 </Show>
-              </Show>
+              }
+            >
+              {/* Single-page workflow editor. The template gallery seeds it;
+                  graph templates open the advanced canvas instead. */}
+              <div class="flex flex-col gap-4">
+                <WorkflowTemplateGallery onPick={pickTemplate} />
+                {/* Keyed so a picked template re-seeds a fresh editor. */}
+                <Show when={`wf-${editorSeed()?.n ?? 0}`} keyed>
+                  <WorkflowEditor
+                    seedName={editorSeed()?.name}
+                    seedSteps={editorSeed()?.steps}
+                    onDone={closeEditor}
+                    onSaved={() => {
+                      automationsQ.refetch()
+                      recipesQ.refetch()
+                    }}
+                    onAdvanced={openAdvancedFromEditor}
+                  />
+                </Show>
+              </div>
             </Show>
           </div>
         </div>

@@ -95,7 +95,7 @@ export const RecipeRunDetail: Component<{
         class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         onClick={props.onBack}
       >
-        <ArrowLeft size={14} /> Back to recipe
+        <ArrowLeft size={14} /> Back to workflow
       </button>
 
       <Show
