@@ -1,16 +1,19 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 
 const promptStorageMock = vi.hoisted(() => ({
-  agentId: "main",
+  agentId: (() => "main") as () => string,
+  scopeKey: (() => '["main",""]') as () => string,
   promptData: undefined as { prompt?: string } | undefined,
   savePrompt: vi.fn(),
 }))
 
 vi.mock("@/hooks/usePromptStorage", () => ({
   usePromptStorage: () => ({
-    agentId: () => promptStorageMock.agentId,
+    agentId: () => promptStorageMock.agentId(),
+    scopeKey: () => promptStorageMock.scopeKey(),
     get promptData() {
       return promptStorageMock.promptData
     },
@@ -40,7 +43,8 @@ function renderComposeProvider() {
 }
 
 beforeEach(() => {
-  promptStorageMock.agentId = "main"
+  promptStorageMock.agentId = () => "main"
+  promptStorageMock.scopeKey = () => '["main",""]'
   promptStorageMock.promptData = undefined
   promptStorageMock.savePrompt.mockClear()
 })
@@ -188,5 +192,23 @@ describe("ComposeProvider message editing", () => {
 
     expect(compose().editingMessage()).toBeNull()
     expect(compose().message()).toBe("")
+  })
+})
+
+describe("ComposeProvider graph-scoped drafts", () => {
+  it("replaces a same-agent draft when the canonical graph changes", async () => {
+    const [scopeKey, setScopeKey] = createSignal('["main",""]')
+    promptStorageMock.scopeKey = scopeKey
+    promptStorageMock.promptData = { prompt: "personal draft" }
+    const compose = renderComposeProvider()
+
+    await waitFor(() => expect(compose().message()).toBe("personal draft"))
+    compose().setMessage("personal unsent text")
+
+    promptStorageMock.promptData = { prompt: "company draft" }
+    setScopeKey('["main","app_company_owner"]')
+
+    await waitFor(() => expect(compose().message()).toBe("company draft"))
+    expect(compose().message()).not.toContain("personal")
   })
 })
