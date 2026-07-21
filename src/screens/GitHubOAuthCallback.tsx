@@ -1,7 +1,11 @@
-import { createSignal, onMount } from "solid-js"
+import { createSignal, onCleanup, onMount } from "solid-js"
 import {
+  createGitHubCallbackMessage,
+  createGitHubCallbackReadyMessage,
   createGitHubNativeCallbackURL,
-  GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE,
+  GITHUB_CALLBACK_CHANNEL_NAME,
+  isAllowedGitHubReturnOrigin,
+  isGitHubCallbackTargetMessage,
 } from "@/lib/githubOAuth"
 
 /**
@@ -13,18 +17,43 @@ export default function GitHubOAuthCallback() {
   const [message, setMessage] = createSignal("Connecting GitHub...")
 
   onMount(() => {
-    const params = new URLSearchParams(window.location.search)
-    const code = params.get("code")
-    const state = params.get("state")
-    const error = params.get("error")
+    const callback = createGitHubCallbackMessage(window.location.search)
 
-    if (window.opener) {
-      window.opener.postMessage(
-        { type: GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE, code, state, error },
-        window.location.origin
-      )
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const channel = new BroadcastChannel(GITHUB_CALLBACK_CHANNEL_NAME)
+        channel.postMessage(callback)
+        channel.close()
+      } catch {
+        // The opener channel below remains available in older/restricted browsers.
+      }
+    }
+
+    const opener = window.opener
+    if (opener) {
+      const handleTargetMessage = (event: MessageEvent) => {
+        if (
+          event.source !== opener ||
+          !isGitHubCallbackTargetMessage(event.data) ||
+          !isAllowedGitHubReturnOrigin(event.origin)
+        ) {
+          return
+        }
+
+        window.removeEventListener("message", handleTargetMessage)
+        opener.postMessage(callback, event.origin)
+        window.close()
+      }
+
+      window.addEventListener("message", handleTargetMessage)
+      onCleanup(() => {
+        window.removeEventListener("message", handleTargetMessage)
+      })
+      // Preserve the existing same-origin return path for already-open clients.
+      // Cross-origin openers cannot receive this message and use the handshake.
+      opener.postMessage(callback, window.location.origin)
+      opener.postMessage(createGitHubCallbackReadyMessage(), "*")
       setMessage("Returning to Ditto...")
-      window.close()
       return
     }
 
