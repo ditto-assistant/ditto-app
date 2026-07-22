@@ -71,6 +71,7 @@ import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { Badge } from "@/components/ui/badge"
@@ -1099,6 +1100,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
+  const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
     createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
@@ -1166,6 +1168,7 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       setPaymentError(false)
       setPaymentErrorDataUpdatedAt(null)
+      setUsageLimitDialogOpen(false)
     }
   })
 
@@ -1208,11 +1211,21 @@ export default function SendMessage(props: SendMessageProps) {
   // Hide plan changes once the user is already on the highest tier.
   const showUpgradeCta = createMemo(() => currentPlanTier() < maxPlanTier())
 
-  const handleChangeSubscription = () => openUsageTab()
-  const handleAddApiKey = () => openUsageTab()
+  const handleChangeSubscription = () => {
+    setUsageLimitDialogOpen(false)
+    track("usage_limit_action", { action: "manage_subscription" })
+    openUsageTab()
+  }
+  const handleAddApiKey = () => {
+    setUsageLimitDialogOpen(false)
+    track("usage_limit_action", { action: "add_api_key" })
+    openUsageTab()
+  }
   const handleBuyTokens = () => {
     // Credit purchases route through Usage so web users can choose an amount and
     // native builds can stay on the platform billing surface.
+    setUsageLimitDialogOpen(false)
+    track("usage_limit_action", { action: "buy_credits" })
     openUsageTab()
   }
 
@@ -3860,18 +3873,12 @@ export default function SendMessage(props: SendMessageProps) {
           }
         } else if (isPaymentRequiredError(error)) {
           track("payment_required", { context: "send_message" })
-          toast.error(t(msg("Buy credits or add an API key to continue")), {
-            action: {
-              label: t(msg("Usage")),
-              onClick: openUsageTab,
-            },
-            duration: 10_000,
-          })
           setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
           restoreInputAfterError()
           clearLocalPromptStream()
           setIsWaitingForResponse(false)
+          setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -4822,6 +4829,15 @@ export default function SendMessage(props: SendMessageProps) {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <UsageLimitDialog
+        open={usageLimitDialogOpen()}
+        modelName={currentModelLabel()}
+        showPlanOption={showUpgradeCta()}
+        onOpenChange={setUsageLimitDialogOpen}
+        onBuyCredits={handleBuyTokens}
+        onAddApiKey={handleAddApiKey}
+        onManagePlan={handleChangeSubscription}
+      />
       {/* Inner wrapper with safe-area padding. */}
       <div
         style={{
@@ -4858,7 +4874,7 @@ export default function SendMessage(props: SendMessageProps) {
               <Card class="w-full border-none shadow-none bg-transparent">
                 <CardHeader class="p-3 pb-1">
                   <CardTitle class="text-base font-semibold">
-                    <T>You're out of tokens</T>
+                    You’re out of usage
                   </CardTitle>
                 </CardHeader>
                 <CardContent class="p-3 pt-1 pb-2 text-sm">
