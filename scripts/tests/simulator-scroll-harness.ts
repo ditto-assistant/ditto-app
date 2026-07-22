@@ -475,6 +475,7 @@ async function main() {
 
   const browser = await chromium.launch({ headless: true })
   const results: ScenarioResult[] = []
+  const closingPages = new WeakSet<Page>()
 
   for (const viewport of VIEWPORTS) {
     let page: Page
@@ -489,7 +490,29 @@ async function main() {
       }
       nextPage.on("console", (message) => {
         if (message.type() === "error") {
+          if (
+            closingPages.has(nextPage) &&
+            message.text().includes("#main-content remounted")
+          ) {
+            return
+          }
           console.error(`[${viewport.id}] ${message.text()}`)
+          if (
+            SHOULD_TRACE &&
+            message.text().includes("#main-content remounted")
+          ) {
+            void Promise.all(
+              message
+                .args()
+                .map((argument) =>
+                  argument.jsonValue().catch(() => "[unserializable]")
+                )
+            ).then((values) => {
+              console.error(
+                `[${viewport.id}] remount details ${JSON.stringify(values)}`
+              )
+            })
+          }
         }
       })
       nextPage.on("pageerror", (error) => {
@@ -600,6 +623,12 @@ async function main() {
           if (viewport.id !== "desktop") {
             return { skipped: "desktop-only right-pane modal path" }
           }
+          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
+            return {
+              skipped:
+                "V2 intentionally removes the legacy Agent Tasks right-pane modal",
+            }
+          }
           const before = await setScrollFraction(page, 0.45)
           await page.evaluate(() => {
             window.__dittoSimulator!.openAgentTasks()
@@ -630,6 +659,12 @@ async function main() {
         run: async () => {
           if (viewport.id !== "desktop") {
             return { skipped: "desktop-only files-to-tasks modal path" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
+            return {
+              skipped:
+                "V2 intentionally removes the legacy Files-to-Agent-Tasks path",
+            }
           }
           const before = await setScrollFraction(page, 0.45)
           await page.evaluate(() => {
@@ -807,6 +842,12 @@ async function main() {
         run: async () => {
           if (viewport.id !== "desktop") {
             return { skipped: "persistent agents sidebar is desktop-only" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) > 0) {
+            return {
+              skipped:
+                "V2 uses one contextual Chats sidebar instead of the legacy Agents virtual list",
+            }
           }
 
           const sidebar = page.getByTestId("agent-sidebar-scroll")
@@ -1028,6 +1069,7 @@ async function main() {
           const isV2Shell =
             (await page.locator('[data-app-shell="v2"]').count()) > 0
           if (isV2Shell) {
+            await page.locator(".v2-header-back").click()
             await page
               .getByRole("button", { name: "Files", exact: true })
               .last()
@@ -1049,15 +1091,14 @@ async function main() {
             await page
               .locator(".messages-scroll-view")
               .waitFor({ state: "attached", timeout: 45_000 })
-            await page
-              .getByRole("button", {
-                name: "Open account and workspace sidebar",
-              })
-              .click()
+            await page.getByRole("button", { name: "Open sidebar" }).click()
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
           }
-          await page.getByRole("button", { name: "Launch" }).click()
+          await page
+            .getByRole("button", { name: /^Launch/ })
+            .last()
+            .click()
           await page.locator('[data-message-id="sim-long-40"]').waitFor({
             state: "attached",
             timeout: 45_000,
@@ -1405,6 +1446,7 @@ async function main() {
           await runScenario(page, viewport.id, scenario.id, scenario.run)
         )
       } finally {
+        closingPages.add(page)
         await page.close().catch(() => undefined)
       }
     }

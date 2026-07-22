@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest"
 import {
   resolveAppShellVariant,
+  shouldShowV2Dock,
+  V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
+  V2_SEARCH_DESTINATION,
   v2DestinationForSurface,
 } from "./v2Shell"
 
@@ -9,7 +12,13 @@ describe("V2 shell destination registry", () => {
   it("keeps the approved mobile information architecture in order", () => {
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
-    ).toEqual(["chats", "friends", "files", "search"])
+    ).toEqual(["chats", "files", "friends", "search"])
+    expect(V2_DOCK_DESTINATIONS.map((destination) => destination.id)).toEqual([
+      "chats",
+      "files",
+      "friends",
+    ])
+    expect(V2_SEARCH_DESTINATION.id).toBe("search")
   })
 
   it("maps both chat states to the Chats destination", () => {
@@ -20,6 +29,13 @@ describe("V2 shell destination registry", () => {
   it("does not present Account or task surfaces as primary destinations", () => {
     expect(v2DestinationForSurface("settings")).toBeNull()
     expect(v2DestinationForSurface("agent-tasks")).toBeNull()
+  })
+
+  it("keeps the dock present on Search and hides it inside chat or settings", () => {
+    expect(shouldShowV2Dock("search")).toBe(true)
+    expect(shouldShowV2Dock("files")).toBe(true)
+    expect(shouldShowV2Dock("chat")).toBe(false)
+    expect(shouldShowV2Dock("settings")).toBe(false)
   })
 })
 

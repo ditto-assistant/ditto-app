@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+  <title id="title">Default profile</title>
+  <desc id="desc">A neutral profile silhouette.</desc>
+  <rect width="64" height="64" rx="32" fill="#242426"/>
+  <circle cx="32" cy="24" r="11" fill="#f1f1f2"/>
+  <path d="M13 57c1.7-12 8.2-18 19-18s17.3 6 19 18" fill="#f1f1f2"/>
+</svg>

@@ -25,10 +25,14 @@ import {
   useUserSearch,
 } from "@/hooks/useFriends"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 
-type FriendsView = "contacts" | "explore"
+export type V2FriendsView = "contacts" | "explore"
 type SortDirection = "ascending" | "descending"
 const SEARCH_DEBOUNCE_MS = 250
+
+export const [v2FriendsView, showV2FriendsView] =
+  createSignal<V2FriendsView>("contacts")
 
 function initialsFor(user: FriendUser | null | undefined): string {
   const label = friendDisplayName(user) || user?.username || "D"
@@ -54,7 +58,20 @@ function compareFriendships(
 }
 
 export default function V2FriendsSurface() {
-  const [view, setView] = createSignal<FriendsView>("contacts")
+  const isDesktop = useMediaQuery("(min-width: 960px)")
+
+  return (
+    <Show when={!isDesktop()} fallback={<V2FriendsDesktopEmpty />}>
+      <V2FriendsDirectory />
+    </Show>
+  )
+}
+
+export function V2FriendsSidebarDirectory() {
+  return <V2FriendsDirectory sidebar />
+}
+
+function V2FriendsDirectory(props: { sidebar?: boolean }) {
   const [sortDirection, setSortDirection] =
     createSignal<SortDirection>("ascending")
   const [filter, setFilter] = createSignal("")
@@ -105,67 +122,58 @@ export default function V2FriendsSurface() {
   })
 
   const showExplore = (): void => {
-    setView("explore")
+    showV2FriendsView("explore")
     queueMicrotask(() => searchInputRef?.focus())
   }
+
+  createEffect(() => {
+    if (v2FriendsView() === "explore") {
+      queueMicrotask(() => searchInputRef?.focus())
+    }
+  })
 
   return (
     <section
       class="v2-depth-surface v2-friends-surface"
-      data-main-surface="friends"
+      classList={{ "is-sidebar-directory": !!props.sidebar }}
+      data-main-surface={props.sidebar ? undefined : "friends"}
     >
-      <header class="v2-depth-header">
-        <button
-          type="button"
-          class="v2-text-action"
-          aria-label={`Sort ${sortDirection() === "ascending" ? "descending" : "ascending"}`}
-          onClick={() =>
-            setSortDirection((current) =>
-              current === "ascending" ? "descending" : "ascending"
-            )
-          }
-        >
-          Sort
-        </button>
-        <button
-          type="button"
-          class="v2-icon-action"
-          onClick={showExplore}
-          aria-label="Add friend"
-        >
-          <V2Icon name="plus" />
-        </button>
-      </header>
+      <Show when={!props.sidebar}>
+        <header class="v2-depth-header">
+          <button
+            type="button"
+            class="v2-text-action"
+            aria-label={`Sort ${sortDirection() === "ascending" ? "descending" : "ascending"}`}
+            onClick={() =>
+              setSortDirection((current) =>
+                current === "ascending" ? "descending" : "ascending"
+              )
+            }
+          >
+            Sort
+          </button>
+          <button
+            type="button"
+            class="v2-icon-action"
+            onClick={showExplore}
+            aria-label="Add friend"
+          >
+            <V2Icon name="plus" />
+          </button>
+        </header>
+      </Show>
 
       <div class="v2-depth-scroll">
-        <label class="v2-search-field">
-          <V2Icon name="search" />
-          <input
-            ref={setSearchInputRef}
-            type="search"
-            value={filter()}
-            onInput={(event) => setFilter(event.currentTarget.value)}
-            placeholder={
-              view() === "contacts"
-                ? "Search people"
-                : "Search names, usernames, or email"
-            }
-            aria-label={
-              view() === "contacts" ? "Search friends" : "Search Ditto profiles"
-            }
-          />
-        </label>
-
         <div class="v2-segmented" role="tablist" aria-label="Friends view">
           <For each={["contacts", "explore"] as const}>
             {(item) => (
               <button
                 type="button"
                 role="tab"
-                aria-selected={view() === item}
-                classList={{ "is-active": view() === item }}
+                aria-selected={v2FriendsView() === item}
+                classList={{ "is-active": v2FriendsView() === item }}
                 onClick={() => {
-                  setView(item)
+                  showV2FriendsView(item)
                   setFilter("")
                 }}
               >
@@ -175,8 +183,28 @@ export default function V2FriendsSurface() {
           </For>
         </div>
 
+        <label class="v2-search-field">
+          <V2Icon name="search" />
+          <input
+            ref={setSearchInputRef}
+            type="search"
+            value={filter()}
+            onInput={(event) => setFilter(event.currentTarget.value)}
+            placeholder={
+              v2FriendsView() === "contacts"
+                ? "Search people"
+                : "Search names, usernames, or email"
+            }
+            aria-label={
+              v2FriendsView() === "contacts"
+                ? "Search friends"
+                : "Search Ditto profiles"
+            }
+          />
+        </label>
+
         <Switch>
-          <Match when={view() === "contacts"}>
+          <Match when={v2FriendsView() === "contacts"}>
             <ContactsView
               friends={groupedFriends()}
               requests={requests()}
@@ -191,6 +219,7 @@ export default function V2FriendsSurface() {
                 (requestsQuery.isError && requests().length === 0)
               }
               onExplore={showExplore}
+              showUtilities={!props.sidebar}
               onAccept={(id) => acceptRequest.mutate(id)}
               onRemove={(id, message) =>
                 removeFriend.mutate({
@@ -200,11 +229,29 @@ export default function V2FriendsSurface() {
               }
             />
           </Match>
-          <Match when={view() === "explore"}>
+          <Match when={v2FriendsView() === "explore"}>
             <FriendExplore input={filter} />
           </Match>
         </Switch>
       </div>
+    </section>
+  )
+}
+
+function V2FriendsDesktopEmpty() {
+  return (
+    <section
+      class="v2-depth-surface v2-desktop-owner-empty"
+      data-main-surface="friends"
+      aria-label="Friends workspace"
+    >
+      <span aria-hidden="true">
+        <V2Icon name="people" />
+      </span>
+      <h2>Friends stay in the sidebar</h2>
+      <p>
+        Search, connect, and manage requests without duplicating the directory.
+      </p>
     </section>
   )
 }
@@ -214,6 +261,7 @@ function ContactsView(props: {
   requests: Friendship[]
   isLoading: boolean
   hasError: boolean
+  showUtilities: boolean
   onExplore: () => void
   onAccept: (id: number) => void
   onRemove: (id: number, message: string) => void
@@ -234,24 +282,26 @@ function ContactsView(props: {
 
   return (
     <div class="v2-contact-directory" role="tabpanel" aria-label="Contacts">
-      <button type="button" class="v2-person-row" onClick={openProfile}>
-        <span class="v2-person-avatar is-own">{ownInitials()}</span>
-        <span class="v2-person-copy">
-          <strong>{user()?.displayName || "My profile"}</strong>
-          <small>My account and public profile</small>
-        </span>
-        <V2Icon name="forward" />
-      </button>
+      <Show when={props.showUtilities}>
+        <button type="button" class="v2-person-row" onClick={openProfile}>
+          <span class="v2-person-avatar is-own">{ownInitials()}</span>
+          <span class="v2-person-copy">
+            <strong>{user()?.displayName || "My profile"}</strong>
+            <small>My account and public profile</small>
+          </span>
+          <V2Icon name="forward" />
+        </button>
 
-      <button type="button" class="v2-person-row" onClick={props.onExplore}>
-        <span class="v2-person-avatar is-outline">
-          <V2Icon name="plus" />
-        </span>
-        <span class="v2-person-copy">
-          <strong>Invite friends</strong>
-          <small>Your contacts stay private</small>
-        </span>
-      </button>
+        <button type="button" class="v2-person-row" onClick={props.onExplore}>
+          <span class="v2-person-avatar is-outline">
+            <V2Icon name="plus" />
+          </span>
+          <span class="v2-person-copy">
+            <strong>Invite friends</strong>
+            <small>Your contacts stay private</small>
+          </span>
+        </button>
+      </Show>
 
       <Show when={props.requests.length > 0}>
         <p class="v2-directory-letter">Requests</p>

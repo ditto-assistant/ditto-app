@@ -206,8 +206,8 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
   return (
     <section
-      class="rounded-xl border border-border bg-card/60 p-3 shadow-paper"
-      aria-label={t(msg("Insight scope"))}
+      class="rounded-xl border border-border bg-card/60 p-3 shadow-surface"
+      aria-label="Insight scope"
     >
       <div class="flex flex-wrap items-center gap-2">
         {/* Timeframe */}

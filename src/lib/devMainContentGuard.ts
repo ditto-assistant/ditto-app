@@ -72,6 +72,18 @@ export function installDevMainContentGuard(): void {
   )
     ? performance.now()
     : null
+  let pageIsUnloading = false
+
+  // Closing a Playwright page (or a real browser tab) tears down #root and
+  // removes #main-content by definition. That is not a Suspense remount. The
+  // pagehide signal lands before DOM teardown and is restored on a bfcache
+  // pageshow, so runtime removals remain observable without page-close noise.
+  window.addEventListener("pagehide", () => {
+    pageIsUnloading = true
+  })
+  window.addEventListener("pageshow", () => {
+    pageIsUnloading = false
+  })
 
   const containsMainContent = (node: Node): boolean => {
     if (node.nodeType !== Node.ELEMENT_NODE) return false
@@ -91,6 +103,7 @@ export function installDevMainContentGuard(): void {
       }
       for (const node of mutation.removedNodes) {
         if (!containsMainContent(node)) continue
+        if (pageIsUnloading) continue
         const attachedAt = mainContentAttachedAt
         mainContentAttachedAt = null
         // Boot/transition churn: the skeleton→content swap replaces a

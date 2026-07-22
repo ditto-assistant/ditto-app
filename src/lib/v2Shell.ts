@@ -8,11 +8,21 @@ export interface V2DestinationDefinition {
   path: "/" | "/friends" | "/files" | "/search"
 }
 
-export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
+export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: "Chats", path: "/" },
-  { id: "friends", label: "Friends", path: "/friends" },
   { id: "files", label: "Files", path: "/files" },
-  { id: "search", label: "Search", path: "/search" },
+  { id: "friends", label: "Friends", path: "/friends" },
+]
+
+export const V2_SEARCH_DESTINATION: V2DestinationDefinition = {
+  id: "search",
+  label: "Search",
+  path: "/search",
+}
+
+export const V2_PRIMARY_DESTINATIONS: readonly V2DestinationDefinition[] = [
+  ...V2_DOCK_DESTINATIONS,
+  V2_SEARCH_DESTINATION,
 ]
 
 export function v2DestinationForSurface(
@@ -31,6 +41,10 @@ export function v2DestinationForSurface(
     default:
       return null
   }
+}
+
+export function shouldShowV2Dock(surface: MainSurface): boolean {
+  return surface !== "chat" && surface !== "settings"
 }
 
 export type AppShellVariant = "legacy" | "v2"

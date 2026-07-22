@@ -11,6 +11,7 @@ import {
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
+import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useUser } from "@/hooks/useUser"
 
 interface V2AccountSurfaceProps {
@@ -63,6 +64,7 @@ function initialsFor(value: string): string {
 function V2AccountLanding(props: { onOpenProfile: () => void }) {
   const { user, signOut } = useAuth()
   const profile = useUser()
+  const storage = useHippiusStorage()
   const name = createMemo(() => profileName(profile, user()?.displayName))
   const handle = createMemo(() =>
     profile.isPending || profile.isLoading
@@ -75,6 +77,25 @@ function V2AccountLanding(props: { onOpenProfile: () => void }) {
       (profile.data?.planTier ?? 0) > 0
       ? `Plan tier ${profile.data?.planTier || 1} · Active`
       : "Free plan"
+  })
+  const storageDetail = createMemo(() => {
+    if (storage.isPending || storage.isLoading) return "Loading storage…"
+    if (storage.isError) return "Storage unavailable"
+    if (!storage.data?.configured) return "Not connected"
+    if (!storage.data.enabled) return "Connected · Paused"
+    return storage.data.bucket || "Connected"
+  })
+  const storageState = createMemo(() => {
+    if (storage.isPending || storage.isLoading) return "…"
+    if (storage.isError || !storage.data?.configured) return "Off"
+    return storage.data.enabled ? "Ready" : "Paused"
+  })
+  const hasPaidPlan = createMemo(() => {
+    if (profile.isPending || profile.isLoading) return false
+    return (
+      profile.data?.subscriptionStatus === "active" ||
+      (profile.data?.planTier ?? 0) > 0
+    )
   })
 
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
@@ -89,7 +110,6 @@ function V2AccountLanding(props: { onOpenProfile: () => void }) {
     { label: "Proactive Suggestions", tab: "automations" },
     { label: "Privacy rules", tab: "memory" },
     { label: "Connectors", tab: "apps" },
-    { label: "Storage", tab: "storage" },
   ]
 
   return (
@@ -127,18 +147,32 @@ function V2AccountLanding(props: { onOpenProfile: () => void }) {
         <button
           type="button"
           class="v2-account-plan"
+          onClick={() => openSettingsTab("storage")}
+        >
+          <span class="v2-person-copy">
+            <strong>DittoStorage</strong>
+            <small>{storageDetail()}</small>
+          </span>
+          <span>{storageState()}</span>
+        </button>
+
+        <button
+          type="button"
+          class="v2-account-plan"
           onClick={() => openSettingsTab("usage")}
         >
           <span class="v2-person-copy">
-            <strong>Ditto</strong>
-            <small>{plan()}</small>
+            <strong>{hasPaidPlan() ? "Manage plan" : "Ditto Pro"}</strong>
+            <small>
+              {hasPaidPlan() ? plan() : "More storage and managed inference"}
+            </small>
           </span>
           <span>
             {profile.isPending || profile.isLoading
               ? "…"
-              : profile.data?.subscriptionStatus === "active"
-                ? "Pro"
-                : "Free"}
+              : hasPaidPlan()
+                ? "Active"
+                : "Plans"}
           </span>
         </button>
 

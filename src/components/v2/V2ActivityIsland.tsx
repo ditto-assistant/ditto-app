@@ -1,6 +1,10 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import { mainSurface, requestAgentTasks } from "@/hooks/useHomeScreen"
+import {
+  mainSurface,
+  requestAgentTasks,
+  requestMainAgent,
+} from "@/hooks/useHomeScreen"
 import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
 
@@ -51,11 +55,7 @@ export default function V2ActivityIsland() {
     if (runningJobCount() > 0) {
       requestAgentTasks()
     } else if (mainSurface() === "new-chat") {
-      document
-        .querySelector<HTMLTextAreaElement>(
-          'textarea[placeholder*="Message Ditto"]'
-        )
-        ?.focus()
+      requestMainAgent()
     }
     setExpanded(false)
   }

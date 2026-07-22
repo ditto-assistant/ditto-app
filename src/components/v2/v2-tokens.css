@@ -1,0 +1,30 @@
+:where(.v2-product-shell, .v2-portal-scope) {
+  color-scheme: dark;
+
+  /* Monochrome material palette from the approved V2 review surface. */
+  --v2-canvas: oklch(13.5% 0.006 265);
+  --v2-surface: oklch(17.5% 0.006 265);
+  --v2-raised: oklch(24% 0.006 265);
+  --v2-ink: oklch(94% 0.006 265);
+  --v2-muted: oklch(69% 0.006 265);
+  --v2-line: oklch(32% 0.006 265);
+  --v2-island: oklch(12% 0.005 265);
+  --v2-danger: oklch(65% 0.16 28);
+
+  /* Shared geometry: one source for shell, directories, and command rails. */
+  --v2-target-min: 44px;
+  --v2-command-height: 56px;
+  --v2-directory-row-min: 58px;
+  --v2-command-inset: 14px;
+  --v2-panel-radius: 22px;
+  --v2-content-rail-max: 900px;
+  --v2-message-rail-max: 852px;
+  --v2-message-inset: 24px;
+
+  --v2-motion-fast: 120ms;
+  --v2-motion-state: 190ms;
+  --v2-motion-surface: 240ms;
+  --v2-ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
+  --v2-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --v2-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}

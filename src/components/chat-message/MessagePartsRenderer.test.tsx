@@ -150,6 +150,51 @@ const openActivity = () => {
 }
 
 describe("MessagePartsRenderer activity grouping", () => {
+  it("renders validated Ditto UI actions as an open activity card", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: {
+          id: "call-ui-action",
+          name: "ui_action",
+          args: JSON.stringify({
+            action: "show_onboarding_step",
+            target: "connect-chats",
+          }),
+        },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-ui-action",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Connect chats",
+            description: "Review the permission boundary first.",
+            action: {
+              type: "show_onboarding_step",
+              target: "connect-chats",
+            },
+          }),
+        },
+      },
+    ]
+
+    render(() => <MessagePartsRenderer parts={parts} keyPrefix="ui-action" />)
+
+    expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
+      "aria-expanded",
+      "true"
+    )
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.getByText("Connect chats")).toBeInTheDocument()
+    expect(
+      screen.getByText("Live Ditto selected this onboarding state")
+    ).toBeInTheDocument()
+  })
+
   it("collapses recalled memories, reasoning, and actions into one activity row", () => {
     const parts: ContentV2[] = [
       {

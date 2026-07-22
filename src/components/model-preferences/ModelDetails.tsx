@@ -67,11 +67,15 @@ const getModelStats = (model: LLMModel | ImageModel) => {
       color: "var(--primary)",
     },
     {
-      name: msg("Creativity"),
+      name: "Creativity",
       value: model.creativityLevel,
-      color: "var(--plum)",
+      color: "var(--muted-foreground)",
     },
-    { name: msg("Stamina"), value: model.staminaLevel, color: "var(--brass)" },
+    {
+      name: "Stamina",
+      value: model.staminaLevel,
+      color: "var(--foreground)",
+    },
   ]
 }
 

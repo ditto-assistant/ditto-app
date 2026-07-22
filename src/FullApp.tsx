@@ -18,7 +18,7 @@ import SubjectModal from "@/components/modals/SubjectModal"
 import PersonalitySkeleton from "@/components/modals/skeletons/PersonalitySkeleton"
 import { RouterErrorBoundary } from "@/components/RouterErrorBoundary"
 import AppSkeleton from "@/components/skeletons/AppSkeleton"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
@@ -227,7 +227,7 @@ const RegionGate: Component<{ children: JSX.Element }> = (props) => {
     <Show
       when={!region.isBlocked}
       fallback={
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <RegionBlocked />
         </Suspense>
       }
@@ -289,9 +289,7 @@ const FullApp = () => {
                                   path={["/login", "/signup"]}
                                   component={() => (
                                     <Layout class="login-layout">
-                                      <Suspense
-                                        fallback={<FullScreenSpinner />}
-                                      >
+                                      <Suspense fallback={<PageLoader />}>
                                         <Login />
                                       </Suspense>
                                     </Layout>
@@ -300,7 +298,7 @@ const FullApp = () => {
                                 <Route
                                   path="/device"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <DeviceAuth />
@@ -312,7 +310,7 @@ const FullApp = () => {
                                 <Route
                                   path="/cli-auth"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <CLIAuth />
@@ -324,7 +322,7 @@ const FullApp = () => {
                                 <Route
                                   path="/google/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <GoogleOAuthCallback />
                                     </Suspense>
                                   )}
@@ -332,7 +330,7 @@ const FullApp = () => {
                                 <Route
                                   path="/github/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <GitHubOAuthCallback />
                                     </Suspense>
                                   )}
@@ -340,7 +338,7 @@ const FullApp = () => {
                                 <Route
                                   path="/slack/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <SlackOAuthCallback />
                                     </Suspense>
                                   )}
@@ -356,7 +354,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/slack-link"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <SlackLinkScreen />
                                       </AuthenticatedRoute>
@@ -386,7 +384,7 @@ const FullApp = () => {
                                 <Route
                                   path="/oauth/consent"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <Layout class="oauth-consent-layout">
                                         <OAuthConsent />
                                       </Layout>
@@ -396,7 +394,7 @@ const FullApp = () => {
                                 <Route
                                   path="/mcp"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <MCPSettings />
                                     </Suspense>
                                   )}
@@ -404,7 +402,7 @@ const FullApp = () => {
                                 <Route
                                   path="/mcp/newkey"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <MCPSettings autoOpenCreate />
                                     </Suspense>
                                   )}
@@ -412,7 +410,7 @@ const FullApp = () => {
                                 <Route
                                   path="/agent/claim"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <AgentClaim />
@@ -424,7 +422,7 @@ const FullApp = () => {
                                 <Route
                                   path="/apps/invite/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <AppInviteAccept />
@@ -436,7 +434,7 @@ const FullApp = () => {
                                 <Route
                                   path="/companies/join/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <CompanyInviteAccept />
@@ -448,7 +446,7 @@ const FullApp = () => {
                                 <Route
                                   path="/apps/tryout/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <TryoutAccept />
@@ -460,7 +458,7 @@ const FullApp = () => {
                                 <Route
                                   path="/graphs/transfers"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <GraphTransfers />
@@ -472,7 +470,7 @@ const FullApp = () => {
                                 <Route
                                   path="/kg/claim/:token"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <Layout class="device-auth-layout">
                                           <KgKeyClaim />
@@ -484,7 +482,7 @@ const FullApp = () => {
                                 <Route
                                   path="/apps/consent/:id"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <Layout class="oauth-consent-layout">
                                         <AppConsent />
                                       </Layout>
@@ -494,7 +492,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/openclaw"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <OpenClawConnect />
                                     </Suspense>
                                   )}
@@ -502,7 +500,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/hermes"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <HermesConnect />
                                     </Suspense>
                                   )}
@@ -510,7 +508,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/claude"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <ClaudeConnect />
                                     </Suspense>
                                   )}

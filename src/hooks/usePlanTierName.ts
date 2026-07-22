@@ -15,6 +15,8 @@ export function usePlanTierName(planTier: number) {
   const tiers = useQuery(() => ({
     queryKey: ["subscriptionTiers"],
     queryFn: getSubscriptionTiers,
+    initialData: { tiers: [] },
+    initialDataUpdatedAt: 0,
     staleTime: 60 * 60 * 1000,
   }))
   return () => {

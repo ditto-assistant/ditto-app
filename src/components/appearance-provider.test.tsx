@@ -158,7 +158,7 @@ describe("AppearanceProvider", () => {
     const provider = renderAppearanceProvider(
       makeUser(
         {
-          theme: "sepia",
+          theme: "retired-theme" as never,
           fontFamily: "serif",
         },
         remoteUpdatedAt
@@ -166,8 +166,8 @@ describe("AppearanceProvider", () => {
     )
 
     await waitFor(() => {
-      expect(provider.appearance().appearance().theme).toBe("sepia")
-      expect(provider.appearance().appearance().fontFamily).toBe("serif")
+      expect(provider.appearance().appearance().theme).toBe("system")
+      expect(provider.appearance().appearance().fontFamily).toBe("system")
     })
 
     expect(
@@ -215,7 +215,7 @@ describe("AppearanceProvider", () => {
     })
     const patch = mocks.updateUserPreferences.mock.calls[0][0]
     expect(patch.appearance.theme).toBe("midnight")
-    expect(patch.appearance.fontFamily).toBe("mono")
+    expect(patch.appearance.fontFamily).toBe("system")
     expect(patch.appearance.userChat).toEqual(DEFAULT_APPEARANCE.userChat)
 
     await waitFor(() => {

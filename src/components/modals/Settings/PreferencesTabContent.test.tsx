@@ -59,42 +59,21 @@ describe("PreferencesTabContent", () => {
     cleanup()
   })
 
-  it("keeps preset swatches fixed and clears swatch selection after slider input", () => {
+  it("offers neutral themes without retired color or type controls", async () => {
     render(() => <PreferencesTabContent />)
 
-    const accentChoices = within(
-      screen.getByRole("radiogroup", { name: "Accent color" })
-    )
-    const defaultSwatch = accentChoices.getByRole("radio", {
-      name: "Default",
-    })
-    expect(defaultSwatch).toHaveAttribute("aria-checked", "true")
-    expect(defaultSwatch.getAttribute("style")).toContain("75")
-    expect(accentChoices.queryByRole("radio", { name: "Custom" })).toBeNull()
-    const amberSwatch = accentChoices.getByRole("radio", { name: "Amber" })
+    const themes = within(screen.getByRole("radiogroup", { name: "Theme" }))
+    expect(themes.getByRole("radio", { name: "System" })).toBeInTheDocument()
+    expect(themes.getByRole("radio", { name: "Light" })).toBeInTheDocument()
+    expect(themes.getByRole("radio", { name: "Dark" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("radiogroup", { name: "Accent color" })
+    ).toBeNull()
+    expect(
+      screen.queryByRole("radiogroup", { name: "Interface font" })
+    ).toBeNull()
 
-    fireEvent.input(screen.getByLabelText("Accent hue"), {
-      target: { value: "60" },
-    })
-
-    expect(mocks.setAppearance).toHaveBeenLastCalledWith({
-      accent: { hue: 60 },
-    })
-    expect(defaultSwatch).toHaveAttribute("aria-checked", "false")
-    expect(defaultSwatch.getAttribute("style")).toContain("75")
-    expect(amberSwatch).toHaveAttribute("aria-checked", "false")
-    expect(accentChoices.queryByRole("radio", { name: "Custom" })).toBeNull()
-
-    fireEvent.click(amberSwatch)
-    expect(mocks.setAppearance).toHaveBeenLastCalledWith({
-      accent: { hue: 60 },
-    })
-    expect(amberSwatch).toHaveAttribute("aria-checked", "true")
-
-    fireEvent.input(screen.getByLabelText("Accent hue"), {
-      target: { value: "60" },
-    })
-
-    expect(amberSwatch).toHaveAttribute("aria-checked", "false")
+    await fireEvent.click(themes.getByRole("radio", { name: "Dark" }))
+    expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "dark" })
   })
 })
