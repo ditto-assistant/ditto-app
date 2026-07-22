@@ -30,6 +30,25 @@ type StabilitySnapshot = {
   composerBlurEvents: number
 }
 
+type SettingsAppsToggleSnapshot = {
+  mainContentStable: boolean
+  settingsPanelStable: boolean
+  appsContentStable: boolean
+  settingsPanelRemovals: number
+  appsContentRemovals: number
+}
+
+type SettingsAppsLayoutSnapshot = {
+  chatFeedScrollTop: number
+  settingsScrollTop: number
+  settingsSurfaceTop: number
+  settingsSurfaceBottom: number
+  appsHeight: number
+  appsScrollHeight: number
+  codeModeConnected: boolean
+  githubConnected: boolean
+}
+
 declare global {
   interface Window {
     __dittoStabilityProbe?: {
@@ -39,6 +58,10 @@ declare global {
       resetMainContentRemovalCount: () => void
       restoreFocus: () => void
       snapshot: () => StabilitySnapshot
+    }
+    __dittoSettingsAppsToggleProbe?: {
+      observer: MutationObserver
+      snapshot: () => SettingsAppsToggleSnapshot
     }
   }
 }
@@ -430,6 +453,251 @@ async function installStabilityProbe(page: Page) {
 
 async function stabilitySnapshot(page: Page): Promise<StabilitySnapshot> {
   return page.evaluate(() => window.__dittoStabilityProbe!.snapshot())
+}
+
+async function installSettingsAppsToggleProbe(page: Page) {
+  await page.evaluate(() => {
+    window.__dittoSettingsAppsToggleProbe?.observer.disconnect()
+
+    const root = document.getElementById("root")
+    const mainContent = document.getElementById("main-content")
+    const settingsPanel = document.querySelector(".settings-surface-panel")
+    const appsContent = document.querySelector(".settings-apps-content")
+    if (!root || !mainContent || !settingsPanel || !appsContent) {
+      throw new Error("Settings Apps probe targets are not mounted")
+    }
+
+    let settingsPanelRemovals = 0
+    let appsContentRemovals = 0
+    const removedTarget = (node: Node, target: Element) =>
+      node === target ||
+      (node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).contains(target))
+
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.removedNodes) {
+          if (removedTarget(node, settingsPanel)) settingsPanelRemovals += 1
+          if (removedTarget(node, appsContent)) appsContentRemovals += 1
+        }
+      }
+    })
+    observer.observe(root, { childList: true, subtree: true })
+
+    window.__dittoSettingsAppsToggleProbe = {
+      observer,
+      snapshot: () => ({
+        mainContentStable:
+          document.getElementById("main-content") === mainContent,
+        settingsPanelStable:
+          document.querySelector(".settings-surface-panel") === settingsPanel,
+        appsContentStable:
+          document.querySelector(".settings-apps-content") === appsContent,
+        settingsPanelRemovals,
+        appsContentRemovals,
+      }),
+    }
+  })
+}
+
+async function settingsAppsToggleSnapshot(
+  page: Page
+): Promise<SettingsAppsToggleSnapshot> {
+  return page.evaluate(() => window.__dittoSettingsAppsToggleProbe!.snapshot())
+}
+
+async function settingsAppsLayoutSnapshot(
+  page: Page
+): Promise<SettingsAppsLayoutSnapshot> {
+  return page.evaluate(() => {
+    const chatFeed = document.querySelector(
+      ".chat-feed-container"
+    ) as HTMLElement | null
+    const settingsScroll = document.querySelector(
+      ".settings-surface-scroll"
+    ) as HTMLElement | null
+    const settingsSurface = document.querySelector(
+      ".settings-surface-content"
+    ) as HTMLElement | null
+    const appsContent = document.querySelector(
+      ".settings-apps-content"
+    ) as HTMLElement | null
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".settings-apps-content > [data-slot='card']"
+      )
+    )
+    const cardNamed = (name: string) =>
+      cards.find(
+        (card) =>
+          card
+            .querySelector("[data-slot='card-title']")
+            ?.textContent?.trim() === name
+      )
+
+    if (!chatFeed || !settingsScroll || !settingsSurface || !appsContent) {
+      throw new Error("Settings Apps layout probe targets are not mounted")
+    }
+
+    const settingsRect = settingsSurface.getBoundingClientRect()
+    return {
+      chatFeedScrollTop: chatFeed.scrollTop,
+      settingsScrollTop: settingsScroll.scrollTop,
+      settingsSurfaceTop: settingsRect.top,
+      settingsSurfaceBottom: settingsRect.bottom,
+      appsHeight: appsContent.getBoundingClientRect().height,
+      appsScrollHeight: appsContent.scrollHeight,
+      codeModeConnected: cardNamed("Code Mode")?.isConnected ?? false,
+      githubConnected: cardNamed("GitHub")?.isConnected ?? false,
+    }
+  })
+}
+
+function assertSettingsAppsLayoutStable(
+  before: SettingsAppsLayoutSnapshot,
+  after: SettingsAppsLayoutSnapshot,
+  phase: string
+) {
+  const geometryDelta = Math.max(
+    Math.abs(after.settingsSurfaceTop - before.settingsSurfaceTop),
+    Math.abs(after.settingsSurfaceBottom - before.settingsSurfaceBottom),
+    Math.abs(after.appsHeight - before.appsHeight),
+    Math.abs(after.appsScrollHeight - before.appsScrollHeight)
+  )
+  const settingsScrollDelta = Math.abs(
+    after.settingsScrollTop - before.settingsScrollTop
+  )
+  if (
+    after.chatFeedScrollTop !== 0 ||
+    geometryDelta > 2 ||
+    settingsScrollDelta > 2 ||
+    !after.codeModeConnected ||
+    !after.githubConnected
+  ) {
+    throw new Error(
+      `Settings Apps layout shifted after Google toggle ${phase}: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
+    )
+  }
+}
+
+async function runSettingsAppsGoogleToggleStability(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  )
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
+  await page.locator(".settings-apps-content").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const emptyCardCount = await page
+    .locator(".settings-apps-content > [data-slot='card']")
+    .evaluateAll(
+      (cards) => cards.filter((card) => !card.textContent?.trim()).length
+    )
+  if (emptyCardCount > 0) {
+    throw new Error(
+      `Settings Apps rendered ${emptyCardCount} empty top-level card(s)`
+    )
+  }
+
+  const gmailSwitch = page.locator('[role="group"][aria-label="Toggle Gmail"]')
+  const gmailToggle = gmailSwitch.locator('input[role="switch"]')
+  const gmailControl = gmailSwitch.locator('[id$="-control"]')
+  await gmailToggle.waitFor({ state: "attached", timeout: 30_000 })
+  if (await gmailToggle.isDisabled()) {
+    throw new Error("Gmail toggle is disabled in the connected simulator state")
+  }
+  if (await gmailToggle.isChecked()) {
+    throw new Error("Gmail toggle should start unchecked")
+  }
+
+  // Put the real Settings scroller at the Google controls while keeping the
+  // outer ChatFeed shell at zero. A switch click may focus Kobalte's visually
+  // hidden input, but that focus must never scroll the non-scrolling shell.
+  await page.evaluate(() => {
+    const settingsScroll = document.querySelector(
+      ".settings-surface-scroll"
+    ) as HTMLElement | null
+    const gmailControl = document.querySelector(
+      '[role="group"][aria-label="Toggle Gmail"] [id$="-control"]'
+    ) as HTMLElement | null
+    const chatFeed = document.querySelector(
+      ".chat-feed-container"
+    ) as HTMLElement | null
+    if (!settingsScroll || !gmailControl || !chatFeed) return
+
+    const scrollRect = settingsScroll.getBoundingClientRect()
+    const controlRect = gmailControl.getBoundingClientRect()
+    settingsScroll.scrollTop +=
+      controlRect.top - scrollRect.top - settingsScroll.clientHeight / 2
+    chatFeed.scrollTop = 0
+  })
+  await installSettingsAppsToggleProbe(page)
+  const beforeLayout = await settingsAppsLayoutSnapshot(page)
+
+  await gmailControl.click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          '[role="group"][aria-label="Toggle Gmail"] input[role="switch"]'
+        ) as HTMLInputElement | null
+      )?.checked === true,
+    undefined,
+    { timeout: 10_000 }
+  )
+  await page.getByText("1 active", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 10_000,
+  })
+  const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
+  assertSettingsAppsLayoutStable(beforeLayout, afterEnableLayout, "on")
+
+  await gmailControl.click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          '[role="group"][aria-label="Toggle Gmail"] input[role="switch"]'
+        ) as HTMLInputElement | null
+      )?.checked === false,
+    undefined,
+    { timeout: 10_000 }
+  )
+  const afterDisableLayout = await settingsAppsLayoutSnapshot(page)
+  assertSettingsAppsLayoutStable(afterEnableLayout, afterDisableLayout, "off")
+
+  const appsSnapshot = await settingsAppsToggleSnapshot(page)
+  const shellSnapshot = await stabilitySnapshot(page)
+  if (
+    !appsSnapshot.mainContentStable ||
+    !appsSnapshot.settingsPanelStable ||
+    !appsSnapshot.appsContentStable ||
+    appsSnapshot.settingsPanelRemovals > 0 ||
+    appsSnapshot.appsContentRemovals > 0
+  ) {
+    throw new Error(
+      `Settings Apps DOM was replaced during Google toggle: ${JSON.stringify(appsSnapshot)}`
+    )
+  }
+  if (shellSnapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${shellSnapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(shellSnapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(shellSnapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    ...appsSnapshot,
+    chatFeedScrollTop: afterDisableLayout.chatFeedScrollTop,
+    settingsScrollTop: afterDisableLayout.settingsScrollTop,
+    mainContentRemovals: shellSnapshot.mainContentRemovals,
+    gmailEnabledAfterSecondToggle: await gmailToggle.isChecked(),
+  }
 }
 
 // The scenario originally exercised Settings -> Admin feature-flag rollout
@@ -880,6 +1148,10 @@ async function main() {
     allowLocalNetworkFailures?: boolean
     run: () => Promise<Record<string, unknown> | void>
   }> = [
+    {
+      id: "settings-apps-google-toggle-keeps-panel-shell",
+      run: () => runSettingsAppsGoogleToggleStability(page),
+    },
     {
       id: "settings-developer-refetch-preserves-shell-scroll-focus",
       run: () => runSettingsDeveloperStability(page),

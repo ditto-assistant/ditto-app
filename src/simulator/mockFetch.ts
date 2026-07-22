@@ -16,6 +16,7 @@ import {
   updateSimulatorSession,
 } from "./mockChatState"
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
+import { updateSimulatorGoogleStatus } from "./mockGoogleState"
 
 const BASE_URL =
   import.meta.env.VITE_SIMULATOR_API_URL || "http://localhost:4100"
@@ -100,6 +101,14 @@ export async function fetchWithDittoHeaders(
   const sessionsMatch = parsedURL.pathname.match(
     /^\/api\/v3\/users\/[^/]+\/sessions(?:\/([^/]+))?$/
   )
+  if (
+    method === "PATCH" &&
+    /^\/api\/v4\/users\/[^/]+\/google\/settings$/.test(parsedURL.pathname)
+  ) {
+    const body = options.body ? JSON.parse(String(options.body)) : {}
+    return simulatorRawResponse(updateSimulatorGoogleStatus(body))
+  }
+
   if (sessionsMatch) {
     if (method === "GET" && !sessionsMatch[1]) {
       return simulatorRawResponse(listSimulatorSessions())
