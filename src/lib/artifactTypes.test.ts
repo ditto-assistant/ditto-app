@@ -272,7 +272,25 @@ describe("artifactCapabilities", () => {
     expect(csv.canDownloadCsv).toBe(true)
     expect(csv.canDownloadMarkdown).toBe(false)
     expect(csv.canDownloadPdf).toBe(false)
-    expect(csv.canPublish).toBe(false)
+    // CSV artifacts are publishable: the share flow renders them server-side
+    // as an HTML table (phase 3 of #1885).
+    expect(csv.canPublish).toBe(true)
+  })
+
+  it("allows publishing CSV artifacts stored under the markdown file type", () => {
+    // Ditto Code and the artifacts tool keep the bare `.csv` name / `.csv.md`
+    // wrapper, so a CSV can arrive with fileType "markdown"; it must still be
+    // publishable because artifactSourceKind routes it to "csv".
+    const csv = artifactActionCapabilities(
+      artifact("legacy", {
+        path: "data.csv",
+        artifactType: "markdown",
+        fileType: "markdown",
+        contentType: "text/markdown",
+      })
+    )
+
+    expect(csv.canPublish).toBe(true)
   })
 
   it("does not offer Markdown source downloads for first-class HTML", () => {
