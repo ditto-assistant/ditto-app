@@ -2923,13 +2923,16 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Buy credits or add an API key to continue",
-          expect.objectContaining({
-            action: expect.objectContaining({ label: "Usage" }),
-          })
-        )
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
       })
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(screen.getByText(/draft is still in the composer/i)).toBeVisible()
+      expect(screen.getByRole("button", { name: /Buy credits/i })).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: /Add your own API key/i })
+      ).toBeVisible()
       expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
       expect(mockUserRefetch).toHaveBeenCalled()
     })
@@ -2958,13 +2961,11 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(toast.error).toHaveBeenCalledWith(
-          "Buy credits or add an API key to continue",
-          expect.objectContaining({
-            action: expect.objectContaining({ label: "Usage" }),
-          })
-        )
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
       })
+      expect(toast.error).not.toHaveBeenCalled()
     })
 
     it("restores the composer after a payment error when refreshed balance is positive", async () => {
@@ -2976,7 +2977,9 @@ describe("SendMessage", () => {
       fireEvent.click(sendBtn)
 
       await vi.waitFor(() => {
-        expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
         expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
       })
 
@@ -2986,7 +2989,7 @@ describe("SendMessage", () => {
 
       await vi.waitFor(() => {
         expect(
-          screen.queryByText("You're out of tokens")
+          screen.queryByText("You’re out of usage")
         ).not.toBeInTheDocument()
         expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
       })
@@ -5414,12 +5417,12 @@ describe("SendMessage", () => {
   // --------------------------------------------------------------------------
   // BYOK Required
   // --------------------------------------------------------------------------
-  describe("out-of-tokens card", () => {
+  describe("out-of-usage card", () => {
     it("shows the out-of-tokens card when balance is zero", () => {
       Object.assign(mockUserData, { balance: 0, planTier: 0 })
       renderSendMessage()
 
-      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
     })
 
     it("still blocks composer when only TestFlight balance is available", () => {
@@ -5432,7 +5435,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
       expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
@@ -5468,7 +5471,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
@@ -5489,7 +5492,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.queryByText("You're out of tokens")).not.toBeInTheDocument()
+      expect(screen.queryByText("You’re out of usage")).not.toBeInTheDocument()
       expect(screen.getByTestId("message-textarea")).toBeInTheDocument()
     })
 
@@ -5510,7 +5513,7 @@ describe("SendMessage", () => {
       })
       renderSendMessage()
 
-      expect(screen.getByText("You're out of tokens")).toBeInTheDocument()
+      expect(screen.getByText("You’re out of usage")).toBeInTheDocument()
       expect(screen.queryByTestId("message-textarea")).not.toBeInTheDocument()
     })
 
