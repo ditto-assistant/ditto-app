@@ -335,12 +335,6 @@ const WorkflowsSurface: Component = () => {
       setCreatingNew(true)
     }
   }
-  // The editor's "Advanced" escape hands its current steps to the graph canvas.
-  const openAdvancedFromEditor = (spec: RecipeWriteSpec) => {
-    setCreatingNew(false)
-    setGraphSeed(spec)
-    recipeForm.openNew()
-  }
 
   // Promotion: turn a simple (agentic/script) workflow into a scheduled
   // multi-step one WITHOUT dropping its schedule. Create a recipe seeded with the
@@ -711,7 +705,6 @@ const WorkflowsSurface: Component = () => {
                       automationsQ.refetch()
                       recipesQ.refetch()
                     }}
-                    onAdvanced={openAdvancedFromEditor}
                   />
                 </Show>
               </div>
