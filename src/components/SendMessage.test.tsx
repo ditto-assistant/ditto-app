@@ -1152,6 +1152,7 @@ function renderSendMessage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
   localStorage.removeItem("ditto-memory-recall")
 
@@ -1318,6 +1319,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   cleanup()
 })
@@ -4341,6 +4343,20 @@ describe("SendMessage", () => {
           { turnID: "turn-command-1" }
         )
       })
+    })
+
+    it("uses the prompt transport when chat commands are disabled locally", async () => {
+      vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "true")
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("local compatibility turn")
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
+      })
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
     })
 
     it("leaves draining to the backend scheduler", async () => {
