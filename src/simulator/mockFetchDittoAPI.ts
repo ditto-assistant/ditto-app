@@ -36,6 +36,7 @@ import {
   simulatorAgentWorkflowById,
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
+import { getSimulatorGoogleStatus } from "./mockGoogleState"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -1285,6 +1286,39 @@ const simulatorScopedInsightReport = {
   createdAt: simulatorTimestamp,
 }
 
+const simulatorStoreApps = [
+  {
+    appId: "sim-research-assistant",
+    name: "Research Assistant",
+    tagline: "Keep research organized across projects.",
+    description: "A simulator app with an isolated research workspace.",
+    iconUrl: "",
+    approvedAt: simulatorTimestamp,
+  },
+  {
+    appId: "sim-project-planner",
+    name: "Project Planner",
+    tagline: "Turn project context into clear next steps.",
+    description: "A simulator app with an isolated planning workspace.",
+    iconUrl: "",
+    approvedAt: simulatorTimestamp,
+  },
+]
+
+type SimulatorCrossAppGrant = {
+  id: number
+  granteeAppID: string
+  granterAppID: string
+  allowAll: boolean
+  scope: string
+  status: string
+  grantedAt: string
+  revokedAt: string | null
+}
+
+let simulatorCrossAppGrantCounter = 0
+let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -2170,13 +2204,76 @@ const handleSimulatorRequest = (
     }
   }
 
-  // App Store surfaces — the simulator has no apps/invites, so these render
-  // their empty states. The publish-request 404 = "never submitted".
+  // App Store surfaces. Two approved apps keep the cross-app workspace picker
+  // testable without depending on seeded backend data.
   if (method === "GET" && path === "/api/v5/apps") {
-    return { handled: true, status: 200, body: { apps: [] } }
+    return { handled: true, status: 200, body: { apps: simulatorStoreApps } }
   }
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: [], pending: [], apps: [] },
+    }
+  }
+  if (
+    method === "POST" &&
+    /^\/api\/v5\/app-grants\/(?:approve|decline|revoke)$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "GET" && path === "/api/v5/cross-app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: simulatorCrossAppGrants },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+      scope?: string
+    }
+    const existing = simulatorCrossAppGrants.find(
+      (entry) =>
+        entry.status === "active" &&
+        entry.granteeAppID === body.granteeAppID &&
+        entry.granterAppID === (body.granterAppID ?? "")
+    )
+    if (existing) {
+      return { handled: true, status: 200, body: { grant: existing } }
+    }
+
+    const grant = {
+      id: ++simulatorCrossAppGrantCounter,
+      granteeAppID: body.granteeAppID ?? "",
+      granterAppID: body.granterAppID ?? "",
+      allowAll: !body.granterAppID,
+      scope: body.scope ?? "memories:read:app",
+      status: "active",
+      grantedAt: simulatorTimestamp,
+      revokedAt: null,
+    }
+    simulatorCrossAppGrants = [grant, ...simulatorCrossAppGrants]
+    return { handled: true, status: 200, body: { grant } }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants/revoke") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+    }
+    simulatorCrossAppGrants = simulatorCrossAppGrants.map((entry) =>
+      entry.status === "active" &&
+      entry.granteeAppID === body.granteeAppID &&
+      entry.granterAppID === (body.granterAppID ?? "")
+        ? { ...entry, status: "revoked", revokedAt: simulatorTimestamp }
+        : entry
+    )
+    return { handled: true, status: 200, body: { ok: true } }
   }
   if (method === "GET" && path === "/api/v5/features") {
     return {
@@ -2692,19 +2789,14 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v4\/users\/[^/]+\/google\/status/.test(path)) {
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/google\/status$/.test(path)
+  ) {
     return {
       handled: true,
       status: 200,
-      body: {
-        isConnected: false,
-        gmailEnabled: false,
-        calendarEnabled: false,
-        docsEnabled: false,
-        sheetsEnabled: false,
-        gcpProjectId: null,
-        accounts: [],
-      },
+      body: getSimulatorGoogleStatus(),
     }
   }
 

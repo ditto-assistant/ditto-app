@@ -753,7 +753,12 @@ export const StoreAppSchema = z.object({
 export type StoreApp = z.infer<typeof StoreAppSchema>
 
 export const StoreAppsResponseSchema = z.object({
-  apps: z.array(StoreAppSchema).default([]),
+  // sqlc returns a nil slice when the approved-app catalog is empty, which Go
+  // serializes as null. Treat that as the legitimate empty catalog it is.
+  apps: z
+    .array(StoreAppSchema)
+    .nullish()
+    .transform((apps) => apps ?? []),
 })
 
 export function listStoreApps(): Promise<

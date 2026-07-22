@@ -224,40 +224,44 @@ const MyInvites: Component = () => {
   )
   return (
     <Show when={list().length > 0}>
-      <section class="space-y-3">
-        <div>
-          <h3 class="text-sm font-semibold">App invitations</h3>
-          <p class="text-xs text-muted-foreground">
-            Apps that invited you to try them. Accepting gives the app its own
-            isolated memory for you. It must ask separately before touching your
-            main memory.
-          </p>
-        </div>
-        <For each={list()}>
-          {(inv) => (
-            <div class="flex items-center gap-3 rounded-lg border border-border p-3">
-              <AppIcon url={inv.iconUrl} alt={inv.appName} />
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-medium">
-                  {inv.appName || inv.appId}
-                </div>
-                <Show when={inv.adminEmail}>
-                  <div class="truncate text-xs text-muted-foreground">
-                    Invited by {inv.adminEmail}
-                  </div>
-                </Show>
-              </div>
-              <Button
-                size="sm"
-                disabled={accept.isPending}
-                onClick={() => accept.mutate(inv.token)}
-              >
-                Accept
-              </Button>
+      <Card>
+        <CardContent class="pt-6">
+          <section class="space-y-3">
+            <div>
+              <h3 class="text-sm font-semibold">App invitations</h3>
+              <p class="text-xs text-muted-foreground">
+                Apps that invited you to try them. Accepting gives the app its
+                own isolated memory for you. It must ask separately before
+                touching your main memory.
+              </p>
             </div>
-          )}
-        </For>
-      </section>
+            <For each={list()}>
+              {(inv) => (
+                <div class="flex items-center gap-3 rounded-lg border border-border p-3">
+                  <AppIcon url={inv.iconUrl} alt={inv.appName} />
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-sm font-medium">
+                      {inv.appName || inv.appId}
+                    </div>
+                    <Show when={inv.adminEmail}>
+                      <div class="truncate text-xs text-muted-foreground">
+                        Invited by {inv.adminEmail}
+                      </div>
+                    </Show>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={accept.isPending}
+                    onClick={() => accept.mutate(inv.token)}
+                  >
+                    Accept
+                  </Button>
+                </div>
+              )}
+            </For>
+          </section>
+        </CardContent>
+      </Card>
     </Show>
   )
 }
@@ -382,11 +386,7 @@ const AppsTabContent: Component = () => {
       </Card>
 
       {/* Tryout invites addressed to me */}
-      <Card>
-        <CardContent class="pt-6">
-          <MyInvites />
-        </CardContent>
-      </Card>
+      <MyInvites />
 
       {/* Discover public apps */}
       <Card>

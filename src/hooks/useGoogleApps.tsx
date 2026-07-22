@@ -41,16 +41,14 @@ export function useUpdateGoogleSettings() {
   const queryClient = useQueryClient()
 
   return createMutation(() => ({
-    mutationFn: (settings: GoogleSettingsUpdate) => {
+    mutationFn: async (settings: GoogleSettingsUpdate) => {
       const uid = user()?.uid
       if (!uid) throw new Error("Not authenticated")
-      return updateGoogleSettings(uid, settings)
+      const status = await updateGoogleSettings(uid, settings)
+      return { status, uid }
     },
-    onSuccess: () => {
-      const uid = user()?.uid
-      if (uid) {
-        queryClient.invalidateQueries({ queryKey: ["google-status", uid] })
-      }
+    onSuccess: ({ status, uid }) => {
+      queryClient.setQueryData(["google-status", uid], status)
     },
     onError: (error: Error) => {
       toast.error(error.message || "Failed to update settings")
