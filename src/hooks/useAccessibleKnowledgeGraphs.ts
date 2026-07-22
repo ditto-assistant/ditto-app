@@ -18,7 +18,12 @@ export function accessibleGraphAccessRefetchInterval(query: {
     data?: { knowledgeGraphs: readonly AccessibleKnowledgeGraph[] }
   }
 }): number | false {
-  return query.state.data?.knowledgeGraphs.some((graph) => !graph.canWrite)
+  // Access to any non-personal graph can change in another user's browser.
+  // Keep the authoritative ACL snapshot fresh even while every visible grant
+  // is currently writable, so editor -> viewer/removal fails closed promptly.
+  return query.state.data?.knowledgeGraphs.some(
+    (graph) => !graph.isMain && (!!graph.companyID || !graph.owned)
+  )
     ? ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS
     : false
 }
@@ -35,8 +40,8 @@ export function useAccessibleKnowledgeGraphs() {
     schema: AccessibleKnowledgeGraphsResponseSchema,
     staleTime: 60 * 1000,
     // Access changes happen in another user's browser, so local query
-    // invalidation cannot observe them. Poll only while at least one visible
-    // graph is read-only; promotion to editor stops the poll after it lands.
+    // invalidation cannot observe them. Poll while any external/company graph
+    // is visible, including currently-writable grants that may be downgraded.
     refetchInterval: accessibleGraphAccessRefetchInterval,
   })
 }

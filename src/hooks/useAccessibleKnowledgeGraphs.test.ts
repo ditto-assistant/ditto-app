@@ -22,6 +22,16 @@ const graph = (alias: string, canWrite: boolean): AccessibleKnowledgeGraph => ({
   owned: canWrite,
 })
 
+const companyGraph = (
+  alias: string,
+  canWrite: boolean
+): AccessibleKnowledgeGraph => ({
+  ...graph(alias, canWrite),
+  companyID: "company-1",
+  owned: true,
+  role: canWrite ? "editor" : "viewer",
+})
+
 describe("findKnowledgeGraphByAlias", () => {
   it("treats leading @ as optional for read-only graph aliases", () => {
     const minos = graph("@minos", false)
@@ -50,7 +60,24 @@ describe("accessibleGraphAccessRefetchInterval", () => {
     ).toBe(ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS)
   })
 
-  it("stops polling once every visible graph is writable", () => {
+  it("keeps polling while a writable company graph is visible", () => {
+    expect(
+      accessibleGraphAccessRefetchInterval({
+        state: { data: { knowledgeGraphs: [companyGraph("team", true)] } },
+      })
+    ).toBe(ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS)
+  })
+
+  it("keeps polling while an externally owned writable graph is visible", () => {
+    const sharedEditor = { ...graph("shared", true), owned: false }
+    expect(
+      accessibleGraphAccessRefetchInterval({
+        state: { data: { knowledgeGraphs: [sharedEditor] } },
+      })
+    ).toBe(ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS)
+  })
+
+  it("stops polling when only a personal graph is visible", () => {
     expect(
       accessibleGraphAccessRefetchInterval({
         state: { data: { knowledgeGraphs: [graph("main", true)] } },

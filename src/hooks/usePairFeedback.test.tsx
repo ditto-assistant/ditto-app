@@ -59,10 +59,13 @@ describe("usePairFeedback graph scope", () => {
 
   afterEach(cleanup)
 
-  it("pins each feedback mutation to the currently resolved canonical graph", async () => {
+  it("pins delayed feedback mutations to the source message canonical graph", async () => {
     let feedback!: ReturnType<typeof usePairFeedback>
     const Harness = () => {
-      feedback = usePairFeedback({ pairId: "pair-1" })
+      feedback = usePairFeedback({
+        pairId: "pair-1",
+        kgID: "app_company-a_owner",
+      })
       return null
     }
     render(() => <Harness />)
@@ -83,7 +86,19 @@ describe("usePairFeedback graph scope", () => {
     await feedback.removeFeedback()
     expect(mocks.remove).toHaveBeenLastCalledWith({
       pairId: "pair-1",
-      kgId: "",
+      kgId: "app_company-a_owner",
     })
+  })
+
+  it("fails closed when a legacy message has no immutable scope", async () => {
+    let feedback!: ReturnType<typeof usePairFeedback>
+    const Harness = () => {
+      feedback = usePairFeedback({ pairId: "legacy-pair" })
+      return null
+    }
+    render(() => <Harness />)
+
+    expect(await feedback.submitFeedback("like")).toBe(false)
+    expect(mocks.submit).not.toHaveBeenCalled()
   })
 })

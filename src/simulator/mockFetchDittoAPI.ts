@@ -80,6 +80,11 @@ type SimulatorArtifactShare = {
   visibility: string
   publicUrl: string
   username: string
+  handle?: string
+  ownerType?: "user" | "company"
+  ownerId?: string
+  ownerName?: string
+  kgId?: string
   title: string
   contentType: string
   createdAt: string
@@ -3190,7 +3195,10 @@ const handleSimulatorRequest = (
 
   if (/^\/api\/v4\/users\/[^/]+\/friends(?:\?|$)/.test(path)) {
     if (method === "POST") {
-      const body = (options.body ?? {}) as { username?: string; email?: string }
+      const body = (options.body ?? {}) as {
+        username?: string
+        email?: string
+      }
       const username = (body.username ?? "").trim().toLowerCase()
       const email = (body.email ?? "").trim().toLowerCase()
       const target = simulatorFriendDirectory.find((user) =>
@@ -3199,7 +3207,11 @@ const handleSimulatorRequest = (
           : user.email.toLowerCase() === email
       )
       if (!target && !email) {
-        return { handled: true, status: 400, body: { error: "user not found" } }
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "user not found" },
+        }
       }
       const counterpart = target ? toSimulatorFriendUser(target) : null
       if (
@@ -3263,7 +3275,11 @@ const handleSimulatorRequest = (
         (user) => user.username.toLowerCase() === username
       )
       if (!target) {
-        return { handled: true, status: 400, body: { error: "user not found" } }
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "user not found" },
+        }
       }
       const grant: SimulatorShareAccessGrant = {
         id: `sim-share-access-${++simulatorShareAccessIdCounter}`,

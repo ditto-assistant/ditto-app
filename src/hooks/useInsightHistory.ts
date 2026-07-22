@@ -20,10 +20,12 @@ export function useInsightHistory() {
   const query = useInfiniteQuery(() => ({
     queryKey: ["insight-history", user()?.uid, activeKgID()],
     queryFn: async ({ pageParam = 0 }) => {
+      const kg = activeKgID()
+      if (kg === undefined) return { items: [], nextOffset: null }
       const res = await listInsights({
         limit: PAGE_SIZE,
         offset: pageParam,
-        kg: activeKgID(),
+        kg,
       })
       if (res.err) throw res.err
       const items = res.ok ?? []
@@ -34,7 +36,7 @@ export function useInsightHistory() {
     },
     initialPageParam: 0,
     getNextPageParam: (last: { nextOffset: number | null }) => last.nextOffset,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 30_000,
     refetchOnWindowFocus: false,
   }))

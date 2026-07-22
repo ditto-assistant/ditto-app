@@ -61,10 +61,14 @@ export function useTopSubjects(): TopSubjectsResult {
           totalCount: 0,
         }
       }
+      const kg = activeKgID()
+      if (kg === undefined) {
+        return { results: [] as Subject[], nextOffset: null, totalCount: 0 }
+      }
       const result = await getTopSubjects({
         limit: PAGE_SIZE,
         offset: pageParam,
-        kg: activeKgID(),
+        kg,
       })
       const subjects = result.results ?? []
       return {
@@ -76,7 +80,7 @@ export function useTopSubjects(): TopSubjectsResult {
     },
     initialPageParam: 0,
     getNextPageParam: (lastPage) => lastPage.nextOffset,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 0, // Always refetch — subjects change after every sync
     gcTime: FIVE_MINUTES_MS,
     refetchOnMount: "always",

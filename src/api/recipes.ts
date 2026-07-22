@@ -7,6 +7,9 @@ import {
   AutomationToolsResponseSchema,
 } from "@/api/automations"
 
+/** Scheduled/settings recipe runs are intentionally Personal Main only. */
+export const PERSONAL_MAIN_RECIPE_KG_ID = ""
+
 // Schemas mirror pkg/services/recipes/types.go (camelCase JSON tags). Recipes
 // are ordered multi-step flows; each step is agentic (an LLM goal) or script
 // (Code Mode), with each step's output threaded into later steps.

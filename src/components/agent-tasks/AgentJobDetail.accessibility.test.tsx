@@ -65,6 +65,7 @@ describe("AgentJobDetail mobile accessibility", () => {
     render(() => (
       <AgentJobDetail
         job={job}
+        canMutate
         onBack={vi.fn()}
         onApprove={vi.fn()}
         onDelete={vi.fn()}
@@ -90,5 +91,34 @@ describe("AgentJobDetail mobile accessibility", () => {
     expect(screen.getByTestId("task-detail-actions").className).toContain(
       "max-sm:w-full"
     )
+  })
+
+  it("fails closed by removing every task mutation for a viewer", () => {
+    render(() => (
+      <AgentJobDetail
+        job={job}
+        canMutate={false}
+        onBack={vi.fn()}
+        onApprove={vi.fn()}
+        onDelete={vi.fn()}
+        onCancel={vi.fn()}
+      />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: /approve & run/i })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Cancel" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Delete" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Back to tasks" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Restyle the report" })
+    ).toBeInTheDocument()
   })
 })

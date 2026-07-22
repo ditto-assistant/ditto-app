@@ -2,6 +2,7 @@ import { ChevronDown, FolderGit2, Github, Lock, X } from "lucide-solid"
 import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { useAuth } from "@/hooks/useAuth"
 import { getRecentRepos } from "@/lib/recentRepos"
 
 interface RepoPickerProps {
@@ -25,12 +26,16 @@ function searchableQuery(value: string): string {
  * GitHub connection state.
  */
 export function RepoPicker(props: RepoPickerProps) {
+  const { user, accountScopedStateVersion } = useAuth()
   const status = useGitHubStatus()
   const reposQuery = useGitHubRepos()
   const [open, setOpen] = createSignal(false)
   // Snapshot recents once on mount — the modal re-mounts each time it opens,
   // so a fresh read here always reflects the latest persisted list.
-  const recents = getRecentRepos()
+  const recents = getRecentRepos({
+    uid: user()?.uid ?? "",
+    accountVersion: accountScopedStateVersion(),
+  })
 
   const connected = () => !status.isPending && !!status.data?.connected
 

@@ -70,7 +70,7 @@ function formatCost(millicents: number): string {
 
 export function NewAgentModal() {
   const modal = useModal()
-  const { user } = useAuth()
+  const { user, accountScopedStateVersion } = useAuth()
   const isWidescreen = useMediaQuery("(min-width: 1280px)")
 
   const rawClose = modal.createCloseHandler(ModalId.newAgent)
@@ -91,7 +91,13 @@ export function NewAgentModal() {
           id: "single",
           label: "Single task",
           icon: <Terminal class="h-3.5 w-3.5" />,
-          content: <SingleAgentTab close={close} userId={user()?.uid} />,
+          content: (
+            <SingleAgentTab
+              close={close}
+              userId={user()?.uid}
+              accountVersion={accountScopedStateVersion()}
+            />
+          ),
         },
         {
           id: "workflow",
@@ -104,7 +110,11 @@ export function NewAgentModal() {
   )
 }
 
-export function SingleAgentTab(props: { close: () => void; userId?: string }) {
+export function SingleAgentTab(props: {
+  close: () => void
+  userId?: string
+  accountVersion?: number
+}) {
   const [prompt, setPrompt] = createSignal("")
   const [repoUrl, setRepoUrl] = createSignal("")
   const [billingMode, setBillingMode] = createSignal<
@@ -139,7 +149,13 @@ export function SingleAgentTab(props: { close: () => void; userId?: string }) {
         kgID: target.kgID,
       })
       if (repo) {
-        addRecentRepo({ fullName: deriveRepoFullName(repo), url: repo })
+        addRecentRepo(
+          {
+            uid: props.userId ?? "",
+            accountVersion: props.accountVersion ?? 0,
+          },
+          { fullName: deriveRepoFullName(repo), url: repo }
+        )
       }
       invalidateAgentJobScope(props.userId!, target.kgID, job.id)
       if (!activeGraphTargetMatches(target, activeGraph())) {

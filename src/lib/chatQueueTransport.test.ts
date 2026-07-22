@@ -188,6 +188,7 @@ describe("chatQueueTransport", () => {
       client,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "",
       messageID: "row-1",
       allowRestFallback: true,
     })
@@ -214,13 +215,14 @@ describe("chatQueueTransport", () => {
       client,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "",
       allowRestFallback: true,
     })
 
     expect(result.transport).toBe("rest")
     expect(result.event).toEqual(expect.objectContaining({ status: "running" }))
     expect(client.claim).not.toHaveBeenCalled()
-    expect(claimChatMessageREST).toHaveBeenCalledWith("main")
+    expect(claimChatMessageREST).toHaveBeenCalledWith("main", "")
   })
 
   it("uses REST fallbacks for queued row mutations when native socket is unavailable", async () => {
@@ -228,6 +230,7 @@ describe("chatQueueTransport", () => {
       client: null,
       topic: "thread:u1\u0000main",
       agentID: "main",
+      graphID: "app_company_owner",
       messageID: "row-1",
       allowRestFallback: true,
     }
@@ -240,12 +243,26 @@ describe("chatQueueTransport", () => {
     await claimChatQueueMessage(common)
     await steerChatQueueMessage(common)
 
-    expect(editQueuedChatMessageREST).toHaveBeenCalledWith("main", "row-1", {
-      content: "edited",
-    })
-    expect(cancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
-    expect(claimChatMessageREST).toHaveBeenCalledWith("main")
-    expect(steerChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+    expect(editQueuedChatMessageREST).toHaveBeenCalledWith(
+      "main",
+      "row-1",
+      { content: "edited" },
+      "app_company_owner"
+    )
+    expect(cancelChatMessageREST).toHaveBeenCalledWith(
+      "main",
+      "row-1",
+      "app_company_owner"
+    )
+    expect(claimChatMessageREST).toHaveBeenCalledWith(
+      "main",
+      "app_company_owner"
+    )
+    expect(steerChatMessageREST).toHaveBeenCalledWith(
+      "main",
+      "row-1",
+      "app_company_owner"
+    )
   })
 
   it("pauses and reorders through the idempotent command protocol", async () => {
@@ -305,6 +322,7 @@ describe("chatQueueTransport", () => {
         client,
         topic: "thread:u1\u0000main",
         agentID: "main",
+        graphID: "",
         messageID: "row-1",
         queuePosition: 1,
         allowRestFallback: true,

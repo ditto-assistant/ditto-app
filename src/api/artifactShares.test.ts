@@ -58,4 +58,32 @@ describe("artifact share graph scope", () => {
       method: "DELETE",
     })
   })
+
+  it("uses the backend canonical company owner and route", async () => {
+    mockFetchDittoAPIOrThrow.mockResolvedValueOnce({
+      artifactId: "artifact-1",
+      agentId: "main",
+      shareId: "share-company",
+      published: true,
+      publicUrl: "https://share.heyditto.ai/s/share-company",
+      username: "actor-personal",
+      handle: "omniaura",
+      ownerType: "company",
+      ownerId: "company-id",
+      ownerName: "Omniaura",
+      kgId: input.kg,
+    })
+
+    const state = await publishAgentArtifactShare(input)
+
+    expect(state).toMatchObject({
+      handle: "omniaura",
+      ownerType: "company",
+      ownerId: "company-id",
+      ownerName: "Omniaura",
+      kgId: input.kg,
+      publicUrl: "https://share.heyditto.ai/s/share-company",
+    })
+    expect(state.handle).not.toBe("actor-personal")
+  })
 })

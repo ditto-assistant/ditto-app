@@ -41,12 +41,18 @@ export interface ActiveGraphState {
   canWrite: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
+  companyID?: string
+  companySlug?: string
+  companyName?: string
 }
 
 export interface ActiveGraphTarget {
   alias: string
   kgID: string
   label: string
+  companyID?: string
+  companySlug?: string
+  companyName?: string
 }
 
 /** Capture one immutable, authoritative workspace for an async write flow. */
@@ -54,7 +60,14 @@ export function writableActiveGraphTarget(
   graph: ActiveGraphState
 ): ActiveGraphTarget | null {
   if (!graph.ready || !graph.canWrite) return null
-  return { alias: graph.alias, kgID: graph.kgID, label: graph.label }
+  return {
+    alias: graph.alias,
+    kgID: graph.kgID,
+    label: graph.label,
+    companyID: graph.companyID,
+    companySlug: graph.companySlug,
+    companyName: graph.companyName,
+  }
 }
 
 export function activeGraphTargetMatches(
@@ -65,7 +78,8 @@ export function activeGraphTargetMatches(
     graph.ready &&
     graph.canWrite &&
     graph.alias === target.alias &&
-    graph.kgID === target.kgID
+    graph.kgID === target.kgID &&
+    graph.companyID === target.companyID
   )
 }
 
@@ -161,16 +175,18 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       label: match.name?.trim() || match.alias,
       canWrite: match.canWrite,
       ready: true,
+      companyID: match.companyID,
+      companySlug: match.companySlug,
+      companyName: match.companyName,
     }
   })
 }
 
-// useActiveGraphKgID maps the active alias to the concrete kg_id the chat/thread/
-// save APIs use — "" for the main KG (the historical default). It returns "" both
-// for the main graph AND while a non-main alias is unresolved; this is intentional
-// for READ query keys (they re-key on resolution). WRITERS must use
-// useActiveGraphState() and check `ready`/`status` instead — see the note above.
-export function useActiveGraphKgID(): Accessor<string> {
+// useActiveGraphKgID maps the active alias to its authoritative namespace.
+// Explicit Personal Main is ""; an unresolved/loading/missing non-main alias is
+// undefined. Consumers must gate graph reads while undefined so an unavailable
+// company route can never hydrate Personal Main data under the wrong label.
+export function useActiveGraphKgID(): Accessor<string | undefined> {
   const state = useActiveGraphState()
-  return createMemo(() => state().kgID)
+  return createMemo(() => (state().ready ? state().kgID : undefined))
 }

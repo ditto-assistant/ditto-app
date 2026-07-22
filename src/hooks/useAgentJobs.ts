@@ -40,11 +40,13 @@ export function useAgentJobsList(status?: () => AgentJobStatus | undefined) {
       const s = status?.()
       if (s) params.set("status", s)
       params.set("limit", "50")
-      if (activeKgID()) params.set("kg", activeKgID())
+      const kg = activeKgID()
+      if (kg) params.set("kg", kg)
       const qs = params.toString()
       return `/api/v2/users/${userId}/agent/jobs${qs ? `?${qs}` : ""}`
     },
     schema: AgentJobListResponseSchema,
+    enabled: () => activeKgID() !== undefined,
     // Poll as a FALLBACK. The realtime chat socket keeps the app live while it's
     // healthy, so back the cadence WAY off when connected (30s safety net) and
     // keep the tighter 15s poll only when the socket is degraded/unavailable.
@@ -70,9 +72,9 @@ export function useAgentJobDetail(jobId: () => string | undefined) {
     // would share the stale ["agent-job", ""] entry and bleed data.
     queryKey: () => ["agent-job", jobId() ?? "", activeKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/jobs/${jobId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
     schema: AgentJobSchema,
-    enabled: () => !!jobId(),
+    enabled: () => !!jobId() && activeKgID() !== undefined,
     // Poll while the job can still change, then stop — a
     // completed/failed/cancelled job is immutable, so polling it forever (e.g.
     // one poller per stale approval card in an open chat) is wasted refetches.
@@ -110,9 +112,10 @@ export function useAgentJobArtifacts(
   return useDittoQuery({
     queryKey: () => ["agent-job-artifacts", jobId() ?? "", activeKgID()],
     url: (userId) =>
-      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID())}` : ""}`,
+      `/api/v2/users/${userId}/agent/jobs/${jobId()}/artifacts${activeKgID() ? `?kg=${encodeURIComponent(activeKgID()!)}` : ""}`,
     schema: AgentJobArtifactsResponseSchema,
-    enabled: () => !!jobId() && (enabled ? enabled() : true),
+    enabled: () =>
+      activeKgID() !== undefined && !!jobId() && (enabled ? enabled() : true),
     staleTime: 30_000,
   })
 }

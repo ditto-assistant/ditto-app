@@ -534,6 +534,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               <MessageActions
                 isUser={props.isUser}
                 pairID={props.menuProps.id}
+                kgID={props.kgID}
                 hideActions={props.hideActions}
                 isOptimistic={props.isOptimistic}
                 initialFeedbackType={props.feedbackType}

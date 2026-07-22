@@ -13,7 +13,7 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 const POLL_INTERVAL_MS = 6000
 const ACTIVE_POLL_WINDOW_MS = 3 * 60 * 1000
 
-function atlasStatusKey(uid: string | undefined, kg: string) {
+function atlasStatusKey(uid: string | undefined, kg: string | undefined) {
   return ["atlas-status", uid, kg]
 }
 
@@ -57,11 +57,13 @@ export function useAtlasStatus(): UseAtlasStatusResult {
     queryKey: atlasStatusKey(user()?.uid, activeKgID()),
     queryFn: async (): Promise<AtlasStatus | null> => {
       if (!user()?.uid) return null
-      const res = await getAtlasStatus(activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return null
+      const res = await getAtlasStatus(kg)
       if (res.err) throw res.err
       return res.ok ?? null
     },
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 0,
     refetchOnWindowFocus: true,
     refetchInterval: (q: { state: { data?: AtlasStatus | null } }) => {

@@ -8,7 +8,6 @@ import {
   submitPairFeedback,
 } from "@/api/pairFeedback"
 import { useAuth } from "@/hooks/useAuth"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { track } from "@/lib/analytics"
 
 export type FeedbackFlagReason =
@@ -19,6 +18,8 @@ export type FeedbackFlagReason =
 
 interface UsePairFeedbackOptions {
   pairId: string
+  /** Immutable KG of the source message. Undefined legacy scope fails closed. */
+  kgID?: string
   /** Initial feedback type from the conversations endpoint */
   initialFeedbackType?: FeedbackType
   /** Initial feedback comment from the conversations endpoint */
@@ -53,8 +54,14 @@ export function usePairFeedback(
   options: UsePairFeedbackOptions
 ): UsePairFeedbackResult {
   const { user } = useAuth()
-  const activeGraph = useActiveGraphState()
   const queryClient = useQueryClient()
+  const sourceKG = (): string | null => {
+    if (options.kgID === undefined) {
+      toast.error("This message's workspace could not be verified")
+      return null
+    }
+    return options.kgID
+  }
 
   // Initialize confirmed type from conversation data (no GET request needed)
   const [confirmedType, setConfirmedType] = createSignal<FeedbackType | null>(
@@ -117,11 +124,8 @@ export function usePairFeedback(
       return false
     }
 
-    const graph = activeGraph()
-    if (!graph.ready) {
-      toast.error("Wait for the workspace to finish loading")
-      return false
-    }
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     // Set optimistic state
     batch(() => {
@@ -133,7 +137,7 @@ export function usePairFeedback(
       const response = await submitMutation.mutateAsync({
         type,
         comment,
-        kgId: graph.kgID,
+        kgId: kgID,
       })
       // On success, confirm the state
       batch(() => {
@@ -165,14 +169,14 @@ export function usePairFeedback(
   const addComment = async (comment: string): Promise<boolean> => {
     const currentType = confirmedType()
     if (!currentType || !user()?.uid) return false
-    const graph = activeGraph()
-    if (!graph.ready) return false
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     try {
       await submitMutation.mutateAsync({
         type: currentType,
         comment,
-        kgId: graph.kgID,
+        kgId: kgID,
       })
       invalidateConversations()
       track("feedback", { action: "update", context: "comment" })
@@ -192,11 +196,8 @@ export function usePairFeedback(
       toast.error("Please sign in to submit feedback")
       return false
     }
-    const graph = activeGraph()
-    if (!graph.ready) {
-      toast.error("Wait for the workspace to finish loading")
-      return false
-    }
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     const previousType = confirmedType()
     const normalizedDetails = details?.trim()
@@ -213,7 +214,7 @@ export function usePairFeedback(
       await submitMutation.mutateAsync({
         type: "dislike",
         comment: reportComment,
-        kgId: graph.kgID,
+        kgId: kgID,
       })
       batch(() => {
         setConfirmedType("dislike")
@@ -235,8 +236,8 @@ export function usePairFeedback(
 
   const removeFeedback = async (): Promise<void> => {
     if (!user()?.uid) return
-    const graph = activeGraph()
-    if (!graph.ready) return
+    const kgID = sourceKG()
+    if (kgID === null) return
 
     const previousType = confirmedType()
 
@@ -247,7 +248,7 @@ export function usePairFeedback(
     })
 
     try {
-      await deleteMutation.mutateAsync(graph.kgID)
+      await deleteMutation.mutateAsync(kgID)
       // On success, confirm the state
       batch(() => {
         setConfirmedType(null)

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type {
   AgentArtifact,
   AgentArtifactReadResult,
@@ -8,20 +8,26 @@ import type {
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
+  artifactAssistantApplyMessage,
+  artifactAssistantApplyResolution,
   artifactForStableViewerMount,
   artifactPathExistsForAgent,
   artifactProjectActionAvailability,
   buildArtifactTree,
   canBeginHippiusPublish,
+  classifyArtifactEditPlanRecovery,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  handleArtifactSaveShortcut,
   hippiusBucketItemsForRender,
   hippiusBucketViewerRead,
   loadedQueryDataOrNull,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
+  reconcileArtifactEditorRead,
+  resolvedArtifactReadKG,
   selectProjectEntrypoint,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
@@ -30,11 +36,196 @@ import {
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
 
+describe("artifact assistant revision outcomes", () => {
+  it("fails a retried plan closed when it no longer matches the submitted revision", () => {
+    expect(
+      classifyArtifactEditPlanRecovery(
+        [
+          '{"ok":false,"error":{"code":"revision_conflict","message":"expected revision 11 but current revision is 12"}}',
+          '{"ok":true,"type":"artifact.edit_plan","baseRevision":12}',
+        ],
+        11,
+        12
+      )
+    ).toBe("unsafe-stale")
+  })
+
+  it("distinguishes a bounded recovered conflict from a clean proposal", () => {
+    expect(
+      classifyArtifactEditPlanRecovery(
+        ['{"error":{"code":"revision_conflict"}}'],
+        12,
+        12
+      )
+    ).toBe("recovered")
+    expect(classifyArtifactEditPlanRecovery([], 12, 12)).toBe("clean")
+  })
+
+  it("reports success only with authoritative old and new revisions", () => {
+    expect(
+      artifactAssistantApplyMessage(
+        {
+          status: "applied",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          previousRevision: 12,
+          revision: 13,
+        },
+        false
+      )
+    ).toContain("revision 12 → 13")
+    expect(
+      artifactAssistantApplyMessage(
+        {
+          status: "conflict",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          revision: 12,
+        },
+        false
+      )
+    ).not.toContain("Applied")
+  })
+
+  it("keeps the proposal recoverable when the authoritative save conflicts", () => {
+    expect(
+      artifactAssistantApplyResolution(
+        {
+          status: "conflict",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          revision: 12,
+        },
+        false
+      )
+    ).toMatchObject({ clearPending: false })
+    expect(
+      artifactAssistantApplyResolution(
+        {
+          status: "applied",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          previousRevision: 12,
+          revision: 13,
+        },
+        false
+      )
+    ).toMatchObject({ clearPending: true })
+  })
+})
+
 describe("artifact project workspace gate", () => {
+  it("never turns an unresolved workspace into a Personal Main read", () => {
+    expect(() => resolvedArtifactReadKG(undefined)).toThrow(
+      "Wait for the active workspace to load"
+    )
+    expect(resolvedArtifactReadKG("")).toBe("")
+    expect(resolvedArtifactReadKG("app_company_owner")).toBe(
+      "app_company_owner"
+    )
+  })
+
   it("disables publish and take-offline for an unresolved alias", () => {
     expect(
       artifactProjectActionAvailability({ ready: false, canWrite: false })
     ).toEqual({ publish: false, takeOffline: false })
+  })
+})
+
+describe("artifact save keyboard shortcut", () => {
+  it.each([
+    { metaKey: true, ctrlKey: false },
+    { metaKey: false, ctrlKey: true },
+  ])("dispatches one scoped save after synchronizing the draft", (modifier) => {
+    const calls: string[] = []
+    const preventDefault = vi.fn()
+    const handled = handleArtifactSaveShortcut(
+      {
+        key: "s",
+        altKey: false,
+        preventDefault,
+        ...modifier,
+      },
+      () => {
+        calls.push("sync")
+      },
+      () => {
+        calls.push("save")
+      }
+    )
+
+    expect(handled).toBe(true)
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(calls).toEqual(["sync", "save"])
+  })
+
+  it("does not intercept an unrelated or Alt-modified key", () => {
+    const save = vi.fn()
+    const sync = vi.fn()
+    expect(
+      handleArtifactSaveShortcut(
+        {
+          key: "s",
+          metaKey: true,
+          ctrlKey: false,
+          altKey: true,
+          preventDefault: vi.fn(),
+        },
+        sync,
+        save
+      )
+    ).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe("artifact editor revision reconciliation", () => {
+  it("advances the base revision when the server acknowledges this draft", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "v2",
+        nextSourceSignature: "v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toEqual({
+      hasLocalDraftChanges: true,
+      preserveLocalDraft: false,
+      baseRevision: 2,
+    })
+  })
+
+  it("keeps the original CAS revision when an external save arrives during a dirty edit", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "my-v2",
+        nextSourceSignature: "agent-v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toEqual({
+      hasLocalDraftChanges: true,
+      preserveLocalDraft: true,
+      baseRevision: 1,
+    })
+  })
+
+  it("adopts a newer external revision safely while clean", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "v1",
+        nextSourceSignature: "editor-v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toMatchObject({ preserveLocalDraft: false, baseRevision: 2 })
   })
 })
 

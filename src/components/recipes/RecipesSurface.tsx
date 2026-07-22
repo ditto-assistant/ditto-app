@@ -1,7 +1,7 @@
 import { ChefHat, ChevronRight, Play, Plus, Trash2 } from "lucide-solid"
 import { useSearchParams } from "@solidjs/router"
 import { Component, createMemo, For, Show } from "solid-js"
-import type { Recipe } from "@/api/recipes"
+import { PERSONAL_MAIN_RECIPE_KG_ID, type Recipe } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import { useDraftFormRoute } from "@/hooks/useDraftFormRoute"
 import {
@@ -228,10 +228,13 @@ const RecipesSurface: Component = () => {
                                       <Button
                                         size="sm"
                                         variant="ghost"
-                                        title="Run now"
-                                        aria-label="Run now"
+                                        title="Run in Personal Main"
+                                        aria-label="Run in Personal Main"
                                         onClick={() =>
-                                          runNow.mutate({ id: r.id, kgId: "" })
+                                          runNow.mutate({
+                                            id: r.id,
+                                            kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+                                          })
                                         }
                                       >
                                         <Play size={15} />

@@ -2,6 +2,7 @@ import { renderHook } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   activeGraphTargetMatches,
+  useActiveGraphKgID,
   useActiveGraphState,
   writableActiveGraphTarget,
 } from "./useActiveGraph"
@@ -80,6 +81,14 @@ describe("useActiveGraphState", () => {
     })
   })
 
+  it("exposes no readable KG while a non-main alias is loading", () => {
+    mocks.alias = "team-space"
+    mocks.query.isPending = true
+    const { result } = renderHook(useActiveGraphKgID)
+
+    expect(result()).toBeUndefined()
+  })
+
   it("keeps a stale non-main alias unavailable instead of falling back", () => {
     mocks.alias = "removed-space"
     const { result } = renderHook(useActiveGraphState)
@@ -94,6 +103,19 @@ describe("useActiveGraphState", () => {
     })
   })
 
+  it("exposes no readable KG for an inaccessible or deleted alias", () => {
+    mocks.alias = "removed-space"
+    const { result } = renderHook(useActiveGraphKgID)
+
+    expect(result()).toBeUndefined()
+  })
+
+  it("maps only explicit Personal Main to the empty KG sentinel", () => {
+    const { result } = renderHook(useActiveGraphKgID)
+
+    expect(result()).toBe("")
+  })
+
   it("resolves normalized aliases to an exact concrete write target", () => {
     mocks.alias = "team-space"
     mocks.query.data = {
@@ -103,6 +125,9 @@ describe("useActiveGraphState", () => {
           kgID: "app_team_owner",
           name: "Team Space",
           canWrite: true,
+          companyID: "company-id",
+          companySlug: "omniaura",
+          companyName: "Omniaura",
         },
       ],
     }
@@ -115,6 +140,16 @@ describe("useActiveGraphState", () => {
       label: "Team Space",
       canWrite: true,
       ready: true,
+      companyID: "company-id",
+      companySlug: "omniaura",
+      companyName: "Omniaura",
+    })
+
+    const target = writableActiveGraphTarget(result())
+    expect(target).toMatchObject({
+      kgID: "app_team_owner",
+      companyID: "company-id",
+      companySlug: "omniaura",
     })
   })
 

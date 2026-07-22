@@ -10,6 +10,18 @@ const promptStorageMock = vi.hoisted(() => ({
   savePrompt: vi.fn(),
 }))
 
+const authMock = vi.hoisted(() => ({
+  user: (() => ({ uid: "user-a" })) as () => { uid: string } | null,
+  accountScopedStateVersion: (() => 0) as () => number,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: authMock.user,
+    accountScopedStateVersion: authMock.accountScopedStateVersion,
+  }),
+}))
+
 vi.mock("@/hooks/usePromptStorage", () => ({
   usePromptStorage: () => ({
     agentId: () => promptStorageMock.agentId(),
@@ -47,6 +59,8 @@ beforeEach(() => {
   promptStorageMock.scopeKey = () => '["main",""]'
   promptStorageMock.promptData = undefined
   promptStorageMock.savePrompt.mockClear()
+  authMock.user = () => ({ uid: "user-a" })
+  authMock.accountScopedStateVersion = () => 0
 })
 
 afterEach(() => {
@@ -210,5 +224,49 @@ describe("ComposeProvider graph-scoped drafts", () => {
 
     await waitFor(() => expect(compose().message()).toBe("company draft"))
     expect(compose().message()).not.toContain("personal")
+  })
+
+  it("clears account A transient state and never restores it in B or A again", async () => {
+    const [scopeKey, setScopeKey] = createSignal('[0,"user-a","main",""]')
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-a",
+    })
+    const [accountVersion, setAccountVersion] = createSignal(0)
+    promptStorageMock.scopeKey = scopeKey
+    authMock.user = user
+    authMock.accountScopedStateVersion = accountVersion
+    const compose = renderComposeProvider()
+
+    compose().setMessage("A private draft")
+    compose().setImages([new File(["a"], "a-private.png")])
+    compose().setDocuments([new File(["a"], "a-private.pdf")])
+    compose().setAudios([new File(["a"], "a-private.wav")])
+    compose().setThreadWaiting("main", true)
+    compose().setIsWaitingForResponse(true)
+    compose().beginMessageEdit("pair-a", "A private edit")
+
+    promptStorageMock.promptData = { prompt: "B draft" }
+    setUser({ uid: "user-b" })
+    setAccountVersion(1)
+    setScopeKey('[1,"user-b","main",""]')
+
+    await waitFor(() => expect(compose().message()).toBe("B draft"))
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().isWaitingForResponse()).toBe(false)
+    expect(compose().isThreadWaiting("main")).toBe(false)
+
+    compose().setMessage("B private draft")
+    promptStorageMock.promptData = { prompt: "A restored server draft" }
+    setUser({ uid: "user-a" })
+    setAccountVersion(2)
+    setScopeKey('[2,"user-a","main",""]')
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("A restored server draft")
+    )
+    expect(compose().message()).not.toContain("B private")
   })
 })

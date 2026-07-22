@@ -232,6 +232,53 @@ export function AgentJobsList() {
     return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
 
+  const canMutateJob = (job: AgentJob | undefined) => {
+    const graph = activeGraph()
+    return !!job && graph.ready && graph.canWrite && job.kgId === graph.kgID
+  }
+  const canMutateWorkflow = (workflow: AgentWorkflow | undefined) => {
+    const graph = activeGraph()
+    return (
+      !!workflow &&
+      graph.ready &&
+      graph.canWrite &&
+      workflow.kgId === graph.kgID
+    )
+  }
+
+  const findJob = (jobId: string): AgentJob | undefined =>
+    (!query.isLoading && !query.isPending && query.status === "success"
+      ? query.data?.jobs
+      : undefined
+    )?.find((job) => job.id === jobId) ??
+    (selectedJobId() === jobId ? selectedJob() : undefined)
+
+  const findWorkflow = (workflowId: string): AgentWorkflow | undefined =>
+    (!workflowsQuery.isLoading &&
+    !workflowsQuery.isPending &&
+    workflowsQuery.status === "success"
+      ? workflowsQuery.data?.workflows
+      : undefined
+    )?.find((workflow) => workflow.id === workflowId) ??
+    (selectedWorkflowId() === workflowId ? selectedWorkflow() : undefined)
+
+  const guardedApproveJob = async (jobId: string) => {
+    if (!canMutateJob(findJob(jobId))) return
+    await approveJob(jobId)
+  }
+  const guardedCancelJob = async (jobId: string) => {
+    if (!canMutateJob(findJob(jobId))) return
+    await cancelJob(jobId)
+  }
+  const guardedApproveWorkflow = async (workflowId: string) => {
+    if (!canMutateWorkflow(findWorkflow(workflowId))) return
+    await approveWorkflow(workflowId)
+  }
+  const guardedCancelWorkflow = async (workflowId: string) => {
+    if (!canMutateWorkflow(findWorkflow(workflowId))) return
+    await cancelWorkflow(workflowId)
+  }
+
   // Deletion is irreversible, so gate it behind the app-wide confirmation
   // dialog — a misclick on the hover trash icon would otherwise nuke the task
   // instantly. The promise resolves once the dialog is SHOWN (not decided):
@@ -240,6 +287,8 @@ export function AgentJobsList() {
   // caller's acting state. The actual delete (and closing the detail view)
   // happens inside onConfirm.
   const handleDelete = async (jobId: string): Promise<void> => {
+    const job = findJob(jobId)
+    if (!canMutateJob(job)) return
     const prompt =
       (!query.isLoading && !query.isPending && query.status === "success"
         ? query.data?.jobs
@@ -270,6 +319,9 @@ export function AgentJobsList() {
       variant: "destructive",
       onConfirm: () => {
         void (async () => {
+          // Authorization may have changed while the confirmation dialog was
+          // open. Recheck the immutable job scope against fresh graph access.
+          if (!canMutateJob(findJob(jobId))) return
           try {
             await deleteJob(jobId)
             // Close the detail view if the deleted job was open in it.
@@ -304,11 +356,13 @@ export function AgentJobsList() {
             jobsQuery={query}
             workflowsQuery={workflowsQuery}
             standaloneJobs={standaloneJobs()}
+            canMutateJob={canMutateJob}
+            canMutateWorkflow={canMutateWorkflow}
             onSelectJob={selectJob}
             onSelectWorkflow={selectWorkflow}
             onDeleteJob={handleDelete}
-            onCancelJob={cancelJob}
-            onCancelWorkflow={cancelWorkflow}
+            onCancelJob={guardedCancelJob}
+            onCancelWorkflow={guardedCancelWorkflow}
             selectedJobId={selectedJobId()}
             selectedWorkflowId={selectedWorkflowId()}
           />
@@ -319,18 +373,20 @@ export function AgentJobsList() {
           fallback={
             <AgentJobDetail
               job={selectedJob()!}
+              canMutate={canMutateJob(selectedJob())}
               onBack={deselectJob}
-              onApprove={approveJob}
+              onApprove={guardedApproveJob}
               onDelete={handleDelete}
-              onCancel={cancelJob}
+              onCancel={guardedCancelJob}
             />
           }
         >
           <AgentWorkflowDetail
             workflow={selectedWorkflow()!}
+            canMutate={canMutateWorkflow(selectedWorkflow())}
             onBack={deselectWorkflow}
-            onApprove={approveWorkflow}
-            onCancel={cancelWorkflow}
+            onApprove={guardedApproveWorkflow}
+            onCancel={guardedCancelWorkflow}
             onSelectJob={openJobFromWorkflow}
           />
         </Show>
@@ -343,6 +399,8 @@ function CombinedListView(props: {
   jobsQuery: ReturnType<typeof useAgentJobsList>
   workflowsQuery: ReturnType<typeof useAgentWorkflowsList>
   standaloneJobs: AgentJob[]
+  canMutateJob: (job: AgentJob) => boolean
+  canMutateWorkflow: (workflow: AgentWorkflow) => boolean
   onSelectJob: (id: string) => void
   onSelectWorkflow: (id: string) => void
   onDeleteJob: (jobId: string) => Promise<void>
@@ -423,6 +481,9 @@ function CombinedListView(props: {
                 {(workflowId) => (
                   <AgentWorkflowCard
                     workflow={workflowsById().get(workflowId)!}
+                    canMutate={props.canMutateWorkflow(
+                      workflowsById().get(workflowId)!
+                    )}
                     selected={props.selectedWorkflowId === workflowId}
                     onClick={() => props.onSelectWorkflow(workflowId)}
                     onCancel={props.onCancelWorkflow}
@@ -441,6 +502,7 @@ function CombinedListView(props: {
                 {(jobId) => (
                   <AgentJobCard
                     job={jobsById().get(jobId)!}
+                    canMutate={props.canMutateJob(jobsById().get(jobId)!)}
                     selected={props.selectedJobId === jobId}
                     onClick={() => props.onSelectJob(jobId)}
                     onDelete={props.onDeleteJob}
