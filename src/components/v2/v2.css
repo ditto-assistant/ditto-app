@@ -3295,6 +3295,7 @@ button.v2-search-result {
 
 .v2-product-shell .composer-form-body {
   display: grid !important;
+  isolation: isolate;
   grid-template-columns: var(--v2-target-min) minmax(0, 1fr) var(
       --v2-target-min
     );
@@ -3312,7 +3313,18 @@ button.v2-search-result {
     box-shadow var(--v2-motion-state) var(--v2-ease-out-quart);
 }
 
+.v2-product-shell .composer-form-body::before {
+  position: absolute;
+  z-index: 1;
+  inset: 1px;
+  border-radius: 27px;
+  background: var(--v2-surface);
+  content: "";
+  pointer-events: none;
+}
+
 .v2-product-shell .composer-message-box-row {
+  z-index: 2;
   grid-column: 2;
   grid-row: 1;
   min-width: 0;
@@ -3353,6 +3365,8 @@ button.v2-search-result {
 .v2-product-shell .v2-composer-plus-slot,
 .v2-product-shell .v2-composer-send-slot {
   display: block !important;
+  position: relative;
+  z-index: 2;
   grid-row: 1;
 }
 
@@ -3423,7 +3437,7 @@ button.v2-search-result {
 
 .v2-composer-context-deck {
   position: absolute;
-  z-index: 4;
+  z-index: 0;
   right: 4px;
   bottom: calc(100% - 10px);
   left: 4px;
