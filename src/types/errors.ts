@@ -229,6 +229,17 @@ export function isPaymentRequiredError(
   )
 }
 
+export function isUsageAccessError(error: unknown): boolean {
+  if (isPaymentRequiredError(error)) return true
+  if (getErrorStatus(error) !== 401) return false
+
+  const message = getErrorMessage(error).toLowerCase()
+  return (
+    message.includes("openrouter.ai/api/v1/chat/completions") &&
+    message.includes("user not found")
+  )
+}
+
 export function isModerationBlockedError(error: unknown): boolean {
   if (error instanceof ModerationBlockedError) return true
 

@@ -3137,6 +3137,26 @@ describe("SendMessage", () => {
       expect(toast.error).not.toHaveBeenCalled()
     })
 
+    it("treats a missing OpenRouter billing user as a usage error", async () => {
+      mockMessage[1]("hello")
+      mockPrompt.mockRejectedValue(
+        new Error(
+          'stream error: POST "https://openrouter.ai/api/v1/chat/completions": 401 Unauthorized {"message":"User not found.","code":401}'
+        )
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await vi.waitFor(() => {
+        expect(
+          screen.getByRole("dialog", { name: "You’re out of usage" })
+        ).toBeInTheDocument()
+      })
+      expect(toast.error).not.toHaveBeenCalled()
+      expect(mockRollbackOptimisticMessage).toHaveBeenCalled()
+    })
+
     it("restores the composer after a payment error when refreshed balance is positive", async () => {
       mockMessage[1]("hello")
       mockPrompt.mockRejectedValue(new Error("HTTP 402"))

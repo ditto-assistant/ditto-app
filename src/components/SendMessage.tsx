@@ -201,7 +201,7 @@ import {
   hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
-  isPaymentRequiredError,
+  isUsageAccessError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
 import type { ReasoningEffort } from "@/api/userPreferences"
@@ -3854,7 +3854,7 @@ export default function SendMessage(props: SendMessageProps) {
             status: "blocked",
             reason: ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST,
           }
-        } else if (isPaymentRequiredError(error)) {
+        } else if (isUsageAccessError(error)) {
           track("payment_required", { context: "send_message" })
           setPaymentErrorDataUpdatedAt(user.dataUpdatedAt ?? 0)
           setPaymentError(true)
