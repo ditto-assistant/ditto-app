@@ -1,14 +1,5 @@
-import {
-  Contrast,
-  Keyboard,
-  Languages,
-  Palette,
-  RotateCcw,
-  Square,
-  Sun,
-  Type,
-} from "lucide-solid"
-import { Component, createEffect, createSignal, For, JSX, Show } from "solid-js"
+import { Keyboard, Palette, RotateCcw, Square, Sun, Type } from "lucide-solid"
+import { Component, For, JSX, Show } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
 import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
@@ -16,12 +7,9 @@ import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { localeEndonym, msg, T, useAppLocale, useT } from "@/i18n"
 import {
-  ChatFont,
   CUSTOM_PALETTE_KEYS,
   Density,
-  FontFamily,
   FontSize,
-  FontStyle,
   Radius,
   TextSpacing,
   Theme,
@@ -120,80 +108,54 @@ function SegmentedChoices<T extends string>(props: {
   )
 }
 
-// A theme swatch shows a mini preview of the scheme's surface + accent.
+// Theme swatches preview the shared neutral hierarchy.
 interface ThemeChoice {
   value: Theme
   label: string
   surface: string
   ink: string
-  accent: string
 }
 
 const themeChoices: ThemeChoice[] = [
   {
     value: "system",
-    label: msg("System"),
-    surface: "linear-gradient(135deg, #f7f2e6 50%, #1d2233 50%)",
-    ink: "#925e18",
-    accent: "#925e18",
+    label: "System",
+    surface: "linear-gradient(135deg, #f7f7f8 50%, #161618 50%)",
+    ink: "#68686b",
   },
   {
     value: "light",
-    label: msg("Light"),
-    surface: "#f7f2e6",
-    ink: "#2a2118",
-    accent: "#925e18",
+    label: "Light",
+    surface: "#f7f7f8",
+    ink: "#2a2a2c",
   },
   {
     value: "dark",
-    label: msg("Dark"),
-    surface: "#1d2233",
-    ink: "#f2ecde",
-    accent: "#d19e37",
-  },
-  {
-    value: "sepia",
-    label: msg("Sepia"),
-    surface: "#f1e7d0",
-    ink: "#3a2e1e",
-    accent: "#9a6a1c",
+    label: "Dark",
+    surface: "#161618",
+    ink: "#efeff0",
   },
   {
     value: "high-contrast",
     label: msg("Contrast"),
     surface: "#ffffff",
     ink: "#000000",
-    accent: "#000000",
   },
   {
     value: "midnight",
-    label: msg("Midnight"),
-    surface: "#0b0f1a",
-    ink: "#dbe2f0",
-    accent: "#d19e37",
+    label: "Midnight",
+    surface: "#101011",
+    ink: "#efeff0",
   },
   {
     value: "custom",
-    label: msg("Custom"),
-    surface: "#e8dcc0",
-    ink: "#2a2118",
-    accent: "#925e18",
+    label: "Custom",
+    surface: "#dedee0",
+    ink: "#2a2a2c",
   },
 ]
 
-function ThemeGrid(props: {
-  value: Theme
-  accentHue: number | null
-  onChange: (value: Theme) => void
-}) {
-  const t = useT()
-  // The dot previews the active accent (matching the accent picker's swatches),
-  // so it tracks the chosen hue; falls back to each theme's native brass when
-  // the accent is left on "Default".
-  const dotColor = (choice: ThemeChoice) =>
-    props.accentHue == null
-      ? choice.accent
-      : `oklch(62% 0.15 ${props.accentHue})`
+function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
   return (
     <div
       class="grid grid-cols-3 gap-2 sm:grid-cols-4"
@@ -223,7 +185,7 @@ function ThemeGrid(props: {
               >
                 <span
                   class="h-2.5 w-2.5 rounded-full"
-                  style={{ background: dotColor(choice) }}
+                  style={{ background: choice.ink }}
                 />
               </span>
               <span class="text-xs font-medium text-foreground">
@@ -237,133 +199,21 @@ function ThemeGrid(props: {
   )
 }
 
-const DEFAULT_ACCENT_HUE = 75
-
-// Curated accent hues (oklch hue angles). `null` = the theme's default brass.
-const accentPresets: { label: string; hue: number | null }[] = [
-  { label: msg("Default"), hue: null },
-  { label: msg("Amber"), hue: 60 },
-  { label: msg("Crimson"), hue: 25 },
-  { label: msg("Rose"), hue: 350 },
-  { label: msg("Violet"), hue: 300 },
-  { label: msg("Indigo"), hue: 270 },
-  { label: msg("Blue"), hue: 240 },
-  { label: msg("Teal"), hue: 195 },
-  { label: msg("Green"), hue: 150 },
-]
-
-function accentSwatchBackground(hue: number | null): string {
-  return `oklch(62% 0.15 ${hue ?? DEFAULT_ACCENT_HUE})`
-}
-
-function isPresetAccentHue(hue: number | null): boolean {
-  return accentPresets.some((preset) => preset.hue === hue)
-}
-
-type AccentPresetSelection = number | null | undefined
-
-function accentPresetSelectionForHue(
-  hue: number | null
-): AccentPresetSelection {
-  return isPresetAccentHue(hue) ? hue : undefined
-}
-
-function AccentPicker(props: {
-  hue: number | null
-  onChange: (hue: number | null) => void
-}) {
-  const t = useT()
-  const [selectedPresetHue, setSelectedPresetHue] =
-    createSignal<AccentPresetSelection>(accentPresetSelectionForHue(props.hue))
-  const [hasUserChangedAccent, setHasUserChangedAccent] = createSignal(false)
-
-  createEffect(() => {
-    if (hasUserChangedAccent()) return
-    setSelectedPresetHue(accentPresetSelectionForHue(props.hue))
-  })
-
-  return (
-    <div class="flex flex-col gap-3">
-      <div
-        class="flex flex-wrap gap-2"
-        role="radiogroup"
-        aria-label={t(msg("Accent color"))}
-      >
-        <For each={accentPresets}>
-          {(preset) => {
-            const isSelected = () => selectedPresetHue() === preset.hue
-            return (
-              <button
-                type="button"
-                role="radio"
-                aria-checked={isSelected()}
-                aria-label={t(preset.label)}
-                title={t(preset.label)}
-                class={cn(
-                  "h-8 w-8 rounded-full border transition-transform focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  isSelected()
-                    ? "border-foreground ring-2 ring-foreground/40 scale-110"
-                    : "border-black/10 hover:scale-105"
-                )}
-                style={{
-                  background: accentSwatchBackground(preset.hue),
-                }}
-                onClick={() => {
-                  setHasUserChangedAccent(true)
-                  setSelectedPresetHue(preset.hue)
-                  props.onChange(preset.hue)
-                }}
-              />
-            )
-          }}
-        </For>
-      </div>
-      <label class="flex items-center gap-3 text-xs text-muted-foreground">
-        <span class="shrink-0">
-          <T>Fine-tune</T>
-        </span>
-        <input
-          type="range"
-          min="0"
-          max="360"
-          step="1"
-          value={props.hue ?? DEFAULT_ACCENT_HUE}
-          aria-label={t(msg("Accent hue"))}
-          class="h-2 w-full cursor-pointer appearance-none rounded-full"
-          style={{
-            background:
-              "linear-gradient(to right, oklch(62% 0.15 0), oklch(62% 0.15 60), oklch(62% 0.15 120), oklch(62% 0.15 180), oklch(62% 0.15 240), oklch(62% 0.15 300), oklch(62% 0.15 360))",
-          }}
-          onInput={(e) => {
-            setHasUserChangedAccent(true)
-            setSelectedPresetHue(undefined)
-            props.onChange(Number(e.currentTarget.value))
-          }}
-        />
-      </label>
-    </div>
-  )
-}
-
 // Hex defaults used to seed the custom-palette color inputs.
 const customPaletteFields: {
   key: (typeof CUSTOM_PALETTE_KEYS)[number]
   label: string
   fallback: string
 }[] = [
-  { key: "--background", label: msg("Background"), fallback: "#f7f2e6" },
-  { key: "--foreground", label: msg("Text"), fallback: "#2a2118" },
-  { key: "--card", label: msg("Card"), fallback: "#fbf7ec" },
-  { key: "--primary", label: msg("Primary"), fallback: "#925e18" },
-  {
-    key: "--primary-foreground",
-    label: msg("Primary text"),
-    fallback: "#f7f2e6",
-  },
-  { key: "--secondary", label: msg("Secondary"), fallback: "#ece3cf" },
-  { key: "--muted", label: msg("Muted"), fallback: "#eae0c9" },
-  { key: "--accent", label: msg("Accent"), fallback: "#e8dcc0" },
-  { key: "--border", label: msg("Border"), fallback: "#cbb892" },
+  { key: "--background", label: "Background", fallback: "#f7f7f8" },
+  { key: "--foreground", label: "Text", fallback: "#2a2a2c" },
+  { key: "--card", label: "Card", fallback: "#efeff0" },
+  { key: "--primary", label: "Primary", fallback: "#2a2a2c" },
+  { key: "--primary-foreground", label: "Primary text", fallback: "#f7f7f8" },
+  { key: "--secondary", label: "Secondary", fallback: "#e5e5e7" },
+  { key: "--muted", label: "Muted", fallback: "#dedee0" },
+  { key: "--accent", label: "Accent", fallback: "#d3d3d6" },
+  { key: "--border", label: "Border", fallback: "#b8b8bc" },
 ]
 
 function CustomPaletteEditor(props: {
@@ -391,10 +241,8 @@ function CustomPaletteEditor(props: {
   )
 }
 
-// Renders sample chrome so users see their choices applied immediately. The
-// chat bubbles use the same role classes (chat-text-user / chat-text-agent) and
-// font-size var as real messages, so font size, spacing, and per-role fonts all
-// show up here exactly as they will in a conversation.
+// Renders sample chrome so users see neutral theme, scale, and spacing choices
+// exactly as they will appear in a conversation.
 function LivePreview() {
   return (
     <div class="rounded-lg border bg-background p-4">
@@ -429,12 +277,6 @@ function LivePreview() {
   )
 }
 
-const fontFamilyChoices: Choice<FontFamily>[] = [
-  { value: "system", label: msg("System") },
-  { value: "serif", label: msg("Serif") },
-  { value: "mono", label: msg("Mono") },
-]
-
 const fontSizeChoices: Choice<FontSize>[] = [
   { value: "small", label: msg("Small") },
   { value: "medium", label: msg("Medium") },
@@ -446,39 +288,6 @@ const textSpacingChoices: Choice<TextSpacing>[] = [
   { value: "normal", label: msg("Normal") },
   { value: "relaxed", label: msg("Relaxed") },
 ]
-
-const fontStyleChoices: Choice<FontStyle>[] = [
-  { value: "normal", label: msg("Normal") },
-  { value: "italic", label: msg("Italic") },
-]
-
-// Two stacked segmented controls (family + style) for one chat role.
-function ChatFontControls(props: {
-  value: ChatFont
-  onChange: (next: ChatFont) => void
-  label: string
-}) {
-  const t = useT()
-  return (
-    <div class="flex flex-col gap-2">
-      <span class="text-xs font-medium text-muted-foreground">
-        {props.label}
-      </span>
-      <SegmentedChoices
-        value={props.value.family}
-        choices={fontFamilyChoices}
-        onChange={(family) => props.onChange({ ...props.value, family })}
-        ariaLabel={t(msg("{{label}} font family"), { label: props.label })}
-      />
-      <SegmentedChoices
-        value={props.value.style}
-        choices={fontStyleChoices}
-        onChange={(style) => props.onChange({ ...props.value, style })}
-        ariaLabel={t(msg("{{label}} font style"), { label: props.label })}
-      />
-    </div>
-  )
-}
 
 const densityChoices: Choice<Density>[] = [
   { value: "comfortable", label: msg("Comfortable") },
@@ -581,7 +390,6 @@ const PreferencesTabContent: Component = () => {
               <div class="flex flex-col gap-3">
                 <ThemeGrid
                   value={current().theme}
-                  accentHue={current().accent?.hue ?? null}
                   onChange={(theme) => appearance.setAppearance({ theme })}
                 />
                 <Show when={current().theme === "custom"}>
@@ -599,75 +407,12 @@ const PreferencesTabContent: Component = () => {
                 </Show>
               </div>
             </SettingsSection>
-
-            <SettingsSection
-              title={t(msg("Accent color"))}
-              description={t(
-                msg("Recolors primary buttons, links, and focus highlights.")
-              )}
-              icon={Contrast}
-            >
-              <AccentPicker
-                hue={current().accent?.hue ?? null}
-                onChange={(hue) =>
-                  appearance.setAppearance({
-                    accent: hue === null ? null : { hue },
-                  })
-                }
-              />
-            </SettingsSection>
           </SettingsGroup>
 
           <SettingsGroup title={t(msg("Typography"))}>
             <SettingsSection
-              title={t(msg("Interface font"))}
-              description={t(
-                msg("The typeface used across the app, menus, and settings.")
-              )}
-              icon={Type}
-            >
-              <SegmentedChoices
-                value={current().fontFamily}
-                choices={fontFamilyChoices}
-                onChange={(fontFamily) =>
-                  appearance.setAppearance({ fontFamily })
-                }
-                ariaLabel={t(msg("Interface font"))}
-              />
-            </SettingsSection>
-
-            <SettingsSection
-              title={t(msg("Chat fonts"))}
-              description={t(
-                msg(
-                  "Give your messages and Ditto's replies distinct typefaces."
-                )
-              )}
-              icon={Type}
-            >
-              <div class="flex flex-col gap-4">
-                <ChatFontControls
-                  label={t(msg("Your messages"))}
-                  value={current().userChat}
-                  onChange={(userChat) =>
-                    appearance.setAppearance({ userChat })
-                  }
-                />
-                <ChatFontControls
-                  label="Ditto"
-                  value={current().agentChat}
-                  onChange={(agentChat) =>
-                    appearance.setAppearance({ agentChat })
-                  }
-                />
-              </div>
-            </SettingsSection>
-
-            <SettingsSection
-              title={t(msg("Global font size"))}
-              description={t(
-                msg("Scales the entire interface, including conversations.")
-              )}
+              title="Global font size"
+              description="Scales the entire interface, including conversations."
               icon={Type}
             >
               <SegmentedChoices

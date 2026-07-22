@@ -113,3 +113,28 @@ export default function V2WorkspaceStrip() {
     </section>
   )
 }
+
+export function V2SidebarWorkspaceSummary() {
+  const directory = useWorkspaceDirectory()
+  const active = () => directory.activeWorkspace()
+  const mode = () => (active() ? workspaceModeForGraph(active()!) : "life")
+  const detail = () => {
+    const workspace = active()
+    if (!workspace) {
+      return directory.error()
+        ? "Workspace unavailable"
+        : "Loading your workspace"
+    }
+    if (!workspace.canWrite && workspace.canRead) return "Read-only workspace"
+    if (workspace.isMain) return "Your private workspace"
+    return workspace.companyID ? "Company workspace" : "Active workspace"
+  }
+
+  return (
+    <section class="v2-sidebar-workspace-card" aria-live="polite">
+      <small>{mode() === "life" ? "Life workspace" : "Work workspace"}</small>
+      <strong>{active() ? workspaceLabel(active()!) : "Personal"}</strong>
+      <span>{detail()}</span>
+    </section>
+  )
+}

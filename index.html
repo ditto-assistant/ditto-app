@@ -2,7 +2,11 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" href="/icons/round/favicon.ico" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="/assets/v2-onboarding/ditto-glyph.svg"
+    />
     <meta
       name="viewport"
       content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no"
@@ -14,7 +18,7 @@
       content="black-translucent"
     />
     <meta name="apple-touch-fullscreen" content="yes" />
-    <meta name="theme-color" content="#f7f2e6" />
+    <meta name="theme-color" content="#f7f7f8" />
     <meta
       name="description"
       content="Ditto is your long-term memory across every agent and app you use."
@@ -32,7 +36,7 @@
     />
     <meta
       property="og:image"
-      content="https://assistant.heyditto.ai/icons/square/apple-touch-icon-180x180.png"
+      content="https://assistant.heyditto.ai/assets/v2-onboarding/ditto-glyph.svg"
     />
     <meta name="twitter:card" content="summary" />
     <meta name="twitter:title" content="Ditto" />
@@ -40,64 +44,33 @@
       name="twitter:description"
       content="Ditto is your long-term memory across every agent and app you use."
     />
-    <link
-      rel="apple-touch-icon"
-      href="/icons/square/apple-touch-icon-180x180.png"
-      sizes="180x180"
-    />
-    <link
-      rel="apple-touch-startup-image"
-      href="/icons/square/apple-splash-dark.png"
-    />
-    <link
-      rel="apple-touch-icon"
-      href="/icons/square/apple-touch-icon-152x152.png"
-      sizes="152x152"
-    />
-    <link
-      rel="apple-touch-icon"
-      href="/icons/square/apple-touch-icon-167x167.png"
-      sizes="167x167"
-    />
-    <link
-      rel="icon"
-      type="image/png"
-      href="/icons/round/favicon-32x32.png"
-      sizes="32x32"
-    />
-    <link
-      rel="icon"
-      type="image/png"
-      href="/icons/round/favicon-16x16.png"
-      sizes="16x16"
-    />
+    <link rel="apple-touch-icon" href="/assets/v2-onboarding/ditto-glyph.svg" />
     <link rel="manifest" href="/manifest.webmanifest" />
     <title>Ditto</title>
     <script>
       // Pre-hydration appearance bootstrap. Mirrors the core of
-      // src/lib/appearance.ts applyAppearance() so a saved theme/accent/density
+      // src/lib/appearance.ts applyAppearance() so a saved theme/density
       // paints on first frame without flashing the default styling. Keep the
       // maps below in sync with that module.
       ;(function () {
         try {
           var THEMES = {
-            light: { base: "light", data: null, meta: "#f7f2e6" },
-            dark: { base: "dark", data: null, meta: "#1d2233" },
-            sepia: { base: "light", data: "sepia", meta: "#f1e7d0" },
+            light: { base: "light", data: null, meta: "#f7f7f8" },
+            dark: { base: "dark", data: null, meta: "#161618" },
             "high-contrast": {
               base: "light",
               data: "high-contrast",
               meta: "#ffffff",
             },
-            midnight: { base: "dark", data: "midnight", meta: "#0b0f1a" },
-            custom: { base: "light", data: "custom", meta: "#f7f2e6" },
+            midnight: { base: "dark", data: "midnight", meta: "#101011" },
+            custom: { base: "light", data: "custom", meta: "#f7f7f8" },
           }
           var FONTS = {
             system:
-              "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
+              "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
             serif:
-              "'Lora', 'Georgia', 'Cambria', 'Times New Roman', 'Times', serif",
-            mono: "ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+              "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+            mono: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
           }
           var SIZES = {
             small: "93.75%",
@@ -133,7 +106,7 @@
           if (theme === "system") {
             base = prefersDark ? "dark" : "light"
             dataTheme = null
-            metaColor = base === "dark" ? "#1d2233" : "#f7f2e6"
+            metaColor = base === "dark" ? "#161618" : "#f7f7f8"
           } else {
             base = THEMES[theme].base
             dataTheme = THEMES[theme].data
@@ -144,8 +117,7 @@
           root.classList.add(base)
           if (dataTheme) root.setAttribute("data-theme", dataTheme)
           else root.removeAttribute("data-theme")
-          if (a.accent && typeof a.accent.hue === "number")
-            root.style.setProperty("--accent-hue", String(a.accent.hue))
+          root.style.removeProperty("--accent-hue")
           root.style.fontSize = SIZES[a.fontSize] || SIZES.medium
           root.style.setProperty(
             "--font-ui",
@@ -291,7 +263,7 @@
             errorDiv.style.left = "0"
             errorDiv.style.right = "0"
             errorDiv.style.bottom = "0"
-            errorDiv.style.backgroundColor = "#1d2233"
+            errorDiv.style.backgroundColor = "#161618"
             errorDiv.style.color = "#f2ecde"
             errorDiv.style.padding = "20px"
             errorDiv.style.display = "flex"
@@ -312,11 +284,11 @@
                 This usually takes a moment. If the page does not refresh, use the button below.
               </p>
               <div style="display: flex; gap: 12px; flex-direction: column; width: 100%; max-width: 300px;">
-                <button id="update-button" style="background-color: #d19e37; color: #1d2233; border: none; padding: 12px 24px;
+                <button id="update-button" style="background-color: #efeff0; color: #161618; border: none; padding: 12px 24px;
                   border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; transition: background-color 0.2s;">
                   Refresh now
                 </button>
-                <button id="retry-button" style="background-color: transparent; color: #d19e37; border: 1px solid #d19e37; padding: 12px 24px;
+                <button id="retry-button" style="background-color: transparent; color: #efeff0; border: 1px solid #68686b; padding: 12px 24px;
                   border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; transition: all 0.2s;">
                   Try again
                 </button>
@@ -407,7 +379,7 @@
           unsupportedMessage.style.left = "0"
           unsupportedMessage.style.right = "0"
           unsupportedMessage.style.bottom = "0"
-          unsupportedMessage.style.backgroundColor = "#1d2233"
+          unsupportedMessage.style.backgroundColor = "#161618"
           unsupportedMessage.style.color = "#f2ecde"
           unsupportedMessage.style.padding = "30px"
           unsupportedMessage.style.display = "flex"

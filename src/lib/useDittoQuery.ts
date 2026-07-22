@@ -15,6 +15,8 @@ import { fetchDittoAPIOrThrow } from "./fetchDittoAPI"
 interface QueryOptionsPassthrough<TData> {
   staleTime?: number
   gcTime?: number
+  initialData?: TData
+  initialDataUpdatedAt?: number
   placeholderData?: QueryOptions<
     TData,
     Error,
@@ -158,9 +160,8 @@ export function useDittoQuery<
   // Default requiresAuth to true
   const requiresAuth = options.requiresAuth !== false
 
-  return useQuery<TData, Error>(() => {
-    const queryUser = authUser()
-    const userId = queryUser?.uid
+  return useQuery<TData, Error, TData, readonly unknown[]>(() => {
+    const userId = authUser()?.uid
 
     // Build query key - append userId for cache isolation if auth required.
     // Resolve the function form inside this reactive scope so a key that depends
@@ -227,6 +228,10 @@ export function useDittoQuery<
       enabled,
       staleTime: options.staleTime,
       gcTime: options.gcTime,
+      // TanStack accepts `undefined` here as the ordinary no-initial-data case,
+      // but its overload cannot express that optional pass-through cleanly.
+      initialData: options.initialData as TData,
+      initialDataUpdatedAt: options.initialDataUpdatedAt,
       placeholderData: options.placeholderData,
       refetchOnWindowFocus: options.refetchOnWindowFocus,
       refetchOnMount: options.refetchOnMount,

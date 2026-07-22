@@ -1,4 +1,4 @@
-import { Bot, ChevronDown, ChevronRight, Mic, Pencil } from "lucide-solid"
+import { Bot, Pencil } from "lucide-solid"
 import {
   type Accessor,
   createMemo,
@@ -12,11 +12,7 @@ import type { ContentV2 } from "@/api/getMemories"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent } from "@/components/ui/card"
 import { V2Glyph } from "@/components/v2/V2Brand"
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible"
+import V2ActivitySummary from "@/components/v2/V2ActivitySummary"
 import { DEFAULT_USER_AVATAR, DITTO_AVATAR } from "@/constants"
 
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -356,24 +352,19 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   </Card>
                 }
               >
-                {/* File edit bubble — violet card for both user and assistant */}
-                <div class="bg-violet-50 dark:bg-violet-950/30 rounded-md border border-violet-200 dark:border-violet-800">
+                {/* File edit bubble — neutral in the monochrome product shell. */}
+                <div class="bg-muted rounded-md border border-border">
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
-                    <Pencil
-                      size={14}
-                      class="text-violet-600 dark:text-violet-400"
-                    />
-                    <span class="text-xs font-medium text-violet-600 dark:text-violet-400">
-                      {props.isUser ? (
-                        <T>File edit request</T>
-                      ) : (
-                        <T>File edit response</T>
-                      )}
+                    <Pencil size={14} class="text-muted-foreground" />
+                    <span class="text-xs font-medium text-muted-foreground">
+                      {props.isUser
+                        ? "File edit request"
+                        : "File edit response"}
                     </span>
                   </div>
                   <div
                     class={cn(
-                      "prose dark:prose-invert max-w-none px-3 pb-3 text-violet-900 dark:text-violet-100 text-base",
+                      "prose dark:prose-invert max-w-none px-3 pb-3 text-foreground text-base",
                       props.isUser ? "chat-text-user" : "chat-text-agent"
                     )}
                   >
@@ -421,61 +412,31 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               </Show>
             }
           >
-            {/* Collapsible voice session summary */}
-            <Collapsible open={summaryOpen()} onOpenChange={setSummaryOpen}>
-              <div class="bg-orange-50 dark:bg-orange-950/30 rounded-md border border-orange-200 dark:border-orange-800">
-                <CollapsibleTrigger asChild>
-                  <div class="flex items-center gap-2 p-3 cursor-pointer hover:bg-orange-100 dark:hover:bg-orange-900/30 transition-colors rounded-md">
-                    <Mic
-                      size={16}
-                      class="text-orange-600 dark:text-orange-400"
-                    />
-                    <span class="flex-1 text-sm font-medium text-orange-700 dark:text-orange-300">
-                      <T>Voice session summary</T>
-                    </span>
-                    <Show
-                      when={summaryOpen()}
-                      fallback={
-                        <ChevronRight
-                          size={16}
-                          class="text-orange-600 dark:text-orange-400"
-                        />
-                      }
-                    >
-                      <ChevronDown
-                        size={16}
-                        class="text-orange-600 dark:text-orange-400"
-                      />
-                    </Show>
-                  </div>
-                </CollapsibleTrigger>
-                <CollapsibleContent class="px-3 pb-3">
-                  <div
-                    class={cn(
-                      "prose dark:prose-invert max-w-none text-orange-900 dark:text-orange-100 text-base",
-                      props.isUser ? "chat-text-user" : "chat-text-agent"
-                    )}
-                  >
-                    <Show
-                      when={props.outputParts && props.outputParts.length > 0}
-                    >
-                      <MessagePartsRenderer
-                        parts={props.outputParts!}
-                        keyPrefix="out"
-                        isMessageStreaming={props.isOptimistic}
-                      />
-                    </Show>
-                    <Show
-                      when={
-                        !(props.outputParts && props.outputParts.length > 0)
-                      }
-                    >
-                      <MarkdownRenderer>{props.content}</MarkdownRenderer>
-                    </Show>
-                  </div>
-                </CollapsibleContent>
+            <V2ActivitySummary
+              open={summaryOpen()}
+              onOpenChange={setSummaryOpen}
+              title="Voice session summary"
+              metadata={props.isOptimistic ? "Finalizing" : "Session complete"}
+            >
+              <div
+                class={cn(
+                  "prose dark:prose-invert max-w-none text-base",
+                  props.isUser ? "chat-text-user" : "chat-text-agent"
+                )}
+              >
+                <Show when={props.outputParts && props.outputParts.length > 0}>
+                  <MessagePartsRenderer
+                    parts={props.outputParts!}
+                    keyPrefix="out"
+                  />
+                </Show>
+                <Show
+                  when={!(props.outputParts && props.outputParts.length > 0)}
+                >
+                  <MarkdownRenderer>{props.content}</MarkdownRenderer>
+                </Show>
               </div>
-            </Collapsible>
+            </V2ActivitySummary>
           </Show>
         </div>
       </Show>
@@ -506,7 +467,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show
             when={isV2AppShell() && !props.isUser}
             fallback={
-              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
                 <Show when={!senderIdentity()}>
                   <Show when={!isV2AppShell() || !!props.userAvatarSrc}>
                     <AvatarImage

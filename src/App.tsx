@@ -5,7 +5,7 @@ import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { AppTranslationProvider } from "@/i18n"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -292,23 +292,21 @@ function App() {
       client={queryClient}
       persistOptions={persistOptions}
     >
-      <AppTranslationProvider>
-        <AuthProvider>
-          <ThemeProvider>
-            <FontSizeProvider>
-              <ConfirmationDialogProvider>
-                <AppErrorBoundary>
-                  <Suspense fallback={<FullScreenSpinner />}>
-                    {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
-                  </Suspense>
-                </AppErrorBoundary>
-                <UpdateNotificationWrapper />
-                <ToasterWrapper />
-              </ConfirmationDialogProvider>
-            </FontSizeProvider>
-          </ThemeProvider>
-        </AuthProvider>
-      </AppTranslationProvider>
+      <AuthProvider>
+        <ThemeProvider>
+          <FontSizeProvider>
+            <ConfirmationDialogProvider>
+              <AppErrorBoundary>
+                <Suspense fallback={<PageLoader />}>
+                  {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
+                </Suspense>
+              </AppErrorBoundary>
+              <UpdateNotificationWrapper />
+              <ToasterWrapper />
+            </ConfirmationDialogProvider>
+          </FontSizeProvider>
+        </ThemeProvider>
+      </AuthProvider>
       <ShowDevtools />
     </PersistQueryClientProvider>
   )

@@ -158,6 +158,15 @@ import V2HomeSurface, {
 } from "@/components/v2/V2HomeSurface"
 import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
+import V2OnboardingDevExperience, {
+  V2_ONBOARDING_START_PROMPT_PREFIX,
+} from "@/components/v2/V2OnboardingDevExperience"
+import {
+  setV2OnboardingDevStep,
+  v2OnboardingDevEnabled,
+  v2OnboardingDevStartedAt,
+} from "@/components/v2/v2OnboardingDevState"
+import { onboardingStepForUIAction, parseUIActionOutput } from "@/lib/uiAction"
 import { isV2AppShell } from "@/lib/v2Shell"
 
 const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
@@ -578,6 +587,63 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // With normal column flow, we need to reverse messages for display
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
+  // The onboarding developer tool is a presentation projection, never a data
+  // mutation. Hide history that predates activation while allowing optimistic
+  // and finalized turns from the real composer to render normally.
+  const v2OnboardingLiveMessages = createMemo(() => {
+    if (!v2OnboardingDevEnabled()) return []
+    const startedAt = v2OnboardingDevStartedAt()
+    const currentRunMessages = displayMessages().filter((message) => {
+      const timestamp =
+        message.timestamp instanceof Date
+          ? message.timestamp.getTime()
+          : new Date(message.timestamp).getTime()
+      return Number.isFinite(timestamp) && timestamp >= startedAt - 1000
+    })
+    const onboardingStartIndex = currentRunMessages.findIndex((message) =>
+      message.input?.some(
+        (part) =>
+          part.type === "text" &&
+          part.content.includes(V2_ONBOARDING_START_PROMPT_PREFIX)
+      )
+    )
+    if (onboardingStartIndex >= 0) {
+      return currentRunMessages.slice(onboardingStartIndex)
+    }
+    return []
+  })
+
+  const liveOnboardingStep = createMemo(() => {
+    const currentRunMessages = v2OnboardingLiveMessages()
+    for (
+      let messageIndex = currentRunMessages.length - 1;
+      messageIndex >= 0;
+      messageIndex -= 1
+    ) {
+      const output = currentRunMessages[messageIndex]?.output ?? []
+      for (let partIndex = output.length - 1; partIndex >= 0; partIndex -= 1) {
+        const part = output[partIndex]
+        if (part?.type !== "tool_result" || !part.toolCallResponse?.output) {
+          continue
+        }
+        const uiAction = parseUIActionOutput(part.toolCallResponse.output)
+        if (!uiAction) continue
+        const step = onboardingStepForUIAction(uiAction)
+        if (step !== null) return step
+      }
+    }
+    return null
+  })
+
+  // The live agent owns onboarding state through a validated ui_action tool
+  // result. This projection changes only the local design surface; it does not
+  // connect providers, grant permissions, or mutate user data.
+  createEffect(
+    on(liveOnboardingStep, (step) => {
+      if (!v2OnboardingDevEnabled() || step === null) return
+      setV2OnboardingDevStep(step)
+    })
+  )
 
   const isLoading = createMemo(
     () =>
@@ -816,6 +882,22 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             */}
             <Suspense fallback={<ConversationSkeleton />}>
               <Switch>
+                <Match when={isV2AppShell() && v2OnboardingDevEnabled()}>
+                  <V2OnboardingDevExperience
+                    hasLiveMessages={v2OnboardingLiveMessages().length > 0}
+                    liveConversation={
+                      <MessagesList
+                        messages={v2OnboardingLiveMessages()}
+                        streamingAssistant={streamingAssistant()}
+                        userAvatarSrc={userAvatarSrc()}
+                        resolveSender={resolveSenderTag()}
+                        isStreaming={!!streamingAssistant()}
+                        isSummarizing={liveMode.isSummarizing()}
+                      />
+                    }
+                  />
+                </Match>
+
                 <Match when={showLoadingSkeleton()}>
                   <ConversationSkeleton />
                 </Match>
@@ -1040,7 +1122,7 @@ const FilesSurface: Component<{
             <Terminal class="h-3.5 w-3.5" />
             <T>Tasks</T>
             <Show when={runningJobCount() > 0}>
-              <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-bold text-white">
+              <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background">
                 {runningJobCount()}
               </span>
             </Show>
@@ -1879,9 +1961,9 @@ const SummarizingIndicator: Component = () => {
   return (
     <div class="flex flex-col w-full items-start">
       <div class="max-w-[95%] pt-2 overflow-visible relative">
-        <Card class="py-0 bg-orange-50 dark:bg-orange-950/30 text-card-foreground border-orange-200 dark:border-orange-800 rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm">
+        <Card class="py-0 bg-muted text-card-foreground border-border rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm">
           <CardContent class="p-3 sm:p-4 relative">
-            <div class="flex items-center gap-2 text-sm text-orange-700 dark:text-orange-300">
+            <div class="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
               <span>
                 <T>Generating session summary...</T>
@@ -1895,7 +1977,7 @@ const SummarizingIndicator: Component = () => {
           <Show
             when={isV2AppShell()}
             fallback={
-              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-paper">
+              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
                 <AvatarImage
                   src={DITTO_AVATAR}
                   alt="Ditto Avatar"

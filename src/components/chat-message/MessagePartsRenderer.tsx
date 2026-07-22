@@ -95,12 +95,14 @@ import {
   parseArtifactDeleteProposal,
 } from "./ArtifactDeleteApprovalCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
+import { UIActionCard } from "./UIActionCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { parseUIAction } from "@/lib/uiAction"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -172,108 +174,26 @@ const TOOL_META: Record<
     activeLabel: msg("Drafting team feedback..."),
     doneLabel: msg("Feedback draft ready"),
   },
-  // Workflow tools. Without these the generic renderer treats a built-in as an
-  // MCP tool and shows formatToolName() with a plug icon — which surfaced the
-  // retired vocabulary verbatim ("List Automations") and mislabelled the tool's
-  // origin. The schedule reader keeps its wire name for chat history; only the
-  // label the user reads is Workflows vocabulary.
-  create_workflow: {
-    icon: Waypoints,
-    activeLabel: msg("Designing a workflow..."),
-    doneLabel: msg("Workflow ready to review"),
+  ui_action: {
+    icon: SlidersHorizontal,
+    activeLabel: "Preparing the next screen...",
+    doneLabel: "Prepared the next screen",
   },
-  list_workflows: {
-    icon: Waypoints,
-    activeLabel: msg("Checking your workflows..."),
-    doneLabel: msg("Checked your workflows"),
-  },
-  get_workflow: {
-    icon: Waypoints,
-    activeLabel: msg("Reading the workflow..."),
-    doneLabel: msg("Read the workflow"),
-  },
-  update_workflow: {
-    icon: Waypoints,
-    activeLabel: msg("Revising the workflow..."),
-    doneLabel: msg("Workflow changes ready to review"),
-  },
-  run_workflow: {
-    icon: Play,
-    activeLabel: msg("Preparing to run a workflow..."),
-    doneLabel: msg("Workflow ready to run"),
-  },
-  list_schedules: {
-    icon: Waypoints,
-    activeLabel: msg("Checking workflow schedules..."),
-    doneLabel: msg("Checked workflow schedules"),
-  },
-  // Retired tool name; kept so historical tool calls in a thread still render
-  // with Workflows vocabulary instead of falling through to "List Automations".
-  list_automations: {
-    icon: Waypoints,
-    activeLabel: msg("Checking workflow schedules..."),
-    doneLabel: msg("Checked workflow schedules"),
-  },
-  set_theme: settingsToolMeta(
-    msg("Preparing theme change..."),
-    msg("Theme change ready")
-  ),
-  set_main_model: settingsToolMeta(
-    msg("Preparing model change..."),
-    msg("Model change ready")
-  ),
-  set_read_aloud_voice: settingsToolMeta(
-    msg("Preparing voice change..."),
-    msg("Voice change ready")
-  ),
-  set_reasoning_effort: settingsToolMeta(
-    msg("Preparing reasoning change..."),
-    msg("Reasoning change ready")
-  ),
-  set_enter_key_behavior: settingsToolMeta(
-    msg("Preparing enter key change..."),
-    msg("Enter key change ready")
-  ),
-  set_chat_tool_preferences: settingsToolMeta(
-    msg("Preparing capabilities change..."),
-    msg("Capabilities change ready")
-  ),
-  set_accent_color: settingsToolMeta(
-    msg("Preparing accent color change..."),
-    msg("Accent color change ready")
-  ),
-  set_interface_font: settingsToolMeta(
-    msg("Preparing interface font change..."),
-    msg("Interface font change ready")
-  ),
-  set_font_size: settingsToolMeta(
-    msg("Preparing font size change..."),
-    msg("Font size change ready")
-  ),
-  set_text_spacing: settingsToolMeta(
-    msg("Preparing text spacing change..."),
-    msg("Text spacing change ready")
-  ),
-  set_layout_density: settingsToolMeta(
-    msg("Preparing density change..."),
-    msg("Density change ready")
-  ),
-  set_corner_radius: settingsToolMeta(
-    msg("Preparing corner radius change..."),
-    msg("Corner radius change ready")
-  ),
-  set_chat_font: settingsToolMeta(
-    msg("Preparing chat font change..."),
-    msg("Chat font change ready")
-  ),
-  set_custom_theme: settingsToolMeta(
-    msg("Preparing custom theme change..."),
-    msg("Custom theme change ready")
-  ),
-  set_theme_color: settingsToolMeta(
-    msg("Preparing theme color change..."),
-    msg("Theme color change ready")
-  ),
+  set_theme: settingsToolMeta("Theme"),
+  set_main_model: settingsToolMeta("Model"),
+  set_read_aloud_voice: settingsToolMeta("Voice"),
+  set_reasoning_effort: settingsToolMeta("Reasoning"),
+  set_enter_key_behavior: settingsToolMeta("Enter key"),
+  set_chat_tool_preferences: settingsToolMeta("Capabilities"),
+  set_accent_color: settingsToolMeta("Accent color"),
+  set_interface_font: settingsToolMeta("Interface font"),
+  set_font_size: settingsToolMeta("Font size"),
+  set_text_spacing: settingsToolMeta("Text spacing"),
+  set_layout_density: settingsToolMeta("Density"),
+  set_corner_radius: settingsToolMeta("Corner radius"),
+  set_chat_font: settingsToolMeta("Chat font"),
+  set_custom_theme: settingsToolMeta("Custom theme"),
+  set_theme_color: settingsToolMeta("Theme color"),
 }
 
 /** Shared metadata for the natural-language settings tools (set_*). */
@@ -535,6 +455,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "recipe_run_proposal",
   "recipe_update_proposal",
   "settings_proposal",
+  "ui_action",
   "workflow_approval_proposal",
 ])
 
@@ -876,11 +797,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               max="100"
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
-              class="flex-1 h-2 rounded-full appearance-none cursor-pointer"
-              style={{
-                background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${duration() ? (currentTime() / duration()) * 100 : 0}%, var(--muted) ${duration() ? (currentTime() / duration()) * 100 : 0}%, var(--muted) 100%)`,
-              }}
-              aria-label={t(msg("Audio progress"))}
+              class="flex-1 h-2 cursor-pointer accent-foreground"
+              aria-label="Audio progress"
             />
             <span class="text-xs text-muted-foreground w-10">
               {formatMediaTime(duration())}
@@ -1241,6 +1159,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Collapsible>
           )
+        }
+
+        if (interactiveOutput?.kind === "ui_action") {
+          const uiAction = parseUIAction(interactiveOutput)
+          if (uiAction) {
+            return <UIActionCard action={uiAction} />
+          }
         }
 
         if (interactiveOutput?.kind === "settings_proposal") {
@@ -2254,7 +2179,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-paper">
+        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface">
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -2342,7 +2267,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           background: var(--primary);
           cursor: pointer;
           border: 2px solid var(--background);
-          box-shadow: var(--shadow-paper);
+          box-shadow: var(--shadow-surface);
         }
         .slider::-moz-range-thumb {
           height: 12px;
@@ -2351,7 +2276,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           background: var(--primary);
           cursor: pointer;
           border: 2px solid var(--background);
-          box-shadow: var(--shadow-paper);
+          box-shadow: var(--shadow-surface);
         }
         .slider::-webkit-slider-track {
           background: var(--muted);

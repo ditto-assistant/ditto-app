@@ -46,7 +46,7 @@
   border-radius: 12px; /* Larger radius for modern look */
   transition: all 0.2s ease;
   z-index: 10;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 .image-control-button {

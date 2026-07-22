@@ -3,6 +3,7 @@ import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { MAX_FUSION_MODELS } from "@/api/fusion"
 import { ImageModel, LLMModel } from "@/api/services"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
@@ -251,14 +252,8 @@ export const ModelList = (props: ModelListProps) => {
               </div>
             }
           >
-            <div
-              class="flex flex-col justify-center items-center h-64 text-center gap-3"
-              role="status"
-            >
-              <Loader2 class="h-8 w-8 animate-spin text-muted-foreground" />
-              <p class="text-sm text-muted-foreground">
-                <T>Loading models…</T>
-              </p>
+            <div class="flex flex-col justify-center items-center h-64 text-center gap-3">
+              <DittoLoader size={48} label="Loading models…" delayedLabel />
             </div>
           </Show>
         }

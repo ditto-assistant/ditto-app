@@ -5,8 +5,8 @@
  * rest.
  *
  * `theme` is one merged axis ("which complete color scheme is active") covering
- * the light/dark/system trio plus named presets. `accent` is a separate axis
- * (any accent hue works on any theme).
+ * the light/dark/system trio plus named presets. The retained `accent` field is
+ * read-only compatibility data; V2 presentation is monochrome.
  *
  * NOTE: the pre-hydration bootstrap in `index.html` mirrors the core of
  * `applyAppearance` (class, data-theme, data-density, --radius, --accent-hue,
@@ -17,7 +17,6 @@ export type Theme =
   | "system"
   | "light"
   | "dark"
-  | "sepia"
   | "high-contrast"
   | "midnight"
   | "custom"
@@ -81,23 +80,23 @@ interface ThemeMeta {
 }
 
 export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
-  light: { base: "light", dataTheme: null, metaColor: "#f7f2e6" },
-  dark: { base: "dark", dataTheme: null, metaColor: "#1d2233" },
-  sepia: { base: "light", dataTheme: "sepia", metaColor: "#f1e7d0" },
+  light: { base: "light", dataTheme: null, metaColor: "#f7f7f8" },
+  dark: { base: "dark", dataTheme: null, metaColor: "#161618" },
   "high-contrast": {
     base: "light",
     dataTheme: "high-contrast",
     metaColor: "#ffffff",
   },
-  midnight: { base: "dark", dataTheme: "midnight", metaColor: "#0b0f1a" },
-  custom: { base: "light", dataTheme: "custom", metaColor: "#f7f2e6" },
+  midnight: { base: "dark", dataTheme: "midnight", metaColor: "#101011" },
+  custom: { base: "light", dataTheme: "custom", metaColor: "#f7f7f8" },
 }
 
 export const FONT_FAMILIES: Record<FontFamily, string> = {
   system:
-    "-apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', 'Roboto', 'Oxygen', 'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue', sans-serif",
-  serif: "'Lora', 'Georgia', 'Cambria', 'Times New Roman', 'Times', serif",
-  mono: "ui-monospace, 'SF Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace",
+    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+  serif:
+    "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
+  mono: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', sans-serif",
 }
 
 /**
@@ -182,7 +181,6 @@ const THEME_VALUES = new Set<Theme>([
   "system",
   "light",
   "dark",
-  "sepia",
   "high-contrast",
   "midnight",
   "custom",
@@ -199,10 +197,7 @@ export function normalizeAppearance(input: unknown): Appearance {
     a.accent && typeof a.accent.hue === "number"
       ? { hue: clampHue(a.accent.hue) }
       : null
-  const fontFamily =
-    a.fontFamily && a.fontFamily in FONT_FAMILIES
-      ? a.fontFamily
-      : DEFAULT_APPEARANCE.fontFamily
+  const fontFamily: FontFamily = "system"
   const fontSize =
     a.fontSize && a.fontSize in FONT_SIZE_SCALE
       ? a.fontSize
@@ -235,15 +230,10 @@ export function normalizeAppearance(input: unknown): Appearance {
 }
 
 function normalizeChatFont(
-  input: Partial<ChatFont> | undefined,
-  fallback: ChatFont
+  _input: Partial<ChatFont> | undefined,
+  _fallback: ChatFont
 ): ChatFont {
-  const family =
-    input?.family && input.family in FONT_FAMILIES
-      ? input.family
-      : fallback.family
-  const style = input?.style === "italic" ? "italic" : "normal"
-  return { family, style }
+  return { family: "system", style: "normal" }
 }
 
 export function clampHue(hue: number): number {
@@ -286,23 +276,21 @@ export function applyAppearance(
   root.classList.remove("light", "dark")
   root.classList.add(base)
 
-  // Named palette block (e.g. [data-theme="sepia"])
+  // Named palette block for supported accessibility or custom modes.
   const dataTheme =
     appearance.theme === "system" ? null : THEMES[appearance.theme].dataTheme
   if (dataTheme) root.setAttribute("data-theme", dataTheme)
   else root.removeAttribute("data-theme")
 
-  // Accent hue (recolors the brass/primary family)
-  if (appearance.accent)
-    root.style.setProperty("--accent-hue", String(appearance.accent.hue))
-  else root.style.removeProperty("--accent-hue")
+  // V2 is monochrome. Clear any hue left by a retired saved appearance.
+  root.style.removeProperty("--accent-hue")
 
   // Global font size — scale the root font-size so every rem-based surface
   // (UI chrome + chat) grows together. `medium` resolves to 100% (no change).
   root.style.fontSize = FONT_SIZE_SCALE[appearance.fontSize]
 
-  // UI + per-role chat fonts. The chat components read --font-user / --font-agent
-  // (+ their -style companions); everything else uses --font-ui.
+  // UI and chat roles share the canonical system stack. Older stored family
+  // values remain parseable but resolve to the same V2 typography.
   root.style.setProperty("--font-ui", FONT_FAMILIES[appearance.fontFamily])
   root.style.setProperty(
     "--font-user",
@@ -342,8 +330,8 @@ export function applyAppearance(
   const metaColor =
     appearance.theme === "system"
       ? base === "dark"
-        ? "#1d2233"
-        : "#f7f2e6"
+        ? "#161618"
+        : "#f7f7f8"
       : THEMES[appearance.theme].metaColor
   const meta = document.querySelector('meta[name="theme-color"]')
   if (meta) meta.setAttribute("content", metaColor)

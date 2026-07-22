@@ -17,6 +17,10 @@ import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"
 import {
+  V2ResponseActionIcon,
+  V2ResponseActions,
+} from "@/components/v2/V2ResponseActions"
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -30,6 +34,7 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
+import { isV2AppShell } from "@/lib/v2Shell"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
@@ -173,22 +178,24 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   return (
     <div class={cn("flex flex-col gap-2 w-full", props.isUser && "items-end")}>
-      <div
-        class={cn(
-          "flex items-center gap-1",
-          props.isUser && "flex-row-reverse"
-        )}
-      >
+      <V2ResponseActions isUser={props.isUser}>
         {/* Copy button - always visible, always enabled */}
         <Button
           variant="ghost"
           size="icon"
-          class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+          class="h-11 w-11 text-foreground/70 hover:bg-background/20"
           onClick={handleCopy}
           aria-label={copied() ? t(msg("Copied!")) : t(msg("Copy message"))}
         >
-          <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
-            <Check class="h-5 w-5 text-green-500" />
+          <Show
+            when={isV2AppShell()}
+            fallback={
+              <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
+                <Check class="h-5 w-5" />
+              </Show>
+            }
+          >
+            <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
           </Show>
         </Button>
 
@@ -199,12 +206,14 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           <Button
             variant="ghost"
             size="icon"
-            class="h-11 w-11 text-foreground/70 hover:bg-background/20 sm:h-8 sm:w-8"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
             onClick={handleEditClick}
             disabled={props.isOptimistic}
             aria-label={t(msg("Edit message"))}
           >
-            <Pencil class="h-5 w-5" />
+            <Show when={isV2AppShell()} fallback={<Pencil class="h-5 w-5" />}>
+              <V2ResponseActionIcon name="edit" />
+            </Show>
           </Button>
         </Show>
 
@@ -216,53 +225,67 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             variant="ghost"
             size="icon"
             class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-green-500 transition-colors",
-              feedback.feedbackType() === "like" && "text-green-500",
+              "h-11 w-11 text-foreground/70 hover:bg-background/20 transition-colors",
               props.isOptimistic && "opacity-40 pointer-events-none"
             )}
             onClick={() => handleFeedbackClick("like")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
+            aria-pressed={feedback.feedbackType() === "like"}
             aria-label={
               feedback.feedbackType() === "like"
                 ? t(msg("Remove like"))
                 : t(msg("Like response"))
             }
           >
-            <ThumbsUp
-              class={cn(
-                "h-5 w-5 transition-all",
-                feedback.feedbackType() === "like" && "fill-current"
-              )}
-            />
+            <Show
+              when={isV2AppShell()}
+              fallback={
+                <ThumbsUp
+                  class={cn(
+                    "h-5 w-5 transition-all",
+                    feedback.feedbackType() === "like" && "fill-current"
+                  )}
+                />
+              }
+            >
+              <V2ResponseActionIcon name="positive" />
+            </Show>
           </Button>
           <Button
             variant="ghost"
             size="icon"
             class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-red-500 transition-colors",
-              feedback.feedbackType() === "dislike" && "text-red-500",
+              "h-11 w-11 text-foreground/70 hover:bg-background/20 transition-colors",
               props.isOptimistic && "opacity-40 pointer-events-none"
             )}
             onClick={() => handleFeedbackClick("dislike")}
             disabled={props.isOptimistic || feedback.isSubmitting()}
+            aria-pressed={feedback.feedbackType() === "dislike"}
             aria-label={
               feedback.feedbackType() === "dislike"
                 ? t(msg("Remove dislike"))
                 : t(msg("Dislike response"))
             }
           >
-            <ThumbsDown
-              class={cn(
-                "h-5 w-5 transition-all",
-                feedback.feedbackType() === "dislike" && "fill-current"
-              )}
-            />
+            <Show
+              when={isV2AppShell()}
+              fallback={
+                <ThumbsDown
+                  class={cn(
+                    "h-5 w-5 transition-all",
+                    feedback.feedbackType() === "dislike" && "fill-current"
+                  )}
+                />
+              }
+            >
+              <V2ResponseActionIcon name="negative" />
+            </Show>
           </Button>
           <Button
             variant="ghost"
             size="icon"
             class={cn(
-              "h-8 w-8 text-foreground/70 hover:bg-background/20 hover:text-amber-600 transition-colors",
+              "h-11 w-11 text-foreground/70 hover:bg-background/20 transition-colors",
               props.isOptimistic && "opacity-40 pointer-events-none"
             )}
             onClick={() => {
@@ -272,7 +295,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic || feedback.isSubmitting()}
             aria-label={t(msg("Report response"))}
           >
-            <Flag class="h-5 w-5" />
+            <Show when={isV2AppShell()} fallback={<Flag class="h-5 w-5" />}>
+              <V2ResponseActionIcon name="flag" />
+            </Show>
           </Button>
         </Show>
 
@@ -282,11 +307,16 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             as={Button}
             variant="ghost"
             size="icon"
-            class="h-8 w-8 text-foreground/70 hover:bg-background/20"
+            class="h-11 w-11 text-foreground/70 hover:bg-background/20"
             disabled={props.isOptimistic}
             aria-label={t(msg("More actions"))}
           >
-            <EllipsisVertical class="h-5 w-5" />
+            <Show
+              when={isV2AppShell()}
+              fallback={<EllipsisVertical class="h-5 w-5" />}
+            >
+              <V2ResponseActionIcon name="more" />
+            </Show>
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align={props.isUser ? "end" : "start"}
@@ -307,7 +337,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                       when={isThisPlaying()}
                       fallback={<Volume2 class="h-4 w-4" />}
                     >
-                      <Volume2 class="h-4 w-4 text-blue-500" />
+                      <Volume2 class="h-4 w-4" />
                     </Show>
                   }
                 >
@@ -336,7 +366,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 when={isBookmarked()}
                 fallback={<Bookmark class="h-4 w-4" />}
               >
-                <BookmarkCheck class="h-4 w-4 text-amber-500 fill-current" />
+                <BookmarkCheck class="h-4 w-4 fill-current" />
               </Show>
               <span>
                 {isBookmarked() ? <T>Remove bookmark</T> : <T>Bookmark</T>}
@@ -369,7 +399,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             </Show>
           </DropdownMenuContent>
         </DropdownMenu>
-      </div>
+      </V2ResponseActions>
       <FeedbackFlagDialog
         open={flagDialogOpen()}
         onSubmit={handleFlagSubmit}

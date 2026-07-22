@@ -106,6 +106,12 @@ export function useCompanyMembers(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/members`,
     schema: CompanyMembersListSchema,
     enabled: () => companyId().length > 0,
+    // This always-mounted query is disabled while no company graph is active.
+    // Seed the disabled key so even an accidental render-time `.data` read
+    // cannot suspend the app-wide shell; updatedAt=0 still forces a real fetch
+    // as soon as a concrete company id enables the query.
+    initialData: { members: [] as CompanyMember[] },
+    initialDataUpdatedAt: 0,
     placeholderData: { members: [] as CompanyMember[] },
     staleTime: 60 * 1000,
   })

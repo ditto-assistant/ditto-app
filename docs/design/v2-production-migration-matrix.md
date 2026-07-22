@@ -50,8 +50,7 @@ migrated.
 7. Life/Work and workspace choices are projections of real personal graphs and
    companies. Prototype names, counts, files, people, activity, and storage
    quotas are not copied.
-8. The current monochrome direction overrides the older warm/brass and colorful
-   glass explorations.
+8. The current monochrome direction is authoritative across every V2 surface.
 9. Native subscription management keeps the existing external-browser handoff.
 10. Phone carrier verification, Contacts, Calendar, Notifications, public
     profiles, and a durable decision queue have no complete production frontend

@@ -13,9 +13,14 @@ import {
   requestNewChat,
   requestThreadView,
 } from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useThreads } from "@/hooks/useThreads"
 
-type SearchFilter = "all" | "chats" | "people" | "files"
+export type V2SearchFilter = "all" | "chats" | "people" | "files"
+
+export const [v2SearchQuery, setV2SearchQuery] = createSignal("")
+export const [v2SearchFilter, setV2SearchFilter] =
+  createSignal<V2SearchFilter>("all")
 
 function initialsFor(person: FriendUser): string {
   return (friendDisplayName(person) || person.username || "D")
@@ -27,8 +32,9 @@ function initialsFor(person: FriendUser): string {
 }
 
 export default function V2SearchSurface() {
-  const [query, setQuery] = createSignal("")
-  const [filter, setFilter] = createSignal<SearchFilter>("all")
+  const isDesktop = useMediaQuery("(min-width: 960px)")
+  const query = v2SearchQuery
+  const filter = v2SearchFilter
   const { sessions, setActiveThreadId } = useThreads()
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
@@ -105,46 +111,32 @@ export default function V2SearchSurface() {
       class="v2-depth-surface v2-search-surface"
       data-main-surface="search"
     >
-      <header class="v2-depth-header">
-        <button type="button" class="v2-text-action" onClick={requestNewChat}>
-          Cancel
-        </button>
-      </header>
+      <Show when={!isDesktop()}>
+        <header class="v2-depth-header">
+          <button type="button" class="v2-text-action" onClick={requestNewChat}>
+            Cancel
+          </button>
+        </header>
+      </Show>
 
       <div class="v2-depth-scroll">
-        <label class="v2-search-field">
-          <V2Icon name="search" />
-          <input
-            type="search"
-            value={query()}
-            onInput={(event) => setQuery(event.currentTarget.value)}
-            placeholder="Search Ditto"
-            aria-label="Search Ditto"
-            autofocus
-          />
-        </label>
-
-        <div class="v2-search-filters" aria-label="Search filters">
-          <For each={["all", "chats", "people", "files"] as const}>
-            {(item) => (
-              <button
-                type="button"
-                aria-pressed={filter() === item}
-                classList={{ "is-active": filter() === item }}
-                onClick={() => setFilter(item)}
-              >
-                {item[0].toUpperCase() + item.slice(1)}
-              </button>
-            )}
-          </For>
-        </div>
+        <Show when={!isDesktop()}>
+          <V2SearchControls />
+        </Show>
 
         <div class="v2-search-results" aria-live="polite">
           <Switch>
             <Match when={!normalizedQuery()}>
-              <div class="v2-directory-state">
-                Search your real chats, Ditto profiles, and workspace files.
-              </div>
+              <section class="v2-search-zero">
+                <span aria-hidden="true">
+                  <V2Icon name="search" />
+                </span>
+                <h2>Search starts empty</h2>
+                <p>
+                  Your chats, people, files, and connected sources will become
+                  searchable here.
+                </p>
+              </section>
             </Match>
             <Match when={normalizedQuery().length < 2}>
               <div class="v2-directory-state">
@@ -240,5 +232,41 @@ export default function V2SearchSurface() {
         </div>
       </div>
     </section>
+  )
+}
+
+export function V2SearchControls(props: { sidebar?: boolean }) {
+  return (
+    <div
+      class="v2-search-controls"
+      classList={{ "is-sidebar": !!props.sidebar }}
+    >
+      <label class="v2-search-field">
+        <V2Icon name="search" />
+        <input
+          type="search"
+          value={v2SearchQuery()}
+          onInput={(event) => setV2SearchQuery(event.currentTarget.value)}
+          placeholder="Search Ditto"
+          aria-label="Search Ditto"
+          autofocus
+        />
+      </label>
+
+      <div class="v2-search-filters" aria-label="Search filters">
+        <For each={["all", "chats", "people", "files"] as const}>
+          {(item) => (
+            <button
+              type="button"
+              aria-pressed={v2SearchFilter() === item}
+              classList={{ "is-active": v2SearchFilter() === item }}
+              onClick={() => setV2SearchFilter(item)}
+            >
+              {item[0].toUpperCase() + item.slice(1)}
+            </button>
+          )}
+        </For>
+      </div>
+    </div>
   )
 }

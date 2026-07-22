@@ -62,7 +62,7 @@
   background-color: var(--primary);
   color: var(--primary-foreground);
   border-radius: 9999px;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   z-index: 21; /* Above sticky SendMessage (z-20) */
   cursor: pointer;
   opacity: 0.9;
@@ -243,7 +243,7 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   font-weight: 500;
   line-height: 1.25rem;
   cursor: pointer;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   min-width: 44px;
   min-height: 44px;
   transition:
@@ -940,7 +940,7 @@ body.platform-native .settings-apps-content {
   border-radius: 12px;
   border: none;
   background: var(--card);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   color: var(--foreground);
   font-size: 0.9rem;
   font-weight: 500;
@@ -963,7 +963,7 @@ body.platform-native .settings-apps-content {
 
 .onboarding-starter-btn:active {
   transform: translateY(0);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 /* Memory Passport import card — secondary action on the onboarding screen.

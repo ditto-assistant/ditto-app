@@ -2851,7 +2851,7 @@ const ArtifactChatBox: Component<{
       </Show>
       <div
         class={cn(
-          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
+          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-surface backdrop-blur",
           props.compact && "rounded-full px-2 py-1.5 shadow-xl"
         )}
       >
@@ -3140,22 +3140,42 @@ const ArtifactAssistantPendingEditCard: Component<{
   compact?: boolean
   onApply: () => Promise<void>
   onDiscard: () => void
-}> = (props) => {
-  const t = useT()
-  return (
-    <div
-      class={cn(
-        "rounded-md border border-border/70 bg-background p-3",
-        props.compact && "shadow-paper"
-      )}
-    >
-      <div class="mb-2 flex items-start justify-between gap-3">
-        <div class="min-w-0">
-          <div class="flex items-center gap-2 text-sm font-medium text-foreground">
-            <PencilLine class="h-4 w-4 text-primary" />
-            <span>
-              {props.pending.plan.summary || t(msg("Review Ditto's edit"))}
-            </span>
+}> = (props) => (
+  <div
+    class={cn(
+      "rounded-md border border-border/70 bg-background p-3",
+      props.compact && "shadow-surface"
+    )}
+  >
+    <div class="mb-2 flex items-start justify-between gap-3">
+      <div class="min-w-0">
+        <div class="flex items-center gap-2 text-sm font-medium text-foreground">
+          <PencilLine class="h-4 w-4 text-primary" />
+          <span>{props.pending.plan.summary || "Review Ditto's edit"}</span>
+        </div>
+        <p class="mt-1 text-xs text-muted-foreground">
+          Ditto prepared {props.pending.plan.operations.length} structured
+          change{props.pending.plan.operations.length === 1 ? "" : "s"}.
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        class="h-8 w-8 shrink-0"
+        disabled={props.isApplying}
+        onClick={props.onDiscard}
+        aria-label="Discard Ditto edit"
+      >
+        <X class="h-4 w-4" />
+      </Button>
+    </div>
+    <div class="max-h-32 space-y-1 overflow-auto rounded-md border border-border/70 bg-card/70 p-2">
+      <For each={props.pending.changes}>
+        {(change) => (
+          <div class="flex gap-2 text-xs text-foreground">
+            <Check class="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+            <span class="min-w-0 break-words">{change}</span>
           </div>
           <p class="mt-1 text-xs text-muted-foreground">
             <Plural
@@ -5223,7 +5243,7 @@ const HippiusBucketWorkspace: Component<{
                     "h-9 w-full rounded-lg pl-10 pr-3 text-sm font-medium text-foreground",
                     "border border-border bg-muted shadow-inner",
                     "placeholder:text-muted-foreground/70",
-                    "transition-all focus:border-construction-gold focus:outline-none focus:ring-0"
+                    "transition-all focus:border-construction-highlight focus:outline-none focus:ring-0"
                   )}
                 />
               </div>
@@ -9342,19 +9362,22 @@ ${instruction}`
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
             <div class="mb-2 flex w-full min-w-0 items-center gap-2">
-              <Show when={isGraphWritable()}>
-                <button
-                  type="button"
-                  onClick={() => openNewDocumentPrompt()}
-                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={t(msg("New doc"))}
-                  title={t(shortcuts.newDoc)}
-                >
-                  <FilePlus2 class="h-4 w-4" />
-                  <span>
-                    <T>New doc</T>
-                  </span>
-                </button>
+              <button
+                type="button"
+                onClick={() => openNewDocumentPrompt()}
+                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                aria-label="New doc"
+                title={shortcuts.newDoc}
+              >
+                <FilePlus2 class="h-4 w-4" />
+                <span>New doc</span>
+              </button>
+              <Show when={docxEnabled() && !isHippiusWorkspace()}>
+                <DocxImportButton
+                  disabled={!isGraphWritable() || createArtifact.isPending}
+                  pathExists={pathExists}
+                  onImport={importDocx}
+                />
               </Show>
               <Show when={!props.hideSearchInput}>
                 <div class="relative min-w-0 flex-1">
@@ -9370,7 +9393,7 @@ ${instruction}`
                       "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
                       "placeholder:text-muted-foreground/70",
-                      "focus:outline-none focus:border-construction-gold focus:ring-0",
+                      "focus:outline-none focus:border-construction-highlight focus:ring-0",
                       "transition-all"
                     )}
                   />
@@ -9392,7 +9415,7 @@ ${instruction}`
                       class={cn(
                         "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
-                          ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
+                          ? "border-construction-highlight/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
@@ -9583,7 +9606,7 @@ ${instruction}`
       <Show when={newDocumentPromptOpen() && isGraphWritable()}>
         <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
           <form
-            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-paper"
+            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-surface"
             onSubmit={(event) => {
               event.preventDefault()
               void createDocumentFromPrompt()
@@ -11182,7 +11205,7 @@ ${instruction}`
                       <Show when={!isWideViewport() && artifactAssistantOpen()}>
                         <button
                           type="button"
-                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-surface backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setArtifactAssistantOpen(false)}
                           aria-label={t(msg("Close Ditto chat"))}
                         >

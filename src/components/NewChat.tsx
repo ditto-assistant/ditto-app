@@ -130,9 +130,9 @@ const NewChat: Component = () => {
         {/* Greeting */}
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
           <img
-            src="/assets/originals/paperditto.svg"
-            alt={t(msg("Ditto face"))}
-            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-paper ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
+            src="/assets/v2-onboarding/ditto-glyph.svg"
+            alt="Ditto face"
+            class="h-16 w-16 shrink-0 rounded-full bg-card shadow-surface ring-1 ring-border/70 sm:h-[4.5rem] sm:w-[4.5rem]"
             draggable={false}
           />
           <h1 class="text-2xl font-semibold leading-tight text-foreground sm:text-3xl md:text-[2rem]">
@@ -143,7 +143,7 @@ const NewChat: Component = () => {
         <Show when={hasNamedThreads()}>
           <div class="space-y-4">
             <div class="new-chat-send-to-row flex justify-center">
-              <div class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-paper">
+              <div class="new-chat-send-to-pill inline-flex min-h-11 items-center gap-2 rounded-full border border-border bg-card px-2.5 py-1.5 shadow-surface">
                 <span class="pl-2.5 text-xs font-medium text-muted-foreground">
                   <T>Send to</T>
                 </span>
