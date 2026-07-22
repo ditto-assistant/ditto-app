@@ -17,7 +17,7 @@ export const agentDraftPath = (agentID: string) =>
 
 /** Persist an agent's draft (PATCH). */
 export function saveAgentDraft(agentID: string, prompt: string) {
-  return fetchDittoAPI(agentDraftPath(agentID), z.void(), {
+  return fetchDittoAPI(agentDraftPath(agentID), AgentDraftSchema, {
     method: "PATCH",
     body: { prompt },
   })

@@ -69,14 +69,20 @@ describe("saveAgentDraft", () => {
     )
   })
 
-  it("passes z.void() as the validation schema", async () => {
-    mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
+  it("accepts the saved draft object returned by the backend", async () => {
+    mockFetchDittoAPI.mockResolvedValue({ ok: { prompt: "test" } })
 
     await saveAgentDraft("main", "test")
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
-    expect(schema).toBeDefined()
-    expect(schema.parse(undefined)).toBeUndefined()
+    expect(
+      schema.parse({
+        agentID: "main",
+        prompt: "test",
+        metadata: {},
+        updatedAt: "2026-07-22T21:38:44Z",
+      })
+    ).toEqual({ prompt: "test" })
   })
 
   it("uses PATCH method", async () => {
