@@ -1378,7 +1378,11 @@ export default function SendMessage(props: SendMessageProps) {
   // disabled; on degraded/connecting/idle sockets the poll is the fallback.
   const chatSocket = useChatSocket()
   const socketHealthy = () => chatSocket.status() === "open"
+  // Local compatibility escape hatch: keep production capability negotiation
+  // intact while allowing a dev checkout to use the established SSE prompt
+  // path when a backend advertises chat commands but cannot execute turns.
   const usesBackendQueueScheduler = () =>
+    import.meta.env.VITE_DISABLE_CHAT_COMMANDS !== "true" &&
     chatSocket.supports(CHAT_COMMAND_CAPABILITY)
 
   // The active thread == the active "agent" for queue purposes. The chatQueue
@@ -3760,7 +3764,6 @@ export default function SendMessage(props: SendMessageProps) {
             setTokenUsage(usage)
           },
         })
-
         // Immediately reset waiting state when prompt completes
         clearLocalPromptStream()
         setIsWaitingForResponse(false)
@@ -3868,7 +3871,6 @@ export default function SendMessage(props: SendMessageProps) {
           receipt = { status: "cancelled", reason: "The send was cancelled." }
         } else {
           console.error("❌ [SendMessage] Error in prompt:", error)
-
           // Provide a more specific error message to the user
           let errorMessage = t(
             msg("An error occurred while sending your message.")

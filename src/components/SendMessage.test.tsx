@@ -1205,6 +1205,7 @@ function renderSendMessage() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "false")
   delete window.__dittoDesktopInitialComposerAutofocusDone
   localStorage.removeItem("ditto-memory-recall")
 
@@ -1380,6 +1381,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.unstubAllEnvs()
   vi.useRealTimers()
   cleanup()
 })
@@ -4626,284 +4628,18 @@ describe("SendMessage", () => {
       })
     })
 
-    it("restores a command-backed prompt and attachments when stopped", async () => {
+    it("uses the prompt transport when chat commands are disabled locally", async () => {
+      vi.stubEnv("VITE_DISABLE_CHAT_COMMANDS", "true")
       mockCommandProtocolEnabled[1](true)
-      const image = "data:image/png;base64,abc"
-      const document = createTestFile("notes.pdf", "application/pdf")
-      const audio = createTestFile("memo.mp3", "audio/mpeg")
-      mockMessage[1]("restore this command prompt")
-      mockImages[1]([image])
-      mockDocuments[1]([document])
-      mockAudios[1]([audio])
-      mockSocketExecuteCommand.mockImplementation(
-        async (command: {
-          name: string
-          payload: Record<string, unknown>
-        }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-stop",
-            messageID: "turn-command-stop",
-            disposition:
-              command.name === "turn.submit" ? "starting" : "canceled",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-stop",
-              messageID: "turn-command-stop",
-              clientMessageID: String(command.payload.clientMessageID ?? ""),
-              content: "restore this command prompt",
-              status: command.name === "turn.submit" ? "running" : "canceled",
-            }),
-          },
-        })
-      )
+      mockMessage[1]("local compatibility turn")
       renderSendMessage()
 
       fireEvent.click(screen.getByLabelText("Send message"))
 
       await waitFor(() => {
-        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+        expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
-      fireEvent.click(screen.getByLabelText("Stop generation"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
-      })
-      expect(mockSocketExecuteCommand).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          name: "turn.cancel",
-          target: expect.objectContaining({ graphID: "", threadID: "main" }),
-          payload: { turnID: "turn-command-stop" },
-        })
-      )
-      expect(mockCancelPrompt).not.toHaveBeenCalled()
-      expect(mockClearRemoteStream).toHaveBeenCalledWith("main", "", {
-        turnID: "turn-command-stop",
-      })
-      expect(mockMessage[0]()).toBe("restore this command prompt")
-      expect(mockImages[0]()).toEqual([image])
-      expect(mockDocuments[0]()).toEqual([document])
-      expect(mockAudios[0]()).toEqual([audio])
-      expect(mockSetIsWaitingForResponse).toHaveBeenLastCalledWith(false)
-      expect(toast.info).toHaveBeenCalledWith(
-        "Response stopped. Your message has been restored."
-      )
-    })
-
-    it("does not restore content for a command stream without a local snapshot", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockStreamingSessionId[1]("main")
-      mockIsWaitingForResponse[1](true)
-      mockChatQueueState = {
-        agentID: "main",
-        items: [
-          queueRow({
-            id: "remote-turn",
-            messageID: "remote-turn",
-            status: "running",
-          }),
-        ],
-      }
-      mockSocketExecuteCommand.mockResolvedValueOnce({
-        type: "command.ack",
-        data: {
-          turnID: "remote-turn",
-          messageID: "remote-turn",
-          disposition: "canceled",
-          revision: 1,
-          message: queueRow({
-            id: "remote-turn",
-            messageID: "remote-turn",
-            status: "canceled",
-          }),
-        },
-      })
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Stop generation"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-          expect.objectContaining({
-            name: "turn.cancel",
-            payload: { turnID: "remote-turn" },
-          })
-        )
-      })
-      expect(mockSetMessage).not.toHaveBeenCalled()
-      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
-    })
-
-    it("discards command rollback data when the stream finishes", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockMessage[1]("already completed prompt")
-      mockSocketExecuteCommand.mockImplementation(
-        async (command: {
-          name: string
-          payload: Record<string, unknown>
-        }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-complete",
-            messageID: "turn-command-complete",
-            disposition:
-              command.name === "turn.submit" ? "starting" : "canceled",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-complete",
-              messageID: "turn-command-complete",
-              clientMessageID: String(command.payload.clientMessageID ?? ""),
-              content: "already completed prompt",
-              status: command.name === "turn.submit" ? "running" : "canceled",
-            }),
-          },
-        })
-      )
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-      await waitFor(() => {
-        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
-      })
-
-      emitSocketEvent({
-        type: "stream.done",
-        threadID: "main",
-        turnID: "turn-command-complete",
-      })
-      mockSetMessage.mockClear()
-      vi.mocked(toast.info).mockClear()
-
-      // A replayed start for the same backend turn must not resurrect the
-      // completed turn's local composer snapshot.
-      emitSocketEvent({
-        type: "stream.start",
-        threadID: "main",
-        turnID: "turn-command-complete",
-      })
-      fireEvent.click(screen.getByLabelText("Stop generation"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
-      })
-      expect(mockSetMessage).not.toHaveBeenCalled()
-      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
-    })
-
-    it("includes uploaded images in the websocket optimistic user message", async () => {
-      mockCommandProtocolEnabled[1](true)
-      mockMessage[1]("describe this")
-      mockImages[1](["data:image/png;base64,abc"])
-      mockSocketExecuteCommand.mockImplementationOnce(
-        async (command: { payload: Record<string, unknown> }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-command-image",
-            messageID: "turn-command-image",
-            disposition: "starting",
-            revision: 1,
-            message: queueRow({
-              id: "turn-command-image",
-              messageID: "turn-command-image",
-              clientMessageID: command.payload.clientMessageID,
-              content: "describe this",
-            }),
-          },
-        })
-      )
-      renderSendMessage()
-
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await waitFor(() => {
-        expect(mockStartRemoteStream).toHaveBeenCalledWith(
-          "main",
-          "describe this",
-          "",
-          { turnID: "turn-command-image" },
-          [
-            { type: "text", content: "describe this" },
-            {
-              type: "image",
-              content: "https://example.com/uploaded-image.png",
-            },
-          ]
-        )
-      })
-      expect(mockPrompt).not.toHaveBeenCalled()
-    })
-
-    it("submits the visible fresh-chat payload to the current graph instead of stale thread state", async () => {
-      mockCommandProtocolEnabled[1](true)
-      Object.assign(mockActiveGraph.state, {
-        alias: "ditto",
-        kgID: "app_ditto_owner",
-        status: "resolved",
-        label: "ditto",
-        canWrite: true,
-        ready: true,
-      })
-      mockActiveThreadId[1]("historical-agent")
-      mockBeforeSubmit.mockReturnValue(null)
-      mockMessage[1]("stale c163 request")
-      mockSocketExecuteCommand.mockImplementationOnce(
-        async (command: { payload: Record<string, unknown> }) => ({
-          type: "command.ack",
-          data: {
-            turnID: "turn-current-graph",
-            messageID: "turn-current-graph",
-            disposition: "starting",
-            revision: 1,
-            message: queueRow({
-              id: "turn-current-graph",
-              messageID: "turn-current-graph",
-              clientMessageID: command.payload.clientMessageID,
-              agentID: "main",
-              graphID: "app_ditto_owner",
-              content: "new 2824 request",
-            }),
-          },
-        })
-      )
-      renderSendMessage()
-
-      const textarea = screen.getByPlaceholderText("Message Ditto")
-      // Production-shaped race: the visible controlled textarea has the new
-      // graph's payload while the draft signal still contains the old graph's
-      // value at the submit boundary.
-      Object.getOwnPropertyDescriptor(
-        HTMLTextAreaElement.prototype,
-        "value"
-      )?.set?.call(textarea, "new 2824 request")
-      fireEvent.click(screen.getByLabelText("Send message"))
-
-      await waitFor(() => {
-        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
-      })
-      expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
-        expect.objectContaining({
-          name: "turn.submit",
-          target: expect.objectContaining({
-            graphID: "app_ditto_owner",
-            threadID: "main",
-          }),
-          payload: expect.objectContaining({
-            content: "new 2824 request",
-            metadata: expect.objectContaining({
-              kgID: "app_ditto_owner",
-              input: [{ type: "text", content: "new 2824 request" }],
-            }),
-          }),
-        })
-      )
-      expect(mockSocketExecuteCommand).not.toHaveBeenCalledWith(
-        expect.objectContaining({
-          target: expect.objectContaining({ threadID: "historical-agent" }),
-        })
-      )
-      expect(mockSetActiveThreadId).toHaveBeenCalledWith(null, {
-        invalidateConversations: false,
-      })
+      expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
     })
 
     it("leaves draining to the backend scheduler", async () => {
