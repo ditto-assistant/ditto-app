@@ -12,6 +12,23 @@ import { usePromptStorage } from "@/hooks/usePromptStorage"
 
 type CallbackDisposer = () => void
 
+export type ComposeSubmitStatus =
+  | "started"
+  | "queued"
+  | "completed"
+  | "blocked"
+  | "failed"
+  | "cancelled"
+  | "unavailable"
+
+export interface ComposeSubmitReceipt {
+  status: ComposeSubmitStatus
+  reason?: string
+  turnID?: string
+}
+
+type SubmitCallback = () => ComposeSubmitReceipt | Promise<ComposeSubmitReceipt>
+
 export interface MessageEditDraft {
   pairID: string
   originalText: string
@@ -43,7 +60,7 @@ interface ComposeContextType {
   beginMessageEdit: (pairID: string, originalText: string) => void
   cancelMessageEdit: () => void
   finishMessageEdit: () => void
-  handleSubmit: () => void
+  handleSubmit: () => Promise<ComposeSubmitReceipt>
   /**
    * Back-compat single "is the active composer waiting" flag. Left as a global
    * boolean so existing consumers (SendMessage, ChatFeed, ComposeModal) keep
@@ -61,7 +78,7 @@ interface ComposeContextType {
   setThreadWaiting: (id: string, waiting: boolean) => void
   isThreadWaiting: (id: string) => boolean
   isAnyThreadWaiting: () => boolean
-  registerSubmitCallback: (callback: () => void) => CallbackDisposer
+  registerSubmitCallback: (callback: SubmitCallback) => CallbackDisposer
   registerBeforeSubmitCallback: (
     callback: (() => string | null | undefined) | null
   ) => CallbackDisposer
@@ -219,14 +236,14 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   }
 
   // Store submit callback
-  let submitCallback: (() => void) | null = null
+  let submitCallback: SubmitCallback | null = null
   let submitCallbackToken = 0
   let beforeSubmitCallback: (() => string | null | undefined) | null = null
   let beforeSubmitCallbackToken = 0
   let returnFocusCallback: (() => void) | null = null
   let returnFocusCallbackToken = 0
 
-  const registerSubmitCallback = (callback: () => void) => {
+  const registerSubmitCallback = (callback: SubmitCallback) => {
     const token = ++submitCallbackToken
     submitCallback = callback
     return () => {
@@ -264,9 +281,23 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const handleSubmit = () => {
-    if (submitCallback) {
-      submitCallback()
+  const handleSubmit = async (): Promise<ComposeSubmitReceipt> => {
+    if (!submitCallback) {
+      return {
+        status: "unavailable",
+        reason: "The active composer is not ready.",
+      }
+    }
+    try {
+      return await submitCallback()
+    } catch (error) {
+      return {
+        status: "failed",
+        reason:
+          error instanceof Error
+            ? error.message
+            : "The message could not send.",
+      }
     }
   }
 

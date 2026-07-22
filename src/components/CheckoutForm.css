@@ -11,7 +11,7 @@
   font-size: 1.15em !important;
   font-weight: 600 !important;
   border-radius: 8px !important;
-  box-shadow: var(--shadow-paper) !important;
+  box-shadow: var(--shadow-surface) !important;
   transition: all 0.3s ease !important;
   position: relative !important;
   overflow: hidden !important;

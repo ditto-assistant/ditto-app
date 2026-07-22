@@ -116,6 +116,7 @@
     "@faircopy/config": "1.11.0",
     "@faircopy/rules-nlp": "1.11.0",
     "@faircopy/solid": "1.11.0",
+    "@napi-rs/canvas": "0.1.100",
     "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "4.3.0",

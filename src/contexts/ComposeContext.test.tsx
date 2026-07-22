@@ -50,24 +50,33 @@ afterEach(() => {
 })
 
 describe("ComposeProvider callback registration", () => {
-  it("only lets the current submit registration handle submit", () => {
+  it("only lets the current submit registration handle submit", async () => {
     const compose = renderComposeProvider()
-    const firstSubmit = vi.fn()
-    const secondSubmit = vi.fn()
+    const firstSubmit = vi.fn(() => ({ status: "completed" as const }))
+    const secondSubmit = vi.fn(() => ({ status: "queued" as const }))
 
     const disposeFirst = compose().registerSubmitCallback(firstSubmit)
     const disposeSecond = compose().registerSubmitCallback(secondSubmit)
 
     disposeFirst()
-    compose().handleSubmit()
+    const receipt = await compose().handleSubmit()
 
     expect(firstSubmit).not.toHaveBeenCalled()
     expect(secondSubmit).toHaveBeenCalledTimes(1)
+    expect(receipt).toEqual({ status: "queued" })
 
     disposeSecond()
-    compose().handleSubmit()
+    await compose().handleSubmit()
 
     expect(secondSubmit).toHaveBeenCalledTimes(1)
+  })
+
+  it("reports an unavailable composer instead of silently dropping submit", async () => {
+    const compose = renderComposeProvider()
+
+    await expect(compose().handleSubmit()).resolves.toMatchObject({
+      status: "unavailable",
+    })
   })
 
   it("only lets the current return-focus registration receive focus requests", () => {

@@ -50,6 +50,9 @@ functions/modules/plots/
 
 /dev-dist
 screenshots/
+!docs/design/screenshots/
+!docs/design/screenshots/ditto-v2-product-patterns/
+!docs/design/screenshots/ditto-v2-product-patterns/*.png
 
 # Local agent session notes
 GEMINI_SESSION_LOG.md

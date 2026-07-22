@@ -1,6 +1,6 @@
 import { Route, Router } from "@solidjs/router"
 import { lazy, Suspense } from "solid-js"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import Layout from "@/components/ui/Layout"
 import AuthenticatedRoute from "@/hooks/AuthenticatedRoute"
 
@@ -24,7 +24,7 @@ const HardReloadFallback = () => {
       window.location.pathname + window.location.search + window.location.hash
     )
   }
-  return <FullScreenSpinner />
+  return <PageLoader />
 }
 
 /**
@@ -38,7 +38,7 @@ const OnboardingApp = () => (
     <Route
       path="/mcp"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <MCPSettings />
         </Suspense>
       )}
@@ -46,7 +46,7 @@ const OnboardingApp = () => (
     <Route
       path="/mcp/newkey"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <MCPSettings autoOpenCreate />
         </Suspense>
       )}
@@ -54,7 +54,7 @@ const OnboardingApp = () => (
     <Route
       path="/connect/openclaw"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <OpenClawConnect />
         </Suspense>
       )}
@@ -62,7 +62,7 @@ const OnboardingApp = () => (
     <Route
       path="/connect/hermes"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <HermesConnect />
         </Suspense>
       )}
@@ -70,7 +70,7 @@ const OnboardingApp = () => (
     <Route
       path="/connect/claude"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <ClaudeConnect />
         </Suspense>
       )}
@@ -87,7 +87,7 @@ const OnboardingApp = () => (
     <Route
       path="/connect/slack-link"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <AuthenticatedRoute>
             <SlackLinkScreen />
           </AuthenticatedRoute>
@@ -98,7 +98,7 @@ const OnboardingApp = () => (
       path="/login"
       component={() => (
         <Layout class="login-layout">
-          <Suspense fallback={<FullScreenSpinner />}>
+          <Suspense fallback={<PageLoader />}>
             <Login />
           </Suspense>
         </Layout>

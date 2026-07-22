@@ -1,39 +1,45 @@
 .v2-auth-shell {
   color-scheme: dark;
-  --background: #090909;
-  --foreground: #f7f7f7;
-  --card: #161616;
-  --card-foreground: #f7f7f7;
-  --popover: #161616;
-  --popover-foreground: #f7f7f7;
-  --primary: #f7f7f7;
-  --primary-foreground: #161616;
-  --secondary: #242424;
-  --secondary-foreground: #f7f7f7;
-  --muted: #242424;
-  --muted-foreground: #a4a4a4;
-  --accent: #242424;
-  --accent-foreground: #f7f7f7;
-  --border: #353535;
-  --input: #242424;
-  --ring: #f7f7f7;
-  background: #090909 !important;
-  color: #f7f7f7;
+  --background: oklch(13.5% 0.006 265);
+  --foreground: oklch(94% 0.006 265);
+  --card: oklch(17.5% 0.006 265);
+  --card-foreground: oklch(94% 0.006 265);
+  --popover: oklch(17.5% 0.006 265);
+  --popover-foreground: oklch(94% 0.006 265);
+  --primary: oklch(94% 0.006 265);
+  --primary-foreground: oklch(17.5% 0.006 265);
+  --secondary: oklch(24% 0.006 265);
+  --secondary-foreground: oklch(94% 0.006 265);
+  --muted: oklch(24% 0.006 265);
+  --muted-foreground: oklch(69% 0.006 265);
+  --accent: oklch(24% 0.006 265);
+  --accent-foreground: oklch(94% 0.006 265);
+  --border: oklch(32% 0.006 265);
+  --input: oklch(24% 0.006 265);
+  --ring: oklch(94% 0.006 265);
+  background: var(--background) !important;
+  color: var(--foreground);
   font-family:
     -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  line-height: normal;
+  letter-spacing: normal;
   -webkit-font-smoothing: antialiased;
 }
 
+.v2-auth-shell :is(h1, h2, h3, h4, h5, h6) {
+  font-family: inherit;
+}
+
 .v2-auth-shell .v2-auth-card {
-  border-color: #353535 !important;
+  border-color: var(--border) !important;
   border-radius: 24px !important;
-  background: #161616 !important;
+  background: var(--card) !important;
   box-shadow: 0 24px 64px rgb(0 0 0 / 0.32) !important;
 }
 
 .v2-auth-shell .v2-auth-header {
-  border-color: #353535 !important;
-  background: #161616 !important;
+  border-color: var(--border) !important;
+  background: var(--card) !important;
 }
 
 .v2-auth-glyph {
@@ -42,7 +48,7 @@
   height: 58px;
   margin: 0 auto clamp(0.5rem, 1.5dvh, 1rem);
   place-items: center;
-  color: #f7f7f7;
+  color: var(--foreground);
 }
 
 .v2-auth-glyph .v2-glyph {
@@ -63,16 +69,16 @@
 
 .v2-auth-shell input {
   min-height: 46px;
-  border-color: #353535 !important;
+  border-color: var(--border) !important;
   border-radius: 14px !important;
-  background: #242424 !important;
-  color: #f7f7f7 !important;
+  background: var(--secondary) !important;
+  color: var(--secondary-foreground) !important;
   box-shadow: none !important;
 }
 
 .v2-auth-shell button {
   min-height: 44px;
-  border-color: #353535 !important;
+  border-color: var(--border) !important;
   border-radius: 14px !important;
   box-shadow: none !important;
 }
@@ -80,13 +86,13 @@
 .v2-auth-shell button:focus-visible,
 .v2-auth-shell input:focus-visible,
 .v2-auth-shell a:focus-visible {
-  outline: 3px solid #f7f7f7;
+  outline: 3px solid var(--foreground);
   outline-offset: 2px;
 }
 
 .v2-auth-shell [data-slot="button"][data-variant="default"] {
-  background: #f7f7f7 !important;
-  color: #161616 !important;
+  background: var(--foreground) !important;
+  color: var(--card) !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

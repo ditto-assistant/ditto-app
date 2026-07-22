@@ -125,7 +125,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
           <div class="space-y-2">
             <For each={bridges()}>
               {(b) => (
-                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                <div class="rounded-lg border border-border bg-card p-3 shadow-surface">
                   <div class="flex flex-wrap items-center gap-2">
                     <span class="text-sm font-semibold text-foreground">
                       {b.subject}
@@ -157,7 +157,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
           <div class="grid gap-2 sm:grid-cols-2">
             <For each={themes()}>
               {(theme) => (
-                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                <div class="rounded-lg border border-border bg-card p-3 shadow-surface">
                   <div class="flex items-baseline justify-between gap-2">
                     <span class="flex min-w-0 items-baseline gap-1.5">
                       <span class="truncate text-sm font-semibold text-foreground">
@@ -216,7 +216,7 @@ const InsightReport: Component<InsightReportProps> = (props) => {
           <div class="space-y-2">
             <For each={distinctive()}>
               {(d) => (
-                <div class="rounded-lg border border-border bg-card p-3 shadow-paper">
+                <div class="rounded-lg border border-border bg-card p-3 shadow-surface">
                   <div class="flex items-baseline justify-between gap-2">
                     <Show
                       when={props.onOpenSubject && d.subjectId}

@@ -2380,7 +2380,7 @@ const ArtifactChatBox: Component<{
     >
       <div
         class={cn(
-          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-paper backdrop-blur",
+          "flex w-full items-center gap-1 rounded-lg border border-border bg-card px-2 py-1.5 shadow-surface backdrop-blur",
           props.compact && "rounded-full px-2 py-1.5 shadow-xl"
         )}
       >
@@ -2655,7 +2655,7 @@ const ArtifactAssistantPendingEditCard: Component<{
   <div
     class={cn(
       "rounded-md border border-border/70 bg-background p-3",
-      props.compact && "shadow-paper"
+      props.compact && "shadow-surface"
     )}
   >
     <div class="mb-2 flex items-start justify-between gap-3">
@@ -4678,7 +4678,7 @@ const HippiusBucketWorkspace: Component<{
                     "h-9 w-full rounded-lg pl-10 pr-3 text-sm font-medium text-foreground",
                     "border border-border bg-muted shadow-inner",
                     "placeholder:text-muted-foreground/70",
-                    "transition-all focus:border-construction-gold focus:outline-none focus:ring-0"
+                    "transition-all focus:border-construction-highlight focus:outline-none focus:ring-0"
                   )}
                 />
               </div>
@@ -8067,7 +8067,7 @@ ${instruction}`
               <button
                 type="button"
                 onClick={() => openNewDocumentPrompt()}
-                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label="New doc"
                 title={shortcuts.newDoc}
               >
@@ -8095,7 +8095,7 @@ ${instruction}`
                       "h-9 w-full pl-10 pr-3 rounded-lg text-sm text-foreground font-medium",
                       "bg-muted border border-border shadow-inner",
                       "placeholder:text-muted-foreground/70",
-                      "focus:outline-none focus:border-construction-gold focus:ring-0",
+                      "focus:outline-none focus:border-construction-highlight focus:ring-0",
                       "transition-all"
                     )}
                   />
@@ -8117,7 +8117,7 @@ ${instruction}`
                       class={cn(
                         "inline-flex h-8 min-w-0 items-center justify-center rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                         filter() === option.id
-                          ? "border-construction-gold/50 bg-accent text-foreground shadow-sm"
+                          ? "border-construction-highlight/50 bg-accent text-foreground shadow-sm"
                           : "border-border bg-muted/10 text-muted-foreground hover:bg-muted/40 hover:text-foreground"
                       )}
                     >
@@ -8266,7 +8266,7 @@ ${instruction}`
       <Show when={newDocumentPromptOpen()}>
         <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
           <form
-            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-paper"
+            class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-surface"
             onSubmit={(event) => {
               event.preventDefault()
               void createDocumentFromPrompt()
@@ -9797,7 +9797,7 @@ ${instruction}`
                       <Show when={!isWideViewport() && artifactAssistantOpen()}>
                         <button
                           type="button"
-                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-paper backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          class="fixed right-3 top-3 z-[120] inline-flex h-10 w-10 items-center justify-center rounded-full border border-border bg-card text-foreground shadow-surface backdrop-blur transition-colors hover:bg-muted/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           onClick={() => setArtifactAssistantOpen(false)}
                           aria-label="Close Ditto chat"
                         >

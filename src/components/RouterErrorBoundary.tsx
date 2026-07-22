@@ -1,5 +1,6 @@
-import { AlertTriangle, Bug, ExternalLink, Home, Loader2 } from "lucide-solid"
+import { AlertTriangle, Bug, ExternalLink, Home } from "lucide-solid"
 import { createSignal, ErrorBoundary, For, JSX, onMount } from "solid-js"
+import { DittoLoader } from "@/components/brand"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Separator } from "@/components/ui/separator"
@@ -39,11 +40,12 @@ function AppUpdatingScreen() {
     applyUpdate()
   })
   return (
-    <div class="min-h-screen flex flex-col items-center justify-center gap-3 p-4 bg-background text-center">
-      <Loader2 class="h-8 w-8 animate-spin text-primary" />
-      <p class="text-sm text-muted-foreground">
-        Updating Ditto to the latest version…
-      </p>
+    <div class="min-h-screen flex flex-col items-center justify-center p-4 bg-background text-center">
+      <DittoLoader
+        size={48}
+        label="Updating Ditto to the latest version…"
+        delayedLabel
+      />
     </div>
   )
 }

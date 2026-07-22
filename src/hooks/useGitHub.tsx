@@ -57,6 +57,11 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
       !status.isPending &&
       status.status === "success" &&
       !!status.data?.connected,
+    // The composer mounts this query with enabled=false until an @ mention is
+    // active. Keep the idle-pending key data-safe without treating the seed as
+    // fresh when mention search later enables the real request.
+    initialData: [],
+    initialDataUpdatedAt: 0,
     placeholderData: [],
     staleTime: 60_000,
   }))

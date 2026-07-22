@@ -309,7 +309,7 @@
 /* Light theme adjustments - removed, let neural-dashboard-container handle its own styling */
 
 :not(.dark) .widescreen-chat-content {
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 :not(.dark) .widescreen-chat-content::before {
@@ -483,10 +483,10 @@
 }
 
 .widescreen-sidebar-toggle-button-active {
-  color: var(--construction-gold-text);
+  color: var(--construction-highlight-text);
   background: transparent;
   /* Use an inset box-shadow for a razor-thin, stable indicator */
-  box-shadow: inset 0 -1.5px 0 var(--construction-gold);
+  box-shadow: inset 0 -1.5px 0 var(--construction-highlight);
 }
 
 .widescreen-sidebar-toggle-button-active::after {
@@ -505,7 +505,7 @@
 }
 
 .widescreen-sidebar-toggle-button-active svg {
-  filter: drop-shadow(0 0 3px var(--token-gold-glow));
+  filter: drop-shadow(0 0 3px var(--token-highlight-glow));
 }
 
 /* Ensure slider thumb is visible in widescreen context */

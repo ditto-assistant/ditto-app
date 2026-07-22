@@ -5,7 +5,7 @@ import { Portal } from "solid-js/web"
 import { Toaster } from "sonner-solid"
 import { ThemeProvider } from "@/components/theme-provider"
 import UpdateNotification from "@/components/UpdateNotification"
-import FullScreenSpinner from "@/components/ui/loading/LoadingSpinner"
+import PageLoader from "@/components/ui/loading/PageLoader"
 import { AuthProvider } from "@/hooks/useAuth"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { FontSizeProvider } from "@/hooks/useFontSize"
@@ -296,7 +296,7 @@ function App() {
           <FontSizeProvider>
             <ConfirmationDialogProvider>
               <AppErrorBoundary>
-                <Suspense fallback={<FullScreenSpinner />}>
+                <Suspense fallback={<PageLoader />}>
                   {isOnboardingEntry ? <OnboardingApp /> : <FullApp />}
                 </Suspense>
               </AppErrorBoundary>

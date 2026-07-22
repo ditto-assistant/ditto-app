@@ -33,7 +33,7 @@
   padding: 3px 8px;
   border-radius: 10px;
   border: none;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   ring: 1px solid rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
   font-weight: 700;
@@ -208,7 +208,7 @@
   padding: 3px 8px;
   border-radius: 10px;
   border: none;
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
   ring: 1px solid rgba(0, 0, 0, 0.05);
   transition: all 0.2s ease;
   font-weight: 700;
@@ -398,7 +398,7 @@
   display: inline-flex;
   align-items: stretch;
   max-width: 100%;
-  background-color: var(--construction-gold-light);
+  background-color: var(--construction-highlight-light);
   border: none;
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
   border-radius: 4px;
@@ -1360,7 +1360,7 @@
   border-spacing: 0;
   border-radius: 8px;
   background: var(--card);
-  box-shadow: var(--shadow-paper);
+  box-shadow: var(--shadow-surface);
 }
 
 .markdown-content table:not(.markdown-table) thead {

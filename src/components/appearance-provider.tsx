@@ -97,7 +97,7 @@ export function AppearanceProvider(props: { children: JSX.Element }) {
         appearance: next,
         // Mirror into the legacy top-level `theme` so server-side readers and
         // older clients stay consistent. Only the legacy trio is valid there;
-        // named presets (sepia/midnight/custom/...) leave it at its last value.
+        // named presets leave it at their last value.
         ...(next.theme === "light" ||
         next.theme === "dark" ||
         next.theme === "system"

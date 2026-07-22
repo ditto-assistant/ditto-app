@@ -1,0 +1,91 @@
+.v2-activity-summary {
+  width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--v2-line, var(--border));
+  border-radius: 14px;
+  background: var(--v2-raised, var(--muted));
+  color: var(--v2-ink, var(--foreground));
+}
+
+.v2-activity-summary-trigger {
+  display: grid;
+  width: 100%;
+  min-height: var(--v2-directory-row-min, 58px);
+  grid-template-columns: var(--v2-target-min, 44px) minmax(0, 1fr) var(
+      --v2-target-min,
+      44px
+    );
+  align-items: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 13px;
+  padding: 6px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-activity-summary-trigger:hover {
+  background: color-mix(in oklch, currentColor 6%, transparent);
+}
+
+.v2-activity-summary-trigger:focus-visible {
+  outline: 3px solid currentColor;
+  outline-offset: -3px;
+}
+
+.v2-activity-summary-icon {
+  display: grid;
+  width: var(--v2-target-min, 44px);
+  height: var(--v2-target-min, 44px);
+  place-items: center;
+  border: 1px solid var(--v2-line, var(--border));
+  border-radius: 50%;
+  background: var(--v2-surface, var(--background));
+}
+
+.v2-activity-summary-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.v2-activity-summary-copy strong,
+.v2-activity-summary-copy small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-activity-summary-copy strong {
+  font-size: 14px;
+  font-weight: 720;
+}
+
+.v2-activity-summary-copy small {
+  color: var(--v2-muted, var(--muted-foreground));
+  font-size: 11px;
+}
+
+.v2-activity-summary-chevron {
+  width: 18px;
+  height: 18px;
+  justify-self: center;
+  transition: transform var(--v2-motion-state, 190ms) ease;
+}
+
+.v2-activity-summary-chevron.is-open {
+  transform: rotate(90deg);
+}
+
+.v2-activity-summary-content {
+  padding: 2px 14px 14px;
+  border-top: 1px solid var(--v2-line, var(--border));
+}
+
+.v2-activity-summary-content .prose,
+.v2-activity-summary-content .chat-text-user,
+.v2-activity-summary-content .chat-text-agent {
+  color: inherit !important;
+}

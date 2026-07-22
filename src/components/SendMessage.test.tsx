@@ -113,6 +113,7 @@ const mockUserData = {
 }
 const mockModelPreferences = {
   mainModel: "claude-sonnet-4-20250514",
+  reasoningEffort: "",
 }
 let mockModelPreferencesIsLoading = false
 let mockModelPreferencesIsError = false
@@ -131,6 +132,7 @@ let mockModelDetailsData:
         | "google-ai"
       modelFamilyDisplayName?: string
       modelFlavor?: string
+      maxReasoningLevel?: number
       attachableImageCount?: number
       attachableFileCount?: number
       attachableAudioFiles?: number
@@ -156,6 +158,7 @@ const mockPlatformInfo = {
   modKey: "Ctrl+",
 }
 let mockIsNativePlatform = false
+let mockV2AppShell = false
 
 const mockCameraHasCamera = createSignal(false)
 const mockHasAudioInput = createSignal(true)
@@ -909,6 +912,20 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuContent: (props: { children: JSX.Element }) => (
     <div data-testid="dropdown-content">{props.children}</div>
   ),
+  DropdownMenuLabel: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  DropdownMenuSeparator: () => <hr />,
+  DropdownMenuSub: (props: { children: JSX.Element }) => (
+    <div>{props.children}</div>
+  ),
+  DropdownMenuSubContent: (props: { children: JSX.Element }) => (
+    <div data-testid="dropdown-subcontent">{props.children}</div>
+  ),
+  DropdownMenuSubTrigger: (props: {
+    children: JSX.Element
+    class?: string
+  }) => <button class={props.class}>{props.children}</button>,
   DropdownMenuItem: (props: {
     children: JSX.Element
     onClick?: () => void
@@ -927,22 +944,29 @@ vi.mock("@/components/ui/dropdown-menu", () => ({
   DropdownMenuTrigger: (props: {
     children: JSX.Element
     asChild?: boolean
+    ref?: HTMLButtonElement | ((element: HTMLButtonElement) => void)
     disabled?: boolean
     "aria-label"?: string
     class?: string
     onClick?: () => void
     onPointerDown?: () => void
-  }) => (
-    <button
-      disabled={props.disabled}
-      aria-label={props["aria-label"]}
-      class={props.class}
-      onClick={props.onClick}
-      onPointerDown={props.onPointerDown}
-    >
-      {props.children}
-    </button>
-  ),
+  }) => {
+    const setRef = (element: HTMLButtonElement) => {
+      if (typeof props.ref === "function") props.ref(element)
+    }
+    return (
+      <button
+        ref={setRef}
+        disabled={props.disabled}
+        aria-label={props["aria-label"]}
+        class={props.class}
+        onClick={props.onClick}
+        onPointerDown={props.onPointerDown}
+      >
+        {props.children}
+      </button>
+    )
+  },
 }))
 
 vi.mock("@/components/ui/textarea", () => ({
@@ -1045,7 +1069,7 @@ vi.mock("lucide-solid", () => ({
 }))
 
 vi.mock("@/lib/v2Shell", () => ({
-  isV2AppShell: () => false,
+  isV2AppShell: () => mockV2AppShell,
 }))
 
 // ============================================================================
@@ -1141,6 +1165,7 @@ beforeEach(() => {
   mockEditingMessage[1](null)
   mockAuthUser[1]({ uid: "test-user-123" })
   mockIsAuthLoading[1](false)
+  mockV2AppShell = false
   mockUserDataVersion[1](0)
   mockUserDataUpdatedAt[1](1)
   mockCameraHasCamera[1](false)
@@ -1180,6 +1205,7 @@ beforeEach(() => {
     Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
   )
   mockModelPreferences.mainModel = "claude-sonnet-4-20250514"
+  mockModelPreferences.reasoningEffort = ""
   mockModelPreferencesIsLoading = false
   mockModelPreferencesIsError = false
   mockModelDetailsData = {
@@ -1310,6 +1336,19 @@ describe("SendMessage", () => {
       const textarea = screen.getByTestId("message-textarea")
       expect(textarea).toBeInTheDocument()
       expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
+    })
+
+    it("exposes the composer state for the V2 send-button transition", () => {
+      renderSendMessage()
+
+      const sendSlot = document.querySelector(".v2-composer-send-slot")
+      expect(sendSlot).toHaveAttribute("data-composer-mode", "idle")
+
+      fireEvent.input(screen.getByTestId("message-textarea"), {
+        target: { value: "Plan my week" },
+      })
+
+      expect(sendSlot).toHaveAttribute("data-composer-mode", "ready")
     })
 
     it("shows an accessible edit state and lets Cancel leave edit mode", () => {
@@ -1718,6 +1757,87 @@ describe("SendMessage", () => {
       renderSendMessage()
       const mediaBtn = screen.getByLabelText("Add media")
       expect(mediaBtn).toBeInTheDocument()
+    })
+
+    it("uses pattern-demo icons for the V2 message bar", () => {
+      mockV2AppShell = true
+
+      renderSendMessage()
+
+      const addControl = screen.getByLabelText("Add context or action")
+      const mediaIcon = addControl.querySelector("svg")
+      const sendIcon = screen
+        .getByLabelText("Send message")
+        .querySelector("svg")
+
+      expect(addControl).toHaveTextContent("Add")
+      expect(mediaIcon).toHaveClass("v2-icon")
+      expect(mediaIcon?.querySelector("path")).toHaveAttribute(
+        "d",
+        "M12 4.75 V19.25 M4.75 12 H19.25"
+      )
+      expect(sendIcon).toHaveClass("v2-icon")
+      expect(sendIcon?.querySelector("path")).toHaveAttribute(
+        "d",
+        "M12 19.25 V5.6 M6.4 11.2 L12 5.6 L17.6 11.2"
+      )
+    })
+
+    it("restructures the V2 composer from starters into live context", () => {
+      mockV2AppShell = true
+
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      const deck = document.querySelector(".v2-composer-context-deck")
+      expect(deck).toHaveAttribute("data-layout", "idle")
+
+      fireEvent.focus(textarea)
+
+      expect(deck).toHaveAttribute("data-layout", "suggestions")
+      expect(screen.getByRole("button", { name: "Plan" })).toBeEnabled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Plan" }))
+
+      expect(mockSetMessage).toHaveBeenCalledWith(
+        "Help me plan the next steps for what I am working on."
+      )
+      expect(deck).toHaveAttribute("data-layout", "context")
+      expect(
+        screen.getByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
+        })
+      ).toBeEnabled()
+    })
+
+    it("updates a nested V2 reasoning choice through real preferences", () => {
+      mockV2AppShell = true
+      mockMessage[1]("Compare these options")
+      mockModelPreferences.reasoningEffort = "medium"
+      mockModelDetailsData = {
+        displayName: "GPT 5.2",
+        name: "gpt-5.2",
+        provider: "openai",
+        catalogProvider: "openai",
+        maxReasoningLevel: 5,
+        attachableImageCount: 1,
+        attachableFileCount: 1,
+        attachableAudioFiles: 1,
+      }
+
+      renderSendMessage()
+
+      expect(
+        screen.getByRole("button", {
+          name: "GPT 5.2, reasoning Med",
+        })
+      ).toBeEnabled()
+
+      fireEvent.click(screen.getByRole("button", { name: "High" }))
+
+      expect(mockUpdateModelPreferences).toHaveBeenCalledWith({
+        reasoningEffort: "high",
+      })
     })
 
     it("renders the switch model button", () => {
@@ -4213,12 +4333,14 @@ describe("SendMessage", () => {
         })
       )
       expect(mockPrompt).not.toHaveBeenCalled()
-      expect(mockStartRemoteStream).toHaveBeenCalledWith(
-        "agent-b",
-        "parallel agent turn",
-        "",
-        { turnID: "turn-command-1" }
-      )
+      await waitFor(() => {
+        expect(mockStartRemoteStream).toHaveBeenCalledWith(
+          "agent-b",
+          "parallel agent turn",
+          "",
+          { turnID: "turn-command-1" }
+        )
+      })
     })
 
     it("leaves draining to the backend scheduler", async () => {

@@ -6,20 +6,19 @@ import {
   requestMainAgent,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
-import { ModalId, useModal } from "@/hooks/useModal"
 
 export default function V2ThreadList(props: { onNavigate?: () => void }) {
-  const {
-    activeThreadId,
-    isError,
-    isPending,
-    sessions,
-    setActiveThreadId,
-    setEditingSession,
-  } = useThreads()
-  const modal = useModal()
+  const { activeThreadId, isError, isPending, sessions, setActiveThreadId } =
+    useThreads()
   const visibleSessions = createMemo(() =>
-    sessions().filter((session) => session.id !== "main")
+    sessions().filter(
+      (session) => session.id !== "main" && session.type !== "external"
+    )
+  )
+  const connectedSources = createMemo(() =>
+    sessions().filter(
+      (session) => session.id !== "main" && session.type === "external"
+    )
   )
 
   const openMain = (): void => {
@@ -34,20 +33,39 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
     props.onNavigate?.()
   }
 
-  const openNewAgent = (): void => {
-    setEditingSession(null)
-    modal.createOpenHandler(ModalId.newThread)()
+  const openConnectedSource = (sessionID: string): void => {
+    setMainSurface("chat")
+    setActiveThreadId(sessionID)
     props.onNavigate?.()
   }
 
   return (
-    <section class="v2-thread-directory" aria-label="Chats and agents">
+    <section class="v2-thread-directory" aria-label="Chats">
       <header>
-        <span>Agents</span>
-        <button type="button" onClick={openNewAgent} aria-label="New agent">
-          <V2Icon name="plus" />
-        </button>
+        <span>Chats</span>
       </header>
+
+      <Show when={connectedSources().length > 0}>
+        <section class="v2-connected-sources" aria-label="Connected sources">
+          <p>Connected sources</p>
+          <div class="v2-source-filters">
+            <For each={connectedSources()}>
+              {(session) => (
+                <button
+                  type="button"
+                  classList={{ "is-selected": activeThreadId() === session.id }}
+                  aria-pressed={activeThreadId() === session.id}
+                  title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
+                  onClick={() => openConnectedSource(session.id)}
+                >
+                  <V2Icon name="bolt" />
+                  <span>{session.title || "Connected source"}</span>
+                </button>
+              )}
+            </For>
+          </div>
+        </section>
+      </Show>
 
       <button
         type="button"
@@ -94,15 +112,22 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
             </span>
             <span>
               <strong>{session.title || "Untitled chat"}</strong>
-              <small>
-                {session.type === "external"
-                  ? "Connected source"
-                  : "Ditto conversation"}
-              </small>
+              <small>Ditto conversation</small>
             </span>
           </button>
         )}
       </For>
     </section>
   )
+}
+
+function formatSourceSync(value: string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return "unknown"
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  })
 }

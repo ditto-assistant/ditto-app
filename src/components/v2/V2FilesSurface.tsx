@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { ShareVisibility } from "@/api/artifactShares"
+import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -17,14 +18,37 @@ import {
   useAgentArtifactShare,
   useAgentArtifactsInfinite,
   useCreateAgentArtifact,
+  useGrantShareAccess,
   usePublishAgentArtifactShare,
+  useRevokeShareAccess,
+  useShareAccessList,
   useUnpublishAgentArtifactShare,
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
+import { useFriends } from "@/hooks/useFriends"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
+import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useThreads } from "@/hooks/useThreads"
 
 type FileView = "list" | "create" | "editor"
+
+const [v2FilesView, setV2FilesView] = createSignal<FileView>("list")
+const [v2SelectedArtifact, setV2SelectedArtifact] =
+  createSignal<AgentArtifact | null>(null)
+
+export function showV2FilesList(): void {
+  setV2FilesView("list")
+}
+
+export function showV2FilesCreate(): void {
+  setV2FilesView("create")
+}
+
+export function showV2FileArtifact(artifact: AgentArtifact): void {
+  setV2SelectedArtifact(artifact)
+  setV2FilesView("editor")
+}
 
 function fileKind(artifact: AgentArtifact): string {
   const raw =
@@ -57,10 +81,8 @@ function arrayBufferToBase64(buffer: ArrayBuffer): string {
 }
 
 export default function V2FilesSurface() {
-  const [view, setView] = createSignal<FileView>("list")
   const [query, setQuery] = createSignal("")
-  const [selectedArtifact, setSelectedArtifact] =
-    createSignal<AgentArtifact | null>(null)
+  const isDesktop = useMediaQuery("(min-width: 960px)")
   let uploadInputRef: HTMLInputElement | undefined
   const setUploadInputRef = (element: HTMLInputElement): void => {
     uploadInputRef = element
@@ -68,6 +90,7 @@ export default function V2FilesSurface() {
 
   const { sessions } = useThreads()
   const { user } = useAuth()
+  const storageQuery = useHippiusStorage()
   const createArtifact = useCreateAgentArtifact()
   const artifactsQuery = useAgentArtifactsInfinite(
     () => ALL_AGENT_ARTIFACTS_ID,
@@ -99,14 +122,22 @@ export default function V2FilesSurface() {
       .map((part) => part[0]?.toUpperCase())
       .join("")
 
+  const storageDetail = createMemo(() => {
+    if (storageQuery.isPending || storageQuery.isLoading)
+      return "Loading storage"
+    if (storageQuery.isError) return "Storage unavailable"
+    if (!storageQuery.data?.configured) return "Not connected"
+    if (!storageQuery.data.enabled) return "Connected, currently paused"
+    return storageQuery.data.bucket || "Connected storage"
+  })
+
   const openAccount = (): void => {
     setSettingsSurfaceTab("storage")
     requestSettings()
   }
 
   const openArtifact = (artifact: AgentArtifact): void => {
-    setSelectedArtifact(artifact)
-    setView("editor")
+    showV2FileArtifact(artifact)
   }
 
   const createDocument = async (): Promise<void> => {
@@ -128,19 +159,30 @@ export default function V2FilesSurface() {
       const extension = file.name.includes(".")
         ? file.name.split(".").pop()
         : ""
+      const isTextFile =
+        file.type.startsWith("text/") ||
+        ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
+          extension?.toLowerCase() ?? ""
+        )
       await createArtifact.mutateAsync({
         agentId: "main",
         title: file.name,
         path: file.name,
-        artifactType: file.type.startsWith("image/") ? "image" : "file",
+        artifactType: file.type.startsWith("image/")
+          ? "image"
+          : isTextFile
+            ? "document"
+            : "attachment",
         fileType: extension || file.type,
         contentType: file.type || "application/octet-stream",
         originalFilename: file.name,
-        contentBase64: arrayBufferToBase64(await file.arrayBuffer()),
+        ...(isTextFile
+          ? { content: await file.text() }
+          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }),
       })
     }
     if (uploadInputRef) uploadInputRef.value = ""
-    setView("list")
+    showV2FilesList()
   }
 
   return (
@@ -149,113 +191,149 @@ export default function V2FilesSurface() {
       data-main-surface="files"
     >
       <Switch>
-        <Match when={view() === "list"}>
-          <header class="v2-depth-header">
-            <button
-              type="button"
-              class="v2-file-avatar"
-              onClick={openAccount}
-              aria-label="Open storage settings"
-            >
-              {initials()}
-            </button>
-            <button
-              type="button"
-              class="v2-icon-action"
-              onClick={() => setView("create")}
-              aria-label="Add file"
-            >
-              <V2Icon name="plus" />
-            </button>
-          </header>
+        <Match when={v2FilesView() === "list"}>
+          <Show when={!isDesktop()} fallback={<V2FilesDesktopEmpty />}>
+            <header class="v2-depth-header">
+              <button
+                type="button"
+                class="v2-file-avatar"
+                onClick={openAccount}
+                aria-label="Open storage settings"
+              >
+                {initials()}
+              </button>
+              <button
+                type="button"
+                class="v2-icon-action"
+                onClick={showV2FilesCreate}
+                aria-label="Add file"
+              >
+                <V2Icon name="plus" />
+              </button>
+            </header>
 
-          <div class="v2-depth-scroll">
-            <label class="v2-search-field">
-              <V2Icon name="search" />
-              <input
-                type="search"
-                value={query()}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-                placeholder="Search files"
-                aria-label="Search files"
-              />
-            </label>
+            <div class="v2-depth-scroll">
+              <label class="v2-search-field">
+                <V2Icon name="search" />
+                <input
+                  type="search"
+                  value={query()}
+                  onInput={(event) => setQuery(event.currentTarget.value)}
+                  placeholder="Search files"
+                  aria-label="Search files"
+                />
+              </label>
 
-            <div class="v2-files-scope" aria-label="File ownership">
-              <span>Personal</span>
-              <small>Files in the selected real workspace</small>
-            </div>
+              <div class="v2-files-scope" aria-label="DittoStorage status">
+                <span>DittoStorage</span>
+                <small>{storageDetail()}</small>
+              </div>
 
-            <p class="v2-directory-letter">Recent</p>
-            <div class="v2-file-list">
-              <Switch>
-                <Match
-                  when={artifactsQuery.isPending || artifactsQuery.isLoading}
+              <nav class="v2-file-buckets" aria-label="File ownership">
+                <button type="button" class="is-selected" aria-pressed="true">
+                  Personal
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  aria-pressed="false"
+                  title="Shared-file indexing is not available yet"
                 >
-                  <div class="v2-directory-state" role="status">
-                    Loading files…
-                  </div>
-                </Match>
-                <Match
-                  when={artifactsQuery.isError && artifacts().length === 0}
+                  Shared with me
+                </button>
+                <button
+                  type="button"
+                  disabled
+                  aria-pressed="false"
+                  title="Shared-file indexing is not available yet"
                 >
-                  <div class="v2-directory-state is-error">
-                    Files could not be loaded.
-                  </div>
-                </Match>
-                <Match when={artifacts().length === 0}>
-                  <div class="v2-directory-state">
-                    {query().trim()
-                      ? "No matching files."
-                      : "No files in this workspace yet."}
-                  </div>
-                </Match>
-                <Match when={artifacts().length > 0}>
-                  <For each={artifacts()}>
-                    {(artifact) => (
-                      <button
-                        type="button"
-                        class="v2-file-row"
-                        onClick={() => openArtifact(artifact)}
-                      >
-                        <span class="v2-file-kind">{fileKind(artifact)}</span>
-                        <span class="v2-person-copy">
-                          <strong>
-                            {artifact.title ||
-                              artifact.originalFilename ||
-                              artifact.path}
-                          </strong>
-                          <small>
-                            {formatUpdatedAt(
-                              artifact.updatedAt || artifact.createdAt
-                            )}
-                          </small>
+                  Shared
+                </button>
+              </nav>
+
+              <p class="v2-directory-letter">Recent</p>
+              <div class="v2-file-list">
+                <Switch>
+                  <Match
+                    when={artifactsQuery.isPending || artifactsQuery.isLoading}
+                  >
+                    <div class="v2-directory-state" role="status">
+                      Loading files…
+                    </div>
+                  </Match>
+                  <Match
+                    when={artifactsQuery.isError && artifacts().length === 0}
+                  >
+                    <div class="v2-directory-state is-error">
+                      Files could not be loaded.
+                    </div>
+                  </Match>
+                  <Match when={artifacts().length === 0}>
+                    <Show
+                      when={!query().trim()}
+                      fallback={
+                        <div class="v2-directory-state">No matching files.</div>
+                      }
+                    >
+                      <section class="v2-files-zero">
+                        <span aria-hidden="true">
+                          <V2Icon name="doc" />
                         </span>
-                        <V2Icon name="forward" />
-                      </button>
-                    )}
-                  </For>
-                </Match>
-              </Switch>
+                        <h2>No files yet</h2>
+                        <p>
+                          Create a document, upload something, or connect a
+                          storage provider.
+                        </p>
+                        <button type="button" onClick={showV2FilesCreate}>
+                          Add your first file
+                        </button>
+                      </section>
+                    </Show>
+                  </Match>
+                  <Match when={artifacts().length > 0}>
+                    <For each={artifacts()}>
+                      {(artifact) => (
+                        <button
+                          type="button"
+                          class="v2-file-row"
+                          onClick={() => openArtifact(artifact)}
+                        >
+                          <span class="v2-file-kind">{fileKind(artifact)}</span>
+                          <span class="v2-person-copy">
+                            <strong>
+                              {artifact.title ||
+                                artifact.originalFilename ||
+                                artifact.path}
+                            </strong>
+                            <small>
+                              {formatUpdatedAt(
+                                artifact.updatedAt || artifact.createdAt
+                              )}
+                            </small>
+                          </span>
+                          <V2Icon name="forward" />
+                        </button>
+                      )}
+                    </For>
+                  </Match>
+                </Switch>
+              </div>
             </div>
-          </div>
+          </Show>
         </Match>
 
-        <Match when={view() === "create"}>
+        <Match when={v2FilesView() === "create"}>
           <V2FileCreate
             busy={createArtifact.isPending}
-            onBack={() => setView("list")}
+            onBack={showV2FilesList}
             onCreate={() => void createDocument()}
             onUpload={() => uploadInputRef?.click()}
           />
         </Match>
 
-        <Match when={view() === "editor" && selectedArtifact()}>
+        <Match when={v2FilesView() === "editor" && v2SelectedArtifact()}>
           {(artifact) => (
-            <V2FileEditor
-              artifact={artifact()}
-              onBack={() => setView("list")}
-            />
+            <V2FileEditor artifact={artifact()} onBack={showV2FilesList} />
           )}
         </Match>
       </Switch>
@@ -268,6 +346,20 @@ export default function V2FilesSurface() {
         onChange={(event) => void uploadFiles(event.currentTarget.files)}
         aria-label="Upload files from device"
       />
+    </section>
+  )
+}
+
+function V2FilesDesktopEmpty() {
+  return (
+    <section class="v2-desktop-owner-empty" aria-label="Files workspace">
+      <span aria-hidden="true">
+        <V2Icon name="folder" />
+      </span>
+      <h2>Select a file</h2>
+      <p>
+        The directory stays in the sidebar. Files open here for focused work.
+      </p>
     </section>
   )
 }
@@ -306,11 +398,25 @@ function V2FileCreate(props: {
               <small>Documents, images, audio, or video</small>
             </span>
           </button>
+          <button type="button" disabled>
+            <span>
+              <V2Icon name="camera" />
+            </span>
+            <span class="v2-person-copy">
+              <strong>Scan document</strong>
+              <small>Unavailable in this local web build</small>
+            </span>
+          </button>
+          <button type="button" disabled>
+            <span>
+              <V2Icon name="folder" />
+            </span>
+            <span class="v2-person-copy">
+              <strong>Import from connection</strong>
+              <small>Unavailable until a provider is connected</small>
+            </span>
+          </button>
         </div>
-        <p class="v2-source-note">
-          Scan and connected-drive import are omitted here until a real local
-          capability is available.
-        </p>
       </div>
     </>
   )
@@ -389,7 +495,7 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
           Comment
         </button>
         <button type="button" disabled aria-label="More editing tools">
-          •••
+          <V2Icon name="more" />
         </button>
       </div>
 
@@ -460,6 +566,8 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
 }
 
 function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
+  const [specificOpen, setSpecificOpen] = createSignal(false)
+  const [specificShareId, setSpecificShareId] = createSignal("")
   const shareQuery = useAgentArtifactShare(
     () => props.artifact.agentId,
     () => props.artifact.id
@@ -473,7 +581,9 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
     !share()?.published ? "private" : share()?.visibility || "public"
   )
 
-  const setVisibility = (visibility: "private" | ShareVisibility): void => {
+  const setVisibility = async (
+    visibility: "private" | ShareVisibility
+  ): Promise<void> => {
     const input = {
       agentId: props.artifact.agentId,
       artifactId: props.artifact.id,
@@ -482,7 +592,151 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
       if (share()?.published) unpublish.mutate(input)
       return
     }
+    if (visibility === "shared") {
+      const result = await publish.mutateAsync({ ...input, visibility })
+      if (result.shareId) {
+        setSpecificShareId(result.shareId)
+        setSpecificOpen(true)
+      }
+      return
+    }
     publish.mutate({ ...input, visibility })
+  }
+
+  return (
+    <Show
+      when={!specificOpen()}
+      fallback={
+        <V2SpecificFriendsShare
+          shareId={specificShareId() || share()?.shareId || ""}
+          onBack={() => setSpecificOpen(false)}
+          onClose={props.onClose}
+        />
+      }
+    >
+      <div
+        class="v2-sheet-overlay"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Share file"
+      >
+        <button
+          type="button"
+          class="v2-sheet-scrim"
+          onClick={props.onClose}
+          aria-label="Close share settings"
+        />
+        <section class="v2-share-sheet">
+          <header>
+            <strong>Share</strong>
+            <button type="button" onClick={props.onClose}>
+              Done
+            </button>
+          </header>
+          <p>General access</p>
+          <div class="v2-share-options">
+            <For
+              each={[
+                {
+                  id: "private" as const,
+                  label: "Private",
+                  detail: "Only you",
+                },
+                {
+                  id: "shared" as const,
+                  label: "Specific people",
+                  detail: "Choose Ditto friends",
+                },
+                {
+                  id: "friends" as const,
+                  label: "Friends",
+                  detail: "Your Ditto friends",
+                },
+                {
+                  id: "public" as const,
+                  label: "Public",
+                  detail: "Anyone with the link",
+                },
+              ]}
+            >
+              {(option) => (
+                <button
+                  type="button"
+                  aria-pressed={currentVisibility() === option.id}
+                  classList={{
+                    "is-active": currentVisibility() === option.id,
+                  }}
+                  disabled={
+                    shareQuery.isPending ||
+                    shareQuery.isLoading ||
+                    publish.isPending ||
+                    unpublish.isPending
+                  }
+                  onClick={() => void setVisibility(option.id)}
+                >
+                  <span class="v2-person-copy">
+                    <strong>{option.label}</strong>
+                    <small>{option.detail}</small>
+                  </span>
+                  <Show when={currentVisibility() === option.id}>
+                    <V2Icon name="check" />
+                  </Show>
+                </button>
+              )}
+            </For>
+          </div>
+          <Show when={share()?.publicUrl}>
+            {(url) => (
+              <a
+                class="v2-share-link"
+                href={url()}
+                target="_blank"
+                rel="noreferrer"
+              >
+                Open share link
+              </a>
+            )}
+          </Show>
+        </section>
+      </div>
+    </Show>
+  )
+}
+
+function V2SpecificFriendsShare(props: {
+  shareId: string
+  onBack: () => void
+  onClose: () => void
+}) {
+  const friendsQuery = useFriends()
+  const grantsQuery = useShareAccessList(
+    () => props.shareId,
+    () => !!props.shareId
+  )
+  const grantAccess = useGrantShareAccess()
+  const revokeAccess = useRevokeShareAccess()
+
+  const friends = createMemo(() =>
+    friendsQuery.isPending || friendsQuery.isLoading
+      ? []
+      : (friendsQuery.data ?? [])
+  )
+  const grants = createMemo(() =>
+    grantsQuery.isPending || grantsQuery.isLoading
+      ? []
+      : (grantsQuery.data ?? [])
+  )
+  const grantForUid = (uid: string) =>
+    grants().find((grant) => grant.granted_to_user_id === uid)
+  const busy = () => grantAccess.isPending || revokeAccess.isPending
+
+  const toggleFriend = (uid: string, username: string): void => {
+    const grant = grantForUid(uid)
+    if (grant) {
+      revokeAccess.mutate({ shareId: props.shareId, accessId: grant.id })
+      return
+    }
+    grantAccess.mutate({ shareId: props.shareId, username })
   }
 
   return (
@@ -490,74 +744,80 @@ function V2FileShare(props: { artifact: AgentArtifact; onClose: () => void }) {
       class="v2-sheet-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label="Share file"
+      aria-label="Share with specific friends"
     >
       <button
         type="button"
         class="v2-sheet-scrim"
         onClick={props.onClose}
-        aria-label="Close share settings"
+        aria-label="Close specific friend sharing"
       />
       <section class="v2-share-sheet">
         <header>
-          <strong>Share</strong>
+          <button type="button" onClick={props.onBack}>
+            Back
+          </button>
+          <strong>Specific people</strong>
           <button type="button" onClick={props.onClose}>
             Done
           </button>
         </header>
-        <p>General access</p>
-        <div class="v2-share-options">
-          <For
-            each={[
-              { id: "private" as const, label: "Private", detail: "Only you" },
-              {
-                id: "friends" as const,
-                label: "Friends",
-                detail: "Your Ditto friends",
-              },
-              {
-                id: "public" as const,
-                label: "Public",
-                detail: "Anyone with the link",
-              },
-            ]}
-          >
-            {(option) => (
-              <button
-                type="button"
-                aria-pressed={currentVisibility() === option.id}
-                classList={{ "is-active": currentVisibility() === option.id }}
-                disabled={
-                  shareQuery.isPending ||
-                  shareQuery.isLoading ||
-                  publish.isPending ||
-                  unpublish.isPending
-                }
-                onClick={() => setVisibility(option.id)}
-              >
-                <span class="v2-person-copy">
-                  <strong>{option.label}</strong>
-                  <small>{option.detail}</small>
-                </span>
-                <Show when={currentVisibility() === option.id}>
-                  <V2Icon name="check" />
-                </Show>
-              </button>
-            )}
-          </For>
-        </div>
-        <Show when={share()?.publicUrl}>
-          {(url) => (
-            <a
-              class="v2-share-link"
-              href={url()}
-              target="_blank"
-              rel="noreferrer"
+        <p>Only the friends you select can open this file.</p>
+        <div class="v2-share-options" aria-label="Ditto friends">
+          <Switch>
+            <Match
+              when={
+                friendsQuery.isPending ||
+                friendsQuery.isLoading ||
+                grantsQuery.isPending ||
+                grantsQuery.isLoading
+              }
             >
-              Open share link
-            </a>
-          )}
-        </Show>
+              <div class="v2-directory-state" role="status">
+                Loading friends…
+              </div>
+            </Match>
+            <Match when={friends().length === 0}>
+              <div class="v2-directory-state">
+                Add friends in Ditto before sharing with specific people.
+              </div>
+            </Match>
+            <Match when={friends().length > 0}>
+              <For each={friends()}>
+                {(friendship) => {
+                  const counterpart = () => friendshipCounterpart(friendship)
+                  return (
+                    <Show when={counterpart()}>
+                      {(friend) => (
+                        <label class="v2-share-person">
+                          <span class="v2-person-copy">
+                            <strong>{friendDisplayName(friend())}</strong>
+                            <small>
+                              {friend().username
+                                ? `@${friend().username}`
+                                : "Username required to share"}
+                            </small>
+                          </span>
+                          <input
+                            type="checkbox"
+                            checked={!!grantForUid(friend().uid)}
+                            disabled={busy() || !friend().username}
+                            onChange={() =>
+                              toggleFriend(
+                                friend().uid,
+                                friend().username ?? ""
+                              )
+                            }
+                          />
+                        </label>
+                      )}
+                    </Show>
+                  )
+                }}
+              </For>
+            </Match>
+          </Switch>
+        </div>
       </section>
     </div>
   )

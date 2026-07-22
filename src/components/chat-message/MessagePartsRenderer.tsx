@@ -86,12 +86,14 @@ import {
   parseFeedbackApprovalProposal,
 } from "./FeedbackApprovalCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
+import { UIActionCard } from "./UIActionCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { parseUIAction } from "@/lib/uiAction"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
@@ -162,6 +164,11 @@ const TOOL_META: Record<
     icon: Megaphone,
     activeLabel: "Drafting team feedback...",
     doneLabel: "Feedback draft ready",
+  },
+  ui_action: {
+    icon: SlidersHorizontal,
+    activeLabel: "Preparing the next screen...",
+    doneLabel: "Prepared the next screen",
   },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
@@ -410,6 +417,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "recipe_proposal",
   "recipe_run_proposal",
   "settings_proposal",
+  "ui_action",
   "workflow_approval_proposal",
 ])
 
@@ -712,10 +720,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               max="100"
               value={duration() ? (currentTime() / duration()) * 100 : 0}
               onInput={handleSeek}
-              class="flex-1 h-2 rounded-full appearance-none cursor-pointer"
-              style={{
-                background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${duration() ? (currentTime() / duration()) * 100 : 0}%, var(--muted) ${duration() ? (currentTime() / duration()) * 100 : 0}%, var(--muted) 100%)`,
-              }}
+              class="flex-1 h-2 cursor-pointer accent-foreground"
               aria-label="Audio progress"
             />
             <span class="text-xs text-muted-foreground w-10">
@@ -1035,6 +1040,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               </div>
             </Collapsible>
           )
+        }
+
+        if (interactiveOutput?.kind === "ui_action") {
+          const uiAction = parseUIAction(interactiveOutput)
+          if (uiAction) {
+            return <UIActionCard action={uiAction} />
+          }
         }
 
         if (interactiveOutput?.kind === "settings_proposal") {
@@ -1987,7 +1999,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-paper">
+        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface">
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -2075,7 +2087,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           background: var(--primary);
           cursor: pointer;
           border: 2px solid var(--background);
-          box-shadow: var(--shadow-paper);
+          box-shadow: var(--shadow-surface);
         }
         .slider::-moz-range-thumb {
           height: 12px;
@@ -2084,7 +2096,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           background: var(--primary);
           cursor: pointer;
           border: 2px solid var(--background);
-          box-shadow: var(--shadow-paper);
+          box-shadow: var(--shadow-surface);
         }
         .slider::-webkit-slider-track {
           background: var(--muted);
