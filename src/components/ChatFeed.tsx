@@ -158,9 +158,7 @@ import V2HomeSurface, {
 } from "@/components/v2/V2HomeSurface"
 import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
-import V2OnboardingDevExperience, {
-  V2_ONBOARDING_START_PROMPT_PREFIX,
-} from "@/components/v2/V2OnboardingDevExperience"
+import V2OnboardingDevExperience from "@/components/v2/V2OnboardingDevExperience"
 import {
   setV2OnboardingDevStep,
   v2OnboardingDevEnabled,
@@ -600,17 +598,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           : new Date(message.timestamp).getTime()
       return Number.isFinite(timestamp) && timestamp >= startedAt - 1000
     })
-    const onboardingStartIndex = currentRunMessages.findIndex((message) =>
-      message.input?.some(
-        (part) =>
-          part.type === "text" &&
-          part.content.includes(V2_ONBOARDING_START_PROMPT_PREFIX)
-      )
-    )
-    if (onboardingStartIndex >= 0) {
-      return currentRunMessages.slice(onboardingStartIndex)
-    }
-    return []
+    return currentRunMessages
   })
 
   const liveOnboardingStep = createMemo(() => {
