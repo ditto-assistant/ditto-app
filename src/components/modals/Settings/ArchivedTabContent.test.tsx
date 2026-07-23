@@ -42,6 +42,16 @@ vi.mock("@/hooks/useThreads", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
+  // These tests exercise writable-main archive actions. Query access-state
+  // behavior is covered by useAccessibleKnowledgeGraphs.test.ts.
+  useSelectedKgWritable: () => () => true,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: mocks.showConfirmationDialog,

@@ -24,7 +24,7 @@ import {
 import { useQueryClient } from "@tanstack/solid-query"
 import { toast } from "sonner-solid"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import type { AppResponse, CompanyGraph, GraphShare } from "@/api/appStore"
+import type { AppResponse, GraphShare } from "@/api/appStore"
 import {
   friendShareDisplayName,
   knowledgeGraphDisplayName,
@@ -40,12 +40,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import {
+  findKnowledgeGraphByAlias,
   useAccessibleKnowledgeGraphs,
   useDeleteAccessibleKnowledgeGraph,
 } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
-  useCompanyGraphs,
-  useGraphs,
   useGraphShares,
   useRenameGraphSlug,
   useRevokeGraphShare,
@@ -54,17 +53,13 @@ import {
 import { useCompanies } from "@/hooks/useCompanies"
 import GraphSwitcher from "@/components/GraphSwitcher"
 import { activeGraphAlias } from "@/hooks/activeGraphParam"
-import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
-import { useAuth } from "@/hooks/useAuth"
 import {
+  accessibleGraphToApp,
   applyOptimisticCompanyShare,
+  canManageAccessibleGraph,
   guestShareDisplayName,
   guestShareInput,
   isProvisionedAppGraph,
-  type ManageableCompany,
-  managedCompanyIdForKg,
-  matchManagedCompanyGraph,
-  matchManagedGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
 import DedicatedGraphsSection from "@/components/modals/Settings/DedicatedGraphsSection"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
@@ -133,35 +128,21 @@ function SubscriberIdentity(props: { subscriber: KnowledgeGraphSubscriber }) {
 
 type Visibility = "private" | "friends" | "public"
 
-// Retained-data-safe read of the owner's graphs list. TanStack RETAINS .data
-// when a background refetch fails (status flips to "error" but data keeps the
-// last value), so guard on isPending only — an isSuccess guard would collapse
-// to [] on a failed poll, misclassifying the active owned graph as foreign and
-// blowing away the sharing panel. Exported for tests.
-export function retainedOwnedGraphs(query: {
-  isPending: boolean
-  data?: { graphs?: AppResponse[] }
-}): AppResponse[] {
-  return query.isPending
-    ? []
-    : (query.data?.graphs ?? []).filter((a) => !a.archived)
-}
-
 // Guard for the sharing panel's visibility writes. Every write path derives
 // its payload from query data — persistPublic echoes back title/description
 // from the sharing-settings read, and the main-memory make-private flow
-// revokes the friend-shares list. Firing from a pending/error default would
-// PATCH blank metadata or "revoke" an empty list while the UI claims Private,
-// so writes stay disabled until the source queries have actually succeeded.
+// revokes the friend-shares list. Firing from a pending/cold-error default would
+// PATCH blank metadata or "revoke" an empty list while the UI claims Private.
+// Retained data after a background error remains safe and usable.
 // Friend shares only participate for main memory (kg === ""); groups never
 // touch them. Exported for tests.
 export function canEditVisibility(state: {
   kg: string
-  settingsSucceeded: boolean
-  sharesSucceeded: boolean
+  settingsReady: boolean
+  sharesReady: boolean
 }): boolean {
-  if (!state.settingsSucceeded) return false
-  return state.kg !== "" || state.sharesSucceeded
+  if (!state.settingsReady) return false
+  return state.kg !== "" || state.sharesReady
 }
 
 const VISIBILITY_OPTIONS: {
@@ -459,9 +440,10 @@ const COMPANY_ROLE_OPTIONS: { value: string; label: string }[] = [
   { value: "admin", label: "Admin" },
 ]
 
-const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
-  props
-) => {
+const CompanyAccessManager: Component<{
+  appId: Accessor<string>
+  ownerCompanyId: Accessor<string>
+}> = (props) => {
   const companies = useCompanies()
   const sharesQuery = useGraphShares(props.appId)
   const share = useShareGraph(props.appId)
@@ -544,9 +526,8 @@ const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
             <Building2 class="h-4 w-4" /> Company access
           </h4>
           <p class="mt-1 text-xs text-muted-foreground">
-            Share this workspace with a whole company. Members inherit the role:
-            Viewer reads (and can mint read-only keys), Editor reads & writes
-            (and can mint read-write keys for their agents).
+            The owning company always keeps owner access. You can share this
+            group with another company as Viewer, Editor, or Admin.
           </p>
         </div>
         <Show
@@ -555,6 +536,7 @@ const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
             <ul class="space-y-2" aria-label="Company access">
               <For each={myCompanies()}>
                 {(c) => {
+                  const ownsGroup = () => c.id === props.ownerCompanyId()
                   const role = () => shareFor(c.id)?.role ?? "none"
                   const pending = () => pendingCompany() === c.id
                   const selectId = `company-access-${c.id}`
@@ -566,35 +548,47 @@ const CompanyAccessManager: Component<{ appId: Accessor<string> }> = (
                           @{c.slug}
                         </p>
                       </div>
-                      <div class="flex items-center gap-2 sm:shrink-0">
-                        <label
-                          for={selectId}
-                          class="text-xs text-muted-foreground"
-                        >
-                          Access
-                        </label>
-                        <div class="relative flex-1 sm:flex-none">
-                          <select
-                            id={selectId}
-                            class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
-                            value={role()}
-                            disabled={pending()}
-                            onChange={(e) =>
-                              setRole(c.id, e.currentTarget.value)
-                            }
-                            aria-label={`Company access for ${c.name}`}
-                          >
-                            <For each={COMPANY_ROLE_OPTIONS}>
-                              {(o) => (
-                                <option value={o.value}>{o.label}</option>
-                              )}
-                            </For>
-                          </select>
-                          <Show when={pending()}>
-                            <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
-                          </Show>
+                      <Show
+                        when={ownsGroup()}
+                        fallback={
+                          <div class="flex items-center gap-2 sm:shrink-0">
+                            <label
+                              for={selectId}
+                              class="text-xs text-muted-foreground"
+                            >
+                              Access
+                            </label>
+                            <div class="relative flex-1 sm:flex-none">
+                              <select
+                                id={selectId}
+                                class="h-9 w-full rounded-md border border-input bg-background px-3 pr-8 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-40"
+                                value={role()}
+                                disabled={pending()}
+                                onChange={(e) =>
+                                  setRole(c.id, e.currentTarget.value)
+                                }
+                                aria-label={`Company access for ${c.name}`}
+                              >
+                                <For each={COMPANY_ROLE_OPTIONS}>
+                                  {(o) => (
+                                    <option value={o.value}>{o.label}</option>
+                                  )}
+                                </For>
+                              </select>
+                              <Show when={pending()}>
+                                <Loader2 class="pointer-events-none absolute right-2 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
+                              </Show>
+                            </div>
+                          </div>
+                        }
+                      >
+                        <div class="text-right sm:shrink-0">
+                          <Badge variant="outline">Owner</Badge>
+                          <p class="mt-1 text-xs text-muted-foreground">
+                            Owns this group
+                          </p>
                         </div>
-                      </div>
+                      </Show>
                     </li>
                   )
                 }}
@@ -669,8 +663,9 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
             <Network class="h-4 w-4" /> Group access
           </h4>
           <p class="mt-1 text-xs text-muted-foreground">
-            Give every member of another group a role here. Membership follows
-            nested groups automatically.
+            Give another group's members access here. To share with everyone in
+            a company, choose that company's main group. Nested membership stays
+            in sync automatically.
           </p>
         </div>
         <Show
@@ -726,7 +721,10 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
 
 // Exported for tests (zero-mutation guarantees while source queries are
 // pending/error); rendered via KnowledgeGraphsTabContent in the app.
-export function GraphSharingPanel(props: { kg: Accessor<string> }) {
+export function GraphSharingPanel(props: {
+  kg: Accessor<string>
+  ownerCompanyId: Accessor<string>
+}) {
   const settingsQuery = useKnowledgeGraphSharingSettings(props.kg)
   const updateSettings = useUpdateKnowledgeGraphSharingSettings(props.kg)
   const sharesQuery = useKnowledgeGraphFriendShares(props.kg)
@@ -758,22 +756,23 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
   const [explicitMode, setExplicitMode] = createSignal<Visibility | null>(null)
   const mode = (): Visibility => explicitMode() ?? derivedMode()
 
-  // ZERO mutations may fire from pending/error-derived defaults: persistPublic
+  // ZERO mutations may fire from pending/cold-error defaults: persistPublic
   // echoes settings data back to the server, and the make-private flow revokes
-  // the shares list — both need their source query to have actually succeeded.
+  // the shares list. Retained data from a failed background refetch is valid.
   // Drives both the radio buttons' disabled state and a defensive guard in
   // selectMode/persistPublic.
   const visibilityWritesReady = () =>
     canEditVisibility({
       kg: props.kg(),
-      settingsSucceeded: settingsQuery.isSuccess,
-      sharesSucceeded: sharesQuery.isSuccess,
+      settingsReady:
+        !settingsQuery.isPending && settingsQuery.data !== undefined,
+      sharesReady: !sharesQuery.isPending && sharesQuery.data !== undefined,
     })
 
   const persistPublic = (next: boolean) => {
-    // Never PATCH from a pending/error read — it would wipe title/description
-    // with blanks before the settings read lands.
-    if (!settingsQuery.isSuccess) return
+    // Never PATCH from a pending/cold-error read — it would wipe
+    // title/description with blanks before authoritative data lands.
+    if (settingsQuery.isPending || settingsQuery.data === undefined) return
     const s = settingsQuery.data
     // Preserve the (now hidden) title/description rather than wiping them; the
     // toggle auto-saves, so there is no Save button.
@@ -902,7 +901,10 @@ export function GraphSharingPanel(props: { kg: Accessor<string> }) {
             </p>
           </div>
           <PeopleAccessManager appId={props.kg} />
-          <CompanyAccessManager appId={props.kg} />
+          <CompanyAccessManager
+            appId={props.kg}
+            ownerCompanyId={props.ownerCompanyId}
+          />
           <GroupAccessManager appId={props.kg} />
         </div>
       </Show>
@@ -1271,102 +1273,70 @@ function AppGraphsPanel() {
 }
 
 export default function KnowledgeGraphsTabContent() {
-  const graphsQuery = useGraphs()
+  const accessibleQuery = useAccessibleKnowledgeGraphs()
   const companiesQuery = useCompanies()
-  const { user } = useAuth()
-  const activeKgID = useActiveGraphKgID()
-  const activeGraphState = useActiveGraphState()
-  // The owner's dedicated graphs (excluding archived). Main memory is implicit.
-  // Uses the lightweight owner-scoped graphs list (no developer org required).
-  // isPending-guarded (not isSuccess) so data retained through a failed
-  // background refetch keeps the active owned graph recognised — see
-  // retainedOwnedGraphs.
-  const ownedGraphs = createMemo<AppResponse[]>(() =>
-    retainedOwnedGraphs(graphsQuery)
-  )
-  // The caller's companies (with their role + mainKgID), used to recognise a
-  // company MAIN graph the caller manages — that graph is absent from ownedGraphs
-  // above (excluded from /api/v5/graphs on purpose), so it can only be resolved
-  // here. Guarded so a cold load reports "no managed companies" rather than crash.
-  const managedCompanies = createMemo<ManageableCompany[]>(() =>
-    companiesQuery.isLoading || companiesQuery.isPending
-      ? []
-      : (companiesQuery.data?.companies ?? []).map((c) => ({
-          id: c.id,
-          role: c.role,
-          mainKgID: c.mainKgID,
-        }))
-  )
-  // The company (if any) whose MAIN graph is the active graph AND that the caller
-  // manages (owner/admin). Drives a scoped company-graphs fetch below to recover
-  // the graph's appID/name. "" for everything else (main memory, owned dedicated
-  // graphs, and true foreign subscriptions) — so the extra fetch stays disabled.
-  const managedCompanyId = createMemo(() =>
-    managedCompanyIdForKg(managedCompanies(), activeKgID())
-  )
-  const managedCompany = createMemo(() => {
-    if (
-      companiesQuery.isLoading ||
-      companiesQuery.isPending ||
-      companiesQuery.status !== "success"
-    )
-      return undefined
-    return (companiesQuery.data?.companies ?? []).find(
-      (company) => company.id === managedCompanyId()
+  const activeAccessGraph = createMemo(() => {
+    if (accessibleQuery.isLoading || accessibleQuery.isPending) return undefined
+    return findKnowledgeGraphByAlias(
+      accessibleQuery.data?.knowledgeGraphs ?? [],
+      activeGraphAlias()
     )
   })
-  const companyGraphsQuery = useCompanyGraphs(managedCompanyId)
-  const companyGraphs = createMemo<CompanyGraph[]>(() =>
-    companyGraphsQuery.isLoading || companyGraphsQuery.isPending
+  const manageableCompanies = createMemo(() =>
+    companiesQuery.isLoading || companiesQuery.isPending
       ? []
-      : (companyGraphsQuery.data?.graphs ?? [])
+      : (companiesQuery.data?.companies ?? []).map((company) => ({
+          id: company.id,
+          role: company.role,
+        }))
   )
-  const managedCompanyGraph = createMemo<AppResponse | null>(() =>
-    matchManagedCompanyGraph(managedCompanies(), companyGraphs(), activeKgID())
+  const managedCompany = createMemo(() => {
+    if (companiesQuery.isLoading || companiesQuery.isPending) return undefined
+    const companyID = activeAccessGraph()?.companyID
+    if (!companyID) return undefined
+    return (companiesQuery.data?.companies ?? []).find(
+      (company) =>
+        company.id === companyID &&
+        (company.role === "owner" || company.role === "admin")
+    )
+  })
+  const managedMainCompany = createMemo(() =>
+    activeAccessGraph()?.isCompanyMain ? managedCompany() : undefined
   )
-  // The graph being configured follows the SAME ?graph= active-graph selection as
-  // the rest of the app (via the shared GraphSwitcher), so it survives reloads and
-  // stays in sync with the sidebar/Memories. "main" (or absent) = main memory; a
-  // graph the caller owns/manages maps to its card; any other alias (a
-  // subscription you don't own) is "foreign" — we can't configure its sharing.
-  // matchManagedGraph correlates owned/dedicated graphs by slug + kg_id;
-  // matchManagedCompanyGraph then catches a COMPANY MAIN graph (aliased by the
-  // company handle, not in the owned list) the caller manages — so a company owner
-  // configures it instead of falsely reading as foreign.
-  const selectedGraph = createMemo<AppResponse | null>(
-    () =>
-      matchManagedGraph(
-        ownedGraphs(),
-        activeGraphAlias(),
-        activeKgID(),
-        user()?.uid
-      ) ?? managedCompanyGraph()
-  )
+  // The accessible-workspaces response is the identity and permission source.
+  // Company membership answers only whether this caller may manage the owning
+  // company's graph; aliases and storage ids never participate in that decision.
+  const selectedGraph = createMemo<AppResponse | null>(() => {
+    const graph = activeAccessGraph()
+    if (!graph || !canManageAccessibleGraph(graph, manageableCompanies()))
+      return null
+    return accessibleGraphToApp(graph)
+  })
   const selectedAppId = createMemo<string>(() => selectedGraph()?.appID ?? "")
   const isMainSelected = createMemo(() => {
     const alias = activeGraphAlias()
     return !alias || alias === "main"
   })
-  // A managed company MAIN graph whose appID hasn't loaded yet: we KNOW the caller
-  // manages it (managedCompanyId resolved) but the company-graphs fetch is still in
-  // flight, so selectedGraph is momentarily null. Show a loader, never the foreign
-  // banner or (worse) main-memory controls keyed on the empty appID.
+  // Hold company config only while membership is actually resolving. A loaded
+  // member/editor/viewer is a stable non-manager state, not a loading state.
   const isConfigLoading = createMemo(
-    () => managedCompanyId() !== "" && !selectedGraph()
+    () =>
+      accessibleQuery.isLoading ||
+      accessibleQuery.isPending ||
+      (activeAccessGraph()?.mode === "company" &&
+        (companiesQuery.isLoading || companiesQuery.isPending))
   )
   // A non-main alias that doesn't resolve to a graph the user owns/manages (e.g.
   // a subscribed/foreign graph) — once the owned list AND the companies list have
   // loaded, the active alias's kg_id has resolved, and the graph isn't one the
-  // caller manages via a company (managedCompanyId === "").
+  // caller manages via a company.
   const isForeignSelected = createMemo(
     () =>
       !isMainSelected() &&
-      !graphsQuery.isLoading &&
-      !graphsQuery.isPending &&
+      !accessibleQuery.isLoading &&
+      !accessibleQuery.isPending &&
       !companiesQuery.isLoading &&
       !companiesQuery.isPending &&
-      activeGraphState().status !== "loading" &&
-      managedCompanyId() === "" &&
       !selectedGraph()
   )
 
@@ -1379,6 +1349,21 @@ export default function KnowledgeGraphsTabContent() {
           Configure addressing and sharing for your main memory or any group you
           own. This follows the group you have active across the app.
         </p>
+        <Show when={activeAccessGraph()?.mode === "company"}>
+          <div class="flex items-center gap-3 rounded-lg border border-border/70 bg-muted/30 p-3">
+            <Building2 class="h-4 w-4 shrink-0 text-primary" />
+            <div class="min-w-0 flex-1">
+              <p class="truncate text-sm font-medium">
+                Owned by {activeAccessGraph()?.companyName || "this company"}
+              </p>
+              <p class="truncate text-xs text-muted-foreground">
+                @{activeAccessGraph()?.companySlug} · Your role:{" "}
+                {activeAccessGraph()?.role}
+              </p>
+            </div>
+            <Badge variant="outline">Company group</Badge>
+          </div>
+        </Show>
       </section>
 
       <Show
@@ -1390,9 +1375,7 @@ export default function KnowledgeGraphsTabContent() {
           </p>
         }
       >
-        {/* A managed company MAIN graph resolves its appID from a follow-up fetch;
-            hold the config controls until it lands so they never render against an
-            empty (main-memory) appID. */}
+        {/* Hold controls only while authoritative access/membership is loading. */}
         <Show
           when={!isConfigLoading()}
           fallback={
@@ -1402,10 +1385,10 @@ export default function KnowledgeGraphsTabContent() {
             </div>
           }
         >
-          {/* Dedicated graphs have their own slug. A company main graph is
-              addressed by the company handle, which is edited in Companies. */}
+          {/* Personal and company child graphs use their authoritative graph
+              slug. Only a company main graph is addressed by the company handle. */}
           <Show
-            when={managedCompany()}
+            when={managedMainCompany()}
             fallback={
               <Show when={selectedGraph()}>
                 {(g) => <SlugRenameCard graph={g()} />}
@@ -1425,7 +1408,10 @@ export default function KnowledgeGraphsTabContent() {
 
           {/* Visibility + subscribers for the SELECTED graph (main or a graph you
               own) — same controls as your main memory, per graph. */}
-          <GraphSharingPanel kg={selectedAppId} />
+          <GraphSharingPanel
+            kg={selectedAppId}
+            ownerCompanyId={() => activeAccessGraph()?.companyID ?? ""}
+          />
           <SubscribersList kg={selectedAppId} />
         </Show>
       </Show>

@@ -8,7 +8,11 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   alias: z.string(),
   kgID: z.string(),
   isMain: z.boolean().optional().default(false),
+  isCompanyMain: z.boolean().optional().default(false),
   appID: z.string().optional().default(""),
+  graphSlug: z.string().optional().default(""),
+  mode: z.enum(["personal", "company", "shared"]),
+  role: z.enum(["owner", "admin", "editor", "viewer"]),
   canRead: z.boolean().optional().default(true),
   canWrite: z.boolean().optional().default(false),
   // A friendly label (the app/graph name) when known; the UI prefers it over

@@ -2,6 +2,7 @@ import {
   Archive,
   ArrowLeftRight,
   Check,
+  ChevronDown,
   Copy,
   KeyRound,
   Plus,
@@ -115,6 +116,10 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
 
   const [mintedKey, setMintedKey] = createSignal<GraphKeyResponse | null>(null)
   const [copied, setCopied] = createSignal(false)
+  // Existing keys are intentionally lazy. Mounting one query + an expanding
+  // list per group made the settings page grow in waves and move the viewport.
+  const [keysOpen, setKeysOpen] = createSignal(false)
+  const keysRegionId = () => `graph-${props.appID}-keys`
   // Transfer form open state + the typed target (username/email).
   const [transferOpen, setTransferOpen] = createSignal(false)
   const [transferTarget, setTransferTarget] = createSignal("")
@@ -181,6 +186,7 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
           setMintedKey(res ?? null)
           setCopied(false)
           setPickerOpen(false)
+          setKeysOpen(true)
         },
       }
     )
@@ -307,6 +313,22 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
           >
             <KeyRound class="h-3.5 w-3.5" />
             Generate key
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-expanded={keysOpen()}
+            aria-controls={keysRegionId()}
+            onClick={() => setKeysOpen((open) => !open)}
+            title={`${keysOpen() ? "Hide" : "Show"} this group's existing keys`}
+          >
+            <ChevronDown
+              class={cn(
+                "h-3.5 w-3.5 transition-transform",
+                keysOpen() && "rotate-180"
+              )}
+            />
+            Keys
           </Button>
           <Show when={props.canTransfer}>
             <Button
@@ -616,7 +638,15 @@ const GraphManagementCard: Component<GraphManagementCardProps> = (props) => {
       </Show>
 
       {/* Existing keys for this graph — edit each key's tool surface. */}
-      <GraphKeysList appId={props.appID} />
+      <Show when={keysOpen()}>
+        <div
+          id={keysRegionId()}
+          role="region"
+          aria-label={`Keys for ${props.name || props.appID}`}
+        >
+          <GraphKeysList appId={props.appID} />
+        </div>
+      </Show>
     </li>
   )
 }
