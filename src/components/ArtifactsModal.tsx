@@ -193,7 +193,28 @@ export function artifactProjectActionAvailability(
   graph: Pick<ActiveGraphState, "ready" | "canWrite">
 ) {
   const enabled = graph.ready && graph.canWrite
-  return { publish: enabled, takeOffline: enabled }
+  return {
+    newDocument: enabled,
+    rename: enabled,
+    delete: enabled,
+    publish: enabled,
+    takeOffline: enabled,
+    localEditor: enabled,
+    fileAssistant: enabled,
+  }
+}
+
+export function artifactRenameControlVisible(
+  actions: ReturnType<typeof artifactProjectActionAvailability>
+) {
+  return actions.rename
+}
+
+export function artifactAssistantComposerDisabled(
+  actions: ReturnType<typeof artifactProjectActionAvailability>,
+  busy: boolean
+) {
+  return !actions.fileAssistant || busy
 }
 
 export function resolvedArtifactReadKG(kgID: string | undefined): string {
@@ -5861,6 +5882,10 @@ export const ArtifactsWorkspace: Component<{
   const isGraphWritable = useSelectedKgWritable()
   const projectActionAvailability = () =>
     artifactProjectActionAvailability(activeGraph())
+  createEffect(() => {
+    if (projectActionAvailability().rename) return
+    setEditingArtifactPath(false)
+  })
   const canPublishHere = (artifact: AgentArtifact) =>
     canPublishArtifact(artifact) && isGraphWritable()
 
@@ -6009,6 +6034,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const openNewDocumentPrompt = (folderPath = "") => {
+    if (!isGraphWritable()) return
     const promptFolder = promptPathFromArtifactPath(folderPath)
     setFilter("markdown")
     setSelectedPathSuggestionIndex(0)
@@ -6048,7 +6074,7 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const createDocumentFromPrompt = async () => {
-    if (createArtifact.isPending) return
+    if (!isGraphWritable() || createArtifact.isPending) return
     const path = artifactPathFromPromptPath(newDocumentPath())
     if (!path) {
       toast.error("Add a document path first")
@@ -7911,7 +7937,7 @@ ${instruction}`
   // files and those in known virtual folders may be deleted individually. Keep
   // this in sync with the desktop inline delete guard below.
   const canDeleteArtifactFile = (artifact: AgentArtifact) => {
-    if (isReaderMode()) return false
+    if (isReaderMode() || !projectActionAvailability().delete) return false
     const path = (selectedArtifact() ?? artifact).path
     if (!path.includes("/")) return true
     return [
@@ -8496,16 +8522,18 @@ ${instruction}`
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
             <div class="mb-2 flex w-full min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openNewDocumentPrompt()}
-                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="New doc"
-                title={shortcuts.newDoc}
-              >
-                <FilePlus2 class="h-4 w-4" />
-                <span>New doc</span>
-              </button>
+              <Show when={isGraphWritable()}>
+                <button
+                  type="button"
+                  onClick={() => openNewDocumentPrompt()}
+                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-gold/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="New doc"
+                  title={shortcuts.newDoc}
+                >
+                  <FilePlus2 class="h-4 w-4" />
+                  <span>New doc</span>
+                </button>
+              </Show>
               <Show when={docxEnabled() && !isHippiusWorkspace()}>
                 <DocxImportButton
                   disabled={!isGraphWritable() || createArtifact.isPending}
@@ -8673,15 +8701,24 @@ ${instruction}`
                       isExpanded={folderIsExpanded}
                       onToggle={toggleFolder}
                       onSelect={selectSavedItem}
-                      onRequestDeleteFolder={(target, name) =>
-                        setFolderDeleteTarget({ target, name })
+                      onRequestDeleteFolder={
+                        isGraphWritable()
+                          ? (target, name) =>
+                              setFolderDeleteTarget({ target, name })
+                          : undefined
                       }
-                      onRenameFolder={(target, name) =>
-                        openRenameFolder(target, name)
+                      onRenameFolder={
+                        isGraphWritable()
+                          ? (target, name) => openRenameFolder(target, name)
+                          : undefined
                       }
                       onFolderDetails={openFolderDetails}
-                      onRequestDeleteFile={setDeleteDialogArtifact}
-                      onRenameFile={openRenameFile}
+                      onRequestDeleteFile={
+                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                      }
+                      onRenameFile={
+                        isGraphWritable() ? openRenameFile : undefined
+                      }
                       onFileDetails={openFileDetails}
                       showAgentBadge={isAllConversationsList()}
                     />
@@ -8698,7 +8735,7 @@ ${instruction}`
           </div>
         </div>
       </div>
-      <Show when={newDocumentPromptOpen()}>
+      <Show when={newDocumentPromptOpen() && isGraphWritable()}>
         <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
           <form
             class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-paper"
@@ -8941,10 +8978,13 @@ ${instruction}`
             )
           }
           const artifactAssistantDisabled = () =>
-            (canReadArtifactContent(artifact, draftContent()) &&
-              readQuery.isLoading) ||
-            isSaving() ||
-            artifactAssistantApplying()
+            artifactAssistantComposerDisabled(
+              projectActionAvailability(),
+              (canReadArtifactContent(artifact, draftContent()) &&
+                readQuery.isLoading) ||
+                isSaving() ||
+                artifactAssistantApplying()
+            )
           const artifactBodyReadLoading = () =>
             readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
@@ -9041,7 +9081,12 @@ ${instruction}`
                                 fallback={
                                   <Show
                                     when={
-                                      !isAppProjectArtifact(selectedArtifact()!)
+                                      !isAppProjectArtifact(
+                                        selectedArtifact()!
+                                      ) &&
+                                      artifactRenameControlVisible(
+                                        projectActionAvailability()
+                                      )
                                     }
                                     fallback={
                                       <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
@@ -9357,6 +9402,7 @@ ${instruction}`
                         <Show
                           when={
                             !isReaderMode() &&
+                            projectActionAvailability().delete &&
                             !(
                               (selectedArtifact() ?? artifact).path.includes(
                                 "/"
@@ -9911,6 +9957,7 @@ ${instruction}`
                       <Show
                         when={
                           !isReaderMode() &&
+                          isGraphWritable() &&
                           !(
                             (selectedArtifact() ?? artifact).path.includes(
                               "/"
@@ -10177,7 +10224,12 @@ ${instruction}`
                       />
                     </Show>
                   </div>
-                  <Show when={artifactAssistantAvailable()}>
+                  <Show
+                    when={
+                      artifactAssistantAvailable() &&
+                      projectActionAvailability().fileAssistant
+                    }
+                  >
                     <aside
                       class={cn(
                         "flex h-full shrink-0 flex-col overflow-hidden bg-background backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",

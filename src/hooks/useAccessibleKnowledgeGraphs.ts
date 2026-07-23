@@ -38,7 +38,12 @@ export function useAccessibleKnowledgeGraphs() {
     queryKey: "accessibleKnowledgeGraphs",
     url: "/api/v5/knowledge-graphs",
     schema: AccessibleKnowledgeGraphsResponseSchema,
-    staleTime: 60 * 1000,
+    // Authorization is a live safety boundary. A direct navigation/remount
+    // after another account changes this user's role must not reuse a fresh
+    // viewer/editor snapshot for up to a minute.
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: true,
     // Access changes happen in another user's browser, so local query
     // invalidation cannot observe them. Poll while any external/company graph
     // is visible, including currently-writable grants that may be downgraded.
