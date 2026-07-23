@@ -78,6 +78,7 @@ export default function V2Shell(props: V2ShellProps) {
       class="v2-product-shell"
       classList={{
         "is-desktop-sidebar-collapsed": isDesktop() && !sidebarOpen(),
+        "is-onboarding-preview": v2OnboardingDevEnabled(),
       }}
       data-app-shell="v2"
     >
@@ -306,30 +307,50 @@ function V2Sidebar(props: {
       </header>
 
       <div class="v2-sidebar-body">
-        <Suspense
+        <Show
+          when={v2OnboardingDevEnabled()}
           fallback={
-            <div class="v2-sidebar-workspace-card" aria-hidden="true" />
+            <>
+              <Suspense
+                fallback={
+                  <div class="v2-sidebar-workspace-card" aria-hidden="true" />
+                }
+              >
+                <V2SidebarWorkspaceSummary />
+              </Suspense>
+              <Suspense
+                fallback={
+                  <div class="v2-sidebar-state" role="status">
+                    Loading sidebar…
+                  </div>
+                }
+              >
+                <V2SidebarContext
+                  desktop={!!props.persistent}
+                  onNavigate={props.onNavigate}
+                />
+              </Suspense>
+            </>
           }
         >
-          <V2SidebarWorkspaceSummary />
-        </Suspense>
-        <Suspense
-          fallback={
-            <div class="v2-sidebar-state" role="status">
-              Loading sidebar…
-            </div>
-          }
-        >
-          <V2SidebarContext
-            desktop={!!props.persistent}
-            onNavigate={props.onNavigate}
-          />
-        </Suspense>
+          <V2NewUserSidebarPreview />
+        </Show>
       </div>
 
       <div class="v2-sidebar-command-area">
-        <Show when={props.persistent}>
+        <Show when={props.persistent && !v2OnboardingDevEnabled()}>
           <V2CreateControl placement="desktop" />
+        </Show>
+        <Show when={props.persistent && v2OnboardingDevEnabled()}>
+          <button
+            type="button"
+            class="v2-onboarding-sidebar-create"
+            disabled
+            aria-describedby="v2-onboarding-create-note"
+          >
+            <V2Icon name="plus" />
+            <span>Create</span>
+          </button>
         </Show>
         <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
           <div class="v2-dock-cluster">
@@ -389,6 +410,37 @@ function V2OnboardingDevButton() {
   )
 }
 
+function V2NewUserSidebarPreview() {
+  return (
+    <div class="v2-onboarding-sidebar-preview">
+      <section class="v2-sidebar-workspace-card">
+        <span>Life workspace</span>
+        <strong>Personal</strong>
+        <small>Your private workspace</small>
+      </section>
+      <section aria-labelledby="v2-onboarding-sidebar-chats">
+        <span
+          class="v2-onboarding-sidebar-kicker"
+          id="v2-onboarding-sidebar-chats"
+        >
+          Chats
+        </span>
+        <div class="v2-onboarding-sidebar-main">
+          <V2Glyph />
+          <span>
+            <strong>Main Ditto</strong>
+            <small>Setup happens in this conversation</small>
+          </span>
+        </div>
+      </section>
+      <p id="v2-onboarding-create-note">
+        This local preview hides existing chats, files, people, and connected
+        sources without changing them.
+      </p>
+    </div>
+  )
+}
+
 function ProfileButton(props: {
   onClick: () => void
   label: string
@@ -396,7 +448,10 @@ function ProfileButton(props: {
 }) {
   const { user } = useAuth()
   const initials = () =>
-    (user()?.displayName || user()?.email || "D")
+    (v2OnboardingDevEnabled()
+      ? "D"
+      : user()?.displayName || user()?.email || "D"
+    )
       .split(/\s+|@/)
       .filter(Boolean)
       .slice(0, 2)
@@ -426,8 +481,16 @@ function ProfileButton(props: {
       >
         <span class="v2-avatar-initials">{initials() || <V2Glyph />}</span>
         <span class="v2-profile-identity">
-          <strong>{user()?.displayName || "You"}</strong>
-          <small>{user()?.email || "Account and workspace"}</small>
+          <strong>
+            {v2OnboardingDevEnabled()
+              ? "New user"
+              : user()?.displayName || "You"}
+          </strong>
+          <small>
+            {v2OnboardingDevEnabled()
+              ? "Local onboarding preview"
+              : user()?.email || "Account and workspace"}
+          </small>
         </span>
       </button>
     </Show>

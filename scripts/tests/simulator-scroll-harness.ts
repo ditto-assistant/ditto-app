@@ -473,7 +473,12 @@ async function main() {
     )
   }
 
-  const browser = await chromium.launch({ headless: true })
+  const browser = await chromium.launch({
+    headless: true,
+    ...(process.env.PLAYWRIGHT_CHROME_PATH
+      ? { executablePath: process.env.PLAYWRIGHT_CHROME_PATH }
+      : {}),
+  })
   const results: ScenarioResult[] = []
   const closingPages = new WeakSet<Page>()
 

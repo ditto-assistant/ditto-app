@@ -2,6 +2,7 @@ import { createSignal } from "solid-js"
 import { activeGraphAlias, setActiveGraphAlias } from "@/hooks/activeGraphParam"
 
 export const V2_ONBOARDING_STEP_COUNT = 11
+export const V2_ONBOARDING_PROMPT_MARKER = "[ditto-v2-onboarding-preview]"
 
 const [v2OnboardingDevEnabled, setV2OnboardingDevEnabled] = createSignal(false)
 const [v2OnboardingDevStep, setV2OnboardingDevStepSignal] = createSignal(0)
@@ -19,6 +20,20 @@ export {
 export function setV2OnboardingDevStep(step: number): void {
   const boundedStep = Math.min(V2_ONBOARDING_STEP_COUNT - 1, Math.max(0, step))
   setV2OnboardingDevStepSignal(boundedStep)
+}
+
+export function buildV2OnboardingAgentPrompt(
+  visibleMessage: string,
+  instruction: string
+): string {
+  return `${visibleMessage.trim()}\n\n${V2_ONBOARDING_PROMPT_MARKER}\n${instruction.trim()}`
+}
+
+export function getV2OnboardingVisibleMessage(message: string): string | null {
+  const markerIndex = message.indexOf(V2_ONBOARDING_PROMPT_MARKER)
+  if (markerIndex < 0) return null
+  const visibleMessage = message.slice(0, markerIndex).trim()
+  return visibleMessage || null
 }
 
 export function activateV2OnboardingDevMode(): void {

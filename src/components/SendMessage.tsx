@@ -68,6 +68,7 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { getV2OnboardingVisibleMessage } from "@/components/v2/v2OnboardingDevState"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -3119,6 +3120,11 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = message()
+      const onboardingVisibleMessage =
+        import.meta.env.DEV && isV2AppShell()
+          ? getV2OnboardingVisibleMessage(messageText)
+          : null
+      const displayMessageText = onboardingVisibleMessage ?? messageText
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -3223,8 +3229,8 @@ export default function SendMessage(props: SendMessageProps) {
           uploadedAudioURIs.length > 0
         const defaultText = "Please see the attached files in this message"
 
-        if (messageText.trim().length > 0) {
-          optimisticInput.push({ type: "text", content: messageText })
+        if (displayMessageText.trim().length > 0) {
+          optimisticInput.push({ type: "text", content: displayMessageText })
         } else if (hasAttachments) {
           // Add default text when user sends only attachments
           optimisticInput.push({ type: "text", content: defaultText })
@@ -3347,6 +3353,13 @@ export default function SendMessage(props: SendMessageProps) {
 
         await prompt({
           input,
+          inputSummary: onboardingVisibleMessage
+            ? input.map((part) =>
+                part.type === "text"
+                  ? { ...part, content: onboardingVisibleMessage }
+                  : part
+              )
+            : undefined,
           sessionId: targetThreadId,
           kgID: activeKgID(),
           clientMessageID: interactiveClientMessageID,
@@ -3489,7 +3502,11 @@ export default function SendMessage(props: SendMessageProps) {
           restoreInputAfterError()
           clearLocalPromptStream()
           setIsWaitingForResponse(false)
-          setUsageLimitDialogOpen(true)
+          // The local onboarding teaser attempts a hidden orchestration prompt
+          // through the real composer. Surface that failure inside its live
+          // agent card instead of opening a global paywall over the preview.
+          // Ordinary user-authored sends still use the normal usage dialog.
+          if (!onboardingVisibleMessage) setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
           }
