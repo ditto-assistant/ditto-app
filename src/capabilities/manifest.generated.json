@@ -413,8 +413,8 @@
     },
     {
       "id": "about.sharing",
-      "title": "How sharing & multiple workspaces work",
-      "summary": "You can keep more than one workspace and share specific ones with friends or apps — each workspace is separate, so others see only what you've shared.",
+      "title": "How sharing and multiple Dittos work",
+      "summary": "You can keep more than one Ditto and share specific ones with friends or apps. Each Ditto is separate, so others see only what you've shared.",
       "category": "about",
       "kind": "concept",
       "exampleQueries": [
@@ -424,9 +424,9 @@
         "how do friends see my memories"
       ],
       "howTo": [
-        "Your main workspace is private to you by default",
-        "Create additional workspaces for different contexts or to share",
-        "Grant a friend or app access to a specific workspace — they don't see your others",
+        "Your Main Ditto is private to you by default",
+        "Create additional Dittos for different contexts or to share",
+        "Grant a friend or app access to a specific Ditto — they don't see your others",
         "You can change or revoke that access at any time"
       ],
       "keywords": [
@@ -2069,7 +2069,7 @@
     {
       "id": "settings.friends",
       "title": "Friends",
-      "summary": "Add friends and manage who you share memory and workspace access with.",
+      "summary": "Add friends and manage who you share memory and Ditto access with.",
       "category": "account",
       "kind": "settings-tab",
       "deepLink": "/settings/friends",
@@ -2130,8 +2130,8 @@
     },
     {
       "id": "settings.groups",
-      "title": "Groups",
-      "summary": "Create and manage groups, their access keys, and transfers between accounts.",
+      "title": "Dittos",
+      "summary": "Create and manage Dittos, their access keys, and transfers between accounts.",
       "category": "memory",
       "kind": "settings-tab",
       "deepLink": "/settings/groups",
@@ -2142,10 +2142,11 @@
         "manage my graph keys"
       ],
       "howTo": [
-        "Open Settings → Groups",
-        "Create or manage groups"
+        "Open Settings → Dittos",
+        "Create or manage Dittos"
       ],
       "keywords": [
+        "dittos",
         "groups",
         "graphs",
         "knowledge graphs",

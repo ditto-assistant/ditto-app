@@ -33,7 +33,7 @@ import { isDevSettingsTabVisible } from "@/lib/apiBase"
 export type SettingsSection =
   | "Account"
   | "Personalization"
-  | "Memory & Groups"
+  | "Memory & Dittos"
   | "Workflows"
   | "Integrations & Developer"
   | "Advanced"
@@ -42,7 +42,7 @@ export type SettingsSection =
 export const SETTINGS_SECTION_ORDER: SettingsSection[] = [
   "Account",
   "Personalization",
-  "Memory & Groups",
+  "Memory & Dittos",
   "Workflows",
   "Integrations & Developer",
   "Advanced",
@@ -106,10 +106,10 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   },
   {
     id: "groups",
-    label: "Groups",
+    label: "Dittos",
     icon: <Network size={16} />,
-    section: "Memory & Groups",
-    aliases: ["graphs", "knowledge graphs", "workspace"],
+    section: "Memory & Dittos",
+    aliases: ["groups", "graphs", "knowledge graphs", "workspace"],
   },
   {
     id: "usage",
@@ -138,7 +138,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "agents",
     label: "Agents",
     icon: <Bot size={16} />,
-    section: "Memory & Groups",
+    section: "Memory & Dittos",
     aliases: ["bots", "assistants"],
   },
   {
@@ -175,7 +175,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "archived",
     label: "Archived",
     icon: <Archive size={16} />,
-    section: "Memory & Groups",
+    section: "Memory & Dittos",
     aliases: ["archive", "history", "old", "stored"],
   },
   {
@@ -197,7 +197,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     id: "memory",
     label: "Memory",
     icon: <MemoryStick size={16} />,
-    section: "Memory & Groups",
+    section: "Memory & Dittos",
     aliases: ["memories", "remember", "recall", "context"],
   },
   {
@@ -245,7 +245,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     label: "Companies",
     pageTitle: "Companies",
     icon: <Building2 size={16} />,
-    section: "Memory & Groups",
+    section: "Memory & Dittos",
     aliases: ["company", "team", "organization", "org", "members", "invite"],
   },
   {

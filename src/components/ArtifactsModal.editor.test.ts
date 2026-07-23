@@ -28,6 +28,7 @@ import {
   organizeHippiusBucketItemsByPrefix,
   reconcileArtifactEditorRead,
   resolvedArtifactReadKG,
+  runArtifactAssistantSubmission,
   selectProjectEntrypoint,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
@@ -35,6 +36,62 @@ import {
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+
+describe("artifact assistant immutable submission scope", () => {
+  it("does not submit A's uploaded attachment after an A→B→A scope cycle", async () => {
+    const captured = {
+      artifactID: "artifact-a",
+      accountVersion: 1,
+      graph: "graph-a",
+    }
+    let active = captured
+    let resolveUpload!: (attachments: string[]) => void
+    const upload = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          resolveUpload = resolve
+        })
+    )
+    const submit = vi.fn(async () => undefined)
+
+    const result = runArtifactAssistantSubmission({
+      captureContext: () => captured,
+      upload,
+      contextStillActive: (context) =>
+        context.accountVersion === active.accountVersion &&
+        context.graph === active.graph,
+      submit,
+    })
+
+    active = { ...captured, graph: "graph-b", accountVersion: 2 }
+    active = { ...captured, accountVersion: 3 }
+    resolveUpload(["attachment-from-a"])
+
+    await expect(result).resolves.toBe("stale")
+    expect(upload).toHaveBeenCalledWith(captured)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("submits uploaded attachments with the exact captured context", async () => {
+    const captured = {
+      artifactID: "artifact-a",
+      accountVersion: 4,
+      graph: "graph-a",
+    }
+    const submit = vi.fn(async () => undefined)
+
+    await expect(
+      runArtifactAssistantSubmission({
+        captureContext: () => captured,
+        upload: async (context) => [`attachment-for-${context.artifactID}`],
+        contextStillActive: (context) => context === captured,
+        submit,
+      })
+    ).resolves.toBe("submitted")
+
+    expect(submit).toHaveBeenCalledWith(captured, ["attachment-for-artifact-a"])
+  })
+})
 
 describe("artifact assistant revision outcomes", () => {
   it("fails a retried plan closed when it no longer matches the submitted revision", () => {

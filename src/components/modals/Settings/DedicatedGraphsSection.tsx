@@ -108,7 +108,7 @@ const DedicatedGraphsSection: Component = () => {
 
       <form class="flex gap-2" onSubmit={onCreate}>
         <Input
-          placeholder="Group name (e.g. engineering)"
+          placeholder="Ditto name (e.g. engineering)"
           value={name()}
           onInput={(e) => setName(e.currentTarget.value)}
           disabled={createGraph.isPending || graphsAtLimit()}

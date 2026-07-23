@@ -1,4 +1,5 @@
 import { z, ZodType } from "zod"
+import type { User } from "firebase/auth"
 import type { ZodIssue } from "zod"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Result } from "@/types/common"
@@ -12,7 +13,7 @@ import {
   ProblemDetailError,
   ResponseValidationError,
 } from "@/types/errors"
-import { fetchWithDittoHeaders } from "./fetch"
+import { fetchWithDittoHeaders, fetchWithDittoHeadersForUser } from "./fetch"
 
 export interface FetchDittoAPIOptions {
   /** HTTP method (default: "GET") */
@@ -25,6 +26,8 @@ export interface FetchDittoAPIOptions {
   cache?: RequestCache
   /** Abort signal so latency-sensitive callers can cancel in-flight requests */
   signal?: AbortSignal
+  /** Immutable Firebase principal for account-scoped async workflows. */
+  user?: User
 }
 
 /**
@@ -66,7 +69,7 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
           ? url
           : `${getAPIBaseURL()}${url}`
         : url
-    const response = await fetchWithDittoHeaders(resolvedUrl, {
+    const requestOptions: RequestInit = {
       method: options.method ?? "GET",
       cache: options.cache,
       signal: options.signal,
@@ -75,7 +78,14 @@ export async function fetchDittoAPI<TSchema extends ZodType<unknown>>(
         ...options.headers,
       },
       body: options.body ? JSON.stringify(options.body) : undefined,
-    })
+    }
+    const response = options.user
+      ? await fetchWithDittoHeadersForUser(
+          options.user,
+          resolvedUrl,
+          requestOptions
+        )
+      : await fetchWithDittoHeaders(resolvedUrl, requestOptions)
     if (response.status === 401) {
       return { err: new AuthRequiredError() }
     }

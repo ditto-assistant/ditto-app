@@ -85,12 +85,12 @@ describe("GraphSwitcher backdrop dismissal", () => {
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Group: Main memory/i,
+      name: /Ditto: Main memory/i,
     })
     trigger.focus()
     fireEvent.click(trigger)
 
-    const dialog = screen.getByRole("dialog", { name: "Switch group" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
     expect(dialog).toHaveAttribute("aria-modal", "true")
     fireEvent.keyDown(dialog, { key: "Escape" })
 
@@ -101,11 +101,11 @@ describe("GraphSwitcher backdrop dismissal", () => {
   it("offers a discoverable Close button and restores trigger focus", async () => {
     render(() => <GraphSwitcher />)
     const trigger = screen.getByRole("button", {
-      name: /Group: Main memory/i,
+      name: /Ditto: Main memory/i,
     })
     fireEvent.click(trigger)
     const close = screen.getByRole("button", {
-      name: "Close group switcher",
+      name: "Close Ditto switcher",
     })
     expect(close).toBeVisible()
     fireEvent.click(close)
@@ -131,12 +131,12 @@ describe("GraphSwitcher backdrop dismissal", () => {
     ))
 
     const trigger = screen.getByRole("button", {
-      name: /Group: Main memory/i,
+      name: /Ditto: Main memory/i,
     })
     fireEvent.click(trigger)
 
     expect(onBeforeOpen).toHaveBeenCalledOnce()
-    const dialog = screen.getByRole("dialog", { name: "Switch group" })
+    const dialog = screen.getByRole("dialog", { name: "Switch Ditto" })
     fireEvent.keyDown(dialog, { key: "Escape" })
 
     const fallback = screen.getByRole("button", { name: "Open menu" })
@@ -154,7 +154,7 @@ describe("GraphSwitcher backdrop dismissal", () => {
         <GraphSwitcher />
       </>
     ))
-    fireEvent.click(screen.getByRole("button", { name: /Group: Main memory/i }))
+    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
     const backdrop = screen.getByTestId("graph-switcher-backdrop")
     fireEvent.pointerDown(backdrop)
 

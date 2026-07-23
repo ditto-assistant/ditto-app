@@ -30,10 +30,7 @@ const mocks = vi.hoisted(() => {
   return {
     auth,
     mockFetch,
-    // useAuth()'s user — kept separate from firebase's currentUser so the
-    // authenticated test can prove the builder still resolves the uid from
-    // the fetch layer (firebase), not from a premature resolution in the hook.
-    authHookUser: null as { uid: string } | null,
+    authHookUser: null as MockUser | null,
   }
 })
 
@@ -64,6 +61,7 @@ const ConsentSchema = z.object({
 })
 
 const UserSchema = z.object({ uid: z.string() })
+const GraphSchema = z.object({ graph: z.string() })
 
 let queryClient: QueryClient
 
@@ -195,19 +193,21 @@ describe("useDittoQuery public function URL (requiresAuth: false)", () => {
 })
 
 describe("useDittoQuery authenticated function URL (requiresAuth default)", () => {
-  it("still resolves through the fetch layer's user-ID builder, unchanged", async () => {
-    // Distinct uids on purpose: the query key uses useAuth()'s uid, but the
-    // URL must be built from firebase's currentUser inside the fetch layer.
-    // If useDittoQuery wrongly pre-resolved the builder, the URL would carry
-    // the useAuth uid (or "") instead of the firebase uid.
-    mocks.authHookUser = { uid: "authhook-uid" }
-    mocks.auth.currentUser = {
-      uid: "firebase-uid",
+  it("captures the same authenticated principal for the cache key and URL", async () => {
+    mocks.authHookUser = {
+      uid: "authhook-uid",
       email: "user@test.com",
       getIdToken: vi.fn().mockResolvedValue("token-abc"),
     }
+    // A stale Firebase singleton must not redirect a query captured for the
+    // hook's authenticated account.
+    mocks.auth.currentUser = {
+      uid: "stale-firebase-uid",
+      email: "stale@test.com",
+      getIdToken: vi.fn().mockResolvedValue("stale-token"),
+    }
     mocks.mockFetch.mockResolvedValue(
-      new Response(JSON.stringify({ uid: "firebase-uid" }), {
+      new Response(JSON.stringify({ uid: "authhook-uid" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })
@@ -225,11 +225,78 @@ describe("useDittoQuery authenticated function URL (requiresAuth default)", () =
       expect(query.isSuccess).toBe(true)
     })
     expect(requestedUrls()).toEqual([
-      "http://localhost:3400/api/v2/users/firebase-uid",
+      "http://localhost:3400/api/v2/users/authhook-uid",
     ])
     expect(requestHeaders(0).get("Authorization")).toBe("Bearer token-abc")
     expect(requestHeaders(0).get("X-Email")).toBe("user@test.com")
     // Authenticated key still gets the useAuth uid appended.
     expect(cacheKeys()).toContainEqual(["user", "authhook-uid"])
+  })
+
+  it("keeps delayed A→B→A graph requests under their matching cache keys", async () => {
+    const tokenResolvers: Array<(token: string) => void> = []
+    const getIdToken = vi.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          tokenResolvers.push(resolve)
+        })
+    )
+    mocks.authHookUser = {
+      uid: "user-1",
+      email: "user@test.com",
+      getIdToken,
+    }
+    mocks.auth.currentUser = mocks.authHookUser
+    mocks.mockFetch.mockImplementation((url: string) => {
+      const graph = url.split("/").pop()
+      return Promise.resolve(
+        new Response(JSON.stringify({ graph }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+      )
+    })
+
+    const [graph, setGraph] = createSignal("graph-a")
+    const useGraphQuery = (selectedGraph: () => string) =>
+      useDittoQuery({
+        queryKey: () => ["graph", selectedGraph()],
+        url: (userId) => `/api/v5/users/${userId}/graphs/${selectedGraph()}`,
+        schema: GraphSchema,
+      })
+    // Keep an observer on A while the interactive observer moves to B so the
+    // delayed A request is not cancelled merely because its view switched.
+    renderQueryHook(() => ({
+      active: useGraphQuery(graph),
+      pinnedA: useGraphQuery(() => "graph-a"),
+    }))
+
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledTimes(1))
+    setGraph("graph-b")
+    await waitFor(() => expect(getIdToken).toHaveBeenCalledTimes(2))
+
+    // Finish A while the live signal points at B. A delayed URL builder would
+    // now fetch graph-b and poison graph-a's cache entry.
+    tokenResolvers[0]?.("token-a")
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["graph", "graph-a", "user-1"])).toEqual({
+        graph: "graph-a",
+      })
+    })
+
+    setGraph("graph-a")
+    tokenResolvers[1]?.("token-b")
+    await waitFor(() => {
+      expect(queryClient.getQueryData(["graph", "graph-a", "user-1"])).toEqual({
+        graph: "graph-a",
+      })
+    })
+
+    expect(requestedUrls()[0]).toBe(
+      "http://localhost:3400/api/v5/users/user-1/graphs/graph-a"
+    )
+    expect(
+      queryClient.getQueryData(["graph", "graph-b", "user-1"])
+    ).toBeUndefined()
   })
 })

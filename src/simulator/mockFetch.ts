@@ -71,6 +71,12 @@ export function waitForAuthReady(): Promise<any> {
   })
 }
 
+type SimulatorAuthUser = {
+  uid: string
+  email: string | null
+  getIdToken: () => Promise<string>
+}
+
 /**
  * Simulator version of fetchWithDittoHeaders.
  * Always authenticated, always points to simulator server.
@@ -79,16 +85,41 @@ export async function fetchWithDittoHeaders(
   urlOrFn: string | ((userId: string) => string),
   options: RequestInit & { headers?: Record<string, string> } = {}
 ): Promise<Response> {
+  return fetchWithDittoHeadersForUser(
+    await waitForAuthReady(),
+    urlOrFn,
+    options
+  )
+}
+
+/**
+ * Simulator counterpart to the production account-pinned fetch helper.
+ * Keeping this export in the alias preserves simulator-build coverage for
+ * callers that intentionally capture an immutable auth principal.
+ */
+export async function fetchWithDittoHeadersForUser(
+  user: SimulatorAuthUser | null,
+  urlOrFn: string | ((userId: string) => string),
+  options: RequestInit & { headers?: Record<string, string> } = {}
+): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set("X-Device-ID", "simulator-device")
   headers.set("X-App-Version", "simulator-0.1.0")
   headers.set("X-Platform", "web")
-  headers.set("Authorization", `Bearer ${SIMULATOR_TOKEN}`)
-  headers.set("X-Email", SIMULATOR_EMAIL)
+  if (user) {
+    headers.set("Authorization", `Bearer ${await user.getIdToken()}`)
+    headers.set("X-Email", user.email ?? "")
+  }
 
   let url: string
   if (typeof urlOrFn === "function") {
-    url = `${BASE_URL}${urlOrFn(SIMULATOR_USER_ID)}`
+    if (!user) {
+      return simulatorRawResponse(
+        { error: "User not logged in" },
+        { status: 401 }
+      )
+    }
+    url = `${BASE_URL}${urlOrFn(user.uid)}`
   } else if (urlOrFn.startsWith("http")) {
     url = urlOrFn
   } else {

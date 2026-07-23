@@ -23,7 +23,7 @@ export function groupGraphSwitcherGraphs(
   if (personal.length)
     groups.push({
       key: "personal",
-      label: "Your workspaces",
+      label: "Your Dittos",
       kind: "personal",
       items: personal,
     })
