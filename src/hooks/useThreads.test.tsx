@@ -12,8 +12,9 @@ const authMocks = vi.hoisted(() => ({
 }))
 
 const threadMocks = vi.hoisted(() => ({
-  activeKgID: vi.fn(() => ""),
+  activeKgID: vi.fn<() => string | undefined>(() => ""),
   fetchWithDittoHeaders: vi.fn(),
+  fetchDittoAPIOrThrow: vi.fn(async () => ({ items: [], nextCursor: "" })),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -33,7 +34,7 @@ vi.mock("@/lib/fetch", () => ({
 }))
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
-  fetchDittoAPIOrThrow: async () => ({ items: [], nextCursor: "" }),
+  fetchDittoAPIOrThrow: threadMocks.fetchDittoAPIOrThrow,
 }))
 
 vi.mock("@/lib/useDittoQuery", () => ({
@@ -95,6 +96,7 @@ beforeEach(() => {
   threadMocks.activeKgID.mockReset()
   threadMocks.activeKgID.mockReturnValue("")
   threadMocks.fetchWithDittoHeaders.mockReset()
+  threadMocks.fetchDittoAPIOrThrow.mockClear()
 })
 
 afterEach(() => {
@@ -149,5 +151,17 @@ describe("ThreadProvider", () => {
       expect.stringContaining(`${expectedBase}/thread-1?kg=${graphKgID}`),
       expect.objectContaining({ method: "DELETE" })
     )
+  })
+
+  it("performs no Personal Main reads or writes for an unresolved alias", async () => {
+    threadMocks.activeKgID.mockReturnValue(undefined)
+    const threads = renderThreadProvider()
+
+    await Promise.resolve()
+    expect(threadMocks.fetchDittoAPIOrThrow).not.toHaveBeenCalled()
+    await expect(
+      threads().createThread({ title: "Must not leak" })
+    ).rejects.toThrow("Workspace scope is not resolved")
+    expect(threadMocks.fetchWithDittoHeaders).not.toHaveBeenCalled()
   })
 })

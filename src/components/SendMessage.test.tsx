@@ -1055,10 +1055,7 @@ vi.mock("lucide-solid", () => ({
 import { toast } from "sonner-solid"
 import { ANDROID_EXPLICIT_CONTENT_BLOCKED_TOAST } from "@/lib/androidModeration"
 import { ErrorPaymentRequired, ModerationBlockedError } from "@/types/errors"
-import SendMessage, {
-  queuedPromptMetadata,
-  queueTargetBelongsToUser,
-} from "./SendMessage"
+import SendMessage, { queuedPromptMetadata } from "./SendMessage"
 
 // ============================================================================
 // Test Utilities
@@ -3327,7 +3324,7 @@ describe("SendMessage", () => {
       )
     })
 
-    it("never exposes or sends queue writes for another owner's workspace", () => {
+    it("exposes queue controls for a writable company workspace", () => {
       Object.assign(mockActiveGraph.state, {
         alias: "company-space",
         kgID: "app_company_original-owner",
@@ -3341,13 +3338,31 @@ describe("SendMessage", () => {
       mockMessage[1]("must not shadow into main")
       renderSendMessage()
 
-      expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
-      expect(queueTargetBelongsToUser("", "test-user-123")).toBe(true)
-      expect(
-        queueTargetBelongsToUser("app_company_original-owner", "test-user-123")
-      ).toBe(false)
+      expect(screen.getByLabelText("Queue message")).toBeInTheDocument()
       expect(mockSocketEnqueue).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    it("fails queue controls closed for a company viewer", () => {
+      Object.assign(mockActiveGraph.state, {
+        alias: "company-space",
+        kgID: "app_company_original-owner",
+        status: "resolved",
+        label: "Company Space",
+        canWrite: false,
+        ready: true,
+      })
+      mockIsThreadWaiting.mockReturnValue(true)
+      mockIsWaitingForResponse[1](true)
+      mockMessage[1]("must remain read only")
+      renderSendMessage()
+
+      expect(screen.queryByLabelText("Queue message")).not.toBeInTheDocument()
+      expect(
+        screen.getByTestId("composer-workspace-context")
+      ).toHaveTextContent(
+        "Queue controls require edit access to this workspace"
+      )
     })
 
     it("serializes Personal Main as an explicit empty queue graph", () => {
@@ -3919,7 +3934,7 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
       expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
       expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
           input: [{ type: "text", content: "first queued" }],
@@ -3969,7 +3984,7 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
       expect(mockSocketSteer).not.toHaveBeenCalled()
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
       expect(mockAddOptimisticMessage).toHaveBeenCalledWith(
         [{ type: "text", content: "first queued" }],
         null,
@@ -3980,7 +3995,7 @@ describe("SendMessage", () => {
         ([key]) => Array.isArray(key) && key[0] === "chatQueue"
       )
       expect(queueWrite).toBeDefined()
-      expect(queueWrite![0]).toEqual(["chatQueue", "main"])
+      expect(queueWrite![0]).toEqual(["chatQueue", "", "main"])
 
       const apply = queueWrite![1] as (state: unknown) => {
         items: Array<{ status: string }>
@@ -4056,7 +4071,8 @@ describe("SendMessage", () => {
       expect(mockEditQueuedChatMessageREST).toHaveBeenCalledWith(
         "main",
         "row-1",
-        expect.objectContaining({ content: "native edited text" })
+        expect.objectContaining({ content: "native edited text" }),
+        ""
       )
     })
 
@@ -4069,7 +4085,11 @@ describe("SendMessage", () => {
       fireEvent.click(screen.getByLabelText("Cancel queued message"))
 
       await waitFor(() => {
-        expect(mockCancelChatMessageREST).toHaveBeenCalledWith("main", "row-1")
+        expect(mockCancelChatMessageREST).toHaveBeenCalledWith(
+          "main",
+          "row-1",
+          ""
+        )
       })
       expect(mockSocketSendStatus).not.toHaveBeenCalled()
     })
@@ -4119,7 +4139,7 @@ describe("SendMessage", () => {
       })
       expect(mockSocketSteer).not.toHaveBeenCalled()
       expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
       expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
       expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
@@ -4158,7 +4178,7 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(1)
       })
       expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("agent-b")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("agent-b", "")
       expect(mockCancelChatMessageREST).not.toHaveBeenCalled()
       expect(mockPrompt.mock.calls[0]?.[0]).toEqual(
         expect.objectContaining({
@@ -4204,7 +4224,7 @@ describe("SendMessage", () => {
       })
       expect(mockSocketSteer).not.toHaveBeenCalled()
       expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(1)
-      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main")
+      expect(mockClaimChatMessageREST).toHaveBeenCalledWith("main", "")
 
       queueState.items = [
         queueRow({
@@ -4229,7 +4249,7 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledTimes(2)
       })
       expect(mockClaimChatMessageREST).toHaveBeenCalledTimes(2)
-      expect(mockClaimChatMessageREST).toHaveBeenLastCalledWith("main")
+      expect(mockClaimChatMessageREST).toHaveBeenLastCalledWith("main", "")
       expect(mockPrompt.mock.calls[1]?.[0]).toEqual(
         expect.objectContaining({
           input: [{ type: "text", content: "second queued" }],
@@ -4285,7 +4305,8 @@ describe("SendMessage", () => {
         expect(mockEditQueuedChatMessageREST).toHaveBeenCalledWith(
           "main",
           "row-1",
-          expect.objectContaining({ content: "edited queued text" })
+          expect.objectContaining({ content: "edited queued text" }),
+          ""
         )
       })
 

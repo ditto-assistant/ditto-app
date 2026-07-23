@@ -47,7 +47,7 @@ async function pollUntilSettled(
   return null
 }
 
-function insightQueryKey(uid: string | undefined, kg: string) {
+function insightQueryKey(uid: string | undefined, kg: string | undefined) {
   return ["insight-latest", uid, kg]
 }
 
@@ -72,14 +72,16 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
   const query = useQuery(() => ({
     queryKey: insightQueryKey(user()?.uid, activeKgID()),
     queryFn: async (): Promise<InsightReport | null> => {
-      const res = await getLatestInsight(activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return null
+      const res = await getLatestInsight(kg)
       if (res.err) {
         if (hasErrorStatus(res.err, 404)) return null
         throw res.err
       }
       return res.ok ?? null
     },
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     refetchInterval: options.poll
@@ -113,6 +115,7 @@ export function useInsightReport(options: { poll?: boolean } = {}) {
     // Capture the KG up front too, so the cache writes below target the graph
     // the report was generated for (not whatever is selected when they resolve).
     const kg = activeKgID()
+    if (kg === undefined) return null
     setGenerating(true)
     try {
       const res = await generateInsight(scope, kg)

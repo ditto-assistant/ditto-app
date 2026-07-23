@@ -17,6 +17,7 @@ import { WorkflowStatusBadge } from "./AgentWorkflowCard"
 
 interface AgentWorkflowDetailProps {
   workflow: AgentWorkflow
+  canMutate: boolean
   onBack: () => void
   onApprove: (workflowId: string) => Promise<void>
   onCancel: (workflowId: string) => Promise<void>
@@ -50,7 +51,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   const subtasks = () => plan()?.subTasks ?? []
 
   const handleApprove = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onApprove(props.workflow.id)
@@ -64,7 +65,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
   }
 
   const handleCancel = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onCancel(props.workflow.id)
@@ -94,7 +95,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
         <div class="flex items-center gap-1.5">
           {/* Durable, refresh-proof approve for a workflow stuck awaiting
               approval — server-backed so it survives a lost chat card. */}
-          <Show when={isAwaitingApproval()}>
+          <Show when={props.canMutate && isAwaitingApproval()}>
             <button
               type="button"
               onClick={handleApprove}
@@ -105,7 +106,7 @@ export function AgentWorkflowDetail(props: AgentWorkflowDetailProps) {
               Approve &amp; run
             </button>
           </Show>
-          <Show when={isRunning() || isAwaitingApproval()}>
+          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
             <button
               type="button"
               onClick={handleCancel}

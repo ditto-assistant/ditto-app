@@ -275,13 +275,6 @@ class WorkspaceChangedDuringSubmitError extends Error {
   }
 }
 
-export function queueTargetBelongsToUser(
-  kgID: string,
-  userID: string
-): boolean {
-  return kgID === "" || kgID.endsWith(`_${userID}`)
-}
-
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
@@ -804,21 +797,19 @@ export default function SendMessage(props: SendMessageProps) {
   const canUseThreadQueue = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
-    return !!uid && graph.ready && queueTargetBelongsToUser(graph.kgID, uid)
+    return !!uid && graph.ready && graph.canWrite
   }
   const queueUnavailableReason = () => {
     const uid = authUser()?.uid
     const graph = activeGraph()
-    if (!uid || !graph.ready || queueTargetBelongsToUser(graph.kgID, uid)) {
+    if (!uid || !graph.ready || graph.canWrite) {
       return null
     }
-    return "Queue controls are unavailable in this shared workspace"
+    return "Queue controls require edit access to this workspace"
   }
   const requireQueueWriteTarget = () => {
     if (canUseThreadQueue()) return true
-    toast.error(
-      "Queue controls are unavailable in this shared workspace. Wait for the current response to finish."
-    )
+    toast.error("Queue controls require edit access to this workspace.")
     return false
   }
   const user = useUser()
@@ -1156,17 +1147,17 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Per-agent queued/running messages, seeded from the REST chat-messages GET
   // and then patched in place by the ChatSocketProvider queue reducers (both
-  // write chatQueueKey(agentID)). Enable is RELAXED from the streaming-only gate
+  // write chatQueueKey(graphID, agentID)). Enable is RELAXED from the streaming-only gate
   // (#1845 starved the cache): a backlog can outlive the running turn, so keep
   // it visible BETWEEN turns. Fetch whenever the socket is healthy, while the
   // any prompt is busy, or once a queue is already known — so the visible
   // agent's panel can receive follow-ups while another agent is responding and
   // doesn't vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(activeAgentId()),
+    queryKey: chatQueueKey(activeGraph().kgID, activeAgentId()),
     queryFn: () =>
-      listChatMessagesREST(activeAgentId()).then((history) =>
-        chatHistoryToQueueState(activeAgentId(), history)
+      listChatMessagesREST(activeAgentId(), activeGraph().kgID).then(
+        (history) => chatHistoryToQueueState(activeAgentId(), history)
       ),
     enabled:
       !!authUser()?.uid &&
@@ -1559,7 +1550,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!patches) return
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.agentID),
+        chatQueueKey(patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
@@ -1948,8 +1939,10 @@ export default function SendMessage(props: SendMessageProps) {
   const completeQueueRowLocally = (row: ChatSocketEvent, agentID: string) => {
     unmarkQueueRowLocallyRunning(row, agentID)
     markQueueRowLocallyCompleted(row, agentID)
-    queryClient.setQueryData<ChatQueueState>(chatQueueKey(agentID), (old) =>
-      applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(row.graphID, agentID),
+      (old) =>
+        applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
     )
   }
 
@@ -2318,12 +2311,6 @@ export default function SendMessage(props: SendMessageProps) {
     if (!target) {
       toast.error(
         "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
-      )
-      return
-    }
-    if (!queueTargetBelongsToUser(target.kgID, userID)) {
-      toast.error(
-        "Queued follow-ups are unavailable in this shared workspace. Wait for the current response to finish, then send normally."
       )
       return
     }
@@ -2753,6 +2740,7 @@ export default function SendMessage(props: SendMessageProps) {
         client: chatSocket.client(),
         topic,
         agentID,
+        graphID: target.kgID,
         // Force the authoritative REST path here. Claiming the top row marks
         // exactly one queued message as running server-side, preventing the
         // backend worker from draining later queued rows while this device

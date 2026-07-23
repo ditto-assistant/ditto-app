@@ -183,12 +183,25 @@ import {
   useActiveGraphState,
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
+import {
+  activeShareOwnerHandle,
+  requiresPersonalShareHandle,
+} from "@/components/artifacts/artifactShareScope"
 
 export function artifactProjectActionAvailability(
   graph: Pick<ActiveGraphState, "ready" | "canWrite">
 ) {
   const enabled = graph.ready && graph.canWrite
   return { publish: enabled, takeOffline: enabled }
+}
+
+export function resolvedArtifactReadKG(kgID: string | undefined): string {
+  if (kgID === undefined) {
+    throw new Error(
+      "Wait for the active workspace to load before opening files."
+    )
+  }
+  return kgID
 }
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
@@ -239,6 +252,7 @@ import {
   canRedoArtifactEdit,
   canUndoArtifactEdit,
   clearArtifactEditRedo,
+  createArtifactConflictReloadHistory,
   createArtifactEditHistory,
   pushArtifactEditSnapshot,
   redoArtifactEdit,
@@ -310,7 +324,61 @@ type PendingArtifactAssistantEdit = {
   submittedRevision: number
   nextContent: string
   changes: string[]
+  recoveredConflict: boolean
 }
+
+export type ArtifactSaveOutcome =
+  | {
+      status: "saved"
+      artifactId: string
+      kgID: string
+      previousRevision: number
+      revision: number
+    }
+  | { status: "conflict"; artifactId: string; kgID: string; revision: number }
+  | { status: "skipped"; reason: string }
+
+export type ArtifactAssistantApplyOutcome =
+  | ({ status: "applied" } & Omit<
+      Extract<ArtifactSaveOutcome, { status: "saved" }>,
+      "status"
+    >)
+  | Exclude<ArtifactSaveOutcome, { status: "saved" }>
+
+export const classifyArtifactEditPlanRecovery = (
+  toolOutputs: string[],
+  submittedRevision: number,
+  planBaseRevision: number
+): "clean" | "recovered" | "unsafe-stale" => {
+  const sawRevisionConflict = toolOutputs.some((output) =>
+    /(?:"code"\s*:\s*"revision_conflict"|\brevision_conflict\b)/.test(output)
+  )
+  if (planBaseRevision !== submittedRevision) return "unsafe-stale"
+  return sawRevisionConflict ? "recovered" : "clean"
+}
+
+export const artifactAssistantApplyMessage = (
+  outcome: ArtifactAssistantApplyOutcome,
+  recoveredConflict: boolean
+) => {
+  if (outcome.status === "applied") {
+    return recoveredConflict
+      ? `Applied after refreshing revision ${outcome.previousRevision}; saved as revision ${outcome.revision}.`
+      : `Applied those changes (revision ${outcome.previousRevision} → ${outcome.revision}).`
+  }
+  if (outcome.status === "conflict") {
+    return "The file changed before the edit could be saved. Your draft is preserved; review the conflict before trying again."
+  }
+  return "Those changes were not applied because the file changed. Refresh and review a new proposal."
+}
+
+export const artifactAssistantApplyResolution = (
+  outcome: ArtifactAssistantApplyOutcome,
+  recoveredConflict: boolean
+) => ({
+  clearPending: outcome.status === "applied",
+  message: artifactAssistantApplyMessage(outcome, recoveredConflict),
+})
 type GeneratedPdfSourceRewrite = {
   artifactId: string
   baseRevision: number
@@ -478,6 +546,30 @@ const draftSignatureFor = (
     path: path.trim(),
     content,
   })
+
+export const reconcileArtifactEditorRead = (input: {
+  artifactChanged: boolean
+  draftSourceSignature: string
+  currentDraftSignature: string
+  nextSourceSignature: string
+  currentBaseRevision: number
+  nextRevision: number
+}) => {
+  const hasLocalDraftChanges =
+    !input.artifactChanged &&
+    !!input.draftSourceSignature &&
+    input.currentDraftSignature !== input.draftSourceSignature
+  const preserveLocalDraft =
+    hasLocalDraftChanges &&
+    input.currentDraftSignature !== input.nextSourceSignature
+  return {
+    hasLocalDraftChanges,
+    preserveLocalDraft,
+    baseRevision: preserveLocalDraft
+      ? input.currentBaseRevision
+      : input.nextRevision,
+  }
+}
 
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
@@ -2150,14 +2242,7 @@ const MarkdownWysiwygEditor: Component<{
         onKeyDown={(event) => {
           if (applyMarkdownShortcut(event)) return
           if (exitStructuredBlock(event)) return
-          if (
-            event.key.toLowerCase() === "s" &&
-            (event.metaKey || event.ctrlKey)
-          ) {
-            event.preventDefault()
-            syncFromEditor()
-            void props.onSave()
-          }
+          handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
         }}
         class={cn(
           "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
@@ -2171,6 +2256,27 @@ const MarkdownWysiwygEditor: Component<{
       />
     </div>
   )
+}
+
+export const handleArtifactSaveShortcut = (
+  event: Pick<
+    KeyboardEvent,
+    "key" | "metaKey" | "ctrlKey" | "altKey" | "preventDefault"
+  >,
+  syncDraft: () => void,
+  save: () => void | Promise<void>
+): boolean => {
+  if (
+    event.altKey ||
+    event.key.toLowerCase() !== "s" ||
+    (!event.metaKey && !event.ctrlKey)
+  ) {
+    return false
+  }
+  event.preventDefault()
+  syncDraft()
+  void save()
+  return true
 }
 
 const ArtifactChatBox: Component<{
@@ -5056,6 +5162,7 @@ export const ArtifactsWorkspace: Component<{
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
+  const [draftBaseRevision, setDraftBaseRevision] = createSignal(0)
   // Set when an autosave fails with a 409 revision conflict (someone else
   // saved a newer revision). While set, autosaves pause and the editor shows
   // a banner with explicit resolve actions instead of silently dropping the
@@ -5128,6 +5235,7 @@ export const ArtifactsWorkspace: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newDocumentPathInputRef: HTMLInputElement | undefined
   let historyCommitTimeout: number | undefined
+  let artifactSaveInFlight = false
   let isApplyingEditHistory = false
 
   const usesTreeView = () => !shouldUseFlatArtifactList(filter())
@@ -5218,6 +5326,7 @@ export const ArtifactsWorkspace: Component<{
     project: ProjectGroup
   ): Promise<AgentArtifact[]> => {
     const targetAgentId = projectAgentId(project)
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const files: AgentArtifact[] = []
     let page = 1
     // Hard cap so a pathological response can never loop here.
@@ -5227,7 +5336,7 @@ export const ArtifactsWorkspace: Component<{
         page,
         pageSize: 1000,
         compact: true,
-        kg: activeKgID(),
+        kg: kgID,
       })
       files.push(...result.items)
       const loaded = files.length
@@ -5248,6 +5357,7 @@ export const ArtifactsWorkspace: Component<{
     project: ProjectGroup
   ): Promise<AgentArtifact | null> => {
     const targetAgentId = projectAgentId(project)
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const entrypointPath = `${project.projectDir}/${project.entrypoint}`
     // Fast path: the entrypoint at its canonical path (with/without the hidden
     // ".md" wrapper) — one request for the common, non-drifted case.
@@ -5257,7 +5367,7 @@ export const ArtifactsWorkspace: Component<{
         projectDir: project.projectDir,
         pageSize: 1,
         compact: true,
-        kg: activeKgID(),
+        kg: kgID,
       })
       if (result.items.length > 0) return result.items[0]
     }
@@ -5404,6 +5514,7 @@ export const ArtifactsWorkspace: Component<{
     agentId?: string
   }): Promise<string | undefined> => {
     if (!isValidArtifactID(link.id)) return undefined
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const candidates = uniqueStrings([
       link.agentId,
       selectedArtifact()?.agentId,
@@ -5414,11 +5525,7 @@ export const ArtifactsWorkspace: Component<{
     let lastError: unknown
     for (const candidateAgentId of candidates) {
       try {
-        const result = await readAgentArtifact(
-          candidateAgentId,
-          link.id,
-          activeKgID()
-        )
+        const result = await readAgentArtifact(candidateAgentId, link.id, kgID)
         const url =
           getArtifactPreviewURL(result.artifact) ||
           getArtifactOpenURL(result.artifact)
@@ -6317,6 +6424,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(null)
       setDraftSourceSignature("")
       setLastSavedDraftSignature("")
+      setDraftBaseRevision(0)
       resetEditHistory(null)
       return
     }
@@ -6335,6 +6443,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(artifact.revision)
       resetEditHistory({
         artifactId: artifact.id,
         title: artifact.title,
@@ -6354,15 +6463,17 @@ export const ArtifactsWorkspace: Component<{
         read.content
       )
       const currentSignature = currentDraftSignature()
-      const hasLocalDraftChanges =
-        !artifactChanged &&
-        !!draftSourceSignature() &&
-        currentSignature !== draftSourceSignature()
-      if (hasLocalDraftChanges) {
-        if (currentSignature !== nextSourceSignature) {
-          return
-        }
-
+      const reconciliation = reconcileArtifactEditorRead({
+        artifactChanged,
+        draftSourceSignature: draftSourceSignature(),
+        currentDraftSignature: currentSignature,
+        nextSourceSignature,
+        currentBaseRevision: draftBaseRevision(),
+        nextRevision: read.revision,
+      })
+      if (reconciliation.preserveLocalDraft) return
+      setDraftBaseRevision(reconciliation.baseRevision)
+      if (reconciliation.hasLocalDraftChanges) {
         setDraftSourceArtifactId(artifact.id)
         setDraftSourceSignature(nextSourceSignature)
         setLastSavedDraftSignature(nextSourceSignature)
@@ -6413,6 +6524,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(artifact.revision)
       resetEditHistory({
         artifactId: artifact.id,
         title: artifact.title,
@@ -6534,69 +6646,113 @@ export const ArtifactsWorkspace: Component<{
   const handleSave = async (options?: {
     auto?: boolean
     baseRevision?: number
-  }) => {
+  }): Promise<ArtifactSaveOutcome> => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return { status: "skipped", reason: "unresolved-workspace" }
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || !read || readQuery.error || isSaving() || !isDirty())
-      return
+    if (
+      !artifact ||
+      !read ||
+      readQuery.error ||
+      isSaving() ||
+      artifactSaveInFlight ||
+      !isDirty()
+    )
+      return { status: "skipped", reason: "not-ready-or-not-dirty" }
     // While a revision conflict is unresolved, autosaves pause; the conflict
     // banner's explicit actions are the only way forward for silent saves.
-    if (options?.auto && saveConflict()) return
+    if (options?.auto && saveConflict())
+      return { status: "skipped", reason: "existing-conflict" }
     if (contentIsDirty() && read?.truncated) {
       toast.error("Cannot save a truncated artifact window")
-      return
+      return { status: "skipped", reason: "truncated" }
     }
 
+    artifactSaveInFlight = true
     try {
       const ownerAgentId = artifact.agentId || selectedArtifactAgentId()
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
       const shouldSaveMetadata = metadataIsDirty()
-      const baseRevision = options?.baseRevision ?? read?.revision
+      const baseRevision = options?.baseRevision ?? draftBaseRevision()
+      let acknowledgedRevision = baseRevision
       if (shouldSaveContent) {
-        await updateContent.mutateAsync({
+        const updated = await updateContent.mutateAsync({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
           baseRevision,
+          kg: target.kgID,
           silent: options?.auto,
         })
+        acknowledgedRevision = updated.revision
       }
 
       if (shouldSaveMetadata && !shouldSaveContent) {
-        await renameArtifact.mutateAsync({
+        const updated = await renameArtifact.mutateAsync({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
           baseRevision,
+          kg: target.kgID,
           silent: options?.auto,
         })
+        acknowledgedRevision = updated.revision
       }
 
+      if (
+        selectedArtifactId() !== artifact.id ||
+        !artifactWriteTargetStillActive(target)
+      ) {
+        return {
+          status: "saved",
+          artifactId: artifact.id,
+          kgID: target.kgID,
+          previousRevision: baseRevision,
+          revision: acknowledgedRevision,
+        }
+      }
+      setDraftBaseRevision((current) => Math.max(current, acknowledgedRevision))
       setLastSavedDraftSignature(signature)
       setSaveConflict(false)
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
+      return {
+        status: "saved",
+        artifactId: artifact.id,
+        kgID: target.kgID,
+        previousRevision: baseRevision,
+        revision: acknowledgedRevision,
+      }
     } catch (error) {
-      if (hasErrorStatus(error, 409) && options?.auto) {
-        // A silent autosave hit a revision conflict: keep the local draft and
-        // surface a persistent banner instead of dropping the edits invisibly.
-        // (Manual saves already toast + refetch in the mutation's onError.)
+      if (hasErrorStatus(error, 409)) {
+        // Both autosave and Cmd/Ctrl+S preserve the local draft and expose the
+        // same explicit CAS resolution path. Manual saves also get the hook's
+        // toast and exact-KG refetch.
         setSaveConflict(true)
-        return
+        return {
+          status: "conflict",
+          artifactId: artifact.id,
+          kgID: target.kgID,
+          revision: options?.baseRevision ?? draftBaseRevision(),
+        }
       }
       console.error("Failed to save artifact:", error)
+      return { status: "skipped", reason: "save-failed" }
+    } finally {
+      artifactSaveInFlight = false
     }
   }
 
-  // "Reload their version": adopt the server's newer revision into the editor,
-  // discarding the local draft and clearing the conflict.
+  // Load the saved revision while preserving the local draft as redo.
   const resolveConflictReloadTheirs = async () => {
     try {
+      const recoverableDraft = currentEditSnapshot()
       const result = await readQuery.refetch()
       if (result.error) throw result.error
       const read = result.data
@@ -6617,21 +6773,30 @@ export const ArtifactsWorkspace: Component<{
         setDraftSourceArtifactId(read.artifact.id)
         setDraftSourceSignature(signature)
         setLastSavedDraftSignature(signature)
+        setDraftBaseRevision(read.revision)
         setSaveConflict(false)
       })
-      resetEditHistory({
+      const authoritative = {
         artifactId: read.artifact.id,
         title: read.artifact.title,
         path: read.artifact.path,
         content: read.content,
-      })
+      }
+      setEditHistory(
+        recoverableDraft?.artifactId === authoritative.artifactId
+          ? createArtifactConflictReloadHistory(authoritative, recoverableDraft)
+          : createArtifactEditHistory(authoritative)
+      )
+      if (recoverableDraft) {
+        toast.success("Saved version loaded. Redo restores your local edits.")
+      }
     } catch (error) {
       console.error("Failed to reload latest artifact version:", error)
       toast.error("Failed to load their version")
     }
   }
 
-  // "Keep mine (overwrite)": refetch to get the fresh revision, then save the
+  // "Keep my edits": refetch to get the fresh revision, then save the
   // local draft on top of it.
   const resolveConflictKeepMine = async () => {
     try {
@@ -6952,23 +7117,29 @@ ${instruction}`
     submittedArtifactId: string,
     submittedRevision: number,
     preparedContent?: string
-  ) => {
+  ): Promise<ArtifactAssistantApplyOutcome> => {
     const artifact = selectedArtifact()
     if (!artifact || artifact.id !== submittedArtifactId) {
       toast.error("That file changed before Ditto finished. Try again.")
-      return
+      return { status: "skipped", reason: "artifact-changed" }
     }
     if (plan.artifactId !== submittedArtifactId) {
       toast.error("Ditto returned an edit for a different file.")
-      return
+      return { status: "skipped", reason: "wrong-artifact" }
     }
     if (plan.baseRevision !== submittedRevision) {
       toast.error("Ditto edited an older file revision. Try again.")
-      return
+      return { status: "skipped", reason: "stale-plan" }
     }
     if (draftContent() !== submittedContent) {
       toast.error("The file changed while Ditto was editing. Try again.")
-      return
+      return { status: "skipped", reason: "dirty-draft" }
+    }
+    if (saveConflict()) {
+      toast.error(
+        "Resolve the current file conflict before applying this edit."
+      )
+      return { status: "skipped", reason: "existing-conflict" }
     }
 
     const nextContent =
@@ -6979,8 +7150,13 @@ ${instruction}`
     updateDraftContent(nextContent)
     setEditorRestoreToken((token) => token + 1)
     flushEditHistoryCommit()
-    await handleSave({ auto: true, baseRevision: plan.baseRevision })
+    const save = await handleSave({
+      auto: true,
+      baseRevision: plan.baseRevision,
+    })
+    if (save.status !== "saved") return save
     track("artifacts", { action: "assistant_edit" })
+    return { ...save, status: "applied" }
   }
 
   const applyGeneratedPdfSourceRewrite = async (
@@ -7039,19 +7215,21 @@ ${instruction}`
     if (!pending || artifactAssistantApplying()) return
     setArtifactAssistantApplying(true)
     try {
-      await applyAssistantEditPlan(
+      const outcome = await applyAssistantEditPlan(
         pending.plan,
         pending.submittedContent,
         pending.submittedArtifactId,
         pending.submittedRevision,
         pending.nextContent
       )
-      setPendingArtifactAssistantEdit(null)
-      appendArtifactAssistantMessage(
-        "assistant",
-        "Applied those changes.",
-        false
+      const resolution = artifactAssistantApplyResolution(
+        outcome,
+        pending.recoveredConflict
       )
+      if (resolution.clearPending) {
+        setPendingArtifactAssistantEdit(null)
+      }
+      appendArtifactAssistantMessage("assistant", resolution.message, false)
     } finally {
       setArtifactAssistantApplying(false)
     }
@@ -7444,6 +7622,20 @@ ${instruction}`
         return
       }
       const rewrittenPlan = rewritePlanImageEmbeds(plan)
+      const recovery = classifyArtifactEditPlanRecovery(
+        toolOutputs,
+        submittedRevision,
+        rewrittenPlan.baseRevision
+      )
+      if (recovery === "unsafe-stale") {
+        appendArtifactAssistantMessage(
+          "assistant",
+          "The file changed while Ditto was preparing the edit. Nothing was applied; refresh and review a new proposal.",
+          false
+        )
+        toast.error("The proposed edit is based on a different file revision.")
+        return
+      }
       const nextContent = serializeArtifactMarkdown(
         applyArtifactEditPlan(
           parseArtifactMarkdown(submittedContent),
@@ -7456,6 +7648,7 @@ ${instruction}`
         submittedArtifactId,
         submittedRevision,
         nextContent,
+        recoveredConflict: recovery === "recovered",
         changes: describeArtifactAssistantChanges(
           submittedContent,
           rewrittenPlan
@@ -7465,7 +7658,10 @@ ${instruction}`
       setArtifactAssistantComposerOpen(true)
       appendArtifactAssistantMessage(
         "assistant",
-        rewrittenPlan.summary || "I prepared a structured edit for review."
+        rewrittenPlan.summary ||
+          (recovery === "recovered"
+            ? "I refreshed the file revision and prepared a structured edit for review."
+            : "I prepared a structured edit for review.")
       )
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
@@ -7944,6 +8140,8 @@ ${instruction}`
   }
 
   const currentHandle = createMemo<string>((previous) => {
+    const graphHandle = activeShareOwnerHandle(activeGraph(), "")
+    if (activeGraph().companyID) return graphHandle
     const user =
       userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
     if (!user) return previous ?? ""
@@ -7972,7 +8170,10 @@ ${instruction}`
       return null
     }
     const visibility = options.visibility
-    if (!options.skipHandleCheck && !currentHandle()) {
+    if (
+      !options.skipHandleCheck &&
+      requiresPersonalShareHandle(activeGraph(), currentHandle())
+    ) {
       setPendingPublishVisibility(visibility)
       setHandlePromptArtifactId(artifact.id)
       return null
@@ -8005,7 +8206,7 @@ ${instruction}`
       })
       return share
     } catch (error) {
-      if (hasErrorStatus(error, 403)) {
+      if (hasErrorStatus(error, 403) && !target.companyID) {
         setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
         return null
@@ -9649,8 +9850,8 @@ ${instruction}`
               <Show when={saveConflict()}>
                 <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
                   <span class="min-w-0 flex-1">
-                    Someone saved a newer version of this file. Your latest
-                    edits are kept here but not saved yet.
+                    This file changed after your edit started. Your local edits
+                    are kept here but not saved yet.
                   </span>
                   <Button
                     size="sm"
@@ -9659,7 +9860,7 @@ ${instruction}`
                     disabled={isSaving() || readQuery.isFetching}
                     onClick={() => void resolveConflictReloadTheirs()}
                   >
-                    Reload their version
+                    Load saved version
                   </Button>
                   <Button
                     size="sm"
@@ -9668,7 +9869,7 @@ ${instruction}`
                     disabled={isSaving() || readQuery.isFetching}
                     onClick={() => void resolveConflictKeepMine()}
                   >
-                    Keep mine (overwrite)
+                    Keep my edits
                   </Button>
                 </div>
               </Show>
@@ -9703,7 +9904,9 @@ ${instruction}`
                       content={draftContent()}
                       attachment={selectedRead()?.attachment}
                       setContent={updateDraftContent}
-                      onSave={handleSave}
+                      onSave={async () => {
+                        await handleSave()
+                      }}
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
@@ -11880,6 +12083,7 @@ function ProjectCardList(props: {
   const handleDownloadZip = async (project: ProjectGroup) => {
     setDownloading(project.key)
     try {
+      const kgID = resolvedArtifactReadKG(activeKgID())
       const files = await props.loadProjectFiles(project)
       if (files.length === 0) {
         toast.error("No files found for this project")
@@ -11889,7 +12093,7 @@ function ProjectCardList(props: {
         projectName: project.name,
         projectDir: project.projectDir,
         artifacts: files,
-        kg: activeKgID(),
+        kg: kgID,
       })
       if (result.skipped > 0) {
         toast.warning(

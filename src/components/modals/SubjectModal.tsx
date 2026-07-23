@@ -74,7 +74,9 @@ export default function SubjectModal() {
     queryFn: async () => {
       const id = subjectId()
       if (!id) return []
-      const res = await fetchSubjectWithMemories(id, activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return []
+      const res = await fetchSubjectWithMemories(id, kg)
       return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
         const headline = headlineFor(m)
         const description = m.description.trim()
@@ -88,7 +90,7 @@ export default function SubjectModal() {
         }
       })
     },
-    enabled: !!user()?.uid && !!subjectId(),
+    enabled: !!user()?.uid && !!subjectId() && activeKgID() !== undefined,
     staleTime: FIVE_MINUTES_MS,
   }))
 

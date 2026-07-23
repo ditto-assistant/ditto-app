@@ -9,6 +9,7 @@ import {
 } from "solid-js"
 import { createStore } from "solid-js/store"
 import { usePromptStorage } from "@/hooks/usePromptStorage"
+import { useAuth } from "@/hooks/useAuth"
 
 type CallbackDisposer = () => void
 
@@ -84,6 +85,7 @@ const ComposeContext = createContext<ComposeContextType | undefined>(undefined)
 export function ComposeProvider(props: { children: JSX.Element }) {
   // Don't destructure promptData - access via object to maintain getter reactivity
   const promptStorage = usePromptStorage()
+  const { user, accountScopedStateVersion } = useAuth()
   const [isOpen, setIsOpen] = createSignal(false)
   const [isWaitingForResponse, setIsWaitingForResponse] = createSignal(false)
   // Per-thread waiting map — see ComposeContextType.setThreadWaiting.
@@ -116,14 +118,33 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // its own in-progress text. Tracks agentId ONLY (it writes the other signals
   // but doesn't read them), so it re-runs on switches, not on typing.
   let previousDraftScope: string | null = null
+  let previousAccountScope: string | null = null
   createEffect(() => {
     const draftScope = promptStorage.scopeKey()
+    const accountScope = `${accountScopedStateVersion()}:${user()?.uid ?? ""}`
+    const accountChanged =
+      previousAccountScope !== null && previousAccountScope !== accountScope
+    if (accountChanged) {
+      setEditingMessage(null)
+      composerBeforeEdit = null
+      setLocalMessage("")
+      setUserHasTyped(false)
+      setIsInitialized(false)
+      setImages([])
+      setDocuments([])
+      setAudios([])
+      setIsWaitingForResponse(false)
+      for (const id of Object.keys(waitingByAgentId)) {
+        setWaitingByAgentId(id, false)
+      }
+      setIsOpen(false)
+    }
     if (previousDraftScope !== null && previousDraftScope !== draftScope) {
       // An edit belongs to the thread where it started. Do not carry the edit
       // text or its cancel snapshot into another thread. Restore any attachment
-      // draft kept in the snapshot; attachments are intentionally global today
-      // and already survive ordinary thread switches.
-      if (composerBeforeEdit) {
+      // draft kept in the snapshot on an ordinary graph/thread switch. Across
+      // account changes, no transient content may survive into the next user.
+      if (composerBeforeEdit && !accountChanged) {
         setImages(composerBeforeEdit.images)
         setDocuments(composerBeforeEdit.documents)
         setAudios(composerBeforeEdit.audios)
@@ -135,6 +156,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setIsInitialized(false)
     }
     previousDraftScope = draftScope
+    previousAccountScope = accountScope
   })
 
   // Populate the composer with the active agent's saved draft once its query
@@ -142,6 +164,10 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   // reopens the gate). The user-typed / empty-message guards keep a fast typer's
   // in-progress text from being clobbered by a late-arriving draft response.
   createEffect(() => {
+    // Track the full account/agent/graph identity as well as query data. The
+    // mocked and fallback promptData getter may be non-reactive, but a scope
+    // transition must always re-evaluate hydration for the new account.
+    promptStorage.scopeKey()
     const data = promptStorage.promptData
     // Mark as initialized once we have a response (even if empty)
     if (!isInitialized() && data !== undefined) {

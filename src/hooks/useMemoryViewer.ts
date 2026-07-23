@@ -45,7 +45,12 @@ export function useMemoryViewer() {
   const activeKgID = useActiveGraphKgID()
 
   const viewMemory = async (pairID: string) => {
-    const cacheKey = `${activeKgID()}|${pairID}`
+    const kg = activeKgID()
+    if (kg === undefined) {
+      toast.error("Wait for the workspace to finish loading.")
+      return
+    }
+    const cacheKey = `${kg}|${pairID}`
     const cached = cachedMemory(cacheKey)
     if (cached) {
       setPendingMemory(cached)
@@ -53,7 +58,7 @@ export function useMemoryViewer() {
     }
     setLoadingIds(pairID, true)
     try {
-      const memoryResult = await fetchMemoryByPairID(pairID, activeKgID())
+      const memoryResult = await fetchMemoryByPairID(pairID, kg)
       memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
     } catch (error) {

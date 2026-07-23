@@ -39,8 +39,9 @@ const ArchivedTabContent: Component = () => {
     queryKey: () => ["sessions", "archived", activeKgID()],
     url: (userId) =>
       `/api/v3/users/${userId}/sessions?status=archived&limit=100` +
-      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID())}` : ""),
+      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID()!)}` : ""),
     schema: SessionListSchema,
+    enabled: () => activeKgID() !== undefined,
     staleTime: 60 * 1000,
     // No `fallback` here: it would resolve failures as an empty list and mask
     // errors (isError would never fire). The archivedSessions memo guards

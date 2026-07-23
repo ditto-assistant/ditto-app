@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/tooltip"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { useThreads } from "@/hooks/useThreads"
@@ -403,18 +404,23 @@ function useAgentStreamIndicator(agentId: Accessor<string>) {
   const { isSessionStreaming } = useConversationHistory()
   const { isThreadWaiting } = useComposeContext()
   const { user: authUser } = useAuth()
+  const activeGraph = useActiveGraphState()
 
   const streaming = createMemo(
     () => isSessionStreaming(agentId()) || isThreadWaiting(agentId())
   )
 
   const queueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(agentId()),
+    queryKey: chatQueueKey(activeGraph().kgID, agentId()),
     queryFn: () =>
-      listChatMessagesREST(agentId()).then((history) =>
+      listChatMessagesREST(agentId(), activeGraph().kgID).then((history) =>
         chatHistoryToQueueState(agentId(), history)
       ),
-    enabled: !!authUser()?.uid && chatSocketRoutesAvailable() && streaming(),
+    enabled:
+      !!authUser()?.uid &&
+      activeGraph().ready &&
+      chatSocketRoutesAvailable() &&
+      streaming(),
     refetchOnWindowFocus: false,
     retry: false,
   }))

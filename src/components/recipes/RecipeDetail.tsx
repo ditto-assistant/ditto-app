@@ -1,6 +1,10 @@
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
-import type { Recipe, StepCondition } from "@/api/recipes"
+import {
+  PERSONAL_MAIN_RECIPE_KG_ID,
+  type Recipe,
+  type StepCondition,
+} from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import {
   useDeleteRecipe,
@@ -82,7 +86,13 @@ export const RecipeDetail: Component<{
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
-              onClick={() => runNow.mutate({ id: props.recipe.id, kgId: "" })}
+              title="Run in Personal Main"
+              onClick={() =>
+                runNow.mutate({
+                  id: props.recipe.id,
+                  kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+                })
+              }
               disabled={runNow.isPending}
             >
               <Play size={15} /> Run now
@@ -108,6 +118,10 @@ export const RecipeDetail: Component<{
             </Button>
           </div>
         </div>
+        <p class="text-xs text-muted-foreground">
+          Scheduled and Settings runs execute in Personal Main. To run this
+          recipe in a company workspace, ask Ditto from that workspace.
+        </p>
 
         {/* Steps overview */}
         <section>
