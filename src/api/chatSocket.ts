@@ -1434,11 +1434,16 @@ const emptyChatQueueSummaryList: ChatQueueSummaryList = { items: [] }
 
 export function enqueueChatMessageREST(
   agentID: string,
-  input: EnqueueChatMessageInput
+  input: EnqueueChatMessageInput,
+  kgID: string
 ) {
   return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`,
+    () => {
+      const path = `/api/v5/agents/${encodeURIComponent(
+        agentID || "main"
+      )}/chat/messages`
+      return `${path}?kg=${encodeURIComponent(kgID)}`
+    },
     ChatSocketEventSchema,
     { method: "POST", body: input }
   )

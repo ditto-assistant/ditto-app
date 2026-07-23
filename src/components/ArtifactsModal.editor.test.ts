@@ -10,6 +10,7 @@ import type {
 import {
   artifactForStableViewerMount,
   artifactPathExistsForAgent,
+  artifactProjectActionAvailability,
   buildArtifactTree,
   canBeginHippiusPublish,
   deployableArtifactProjectTarget,
@@ -28,6 +29,14 @@ import {
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+
+describe("artifact project workspace gate", () => {
+  it("disables publish and take-offline for an unresolved alias", () => {
+    expect(
+      artifactProjectActionAvailability({ ready: false, canWrite: false })
+    ).toEqual({ publish: false, takeOffline: false })
+  })
+})
 
 describe("artifactForStableViewerMount", () => {
   it("keeps the mount stable while passing live same-id DOCX revisions", () => {

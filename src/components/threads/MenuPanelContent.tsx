@@ -495,7 +495,9 @@ function DefaultSidebarNav(props: {
           creatable; hidden in the compact rail. */}
       <Show when={!props.compact}>
         <div class="shrink-0 border-b border-border px-2 py-2">
-          <GraphSwitcher />
+          <GraphSwitcher
+            onBeforeOpen={props.persistent ? undefined : props.onClose}
+          />
         </div>
       </Show>
 
@@ -511,7 +513,10 @@ function DefaultSidebarNav(props: {
             that sits above New chat, reusing its palette/open logic. */}
         <Show when={props.compact}>
           <div class="grid w-full place-items-center">
-            <GraphSwitcher collapsed />
+            <GraphSwitcher
+              collapsed
+              onBeforeOpen={props.persistent ? undefined : props.onClose}
+            />
           </div>
         </Show>
         <For each={props.actions}>

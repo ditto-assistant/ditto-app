@@ -27,8 +27,38 @@ export interface ActiveGraphState {
   alias: string
   kgID: string
   status: ActiveGraphStatus
+  /** Stable, user-facing workspace name for persistent context UI. */
+  label: string
+  /** False for unresolved aliases and resolved read-only workspaces. */
+  canWrite: boolean
   // Convenience: true only when the kgID is authoritative (main or resolved).
   ready: boolean
+}
+
+export interface ActiveGraphTarget {
+  alias: string
+  kgID: string
+  label: string
+}
+
+/** Capture one immutable, authoritative workspace for an async write flow. */
+export function writableActiveGraphTarget(
+  graph: ActiveGraphState
+): ActiveGraphTarget | null {
+  if (!graph.ready || !graph.canWrite) return null
+  return { alias: graph.alias, kgID: graph.kgID, label: graph.label }
+}
+
+export function activeGraphTargetMatches(
+  target: ActiveGraphTarget,
+  graph: ActiveGraphState
+): boolean {
+  return (
+    graph.ready &&
+    graph.canWrite &&
+    graph.alias === target.alias &&
+    graph.kgID === target.kgID
+  )
 }
 
 export function useActiveGraphState(): Accessor<ActiveGraphState> {
@@ -36,22 +66,50 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
   return createMemo<ActiveGraphState>(() => {
     const alias = activeGraphAlias()
     if (!alias || alias === "main") {
-      return { alias: "main", kgID: "", status: "main", ready: true }
+      return {
+        alias: "main",
+        kgID: "",
+        status: "main",
+        label: "Main memory",
+        canWrite: true,
+        ready: true,
+      }
     }
     // Guard with isPending, not just isLoading: a persist-rehydrated or re-keyed
     // query is status:"pending"/fetchStatus:"idle" (isLoading false, data
     // undefined), and reading .data there still suspends. (#1845)
     if (accessible.isLoading || accessible.isPending) {
-      return { alias, kgID: "", status: "loading", ready: false }
+      return {
+        alias,
+        kgID: "",
+        status: "loading",
+        label: "Loading workspace…",
+        canWrite: false,
+        ready: false,
+      }
     }
     const list = accessible.data?.knowledgeGraphs ?? []
     const match =
       list.find((g) => g.alias === alias) ??
       list.find((g) => graphAliasMatches(g.alias, alias))
     if (!match) {
-      return { alias, kgID: "", status: "missing", ready: false }
+      return {
+        alias,
+        kgID: "",
+        status: "missing",
+        label: "Unavailable workspace",
+        canWrite: false,
+        ready: false,
+      }
     }
-    return { alias, kgID: match.kgID, status: "resolved", ready: true }
+    return {
+      alias,
+      kgID: match.kgID,
+      status: "resolved",
+      label: match.name?.trim() || match.alias,
+      canWrite: match.canWrite,
+      ready: true,
+    }
   })
 }
 
