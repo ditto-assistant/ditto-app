@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { useBookmarkContext } from "@/contexts/BookmarkContext"
 import { usePairFeedback } from "@/hooks/usePairFeedback"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
@@ -63,6 +64,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // mutate another user's graph. The backend is the real enforcement; this hides
   // the affordance + the misleading optimistic "deleted" on a no-op cross-user call.
   const isWritable = useSelectedKgWritable()
+  const activeGraph = useActiveGraphState()
   const [copied, setCopied] = createSignal(false)
   const [flagDialogOpen, setFlagDialogOpen] = createSignal(false)
   const triggerLightHaptic = () => triggerHaptic(HapticPattern.Light)
@@ -84,7 +86,9 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             if (toastId !== undefined) {
               toast.dismiss(toastId)
             }
-            openFeedbackCommentDialog(props.pairID, type)
+            const graph = activeGraph()
+            if (!graph.ready) return
+            openFeedbackCommentDialog(props.pairID, type, graph.kgID)
           },
         },
       }
