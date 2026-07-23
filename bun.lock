@@ -63,6 +63,7 @@
         "@faircopy/config": "1.11.0",
         "@faircopy/rules-nlp": "1.11.0",
         "@faircopy/solid": "1.11.0",
+        "@sneas/telephone": "1.1.1",
         "@solidjs/testing-library": "^0.8.10",
         "@tailwindcss/typography": "^0.5.19",
         "@tailwindcss/vite": "4.3.0",
@@ -901,6 +902,8 @@
     "@sigma/node-border": ["@sigma/node-border@3.0.0", "", { "peerDependencies": { "sigma": ">=3.0.0-beta.17" } }, "sha512-mE3zUfjvJVuAMhSjiP/zdlkqe0OVTETxd04XHUwof01YqdzTk0OB4ACJIhWrwgsBXl7tTd9lPuKoroafLh8MtQ=="],
 
     "@sindresorhus/merge-streams": ["@sindresorhus/merge-streams@4.0.0", "", {}, "sha512-tlqY9xq5ukxTUZBmoOp+m61cqwQD5pHJtFY3Mn8CA8ps6yghLH/Hw8UPdqg4OLmFW3IFlcXnQNmo/dh8HzXYIQ=="],
+
+    "@sneas/telephone": ["@sneas/telephone@1.1.1", "", {}, "sha512-BdWiky9gyjknge5qF7GF5W/32v+p2ZLeJlTsmjvm40B/GmoNOnGuha7SupC2Alcl9osT2TrAva7qvVl5yVXsrw=="],
 
     "@solid-primitives/event-listener": ["@solid-primitives/event-listener@2.4.3", "", { "dependencies": { "@solid-primitives/utils": "^6.3.2" }, "peerDependencies": { "solid-js": "^1.6.12" } }, "sha512-h4VqkYFv6Gf+L7SQj+Y6puigL/5DIi7x5q07VZET7AWcS+9/G3WfIE9WheniHWJs51OEkRB43w6lDys5YeFceg=="],
 

@@ -1,0 +1,1275 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <meta
+      name="description"
+      content="An interactive first look at how Ditto brings chats, files, accounts, and decisions into one conversation."
+    />
+    <title>Meet Ditto V2</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --ink: oklch(95% 0.004 260);
+        --muted: oklch(72% 0.004 260);
+        --quiet: oklch(53% 0.004 260);
+        --ground: oklch(11.5% 0.004 260);
+        --raised: oklch(15.5% 0.004 260);
+        --panel: oklch(19% 0.004 260);
+        --line: oklch(29% 0.004 260);
+        --phone-scale: 0.76;
+        font-family:
+          -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI",
+          sans-serif;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --ink: oklch(27% 0.015 75);
+        --muted: oklch(47% 0.018 75);
+        --quiet: oklch(62% 0.018 75);
+        --ground: oklch(95.2% 0.018 85);
+        --raised: oklch(91.8% 0.018 85);
+        --panel: oklch(98.5% 0.008 85);
+        --line: oklch(84% 0.022 85);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        scroll-behavior: smooth;
+        background: var(--ground);
+      }
+      body {
+        margin: 0;
+        overflow-x: clip;
+        background: var(--ground);
+        color: var(--ink);
+      }
+      button,
+      a {
+        font: inherit;
+        -webkit-tap-highlight-color: transparent;
+      }
+      a:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 4px;
+      }
+
+      .shell {
+        display: grid;
+        grid-template-columns: minmax(440px, 1.05fr) minmax(430px, 0.95fr);
+        min-height: 100vh;
+      }
+      .story {
+        min-width: 0;
+      }
+      .preview {
+        position: sticky;
+        top: 0;
+        height: 100svh;
+        display: grid;
+        grid-template-rows: auto minmax(0, 1fr) auto;
+        overflow: hidden;
+        border-left: 1px solid var(--line);
+        background: var(--raised);
+      }
+      .preview-head {
+        z-index: 3;
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 20px 24px 0;
+        pointer-events: none;
+      }
+      .preview-head span {
+        color: var(--quiet);
+        font-size: 11px;
+        font-weight: 720;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .preview-head strong {
+        max-width: 36ch;
+        font-size: 13px;
+        letter-spacing: -0.02em;
+        text-align: right;
+      }
+      .phone-stage {
+        position: relative;
+        min-height: 0;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+      }
+      .phone-stage::before {
+        content: "";
+        position: absolute;
+        inset: 12% 6%;
+        background:
+          linear-gradient(
+            90deg,
+            color-mix(in oklch, var(--ink) 6%, transparent) 1px,
+            transparent 1px
+          ),
+          linear-gradient(
+            color-mix(in oklch, var(--ink) 6%, transparent) 1px,
+            transparent 1px
+          );
+        background-size: 18px 18px;
+        mask-image: radial-gradient(ellipse, black, transparent 72%);
+        opacity: 0.42;
+        transform: perspective(760px) rotateX(58deg) translateY(18%);
+        transform-origin: center;
+        animation: gridBreathe 8s cubic-bezier(0.16, 1, 0.3, 1) infinite
+          alternate;
+      }
+      @keyframes gridBreathe {
+        from {
+          transform: perspective(760px) rotateX(58deg) translateY(20%)
+            scale(0.96);
+          opacity: 0.28;
+        }
+        to {
+          transform: perspective(760px) rotateX(54deg) translateY(15%)
+            scale(1.04);
+          opacity: 0.52;
+        }
+      }
+      iphone-16-max.phone {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        z-index: 2;
+        display: block;
+        width: 415px;
+        transform: translate(-50%, -50%) scale(var(--phone-scale));
+        transform-origin: center;
+        filter: drop-shadow(0 30px 36px oklch(3% 0.002 260 / 0.48));
+        pointer-events: none;
+        user-select: none;
+      }
+      .phone iframe {
+        display: block;
+        width: 100%;
+        height: 100%;
+        border: 0;
+        background: var(--panel);
+        pointer-events: none;
+        user-select: none;
+      }
+      .preview-foot {
+        z-index: 3;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 12px;
+        padding: 0 24px 22px;
+      }
+      .theme-toggle {
+        min-width: 72px;
+        min-height: 44px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        padding: 0 14px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--panel);
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 680;
+        cursor: pointer;
+        transition:
+          background 180ms cubic-bezier(0.16, 1, 0.3, 1),
+          color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+          border-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .theme-toggle:hover {
+        border-color: color-mix(in oklch, var(--ink) 38%, var(--line));
+      }
+      .theme-toggle:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 3px;
+      }
+      .theme-toggle-mark {
+        width: 13px;
+        height: 13px;
+        border: 1.5px solid currentColor;
+        border-radius: 50%;
+        background: linear-gradient(
+          90deg,
+          currentColor 0 50%,
+          transparent 50% 100%
+        );
+      }
+      .progress {
+        height: 2px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--line);
+      }
+      .progress i {
+        display: block;
+        width: calc(100% / 11);
+        height: 100%;
+        background: var(--ink);
+        transition: width 420ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .preview-foot span {
+        color: var(--muted);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .preview-foot .theme-toggle span {
+        color: inherit;
+      }
+
+      .hero {
+        min-height: 100svh;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        padding: clamp(56px, 9vw, 132px) clamp(24px, 6vw, 92px);
+        border-bottom: 1px solid var(--line);
+      }
+      .hero-kicker {
+        margin: auto 0 22px;
+        color: var(--muted);
+        font-size: 13px;
+        font-weight: 650;
+      }
+      .hero h1 {
+        max-width: 10ch;
+        margin: 0;
+        font-size: clamp(58px, 8.2vw, 126px);
+        font-weight: 690;
+        line-height: 0.88;
+        letter-spacing: -0.075em;
+      }
+      .hero > p:not(.hero-kicker) {
+        max-width: 56ch;
+        margin: 30px 0 0;
+        color: var(--muted);
+        font-size: clamp(17px, 1.8vw, 23px);
+        line-height: 1.5;
+        letter-spacing: -0.025em;
+      }
+      .connect-line {
+        margin-top: clamp(42px, 7vw, 84px);
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 22px;
+        color: var(--quiet);
+        font-size: 12px;
+      }
+      .connect-line strong {
+        color: var(--ink);
+        font-weight: 650;
+      }
+      .connect-line span {
+        position: relative;
+      }
+      .connect-line span + span::before {
+        content: "";
+        position: absolute;
+        top: 50%;
+        left: -13px;
+        width: 3px;
+        height: 3px;
+        border-radius: 50%;
+        background: var(--quiet);
+      }
+      .start-presentation {
+        width: min(100%, 680px);
+        min-height: 84px;
+        margin-top: auto;
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 0 20px 0 24px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 24px;
+        background: var(--raised);
+        color: var(--ink);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        transition:
+          transform 180ms ease,
+          background-color 180ms ease,
+          border-color 180ms ease;
+      }
+      .start-presentation-copy {
+        display: grid;
+        gap: 5px;
+      }
+      .start-presentation-copy strong {
+        font-size: clamp(17px, 1.5vw, 20px);
+        font-weight: 680;
+        letter-spacing: -0.025em;
+      }
+      .start-presentation-copy small {
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 560;
+        letter-spacing: 0;
+      }
+      .start-presentation svg {
+        width: 42px;
+        height: 42px;
+        flex: none;
+        color: var(--ink);
+        transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .start-presentation:hover:not(:disabled) {
+        border-color: color-mix(in oklch, var(--ink) 38%, var(--line));
+        background: var(--panel);
+        transform: translateY(-2px);
+      }
+      .start-presentation:hover:not(:disabled) svg {
+        transform: scale(1.05);
+      }
+      .start-presentation:active:not(:disabled) {
+        transform: scale(0.985);
+      }
+      .start-presentation:focus-visible {
+        outline: 3px solid var(--ink);
+        outline-offset: 4px;
+      }
+      .start-presentation:disabled {
+        cursor: default;
+        opacity: 0.68;
+      }
+
+      .scene {
+        min-height: 100svh;
+        display: grid;
+        align-content: center;
+        gap: 28px;
+        padding: clamp(68px, 10vw, 144px) clamp(24px, 6vw, 92px);
+        border-bottom: 1px solid var(--line);
+        opacity: 0.38;
+        transition: opacity 360ms cubic-bezier(0.16, 1, 0.3, 1);
+        scroll-margin-top: 0;
+      }
+      .scene.is-active {
+        opacity: 1;
+      }
+      .scene-count {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        color: var(--quiet);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .scene-count::after {
+        content: "";
+        width: 46px;
+        height: 1px;
+        background: var(--line);
+      }
+      .scene h2 {
+        max-width: 12ch;
+        margin: 0;
+        font-size: clamp(38px, 5.2vw, 76px);
+        font-weight: 660;
+        line-height: 0.98;
+        letter-spacing: -0.06em;
+      }
+      .scene > p {
+        max-width: 54ch;
+        margin: 0;
+        color: var(--muted);
+        font-size: clamp(16px, 1.6vw, 21px);
+        line-height: 1.55;
+      }
+      .scene-notes {
+        max-width: 680px;
+        display: grid;
+        grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+        gap: 24px;
+        padding-top: 6px;
+      }
+      .scene-notes section {
+        min-width: 0;
+        border-top: 1px solid var(--line);
+        padding-top: 14px;
+      }
+      .scene-notes h3 {
+        margin: 0 0 8px;
+        color: var(--quiet);
+        font-size: 10px;
+        font-weight: 720;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .scene-notes p,
+      .scene-notes ul {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.55;
+      }
+      .scene-notes ul {
+        padding-left: 16px;
+      }
+      .scene-notes li + li {
+        margin-top: 5px;
+      }
+      .source-note {
+        max-width: 680px;
+        border-left: 1px solid var(--line);
+        padding-left: 14px;
+        color: var(--quiet);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+      .source-note strong {
+        color: var(--muted);
+      }
+
+      .closing {
+        min-height: 78svh;
+        display: grid;
+        align-content: center;
+        gap: 24px;
+        padding: clamp(72px, 11vw, 156px) clamp(24px, 6vw, 92px);
+      }
+      .closing h2 {
+        max-width: 9ch;
+        margin: 0;
+        font-size: clamp(48px, 7vw, 104px);
+        line-height: 0.9;
+        letter-spacing: -0.07em;
+      }
+      .closing p {
+        max-width: 48ch;
+        margin: 0;
+        color: var(--muted);
+        font-size: 18px;
+        line-height: 1.55;
+      }
+
+      @media (max-width: 980px) {
+        .shell {
+          display: flex;
+          flex-direction: column;
+        }
+        .preview {
+          order: -1;
+          position: sticky;
+          top: 0;
+          z-index: 20;
+          height: min(58svh, 560px);
+          border-left: 0;
+          border-bottom: 1px solid var(--line);
+        }
+        .preview-head {
+          padding: 12px 18px 0;
+        }
+        .preview-head strong {
+          font-size: 12px;
+        }
+        .preview-foot {
+          padding: 0 18px 12px;
+        }
+        .hero {
+          min-height: 72svh;
+        }
+        .scene {
+          min-height: 72svh;
+          opacity: 1;
+        }
+      }
+
+      @media (max-width: 620px) {
+        .phone-stage::before {
+          animation: none;
+          opacity: 0.28;
+          transform: perspective(760px) rotateX(58deg) translateY(20%)
+            scale(0.96);
+        }
+        .preview {
+          height: 53svh;
+        }
+        .preview-foot {
+          gap: 8px;
+          padding-right: 12px;
+          padding-left: 12px;
+        }
+        .theme-toggle {
+          min-width: 68px;
+          padding: 0 12px;
+        }
+        .preview-head {
+          align-items: center;
+        }
+        .preview-head strong {
+          max-width: 24ch;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        .hero {
+          padding: 62px 22px 72px;
+        }
+        .hero h1 {
+          font-size: clamp(52px, 18vw, 76px);
+        }
+        .start-presentation {
+          width: 100%;
+          min-height: 76px;
+          border-radius: 14px;
+          padding-left: 18px;
+        }
+        .scene {
+          gap: 22px;
+          padding: 76px 22px;
+        }
+        .scene h2 {
+          font-size: clamp(40px, 13vw, 60px);
+        }
+        .scene-notes {
+          grid-template-columns: 1fr;
+          gap: 18px;
+        }
+        .closing {
+          padding: 90px 22px 110px;
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        html {
+          scroll-behavior: auto;
+        }
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.001ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.001ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <div class="story">
+        <section class="hero">
+          <p class="hero-kicker">Ditto V2 · an interactive first look</p>
+          <h1>Your life, in context.</h1>
+          <p>
+            Scroll through the first moments with Ditto, from launch to a
+            connected conversation. Move at your own pace and explore how your
+            chats, files, accounts, and next actions come together.
+          </p>
+          <div class="connect-line" aria-label="Presentation details">
+            <strong>11 live moments</strong>
+            <span>Move at your pace</span><span>Animated screens</span
+            ><span>Private by default</span><span>You stay in control</span>
+          </div>
+          <button
+            class="start-presentation"
+            id="start-presentation"
+            type="button"
+            aria-label="Start automatic presentation"
+          >
+            <span class="start-presentation-copy">
+              <strong id="start-presentation-label">Start presentation</strong>
+              <small id="start-presentation-detail"
+                >Auto-play all 11 moments</small
+              >
+            </span>
+            <svg aria-hidden="true" viewBox="0 0 44 44" fill="none">
+              <circle
+                cx="22"
+                cy="22"
+                r="20"
+                stroke="currentColor"
+                stroke-width="1.5"
+              />
+              <path
+                d="m18.5 15.5 11 6.5-11 6.5v-13Z"
+                fill="currentColor"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </button>
+        </section>
+
+        <div id="scene-list"></div>
+
+        <section class="closing">
+          <h2>Meet your Ditto.</h2>
+          <p>
+            One conversation for the people, files, tools, and decisions that
+            shape your day. Start immediately, connect only what helps, and keep
+            every next step within reach.
+          </p>
+        </section>
+      </div>
+
+      <aside class="preview" aria-label="Animated Ditto onboarding preview">
+        <div class="preview-head">
+          <span id="phase">Launch</span>
+          <strong id="scene-title">Ditto assembles.</strong>
+        </div>
+        <div class="phone-stage" id="phone-stage">
+          <iphone-16-max
+            class="phone"
+            mode="dark"
+            aria-label="Animated Ditto onboarding preview on iPhone 16 Max"
+          >
+            <iframe
+              id="phone"
+              title="Animated Ditto onboarding preview"
+              tabindex="-1"
+              aria-hidden="true"
+              inert
+              src="about:blank"
+            ></iframe>
+          </iphone-16-max>
+        </div>
+        <div class="preview-foot">
+          <button
+            class="theme-toggle"
+            id="theme-toggle"
+            type="button"
+            aria-label="Switch to light mode"
+          >
+            <span class="theme-toggle-mark" aria-hidden="true"></span>
+            <span class="theme-toggle-label" id="theme-toggle-label"
+              >Light</span
+            >
+          </button>
+          <div class="progress" aria-hidden="true"><i id="progress"></i></div>
+          <span id="count">01 / 11</span>
+        </div>
+      </aside>
+    </main>
+
+    <!-- The standalone builder inlines this dependency for portable review files. -->
+    <script src="../../node_modules/@sneas/telephone/iphone-16-max.js"></script>
+    <script>
+      const STEPS = [
+        {
+          id: "ob-01-boot",
+          phase: "Launch",
+          title: "Start without signing up.",
+          purpose:
+            "Begin with no account gate, consent wall, or detached tutorial.",
+          behavior:
+            "Launch requires no account and moves directly into a working Main Ditto conversation. Reduced-motion preferences resolve to a still first frame.",
+          acceptance: [
+            "No sign-up is required to continue.",
+            "Reduced motion is supported.",
+            "The next state is the product, not an account form.",
+          ],
+        },
+        {
+          id: "ob-02-shell",
+          phase: "First message",
+          title: "Chat from the first screen.",
+          purpose:
+            "Send the first message before connecting an account, service, or permission.",
+          behavior:
+            "Main Ditto combines conversation, navigation, files, friends, and search in one persistent shell. The first message can be sent before setup begins.",
+          acceptance: [
+            "Can I message Ditto immediately? Yes.",
+            "Do I need to connect anything first? No.",
+            "A new account starts clean, without placeholder data.",
+          ],
+        },
+        {
+          id: "ob-03-welcome",
+          phase: "Welcome",
+          title: "Learn Ditto by using it.",
+          purpose:
+            "The introduction happens inside the same conversation you will keep using.",
+          behavior:
+            "The welcome explains Ditto’s private, conversation-first model without opening a separate tutorial or taking control of the message bar.",
+          acceptance: [
+            "Can I reply during the welcome? Yes.",
+            "Do I need an account yet? No.",
+            "Setup remains optional and resumable.",
+          ],
+        },
+        {
+          id: "ob-04-deck-arrival",
+          phase: "Optional setup",
+          title: "Setup stays in chat.",
+          purpose: "Personalize now or later without losing progress.",
+          behavior:
+            "Setup is a saved, interactive message inside Main Ditto. Review it now or defer the entire deck without losing progress.",
+          acceptance: [
+            "Does setup leave the conversation? No.",
+            "Can I save the whole deck for later? Yes.",
+            "Buttons duplicate every swipe action.",
+          ],
+        },
+        {
+          id: "ob-05-connect-chats",
+          phase: "Chats",
+          title: "Chats become usable context.",
+          purpose:
+            "Turn cross-platform conversation history into searchable, actionable context.",
+          behavior:
+            "Supported chat connections bring conversations into one surface so Ditto can use them as context for search, summaries, and follow-up work.",
+          acceptance: [
+            "Which services are shown? Telegram, Slack, Messages, and Gmail.",
+            "Does viewing the card connect them? No.",
+            "Skipping this card does not disable Main Ditto.",
+          ],
+        },
+        {
+          id: "ob-06-connect-files",
+          phase: "Files",
+          title: "Files become one connected surface.",
+          purpose:
+            "Bring supported file sources into one permission-aware view.",
+          behavior:
+            "One Files view can combine connected sources and local files without moving or reorganizing their contents.",
+          acceptance: [
+            "Which sources are shown? Drive, Dropbox, Docs, Sheets, GitHub, and local Files.",
+            "Does connecting move or reorganize real files? No.",
+            "Source access changes only after you approve it.",
+          ],
+        },
+        {
+          id: "ob-07-connect-accounts",
+          phase: "Accounts",
+          title: "Accounts make tools available in chat.",
+          purpose:
+            "Make connected services and tools available from a single request.",
+          behavior:
+            "Connected accounts make compatible tools available from Main Ditto, so one request can be routed to the service best suited to handle it.",
+          acceptance: [
+            "Which options are shown? Google, GitHub, Claude Code, OpenClaw, compatible tools, and More.",
+            "Does More represent the full connection picker? Yes.",
+            "No account connects until you approve it.",
+          ],
+        },
+        {
+          id: "ob-08-activate",
+          phase: "Activation",
+          title: "Activate only when you need it.",
+          purpose:
+            "Add recovery, continuity, and sharing only when they become useful.",
+          behavior:
+            "Activation adds recovery, continuity, and sharing to the session. It stays inside the conversation and accepts either email or phone.",
+          acceptance: [
+            "Is activation required to keep chatting? No.",
+            "Is any identity prefilled? No.",
+            "Activation completes only after verification.",
+          ],
+        },
+        {
+          id: "ob-09-silence-noise",
+          phase: "Attention",
+          title: "Control what reaches you.",
+          purpose:
+            "Reduce noise without hiding decisions or work that needs approval.",
+          behavior:
+            "Attention controls can quiet routine notifications while keeping Main Ditto, time-sensitive decisions, and work awaiting approval visible.",
+          acceptance: [
+            "Is notification access optional? Yes.",
+            "Does Not now block chats or files? No.",
+            "Access can be reviewed or revoked later.",
+          ],
+        },
+        {
+          id: "ob-10-collapse-unlock",
+          phase: "Resume",
+          title: "Pause without losing progress.",
+          purpose:
+            "Step away from setup without interrupting the conversation.",
+          behavior:
+            "Setup progress persists as a conversation object, keeping the main chat usable and the remaining steps easy to resume.",
+          acceptance: [
+            "Does reopening restart setup? No.",
+            "Can I keep messaging while setup is paused? Yes.",
+            "Progress remains attached to the original conversation.",
+          ],
+        },
+        {
+          id: "ob-11-confirm-send",
+          phase: "Confirmation",
+          title: "Your approval stays close to the action.",
+          purpose:
+            "Separate effortless conversation from explicit approval for outside actions.",
+          behavior:
+            "Normal chat remains one tap. Actions that can change something outside the conversation ask for approval inside their original action card.",
+          acceptance: [
+            "Do normal messages require confirmation? No.",
+            "Which actions ask? Only actions with an external consequence.",
+            "The outcome stays attached to the action that produced it.",
+          ],
+          note: "Chat stays fast. Confirmation appears only when an action can change something beyond the conversation.",
+        },
+      ]
+      const STEP_ALIASES = {
+        "ob-06-connect-agents": "ob-06-connect-files",
+        "ob-07-claim-handle": "ob-07-connect-accounts",
+      }
+
+      const prototypePath = "./v2-onboarding-step-simulator.html"
+      const embeddedPrototypeBase64 = ""
+      const embeddedPrototypeDocument = embeddedPrototypeBase64
+        ? new TextDecoder().decode(
+            Uint8Array.from(atob(embeddedPrototypeBase64), (character) =>
+              character.charCodeAt(0)
+            )
+          )
+        : ""
+      const sceneList = document.querySelector("#scene-list")
+      const phone = document.querySelector("#phone")
+      const phoneStage = document.querySelector("#phone-stage")
+      const phoneShell = document.querySelector("iphone-16-max.phone")
+      const phase = document.querySelector("#phase")
+      const sceneTitle = document.querySelector("#scene-title")
+      const progress = document.querySelector("#progress")
+      const count = document.querySelector("#count")
+      const themeToggle = document.querySelector("#theme-toggle")
+      const themeToggleLabel = document.querySelector("#theme-toggle-label")
+      const startPresentation = document.querySelector("#start-presentation")
+      const startPresentationLabel = document.querySelector(
+        "#start-presentation-label"
+      )
+      const startPresentationDetail = document.querySelector(
+        "#start-presentation-detail"
+      )
+      const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)")
+      // The simulator owns animation timing. These are only the short reading
+      // beats after its completion signal and generous failure fallbacks.
+      const AUTO_TOUR_READ_BEATS = {
+        "ob-01-boot": 2200,
+        "ob-02-shell": 3000,
+        "ob-03-welcome": 4200,
+        "ob-04-deck-arrival": 3500,
+        "ob-05-connect-chats": 850,
+        "ob-06-connect-files": 850,
+        "ob-07-connect-accounts": 850,
+        "ob-08-activate": 3200,
+        "ob-09-silence-noise": 3600,
+        "ob-10-collapse-unlock": 3200,
+        "ob-11-confirm-send": 4000,
+      }
+      const AUTO_TOUR_FALLBACK_HOLDS = {
+        "ob-01-boot": 5000,
+        "ob-02-shell": 5000,
+        "ob-03-welcome": 6000,
+        "ob-04-deck-arrival": 6000,
+        "ob-05-connect-chats": 9500,
+        "ob-06-connect-files": 10500,
+        "ob-07-connect-accounts": 10500,
+        "ob-08-activate": 5000,
+        "ob-09-silence-noise": 6000,
+        "ob-10-collapse-unlock": 6000,
+        "ob-11-confirm-send": 6500,
+      }
+      const AUTO_TOUR_SCROLL_DURATION = 1250
+      const AUTO_TOUR_KEYS = new Set([
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "ArrowUp",
+        "End",
+        "Home",
+        "PageDown",
+        "PageUp",
+        " ",
+      ])
+      let activeIndex = -1
+      let scrollFrame = 0
+      let autoTourTimer = 0
+      let autoTourFrame = 0
+      let autoTourActive = false
+      let autoTourScrolling = false
+      let autoTourScrollComplete = null
+      let animationCompleteStep = ""
+
+      function escapeMarkup(value) {
+        return value
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+      }
+
+      sceneList.innerHTML = STEPS.map(
+        (step, index) => `
+          <section class="scene" id="${step.id}" data-onboarding-step data-screen="${step.id}" data-index="${index}">
+            <span class="scene-count">${String(index + 1).padStart(2, "0")} / ${String(STEPS.length).padStart(2, "0")}</span>
+            <h2>${escapeMarkup(step.title)}</h2>
+            <p>${escapeMarkup(step.purpose)}</p>
+            <div class="scene-notes">
+              <section>
+                <h3>What it unlocks</h3>
+                <p>${escapeMarkup(step.behavior)}</p>
+              </section>
+              <section>
+                <h3>Good to know</h3>
+                <ul>${step.acceptance.map((item) => `<li>${escapeMarkup(item)}</li>`).join("")}</ul>
+              </section>
+            </div>
+            ${step.note ? `<aside class="source-note">${escapeMarkup(step.note)}</aside>` : ""}
+          </section>`
+      ).join("")
+
+      const scenes = [...document.querySelectorAll(".scene")]
+
+      function prototypeParameters(step) {
+        const theme = document.documentElement.dataset.theme || "dark"
+        return `review=1&device=iphone-16-max&theme=${theme}&step=${step.id}`
+      }
+
+      function embeddedPrototype(parameters) {
+        const encodedParameters = encodeURIComponent(parameters)
+        return embeddedPrototypeDocument.replace(
+          "</head>",
+          `<meta name="ditto-review-parameters" content="${encodedParameters}" /></head>`
+        )
+      }
+
+      function syncPreviewStep(step) {
+        phone.contentWindow?.postMessage(
+          { type: "set-step", step: step.id },
+          "*"
+        )
+      }
+
+      function syncPreviewTheme() {
+        const theme = document.documentElement.dataset.theme || "dark"
+        phoneShell.setAttribute("mode", theme)
+        phone.contentWindow?.postMessage({ type: "set-theme", theme }, "*")
+      }
+
+      function loadPreview(step) {
+        const parameters = prototypeParameters(step)
+        phone.onload = () => {
+          syncPreviewTheme()
+          syncPreviewStep(step)
+        }
+        if (embeddedPrototypeDocument) {
+          phone.srcdoc = embeddedPrototype(parameters)
+        } else {
+          phone.src = `${prototypePath}?${parameters}#${step.id}`
+        }
+      }
+
+      function handlePreviewMessage(event) {
+        const message = event.data || {}
+        const activeStep = STEPS[activeIndex]
+        if (event.source !== phone.contentWindow || !activeStep) return
+        if (message.type === "ditto-onboarding-animation-complete") {
+          if (message.step !== activeStep.id) return
+          animationCompleteStep = message.step
+          if (autoTourActive && !autoTourScrolling) {
+            scheduleAutoTourAdvance()
+          }
+          return
+        }
+        if (
+          message.type !== "ditto-onboarding-step" ||
+          message.step === activeStep.id
+        )
+          return
+        syncPreviewStep(activeStep)
+      }
+
+      function activateScene(index) {
+        if (index === activeIndex || !STEPS[index]) return
+        activeIndex = index
+        const step = STEPS[index]
+        animationCompleteStep = ""
+        scenes.forEach((scene, sceneIndex) =>
+          scene.classList.toggle("is-active", sceneIndex === index)
+        )
+        phase.textContent = step.phase
+        sceneTitle.textContent = step.title
+        count.textContent = `${String(index + 1).padStart(2, "0")} / ${String(STEPS.length).padStart(2, "0")}`
+        progress.style.width = `${((index + 1) / STEPS.length) * 100}%`
+        history.replaceState(null, "", `#${step.id}`)
+        loadPreview(step)
+      }
+
+      function fitPhone() {
+        const bounds = phoneStage.getBoundingClientRect()
+        const scale = Math.min(
+          1,
+          Math.max(
+            0.24,
+            Math.min((bounds.width - 18) / 415, (bounds.height - 18) / 843)
+          )
+        )
+        phoneShell.style.setProperty("--phone-scale", scale.toFixed(4))
+      }
+
+      function nearestSceneIndex() {
+        const previewBounds = document
+          .querySelector(".preview")
+          .getBoundingClientRect()
+        const target =
+          innerWidth <= 980
+            ? previewBounds.bottom + (innerHeight - previewBounds.bottom) / 2
+            : innerHeight / 2
+        let nearestIndex = 0
+        let nearestDistance = Infinity
+        scenes.forEach((scene, index) => {
+          const bounds = scene.getBoundingClientRect()
+          const center = bounds.top + bounds.height / 2
+          const distance = Math.abs(center - target)
+          if (distance < nearestDistance) {
+            nearestDistance = distance
+            nearestIndex = index
+          }
+        })
+        return nearestIndex
+      }
+
+      function scheduleSceneUpdate() {
+        // Scripted scrolling emits one final scroll event after the animation
+        // completes. Keep the tour alive; explicit wheel, touch, pointer, and
+        // keyboard handlers below remain the only user-takeover signals.
+        if (autoTourActive) return
+        if (scrollFrame) return
+        scrollFrame = requestAnimationFrame(() => {
+          scrollFrame = 0
+          activateScene(nearestSceneIndex())
+        })
+      }
+
+      function scrollToScene(index) {
+        const scene = scenes[index]
+        if (!scene) return
+        const previewOffset =
+          innerWidth <= 980
+            ? document.querySelector(".preview").getBoundingClientRect().height
+            : 0
+        const top = scrollY + scene.getBoundingClientRect().top - previewOffset
+        scrollTo({ top, left: 0, behavior: "instant" })
+      }
+
+      function sceneScrollTop(index) {
+        const scene = scenes[index]
+        if (!scene) return scrollY
+        const previewOffset =
+          innerWidth <= 980
+            ? document.querySelector(".preview").getBoundingClientRect().height
+            : 0
+        return Math.max(
+          0,
+          scrollY + scene.getBoundingClientRect().top - previewOffset
+        )
+      }
+
+      function finishAutoTourScroll(completed) {
+        if (autoTourFrame) cancelAnimationFrame(autoTourFrame)
+        autoTourFrame = 0
+        autoTourScrolling = false
+        const onComplete = autoTourScrollComplete
+        autoTourScrollComplete = null
+        onComplete?.(completed)
+      }
+
+      function slowScrollToScene(index, onComplete) {
+        const startY = scrollY
+        const targetY = sceneScrollTop(index)
+        const distance = targetY - startY
+        const startedAt = performance.now()
+        autoTourScrolling = true
+        autoTourScrollComplete = onComplete
+
+        const paint = (now) => {
+          if (!autoTourActive) {
+            finishAutoTourScroll(false)
+            return
+          }
+          const progress = Math.min(
+            1,
+            (now - startedAt) / AUTO_TOUR_SCROLL_DURATION
+          )
+          const eased =
+            progress < 0.5
+              ? 16 * progress ** 5
+              : 1 - (-2 * progress + 2) ** 5 / 2
+          scrollTo({ top: startY + distance * eased, left: 0 })
+          if (progress < 1) {
+            autoTourFrame = requestAnimationFrame(paint)
+            return
+          }
+          finishAutoTourScroll(true)
+        }
+
+        autoTourFrame = requestAnimationFrame(paint)
+      }
+
+      function scheduleAutoTourAdvance(delayOverride) {
+        if (!autoTourActive) return
+        if (autoTourTimer) clearTimeout(autoTourTimer)
+        const step = STEPS[activeIndex]
+        const animationIsComplete = animationCompleteStep === step.id
+        const hold =
+          delayOverride ??
+          (animationIsComplete
+            ? (AUTO_TOUR_READ_BEATS[step.id] ?? 1000)
+            : (AUTO_TOUR_FALLBACK_HOLDS[step.id] ?? 7000))
+        if (activeIndex >= STEPS.length - 1) {
+          autoTourTimer = window.setTimeout(() => {
+            autoTourTimer = 0
+            stopAutoTour(false)
+          }, hold)
+          return
+        }
+        autoTourTimer = window.setTimeout(() => {
+          autoTourTimer = 0
+          if (!autoTourActive) return
+          const nextIndex = activeIndex + 1
+          activateScene(nextIndex)
+          slowScrollToScene(nextIndex, (completed) => {
+            if (completed) scheduleAutoTourAdvance()
+          })
+        }, hold)
+      }
+
+      function startAutoTour(fromHero = false) {
+        autoTourTimer = 0
+        if (reduceMotion.matches || autoTourActive) return
+        autoTourActive = true
+        startPresentation.disabled = true
+        startPresentationLabel.textContent = "Presentation playing"
+        startPresentationDetail.textContent =
+          "Scroll or tap anywhere to take control"
+        startPresentation.setAttribute("aria-label", "Presentation is playing")
+        if (!fromHero) {
+          scheduleAutoTourAdvance()
+          return
+        }
+        const isAlreadyAtFirstScene = Math.abs(sceneScrollTop(0) - scrollY) < 12
+        if (isAlreadyAtFirstScene) {
+          scheduleAutoTourAdvance(900)
+          return
+        }
+        slowScrollToScene(0, (completed) => {
+          if (completed) scheduleAutoTourAdvance()
+        })
+      }
+
+      function stopAutoTour(syncScene = true) {
+        if (!autoTourActive && !autoTourScrolling && !autoTourTimer) return
+        autoTourActive = false
+        if (autoTourTimer) clearTimeout(autoTourTimer)
+        autoTourTimer = 0
+        finishAutoTourScroll(false)
+        startPresentation.disabled = false
+        startPresentationLabel.textContent =
+          activeIndex >= STEPS.length - 1
+            ? "Replay presentation"
+            : "Start presentation"
+        startPresentationDetail.textContent =
+          activeIndex >= STEPS.length - 1
+            ? "Run the full sequence again"
+            : "Auto-play all 11 moments"
+        startPresentation.setAttribute(
+          "aria-label",
+          activeIndex >= STEPS.length - 1
+            ? "Replay automatic presentation"
+            : "Start automatic presentation"
+        )
+        if (syncScene) scheduleSceneUpdate()
+      }
+
+      function handleStartPresentation() {
+        activateScene(0)
+        if (reduceMotion.matches) {
+          scrollToScene(0)
+          return
+        }
+        startAutoTour(true)
+      }
+
+      function handleTourKeydown(event) {
+        if (AUTO_TOUR_KEYS.has(event.key)) stopAutoTour()
+      }
+
+      function handleTourVisibility() {
+        if (document.hidden) stopAutoTour(false)
+      }
+
+      const resizeObserver = new ResizeObserver(fitPhone)
+      resizeObserver.observe(phoneStage)
+      window.addEventListener("scroll", scheduleSceneUpdate, { passive: true })
+      window.addEventListener("message", handlePreviewMessage)
+      window.addEventListener("wheel", stopAutoTour, { passive: true })
+      window.addEventListener("touchstart", stopAutoTour, { passive: true })
+      window.addEventListener("pointerdown", stopAutoTour, { passive: true })
+      window.addEventListener("keydown", handleTourKeydown)
+      document.addEventListener("visibilitychange", handleTourVisibility)
+      startPresentation.addEventListener("click", handleStartPresentation)
+      themeToggle.addEventListener("click", () => {
+        const currentTheme =
+          document.documentElement.dataset.theme === "light" ? "light" : "dark"
+        const nextTheme = currentTheme === "dark" ? "light" : "dark"
+        document.documentElement.dataset.theme = nextTheme
+        themeToggleLabel.textContent = nextTheme === "dark" ? "Light" : "Dark"
+        themeToggle.setAttribute(
+          "aria-label",
+          `Switch to ${nextTheme === "dark" ? "light" : "dark"} mode`
+        )
+        syncPreviewTheme()
+      })
+
+      const requestedHash = location.hash.slice(1)
+      const requestedStep = STEP_ALIASES[requestedHash] || requestedHash
+      const requestedIndex = STEPS.findIndex(
+        (step) => step.id === requestedStep
+      )
+      requestAnimationFrame(() => {
+        fitPhone()
+        const initialIndex = requestedIndex >= 0 ? requestedIndex : 0
+        activateScene(initialIndex)
+        if (requestedIndex > 0) {
+          scrollToScene(initialIndex)
+          setTimeout(() => scrollToScene(initialIndex), 80)
+          setTimeout(() => scrollToScene(initialIndex), 320)
+          setTimeout(() => scrollToScene(initialIndex), 900)
+          window.addEventListener(
+            "load",
+            () => requestAnimationFrame(() => scrollToScene(initialIndex)),
+            { once: true }
+          )
+        }
+      })
+
+      window.addEventListener(
+        "pagehide",
+        () => {
+          resizeObserver.disconnect()
+          stopAutoTour(false)
+          window.removeEventListener("scroll", scheduleSceneUpdate)
+          window.removeEventListener("message", handlePreviewMessage)
+          window.removeEventListener("wheel", stopAutoTour)
+          window.removeEventListener("touchstart", stopAutoTour)
+          window.removeEventListener("pointerdown", stopAutoTour)
+          window.removeEventListener("keydown", handleTourKeydown)
+          startPresentation.removeEventListener(
+            "click",
+            handleStartPresentation
+          )
+          document.removeEventListener("visibilitychange", handleTourVisibility)
+          if (scrollFrame) cancelAnimationFrame(scrollFrame)
+          phone.src = "about:blank"
+          phone.removeAttribute("srcdoc")
+        },
+        { once: true }
+      )
+    </script>
+  </body>
+</html>

@@ -1,0 +1,1939 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark light" />
+    <title>Ditto V2 onboarding step simulator</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --canvas: oklch(10% 0.005 265);
+        --surface: oklch(15.5% 0.005 265);
+        --raised: oklch(22% 0.005 265);
+        --line: oklch(31% 0.005 265);
+        --ink: oklch(96% 0.004 265);
+        --muted: oklch(68% 0.004 265);
+        --quiet: oklch(51% 0.004 265);
+        font-family:
+          -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+          sans-serif;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+        --canvas: oklch(99% 0.003 265);
+        --surface: oklch(96% 0.004 265);
+        --raised: oklch(91% 0.006 265);
+        --line: oklch(84% 0.006 265);
+        --ink: oklch(14% 0.008 265);
+        --muted: oklch(46% 0.006 265);
+        --quiet: oklch(61% 0.006 265);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        width: 100%;
+        min-height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--canvas);
+        color: var(--ink);
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+      }
+      button:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 2px;
+      }
+      .simulator {
+        position: relative;
+        width: 100%;
+        height: 100svh;
+        min-height: 620px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        background: var(--canvas);
+      }
+      .app-header {
+        position: relative;
+        z-index: 5;
+        flex: 0 0 94px;
+        display: grid;
+        grid-template-columns: 44px 1fr 44px;
+        align-items: end;
+        gap: 8px;
+        padding: 42px 14px 8px;
+      }
+      .icon-button {
+        width: 44px;
+        height: 44px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--ink);
+        display: grid;
+        place-items: center;
+      }
+      .contact-heading {
+        min-width: 0;
+        min-height: 44px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+      }
+      .handle-pill {
+        min-height: 28px;
+        max-width: 100%;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 10px;
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 12px;
+        font-weight: 650;
+        white-space: nowrap;
+      }
+      .chat {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-start;
+        gap: 8px;
+        padding: 30px 14px 12px;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        scrollbar-width: none;
+        scroll-behavior: smooth;
+      }
+      .chat::-webkit-scrollbar {
+        display: none;
+      }
+      .chat::before {
+        content: "";
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+      .chat.is-centered {
+        justify-content: center;
+      }
+      .chat.is-centered::before {
+        display: none;
+      }
+      .step-label {
+        position: absolute;
+        top: 6px;
+        left: 14px;
+        color: var(--quiet);
+        font-size: 9px;
+        font-weight: 750;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      .message {
+        width: fit-content;
+        max-width: 88%;
+        padding: 10px 12px;
+        border-radius: 16px 16px 16px 5px;
+        background: var(--surface);
+        font-size: 13px;
+        line-height: 1.42;
+        opacity: 0;
+        transform: translateY(7px);
+        animation: messageIn 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .message.is-user {
+        align-self: flex-end;
+        border-radius: 16px 16px 5px 16px;
+        background: var(--ink);
+        color: var(--canvas);
+      }
+      .message:nth-of-type(2) {
+        animation-delay: 90ms;
+      }
+      .message:nth-of-type(3) {
+        animation-delay: 180ms;
+      }
+      .message:nth-of-type(4) {
+        animation-delay: 270ms;
+      }
+      @keyframes messageIn {
+        to {
+          opacity: 1;
+          transform: translateY(0);
+        }
+      }
+      .chat-turn {
+        width: 100%;
+        flex: 0 0 auto;
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+      }
+      .chat-turn.is-user {
+        justify-content: flex-end;
+      }
+      .turn-avatar {
+        width: 26px;
+        height: 26px;
+        flex: 0 0 26px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--ink);
+      }
+      .turn-avatar svg {
+        width: 15px;
+        height: 15px;
+      }
+      .turn-stack {
+        width: min(88%, 350px);
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 7px;
+      }
+      .turn-name {
+        color: var(--quiet);
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+      }
+      .turn-stack > .message,
+      .turn-stack > .collapsed-object,
+      .turn-stack > .deck-wrap,
+      .turn-stack > .chat-block {
+        width: 100%;
+        max-width: none;
+      }
+      .chat-turn.is-user .message {
+        max-width: 88%;
+      }
+      .chat-block {
+        position: relative;
+        flex: 0 0 auto;
+        aspect-ratio: 1;
+        overflow: hidden;
+      }
+      .typing {
+        width: 48px;
+        height: 32px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        border-radius: 15px 15px 15px 5px;
+        background: var(--surface);
+      }
+      .typing i {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--muted);
+        animation: typingWave 780ms ease-in-out infinite;
+      }
+      .typing i:nth-child(2) {
+        animation-delay: 110ms;
+      }
+      .typing i:nth-child(3) {
+        animation-delay: 220ms;
+      }
+      @keyframes typingWave {
+        50% {
+          opacity: 0.35;
+          transform: translateY(-3px);
+        }
+      }
+      .wordmark-stage {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: var(--canvas);
+      }
+      .ditto-wordmark {
+        position: relative;
+        z-index: 2;
+        width: 52%;
+        max-width: 210px;
+        color: var(--ink);
+      }
+      .ditto-wordmark .ditto-dot,
+      .ditto-wordmark .ditto-foot {
+        fill: currentColor;
+        transform-box: fill-box;
+        transform-origin: center;
+      }
+      .ditto-wordmark .ditto-stroke-part {
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: butt;
+        stroke-dasharray: 1;
+      }
+      .ditto-wordmark .ditto-dot-1 {
+        animation:
+          dittoPartPop 400ms cubic-bezier(0.22, 1, 0.36, 1) both,
+          dittoWinkOnceX 400ms ease-in-out 1.45s,
+          dittoWinkBlinkX 6s ease-in-out 2.4s infinite;
+      }
+      .ditto-wordmark .ditto-dot-2 {
+        animation:
+          dittoPartPop 400ms cubic-bezier(0.22, 1, 0.36, 1) 80ms both,
+          dittoWinkOnceX 400ms ease-in-out 1.45s,
+          dittoWinkBlinkX 6s ease-in-out 2.4s infinite;
+      }
+      .ditto-wordmark .ditto-bowl {
+        animation: dittoPartDraw 500ms cubic-bezier(0.22, 1, 0.36, 1) 160ms both;
+      }
+      .ditto-wordmark .ditto-i-stem {
+        animation: dittoPartDraw 300ms cubic-bezier(0.22, 1, 0.36, 1) 340ms both;
+      }
+      .ditto-wordmark .ditto-t1-stem {
+        animation: dittoPartDraw 300ms cubic-bezier(0.22, 1, 0.36, 1) 500ms both;
+      }
+      .ditto-wordmark .ditto-t1-bar {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: dittoPartBar 300ms cubic-bezier(0.22, 1, 0.36, 1) 600ms both;
+      }
+      .ditto-wordmark .ditto-t1-foot {
+        animation: dittoPartPop 300ms cubic-bezier(0.22, 1, 0.36, 1) 680ms both;
+      }
+      .ditto-wordmark .ditto-t2-stem {
+        animation: dittoPartDraw 300ms cubic-bezier(0.22, 1, 0.36, 1) 620ms both;
+      }
+      .ditto-wordmark .ditto-t2-bar {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: dittoPartBar 300ms cubic-bezier(0.22, 1, 0.36, 1) 720ms both;
+      }
+      .ditto-wordmark .ditto-t2-foot {
+        animation: dittoPartPop 300ms cubic-bezier(0.22, 1, 0.36, 1) 800ms both;
+      }
+      .ditto-wordmark .ditto-o {
+        transform-box: fill-box;
+        transform-origin: center;
+        transform: rotate(-90deg);
+        animation: dittoODraw 620ms cubic-bezier(0.22, 1, 0.36, 1) 900ms both;
+      }
+      @keyframes dittoPartPop {
+        from {
+          opacity: 0;
+          transform: scale(0.3);
+        }
+        to {
+          opacity: 1;
+          transform: scale(1);
+        }
+      }
+      @keyframes dittoPartDraw {
+        from {
+          stroke-dashoffset: 1;
+        }
+        to {
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes dittoPartBar {
+        from {
+          opacity: 0;
+          transform: scaleX(0.1);
+        }
+        to {
+          opacity: 1;
+          transform: scaleX(1);
+        }
+      }
+      @keyframes dittoODraw {
+        0% {
+          opacity: 0;
+          stroke-dasharray: 1 1;
+          stroke-dashoffset: -1;
+        }
+        1% {
+          opacity: 1;
+          stroke-dasharray: 1 1;
+          stroke-dashoffset: -0.992;
+        }
+        99.8% {
+          opacity: 1;
+          stroke-dasharray: 1 1;
+          stroke-dashoffset: 0;
+        }
+        100% {
+          opacity: 1;
+          stroke-dasharray: none;
+          stroke-dashoffset: 0;
+        }
+      }
+      @keyframes dittoWinkOnceX {
+        0%,
+        100% {
+          transform: scaleX(1);
+        }
+        45% {
+          transform: scaleX(0.12);
+        }
+      }
+      @keyframes dittoWinkBlinkX {
+        0%,
+        90%,
+        96%,
+        100% {
+          transform: scaleX(1);
+        }
+        93% {
+          transform: scaleX(0.12);
+        }
+      }
+      .shell-ready {
+        align-self: center;
+        width: min(100%, 280px);
+        text-align: center;
+        animation: messageIn 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      .shell-ready svg {
+        width: 48px;
+        height: 48px;
+        margin-bottom: 14px;
+      }
+      .shell-ready h2 {
+        margin: 0;
+        font-size: 23px;
+        line-height: 1.08;
+        letter-spacing: -0.04em;
+      }
+      .shell-ready p {
+        margin: 9px auto 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .deck-wrap {
+        position: relative;
+        width: 82%;
+        max-width: 310px;
+        margin-top: 26px;
+        align-self: flex-start;
+        touch-action: none;
+      }
+      .deck-count {
+        position: absolute;
+        left: 0;
+        top: -28px;
+        z-index: 5;
+        min-height: 24px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: 0 9px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        font-size: 10px;
+        font-weight: 650;
+      }
+      .deck-layer {
+        position: absolute;
+        inset: 5px -8px -5px 8px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--surface);
+        transform: rotate(1.4deg);
+        opacity: 0.58;
+      }
+      .deck-layer.second {
+        inset: 10px -14px -10px 16px;
+        transform: rotate(2.5deg);
+        opacity: 0.34;
+      }
+      .deck-card {
+        position: relative;
+        z-index: 3;
+        min-height: 190px;
+        display: flex;
+        flex-direction: column;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        background: var(--surface);
+        box-shadow: 0 12px 30px oklch(0% 0 0 / 0.28);
+        transition:
+          transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+          opacity 180ms ease;
+      }
+      .deck-card.is-dragging {
+        transition: none;
+      }
+      .progress-segments {
+        display: flex;
+        gap: 4px;
+        margin-bottom: 15px;
+      }
+      .progress-segments i {
+        flex: 1;
+        height: 3px;
+        border-radius: 99px;
+        background: var(--raised);
+      }
+      .progress-segments i:first-child {
+        background: var(--ink);
+      }
+      .card-kicker {
+        color: var(--quiet);
+        font-size: 9px;
+        font-weight: 750;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+      }
+      .deck-card h2 {
+        margin: 8px 0 7px;
+        font-size: 20px;
+        line-height: 1.08;
+        letter-spacing: -0.035em;
+      }
+      .deck-card p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .deck-card .card-actions {
+        margin-top: auto;
+        padding-top: 15px;
+      }
+      .card-actions {
+        display: flex;
+        justify-content: space-between;
+        gap: 10px;
+        margin-top: 15px;
+      }
+      .card-actions button {
+        min-height: 44px;
+        padding: 0 15px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: transparent;
+        color: var(--ink);
+        font-size: 12px;
+        font-weight: 650;
+      }
+      .card-actions button:last-child {
+        margin-left: auto;
+        border-color: var(--ink);
+        background: var(--ink);
+        color: var(--canvas);
+      }
+      .gesture-copy {
+        margin-top: 14px;
+        color: var(--quiet);
+        font-size: 10px;
+        text-align: center;
+      }
+      .animation-card {
+        width: 100%;
+        max-width: 350px;
+        align-self: center;
+        padding: 15px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: var(--surface);
+        box-shadow: 0 14px 32px oklch(0% 0 0 / 0.26);
+      }
+      .animation-card.chat-block {
+        display: flex;
+        flex-direction: column;
+        padding: 13px;
+      }
+      .animation-card.chat-block .progress-segments {
+        margin-bottom: 8px;
+      }
+      .animation-card h2 {
+        margin: 3px 0;
+        font-size: 18px;
+        letter-spacing: -0.035em;
+      }
+      .animation-card > p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.35;
+      }
+      .display-stage {
+        position: relative;
+        flex: 1 1 auto;
+        min-height: 108px;
+        margin: 9px 0;
+        overflow: hidden;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: var(--canvas);
+      }
+      .animation-card.chat-block .card-actions {
+        margin-top: auto;
+      }
+      .source-mark {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: 34px;
+        height: 34px;
+        margin: -17px 0 0 -17px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        color: var(--ink);
+        font-size: 9px;
+        font-weight: 750;
+        opacity: 0;
+        transform: translate3d(0, 0, -90px) scale(0.24);
+        transform-origin: center;
+        will-change: transform, opacity, filter;
+        transition:
+          transform 540ms cubic-bezier(0.16, 1, 0.3, 1),
+          opacity 360ms ease,
+          filter 360ms ease;
+      }
+      .source-mark svg {
+        display: block;
+        width: 23px;
+        height: 23px;
+      }
+      .source-mark.is-overflow {
+        border-style: dashed;
+        color: var(--muted);
+        font-size: 16px;
+        font-weight: 540;
+      }
+      .source-mark.is-visible {
+        opacity: var(--orbit-opacity, 1);
+        transform: translate3d(
+            var(--orbit-x, 0),
+            var(--orbit-y, 0),
+            var(--orbit-z, 0)
+          )
+          scale(var(--orbit-scale, 1));
+        filter: brightness(var(--orbit-brightness, 1));
+      }
+      .orbit.is-orbiting .source-mark {
+        transition: none;
+      }
+      .orbit.is-orbiting .source-mark.is-diving {
+        z-index: 7 !important;
+        opacity: 0 !important;
+        transform: translate3d(0, 0, 18px) scale(0.12) !important;
+        filter: brightness(1) !important;
+        transition:
+          transform 480ms cubic-bezier(0.16, 1, 0.3, 1),
+          opacity 350ms ease,
+          filter 250ms ease;
+      }
+      .source-mark.is-captured {
+        visibility: hidden;
+        opacity: 0;
+      }
+      .source-mark.is-connected::after {
+        content: "";
+        position: absolute;
+        right: -3px;
+        bottom: -3px;
+        width: 8px;
+        height: 8px;
+        border: 2px solid var(--canvas);
+        border-radius: 50%;
+        background: var(--ink);
+      }
+      .orbit {
+        position: absolute;
+        inset: 0;
+        perspective: 380px;
+        perspective-origin: 50% 52%;
+        transform-style: preserve-3d;
+      }
+      .folder-mark {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 4;
+        width: 48px;
+        height: auto;
+        margin: -20px 0 0 -24px;
+        object-fit: contain;
+        filter: invert(1);
+        opacity: 0;
+        transform: scale(0.6);
+        transition:
+          opacity 260ms ease,
+          transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .folder-mark.is-visible {
+        opacity: 1;
+        transform: scale(1);
+      }
+      .folder-mark.is-docking {
+        transform: translate3d(0, -62px, 20px) scale(0.58);
+      }
+      .folder-mark.is-catching {
+        animation: folderCatch 260ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      @keyframes folderCatch {
+        50% {
+          transform: scale(1.1);
+        }
+      }
+      .result-preview {
+        position: absolute;
+        inset: 12px;
+        z-index: 6;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        opacity: 0;
+        transform: translateY(12px);
+        transition:
+          opacity 360ms ease,
+          transform 460ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .result-preview.is-visible {
+        opacity: 1;
+        transform: translateY(0);
+      }
+      .result-header {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 7px;
+        font-size: 10px;
+        font-weight: 650;
+      }
+      .mini-folder-mark {
+        display: block;
+        width: 28px;
+        height: auto;
+        object-fit: contain;
+        filter: invert(1);
+      }
+      .result-message {
+        max-width: 78%;
+        padding: 8px 10px;
+        border-radius: 13px 13px 13px 4px;
+        background: var(--raised);
+        font-size: 10px;
+        line-height: 1.35;
+        opacity: 0;
+        transform: translateY(7px);
+        transition:
+          opacity 320ms ease,
+          transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .result-message.outgoing {
+        align-self: flex-end;
+        border-radius: 13px 13px 4px 13px;
+        background: var(--ink);
+        color: var(--canvas);
+      }
+      .result-preview.is-visible .result-message {
+        opacity: 1;
+        transform: translateY(0);
+        transition-delay: 280ms;
+      }
+      .result-preview.is-visible .result-message.outgoing {
+        transition-delay: 720ms;
+      }
+      .result-preview .preview-disclaimer,
+      .accounts-preview .preview-disclaimer {
+        position: static;
+        transform: none;
+        margin-top: auto;
+        text-align: center;
+      }
+      .preview-disclaimer {
+        position: absolute;
+        left: 50%;
+        bottom: 3px;
+        transform: translateX(-50%);
+        color: var(--muted);
+        font-size: 7px;
+        white-space: nowrap;
+      }
+      .accounts-preview {
+        justify-content: center;
+        gap: 6px;
+      }
+      .accounts-preview .result-header {
+        justify-content: center;
+      }
+      .account-preview-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 9px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--raised);
+        font-size: 9px;
+      }
+      .account-preview-row span {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        font-weight: 670;
+      }
+      .account-preview-row svg {
+        width: 15px;
+        height: 15px;
+      }
+      .account-preview-row small {
+        color: var(--muted);
+        font-size: 8px;
+      }
+      .halo-center {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 5;
+        transform: translate(-50%, -50%);
+        font-size: 42px;
+        font-weight: 760;
+        letter-spacing: -0.06em;
+      }
+      .caret {
+        display: inline-block;
+        width: 2px;
+        height: 1em;
+        margin-left: 3px;
+        background: currentColor;
+        vertical-align: -0.06em;
+        animation: caretBlink 1s step-end infinite;
+      }
+      @keyframes caretBlink {
+        50% {
+          opacity: 0;
+        }
+      }
+      .activation-field {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        z-index: 5;
+        width: 150px;
+        min-height: 42px;
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        transform: translate(-50%, -50%);
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .notification-card {
+        width: 100%;
+        max-width: 340px;
+        align-self: center;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: var(--surface);
+      }
+      .notification-card.chat-block {
+        display: flex;
+        flex-direction: column;
+        padding: 14px;
+      }
+      .notification-card.chat-block .progress-segments {
+        margin-bottom: 10px;
+      }
+      .notification-card.chat-block h2 {
+        margin: 7px 0 4px;
+        font-size: 22px;
+        line-height: 1.05;
+        letter-spacing: -0.04em;
+      }
+      .notification-card.chat-block > p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.4;
+      }
+      .notification-card.chat-block .notification-preview {
+        flex: 1 1 auto;
+        margin: 10px 0;
+      }
+      .notification-card.chat-block .card-actions {
+        margin-top: auto;
+      }
+      .notification-preview {
+        margin: 14px 0;
+        padding: 12px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--canvas);
+      }
+      .notification-preview strong,
+      .notification-preview span {
+        display: block;
+      }
+      .notification-preview strong {
+        font-size: 11px;
+      }
+      .notification-preview span {
+        margin-top: 4px;
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.4;
+      }
+      .collapsed-object {
+        width: 88%;
+        min-height: 64px;
+        display: grid;
+        grid-template-columns: 40px 1fr auto;
+        align-items: center;
+        gap: 10px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 16px 16px 16px 5px;
+        background: var(--surface);
+        color: var(--ink);
+        text-align: left;
+        opacity: 0;
+        transform: scale(0.86) translateY(22px);
+        animation: collapseIn 560ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      @keyframes collapseIn {
+        to {
+          opacity: 1;
+          transform: scale(1) translateY(0);
+        }
+      }
+      .collapsed-object strong,
+      .collapsed-object small {
+        display: block;
+      }
+      .collapsed-object strong {
+        font-size: 12px;
+      }
+      .collapsed-object small {
+        margin-top: 3px;
+        color: var(--muted);
+        font-size: 10px;
+      }
+      .collapsed-object .mini-glyph {
+        width: 40px;
+        height: 40px;
+      }
+      .confirm-note {
+        align-self: center;
+        margin-bottom: 5px;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--muted);
+        font-size: 9px;
+        font-weight: 620;
+      }
+      .tool-card,
+      .inline-action-card {
+        display: flex;
+        flex-direction: column;
+        padding: 16px;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        background: var(--surface);
+        box-shadow: 0 14px 32px oklch(0% 0 0 / 0.26);
+      }
+      .tool-card header,
+      .inline-action-card header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .tool-card h2,
+      .inline-action-card h2 {
+        margin: 7px 0 3px;
+        font-size: 19px;
+        line-height: 1.08;
+        letter-spacing: -0.035em;
+      }
+      .tool-card > p,
+      .inline-action-card > p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.45;
+      }
+      .tool-list {
+        display: grid;
+        gap: 7px;
+        margin-top: 14px;
+      }
+      .tool-row {
+        min-height: 46px;
+        display: grid;
+        grid-template-columns: 32px minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 9px;
+        padding: 7px;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        background: var(--canvas);
+      }
+      .tool-icon {
+        width: 32px;
+        height: 32px;
+        display: grid;
+        place-items: center;
+        border-radius: 9px;
+        background: var(--raised);
+        font-size: 9px;
+        font-weight: 760;
+      }
+      .tool-copy strong,
+      .tool-copy small {
+        display: block;
+      }
+      .tool-copy strong {
+        font-size: 11px;
+      }
+      .tool-copy small {
+        margin-top: 2px;
+        color: var(--quiet);
+        font-size: 9px;
+      }
+      .tool-toggle {
+        position: relative;
+        width: 44px;
+        height: 44px;
+        border: 0;
+        background: transparent;
+      }
+      .tool-toggle::before {
+        content: "";
+        position: absolute;
+        top: 11px;
+        left: 4px;
+        width: 36px;
+        height: 22px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--raised);
+      }
+      .tool-toggle::after {
+        content: "";
+        position: absolute;
+        top: 14px;
+        left: 7px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: var(--muted);
+        transition: transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .tool-toggle[aria-pressed="true"] {
+        background: transparent;
+      }
+      .tool-toggle[aria-pressed="true"]::before {
+        background: var(--ink);
+      }
+      .tool-toggle[aria-pressed="true"]::after {
+        background: var(--canvas);
+        transform: translateX(14px);
+      }
+      .tool-status,
+      .inline-card-status {
+        margin-top: auto;
+        padding-top: 11px;
+        color: var(--quiet);
+        font-size: 9px;
+      }
+      .inline-action-preview {
+        flex: 1 1 auto;
+        display: grid;
+        align-content: center;
+        gap: 8px;
+        margin: 13px 0;
+        padding: 13px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--canvas);
+      }
+      .inline-action-preview strong {
+        font-size: 12px;
+      }
+      .inline-action-preview span {
+        color: var(--muted);
+        font-size: 10px;
+        line-height: 1.4;
+      }
+      .composer {
+        position: relative;
+        z-index: 8;
+        flex: 0 0 auto;
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) 44px;
+        gap: 8px;
+        padding: 4px 14px 8px;
+      }
+      .composer-field {
+        min-width: 0;
+        height: 44px;
+        resize: none;
+        padding: 12px 15px 10px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--ink);
+        font-size: 12px;
+        line-height: 20px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        outline: 0;
+      }
+      .composer-field::placeholder {
+        color: var(--muted);
+      }
+      .send-button {
+        width: 44px;
+        height: 44px;
+        border: 0;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--canvas);
+        font-size: 18px;
+        transition:
+          opacity 180ms ease,
+          transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .send-button.is-empty {
+        opacity: 0.58;
+      }
+      .send-button:active {
+        transform: scale(0.94);
+      }
+      .dock {
+        flex: 0 0 58px;
+        display: grid;
+        grid-template-columns: 1fr 52px;
+        gap: 8px;
+        padding: 3px 14px 10px;
+      }
+      .dock-tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 3px;
+        padding: 4px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface);
+      }
+      .dock-tabs span {
+        display: grid;
+        place-items: center;
+        border-radius: 999px;
+        color: var(--muted);
+        font-size: 10px;
+        font-weight: 620;
+      }
+      .dock-tabs span:first-child {
+        background: var(--ink);
+        color: var(--canvas);
+      }
+      .dock-search {
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--line);
+        border-radius: 50%;
+        background: var(--surface);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      .is-paused,
+      .is-paused * {
+        animation-play-state: paused !important;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        *::before,
+        *::after {
+          animation-duration: 0.01ms !important;
+          animation-delay: 0ms !important;
+          animation-iteration-count: 1 !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="simulator" id="simulator" data-step="ob-01-boot">
+      <header class="app-header" id="app-header" hidden>
+        <button class="icon-button" type="button" aria-label="Open sidebar">
+          ‹
+        </button>
+        <div class="contact-heading">
+          <span class="handle-pill"
+            >@ditto <span aria-hidden="true">›</span></span
+          >
+        </div>
+        <button class="icon-button" type="button" aria-label="Start video call">
+          ▷
+        </button>
+      </header>
+      <section class="chat" id="chat" aria-live="polite"></section>
+      <div class="composer" id="composer" hidden>
+        <button
+          class="icon-button"
+          id="composer-tools"
+          type="button"
+          aria-label="Add tools to the conversation"
+        >
+          ＋
+        </button>
+        <textarea
+          class="composer-field"
+          id="composer-field"
+          rows="1"
+          aria-label="Message Ditto"
+          placeholder="Message Ditto"
+        ></textarea>
+        <button
+          class="send-button"
+          id="send-button"
+          type="button"
+          aria-label="Send"
+        >
+          ↑
+        </button>
+      </div>
+      <nav class="dock" id="dock" aria-label="Main destinations" hidden>
+        <div class="dock-tabs">
+          <span>Chats</span><span>Files</span><span>Friends</span>
+        </div>
+        <span class="dock-search" aria-label="Search">⌕</span>
+      </nav>
+    </main>
+    <script>
+      const STEPS = [
+        "ob-01-boot",
+        "ob-02-shell",
+        "ob-03-welcome",
+        "ob-04-deck-arrival",
+        "ob-05-connect-chats",
+        "ob-06-connect-files",
+        "ob-07-connect-accounts",
+        "ob-08-activate",
+        "ob-09-silence-noise",
+        "ob-10-collapse-unlock",
+        "ob-11-confirm-send",
+      ]
+      const STEP_ALIASES = {
+        "ob-06-connect-agents": "ob-06-connect-files",
+        "ob-07-claim-handle": "ob-07-connect-accounts",
+      }
+      const embeddedParameters = document.querySelector(
+        'meta[name="ditto-review-parameters"]'
+      )?.content
+      const parameters = new URLSearchParams(
+        embeddedParameters
+          ? decodeURIComponent(embeddedParameters)
+          : location.search
+      )
+      document.documentElement.dataset.theme =
+        parameters.get("theme") === "light" ? "light" : "dark"
+      const simulator = document.querySelector("#simulator")
+      const header = document.querySelector("#app-header")
+      const chat = document.querySelector("#chat")
+      const composer = document.querySelector("#composer")
+      const composerTools = document.querySelector("#composer-tools")
+      const composerField = document.querySelector("#composer-field")
+      const sendButton = document.querySelector("#send-button")
+      const dock = document.querySelector("#dock")
+      const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)")
+      let timers = []
+      let frame = 0
+      let isPaused = false
+      const requestedStep =
+        parameters.get("step") || parameters.get("screen") || STEPS[0]
+      let currentStep = STEP_ALIASES[requestedStep] || requestedStep
+
+      const glyph = (size = 48) => `
+        <svg viewBox="-1.7 -1.5 76 76" width="${size}" height="${size}" aria-hidden="true">
+          <rect x="0" y="19.045" width="12.712" height="12.712" fill="currentColor"/>
+          <rect x="0" y="40.572" width="12.712" height="12.712" fill="currentColor"/>
+          <path d="M17.85 6.49H36.11A30 30 0 0 1 36.11 66.54H17.85" fill="none" stroke="currentColor" stroke-width="13"/>
+        </svg>`
+      const wordmark = () => `
+        <svg class="ditto-wordmark ditto-assemble ditto-wink" viewBox="0 0 226 76" role="img" aria-label="Ditto">
+          <rect class="ditto-dot ditto-dot-1" x="0" y="19.045" width="12.712" height="12.712"/>
+          <rect class="ditto-dot ditto-dot-2" x="0" y="40.572" width="12.712" height="12.712"/>
+          <path class="ditto-stroke-part ditto-bowl" d="M 17.85 6.49 H 36.11 A 30 30 0 0 1 36.11 66.54 H 17.85" stroke-width="13" pathLength="1"/>
+          <path class="ditto-stroke-part ditto-i-stem" d="M 85.92 34.19 V 73.15" stroke-width="12.55" pathLength="1"/>
+          <path class="ditto-stroke-part ditto-t1-stem" d="M 114.17 10.55 V 73.03" stroke-width="12.71" pathLength="1"/>
+          <path class="ditto-stroke-part ditto-t1-bar" d="M 98.08 27.72 H 130.53" stroke-width="12.71" pathLength="1"/>
+          <rect class="ditto-foot ditto-t1-foot" x="120" y="60.31" width="10.53" height="12.72"/>
+          <path class="ditto-stroke-part ditto-t2-stem" d="M 153.39 10.55 V 73.03" stroke-width="12.71" pathLength="1"/>
+          <path class="ditto-stroke-part ditto-t2-bar" d="M 137.3 27.72 H 169.75" stroke-width="12.71" pathLength="1"/>
+          <rect class="ditto-foot ditto-t2-foot" x="159.22" y="60.31" width="10.53" height="12.72"/>
+          <circle class="ditto-stroke-part ditto-o" cx="199.255" cy="49.788" r="19.02" stroke-width="13.88" pathLength="1"/>
+        </svg>`
+      const DITTO_FOLDER_ASSET =
+        "../../public/assets/v2-onboarding/ditto-folder-mark.png"
+      const dittoFolder = (className = "folder-mark") => `
+        <img class="${className}" src="${DITTO_FOLDER_ASSET}" alt="" aria-hidden="true" />`
+      const PROVIDERS = {
+        telegram: {
+          label: "Telegram",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="#229ED9"/><path fill="#fff" d="M11 23.6 35.8 14c1.2-.4 2.2.3 1.8 2.1l-4.2 20c-.3 1.4-1.2 1.8-2.4 1.1l-6.4-4.7-3.1 3c-.3.3-.6.6-1.3.6l.5-6.5 11.8-10.7c.5-.5-.1-.7-.8-.3L17.1 27.8l-6.3-2c-1.4-.4-1.4-1.4.2-2.2Z"/></svg>`,
+        },
+        slack: {
+          label: "Slack",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M18.4 5.5a5 5 0 0 1 5 5v5h-5a5 5 0 1 1 0-10Z" fill="#36C5F0"/><path d="M15.5 18.4v5h-5a5 5 0 1 1 5-5Z" fill="#36C5F0"/><path d="M42.5 18.4a5 5 0 0 1-5 5h-5v-5a5 5 0 1 1 10 0Z" fill="#2EB67D"/><path d="M29.6 15.5h-5v-5a5 5 0 1 1 5 5Z" fill="#2EB67D"/><path d="M29.6 42.5a5 5 0 0 1-5-5v-5h5a5 5 0 1 1 0 10Z" fill="#ECB22E"/><path d="M32.5 29.6v-5h5a5 5 0 1 1-5 5Z" fill="#ECB22E"/><path d="M5.5 29.6a5 5 0 0 1 5-5h5v5a5 5 0 1 1-10 0Z" fill="#E01E5A"/><path d="M18.4 32.5h5v5a5 5 0 1 1-5-5Z" fill="#E01E5A"/></svg>`,
+        },
+        messages: {
+          label: "Messages",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="12" fill="#22C55E"/><path fill="#fff" d="M24 11c-8.3 0-15 5.5-15 12.3 0 3.9 2.2 7.4 5.6 9.7-.4 1.9-1.4 3.8-2.9 5 .3.2.6.2.9.2 2.5-.4 4.9-1.4 6.8-2.9 1.5.4 3 .6 4.6.6 8.3 0 15-5.5 15-12.6S32.3 11 24 11Z"/></svg>`,
+        },
+        gmail: {
+          label: "Gmail",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M4 13v28h8V19.4Z"/><path fill="#34A853" d="M36 19.4V41h8V13Z"/><path fill="#FBBC04" d="M36 7v12.4L44 13v-3c0-3.5-4-5.5-6.8-3.4Z"/><path fill="#EA4335" d="M12 19.4V7l12 9 12-9v12.4l-12 9Z"/><path fill="#C5221F" d="M4 10v3l8 6.4V7L9.2 4.9C6.4 2.8 4 6.5 4 10Z"/></svg>`,
+        },
+        drive: {
+          label: "Google Drive",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M18 5h12l13 22H31Z" fill="#FFC107"/><path d="M18 5 5 28l6 10 13-22Z" fill="#0F9D58"/><path d="M11 38h26l6-11H18Z" fill="#4285F4"/></svg>`,
+        },
+        dropbox: {
+          label: "Dropbox",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><g fill="#0061FF"><path d="m14 7 10 7-10 7-10-7Z"/><path d="m34 7 10 7-10 7-10-7Z"/><path d="m14 23 10 7-10 7-10-7Z"/><path d="m34 23 10 7-10 7-10-7Z"/><path d="m24 32 10 7-10 6-10-6Z"/></g></svg>`,
+        },
+        github: {
+          label: "GitHub",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="23" fill="#111"/><path fill="#fff" d="M24 10a14 14 0 0 0-4.4 27.3c.7.1 1-.3 1-.7v-2.5c-4 .9-4.9-1.7-4.9-1.7-.7-1.7-1.6-2.1-1.6-2.1-1.3-.9.1-.9.1-.9 1.5.1 2.2 1.5 2.2 1.5 1.3 2.2 3.4 1.6 4.3 1.2.1-.9.5-1.6.9-2-3.2-.4-6.6-1.6-6.6-7a5.5 5.5 0 0 1 1.5-3.8c-.2-.4-.7-1.9.1-3.8 0 0 1.2-.4 3.9 1.5a13.5 13.5 0 0 1 7 0c2.7-1.9 3.9-1.5 3.9-1.5.8 1.9.3 3.4.1 3.8A5.5 5.5 0 0 1 33 23c0 5.4-3.4 6.6-6.6 7 .5.5 1 1.4 1 2.8v4.1c0 .4.3.8 1 .7A14 14 0 0 0 24 10Z"/></svg>`,
+        },
+        docs: {
+          label: "Google Docs",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 3h18l9 9v33H11Z" fill="#4285F4"/><path d="M29 3v10h9" fill="#AECBFA"/><path d="M17 23h15M17 29h15M17 35h11" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>`,
+        },
+        sheets: {
+          label: "Google Sheets",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M11 3h18l9 9v33H11Z" fill="#0F9D58"/><path d="M29 3v10h9" fill="#87CEAC"/><path d="M17 22h15v14H17Z" fill="none" stroke="#fff" stroke-width="2.5"/><path d="M24.5 22v14M17 29h15" stroke="#fff" stroke-width="2"/></svg>`,
+        },
+        files: {
+          label: "Local Files",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M5 14a5 5 0 0 1 5-5h11l5 6h12a5 5 0 0 1 5 5v18a5 5 0 0 1-5 5H10a5 5 0 0 1-5-5Z" fill="#737373"/></svg>`,
+        },
+        google: {
+          label: "Google",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20H42V20H24v8h11.3A12 12 0 0 1 13 31l-6.6 5.1A20 20 0 1 0 44 24c0-1.4-.1-2.7-.4-4Z"/><path fill="#FF3D00" d="m6.4 11.9 6.6 4.9A12 12 0 0 1 24 10c3 0 5.7 1.1 7.8 3l5.7-5.7A20 20 0 0 0 6.4 11.9Z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.5-5.1l-6.2-5.2A12 12 0 0 1 13 31l-6.6 5.1A20 20 0 0 0 24 44Z"/><path fill="#1976D2" d="M43.6 20H24v8h11.3a12 12 0 0 1-4 5.7l6.2 5.2C41.4 35.3 44 30 44 24c0-1.4-.1-2.7-.4-4Z"/></svg>`,
+        },
+        claude: {
+          label: "Claude Code",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="2" y="2" width="44" height="44" rx="11" fill="#F0EADF"/><path fill="#C96442" d="M26.2 8h-4.4l-1.1 9.4-8.1-5.1-2.2 3.8 7.6 4.2-7.6 4.2 2.2 3.8 8.1-5.1 1.1 9.4h4.4l1.1-9.4 8.1 5.1 2.2-3.8-7.6-4.2 7.6-4.2-2.2-3.8-8.1 5.1Z"/></svg>`,
+        },
+        openclaw: {
+          label: "OpenClaw",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M24 6c-12 0-18 10-18 18 0 8 6 16 12 18v4h4v-4s2 .8 4 0v4h4v-4c6-2 12-10 12-18S36 6 24 6Z" fill="#EF4444"/><path d="M8 20c-6-2-8 2-6 6s6 2 8-2c1-3 0-4-2-4Zm32 0c6-2 8 2 6 6s-6 2-8-2c-1-3 0-4 2-4Z" fill="#B91C1C"/><circle cx="18" cy="18" r="3" fill="#050810"/><circle cx="30" cy="18" r="3" fill="#050810"/><circle cx="19" cy="17" r="1" fill="#2DD4BF"/><circle cx="31" cy="17" r="1" fill="#2DD4BF"/></svg>`,
+        },
+        mcp: {
+          label: "MCP clients",
+          icon: `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M15 13h18M15 35h18M14 14l20 20M34 14 14 34" fill="none" stroke="#111" stroke-width="4" stroke-linecap="round"/><circle cx="12" cy="12" r="6" fill="#fff" stroke="#111" stroke-width="3"/><circle cx="36" cy="12" r="6" fill="#fff" stroke="#111" stroke-width="3"/><circle cx="12" cy="36" r="6" fill="#fff" stroke="#111" stroke-width="3"/><circle cx="36" cy="36" r="6" fill="#fff" stroke="#111" stroke-width="3"/></svg>`,
+        },
+        more: {
+          label: "More supported connections",
+          icon: `<span aria-hidden="true">+</span>`,
+          overflow: true,
+        },
+      }
+      const progress = (active = 0) =>
+        `<div class="progress-segments" aria-label="Step ${active + 1} of 5">${Array.from({ length: 5 }, (_, index) => `<i style="${index <= active ? "background:var(--ink)" : ""}"></i>`).join("")}</div>`
+      const escapeMarkup = (value) =>
+        value
+          .replaceAll("&", "&amp;")
+          .replaceAll("<", "&lt;")
+          .replaceAll(">", "&gt;")
+          .replaceAll('"', "&quot;")
+          .replaceAll("'", "&#039;")
+      const dittoTurn = (content) => `
+        <div class="chat-turn is-ditto">
+          <span class="turn-avatar">${glyph(15)}</span>
+          <div class="turn-stack">
+            <span class="turn-name">DITTO</span>
+            ${content}
+          </div>
+        </div>`
+      const userTurn = (content) => `
+        <div class="chat-turn is-user">
+          <div class="message is-user">${escapeMarkup(content)}</div>
+        </div>`
+
+      function toolSettingsBlock() {
+        return `<article class="chat-block tool-card" aria-label="Tool settings for this chat">
+          <header><span class="card-kicker">Tools in this chat</span><span aria-hidden="true">•••</span></header>
+          <h2>Choose what Ditto can use</h2>
+          <p>These controls stay beside the messages they affect.</p>
+          <div class="tool-list">
+            <div class="tool-row"><span class="tool-icon">CHAT</span><span class="tool-copy"><strong>Connected chats</strong><small>Read conversation context</small></span><button class="tool-toggle" type="button" aria-label="Connected chats" aria-pressed="true"></button></div>
+            <div class="tool-row"><span class="tool-icon">FILE</span><span class="tool-copy"><strong>Files</strong><small>Use files shared here</small></span><button class="tool-toggle" type="button" aria-label="Files" aria-pressed="false"></button></div>
+            <div class="tool-row"><span class="tool-icon">WEB</span><span class="tool-copy"><strong>Web</strong><small>Look up current information</small></span><button class="tool-toggle" type="button" aria-label="Web" aria-pressed="true"></button></div>
+          </div>
+          <div class="tool-status" aria-live="polite">2 tools available in this thread</div>
+        </article>`
+      }
+
+      function inlineActionBlock(prompt) {
+        return `<article class="chat-block inline-action-card" aria-label="Proposed action from this message">
+          <header><span class="card-kicker">From your message</span><span aria-hidden="true">•••</span></header>
+          <h2>Turn this into an action?</h2>
+          <p>Conversation stays live while consequential work asks inside its own block.</p>
+          <div class="inline-action-preview"><strong>Proposed task</strong><span>${escapeMarkup(prompt)}</span></div>
+          <div class="card-actions"><button type="button" data-inline-action="keep">Keep chatting</button><button type="button" data-inline-action="run">Create task</button></div>
+          <div class="inline-card-status" aria-live="polite">Nothing runs until you choose Create task.</div>
+        </article>`
+      }
+
+      function later(callback, delay) {
+        let remaining = reduceMotion.matches ? 0 : delay
+        let previous = performance.now()
+        const tick = () => {
+          const now = performance.now()
+          if (!isPaused) remaining -= now - previous
+          previous = now
+          if (remaining <= 0) {
+            callback()
+            return
+          }
+          const nextTimer = setTimeout(tick, Math.min(50, remaining))
+          timers.push(nextTimer)
+        }
+        const timer = setTimeout(tick, 0)
+        timers.push(timer)
+        return timer
+      }
+
+      function reportAnimationComplete(step = currentStep) {
+        parent.postMessage(
+          { type: "ditto-onboarding-animation-complete", step },
+          "*"
+        )
+      }
+
+      function reportAnimationCompleteAfter(delay) {
+        const step = currentStep
+        later(() => {
+          if (currentStep === step) reportAnimationComplete(step)
+        }, delay)
+      }
+
+      function clearWork() {
+        timers.forEach(clearTimeout)
+        timers = []
+        if (frame) cancelAnimationFrame(frame)
+        frame = 0
+      }
+
+      function updateSendState() {
+        sendButton.classList.toggle("is-empty", !composerField.value.trim())
+      }
+
+      function setChrome(visible = true) {
+        header.hidden = !visible
+        composer.hidden = !visible
+        dock.hidden = !visible
+        composerField.disabled = !visible
+        composerField.placeholder = "Message Ditto"
+        updateSendState()
+      }
+
+      function scrollChatToEnd() {
+        requestAnimationFrame(() =>
+          chat.scrollTo({
+            top: chat.scrollHeight,
+            behavior: reduceMotion.matches ? "auto" : "smooth",
+          })
+        )
+      }
+
+      function bindInlineControls(scope = chat) {
+        scope
+          .querySelectorAll(".tool-toggle:not([data-bound])")
+          .forEach((toggle) => {
+            toggle.dataset.bound = "true"
+            toggle.addEventListener("click", () => {
+              toggle.setAttribute(
+                "aria-pressed",
+                toggle.getAttribute("aria-pressed") === "true"
+                  ? "false"
+                  : "true"
+              )
+              const card = toggle.closest(".tool-card")
+              const enabled = card.querySelectorAll(
+                '.tool-toggle[aria-pressed="true"]'
+              ).length
+              card.querySelector(".tool-status").textContent =
+                `${enabled} ${enabled === 1 ? "tool" : "tools"} available in this thread`
+            })
+          })
+        scope
+          .querySelectorAll("[data-inline-action]:not([data-bound])")
+          .forEach((button) => {
+            button.dataset.bound = "true"
+            button.addEventListener("click", () => {
+              const card = button.closest(".inline-action-card")
+              const status = card.querySelector(".inline-card-status")
+              const isRun = button.dataset.inlineAction === "run"
+              status.textContent = isRun
+                ? "Task created in this thread. You can keep chatting."
+                : "Left as a conversation. Nothing was run."
+              card.querySelectorAll("button").forEach((control) => {
+                control.disabled = true
+              })
+            })
+          })
+      }
+
+      function appendUserMessage(value) {
+        const wrapper = document.createElement("div")
+        wrapper.innerHTML = userTurn(value)
+        chat.append(wrapper.firstElementChild)
+        scrollChatToEnd()
+      }
+
+      function appendDittoMessage(value, block = "") {
+        const wrapper = document.createElement("div")
+        wrapper.innerHTML = dittoTurn(
+          `<div class="message">${escapeMarkup(value)}</div>${block}`
+        )
+        const turn = wrapper.firstElementChild
+        chat.append(turn)
+        bindInlineControls(turn)
+        scrollChatToEnd()
+      }
+
+      function showToolSettings() {
+        if (composer.hidden) return
+        appendDittoMessage(
+          "Tools stay in the conversation so their scope is always visible.",
+          toolSettingsBlock()
+        )
+      }
+
+      function sendComposerMessage() {
+        const value = composerField.value.trim()
+        if (!value) {
+          composerField.focus()
+          return
+        }
+        appendUserMessage(value)
+        composerField.value = ""
+        updateSendState()
+        later(() => {
+          const requestsTools =
+            /tool|setting|connect|permission|access|source/i.test(value)
+          appendDittoMessage(
+            requestsTools
+              ? "Here are the tools available to this chat."
+              : "I can keep working with you here. This optional action stays attached to your message.",
+            requestsTools ? toolSettingsBlock() : inlineActionBlock(value)
+          )
+        }, 320)
+      }
+
+      function renderBoot() {
+        setChrome(false)
+        chat.className = "chat"
+        chat.innerHTML = `<div class="wordmark-stage">${wordmark()}</div>`
+        reportAnimationCompleteAfter(1600)
+      }
+
+      function renderShell() {
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Main Ditto · live conversation</span>${dittoTurn(`<div class="message"><strong>You can message me now.</strong><br />Setup will arrive as optional blocks inside this conversation, so it never gets between us.</div>`)}`
+        reportAnimationCompleteAfter(520)
+      }
+
+      function renderWelcome() {
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Welcome · live chat</span>${dittoTurn(`
+          <div class="message">Welcome to Ditto.</div>
+          <div class="message">Ditto is a private operating surface for chats, files, and friends across your tools.</div>
+          <div class="message">Notifications and tasks can be handled by your Ditto.</div>
+          <div class="message"><strong>Let’s get you set up.</strong></div>
+          <div class="typing" aria-label="Ditto is preparing setup"><i></i><i></i><i></i></div>`)}`
+        reportAnimationCompleteAfter(720)
+      }
+
+      function bindDeckGesture(card) {
+        let startX = 0
+        let dragging = false
+        card.addEventListener("pointerdown", (event) => {
+          if (event.target.closest("button")) return
+          dragging = true
+          startX = event.clientX
+          card.classList.add("is-dragging")
+          card.setPointerCapture?.(event.pointerId)
+        })
+        card.addEventListener("pointermove", (event) => {
+          if (!dragging) return
+          const delta = event.clientX - startX
+          card.style.transform = `translateX(${delta}px) rotate(${delta / 32}deg)`
+        })
+        const release = (event) => {
+          if (!dragging) return
+          dragging = false
+          card.classList.remove("is-dragging")
+          const delta = event.clientX - startX
+          if (Math.abs(delta) > 78) {
+            card.style.transform = `translateX(${delta > 0 ? 130 : -130}%) rotate(${delta > 0 ? 6 : -6}deg)`
+            card.style.opacity = "0"
+            later(() => renderDeck(delta > 0 ? "entered" : "saved"), 260)
+          } else {
+            card.style.transform = ""
+          }
+        }
+        card.addEventListener("pointerup", release)
+        card.addEventListener("pointercancel", release)
+      }
+
+      function renderDeck(outcome = "preview") {
+        setChrome(true)
+        chat.className = "chat"
+        if (outcome === "saved") {
+          chat.innerHTML = `<span class="step-label">Deck saved in conversation</span>${dittoTurn(`<div class="message">No problem. We can keep talking and come back to setup whenever you want.</div><button class="collapsed-object" id="saved-object" type="button"><span class="mini-glyph">↙</span><span><strong>Setup deck saved</strong><small>Waiting in Main Ditto · 5 cards</small></span><span>›</span></button>`)}`
+          document
+            .querySelector("#saved-object")
+            ?.addEventListener("click", () => renderDeck())
+          return
+        }
+        if (outcome === "entered") {
+          renderConnectChats()
+          return
+        }
+        chat.innerHTML = `<span class="step-label">Rich message · setup deck</span>${dittoTurn(`<div class="message">I prepared five setup cards. Review them now, or save the whole deck for later. You can keep chatting either way.</div>
+          <div class="deck-wrap"><span class="deck-count">⊞ <b>5</b> cards</span><span class="deck-layer second"></span><span class="deck-layer"></span>
+            <article class="deck-card chat-block" id="entry-card" tabindex="0">${progress(0)}<span class="card-kicker">Getting started</span><h2>Look at what your Ditto can set up?</h2><p>Swipe right to enter the deck. Swipe left to keep it in Main Ditto for later.</p><div class="card-actions"><button id="save-deck" type="button">Save for later</button><button id="enter-deck" type="button">Review deck</button></div></article>
+          </div><p class="gesture-copy">Swipe right to review · left to save</p>`)}`
+        const card = document.querySelector("#entry-card")
+        bindDeckGesture(card)
+        document
+          .querySelector("#save-deck")
+          ?.addEventListener("click", () => renderDeck("saved"))
+        document
+          .querySelector("#enter-deck")
+          ?.addEventListener("click", () => renderDeck("entered"))
+        reportAnimationCompleteAfter(620)
+      }
+
+      function sourceMarks(keys, connected = []) {
+        return keys
+          .map((key, index) => {
+            const provider = PROVIDERS[key]
+            return `<span class="source-mark ${connected.includes(key) ? "is-connected" : ""} ${provider?.overflow ? "is-overflow" : ""}" data-orbit-index="${index}" data-orbit-count="${keys.length}" role="img" aria-label="${provider?.label || key}" title="${provider?.label || key}">${provider?.icon || key}</span>`
+          })
+          .join("")
+      }
+
+      function positionOrbitMark(mark, rotation) {
+        const index = Number(mark.dataset.orbitIndex)
+        const count = Number(mark.dataset.orbitCount)
+        const angle = -Math.PI / 2 + (index * Math.PI * 2) / count + rotation
+        const sine = Math.sin(angle)
+        const depth = (sine + 1) / 2
+        const x = Math.cos(angle) * 105
+        const y = sine * 30
+        const z = (depth * 2 - 1) * 80
+        const scale = 0.6 + depth * 0.5
+        const opacity = 0.4 + depth * 0.6
+        const brightness = 0.62 + depth * 0.42
+        mark.style.setProperty("--orbit-x", `${x.toFixed(2)}px`)
+        mark.style.setProperty("--orbit-y", `${y.toFixed(2)}px`)
+        mark.style.setProperty("--orbit-z", `${z.toFixed(2)}px`)
+        mark.style.setProperty("--orbit-scale", scale.toFixed(3))
+        mark.style.setProperty("--orbit-opacity", opacity.toFixed(3))
+        mark.style.setProperty("--orbit-brightness", brightness.toFixed(3))
+        mark.style.zIndex = depth < 0.5 ? "2" : "5"
+      }
+
+      function layoutDepthOrbit(marks, rotation) {
+        marks.forEach((mark) => {
+          if (mark.classList.contains("is-diving")) return
+          positionOrbitMark(mark, rotation)
+        })
+      }
+
+      function animateDepthOrbit(orbit, marks, duration, onFrame, onComplete) {
+        let elapsed = 0
+        let previous = performance.now()
+        const orbitVelocityScale = 0.88
+        const effectiveDuration = reduceMotion.matches
+          ? 1
+          : duration * orbitVelocityScale
+        orbit.classList.add("is-orbiting")
+        const paint = (now) => {
+          if (!isPaused && !document.hidden) elapsed += now - previous
+          previous = now
+          const progress = Math.min(1, elapsed / effectiveDuration)
+          const rotation = progress * Math.PI * 2
+          layoutDepthOrbit(marks, rotation)
+          onFrame?.(progress, rotation)
+          if (progress < 1) {
+            frame = requestAnimationFrame(paint)
+            return
+          }
+          orbit.classList.remove("is-orbiting")
+          frame = 0
+          onComplete?.()
+        }
+        frame = requestAnimationFrame(paint)
+      }
+
+      function captureThreshold(mark) {
+        const index = Number(mark.dataset.orbitIndex)
+        const count = Number(mark.dataset.orbitCount)
+        const baseAngle = -Math.PI / 2 + (index * Math.PI * 2) / count
+        let threshold = (Math.PI / 2 - baseAngle + Math.PI * 2) % (Math.PI * 2)
+        if (threshold < 0.01) threshold = Math.PI * 2
+        return threshold
+      }
+
+      function diveIntoFolder(mark, folderMark) {
+        if (mark.classList.contains("is-diving")) return
+        mark.classList.add("is-diving")
+        folderMark.classList.remove("is-catching")
+        void folderMark.offsetWidth
+        folderMark.classList.add("is-catching")
+        later(() => mark.classList.add("is-captured"), 500)
+      }
+
+      function runCapture(stage, afterCapture) {
+        const orbit = stage.querySelector(".orbit")
+        const marks = [...stage.querySelectorAll(".source-mark")]
+        const folderMark = stage.querySelector(".folder-mark")
+        layoutDepthOrbit(marks, 0)
+        marks.forEach((mark, index) =>
+          later(() => mark.classList.add("is-visible"), 180 + index * 120)
+        )
+        later(
+          () =>
+            animateDepthOrbit(orbit, marks, 2100, null, () => {
+              folderMark.classList.add("is-visible")
+              later(() => {
+                const captured = new Set()
+                const duration = Math.max(2600, marks.length * 520)
+                animateDepthOrbit(
+                  orbit,
+                  marks,
+                  duration,
+                  (_progress, rotation) => {
+                    marks.forEach((mark) => {
+                      if (
+                        !captured.has(mark) &&
+                        rotation >= captureThreshold(mark)
+                      ) {
+                        captured.add(mark)
+                        diveIntoFolder(mark, folderMark)
+                      }
+                    })
+                  },
+                  () =>
+                    later(() => {
+                      folderMark.classList.add("is-docking")
+                      later(afterCapture, 460)
+                    }, 240)
+                )
+              }, 360)
+            }),
+          900 + marks.length * 120
+        )
+      }
+
+      function runAmbientOrbit(stage) {
+        const orbit = stage.querySelector(".orbit")
+        const marks = [...stage.querySelectorAll(".source-mark")]
+        layoutDepthOrbit(marks, 0)
+        marks.forEach((mark, index) =>
+          later(() => mark.classList.add("is-visible"), 120 + index * 70)
+        )
+        later(() => {
+          const loop = () => animateDepthOrbit(orbit, marks, 6200, null, loop)
+          loop()
+        }, 520)
+      }
+
+      function renderConnectChats() {
+        clearWork()
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Rich message · Card 1 of 5</span>${dittoTurn(`<div class="message">Start with the chats people use most. The visible set stays intentionally small; more channels live in the connection picker.</div><article class="animation-card chat-block">${progress(0)}<span class="card-kicker">Chats</span><h2>Connect your chats</h2><p>Telegram, Slack, Messages, and Gmail become one usable conversation context.</p><div class="display-stage" id="chat-stage"><div class="orbit">${sourceMarks(["telegram", "slack", "messages", "gmail"])}</div>${dittoFolder()}<div class="result-preview"><div class="result-header"><img class="mini-folder-mark" src="${DITTO_FOLDER_ASSET}" alt="" aria-hidden="true" /><span>Connection preview</span></div><div class="result-message">A source message appears in this thread.</div><div class="result-message outgoing">Reply through Ditto from the same conversation.</div><small class="preview-disclaimer">Preview only · no chat connected yet</small></div></div><div class="card-actions"><button type="button">Later</button><button id="replay-card" type="button">Connect</button></div></article>`)}`
+        const stage = document.querySelector("#chat-stage")
+        runCapture(stage, () => {
+          stage.querySelector(".orbit").style.opacity = "0"
+          stage.querySelector(".folder-mark").style.opacity = "0"
+          stage.querySelector(".result-preview").classList.add("is-visible")
+          reportAnimationCompleteAfter(1280)
+        })
+        document
+          .querySelector("#replay-card")
+          ?.addEventListener("click", renderConnectChats)
+      }
+
+      function renderConnectFiles() {
+        clearWork()
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Rich message · Card 2 of 5</span>${dittoTurn(`<div class="message">Next, choose the file sources Ditto can access. Popular sources stay visible; the picker holds the long tail.</div><article class="animation-card chat-block">${progress(1)}<span class="card-kicker">Files</span><h2>Connect your files</h2><p>Drive, Dropbox, Docs, Sheets, GitHub, and local Files become available from one Files view.</p><div class="display-stage" id="files-stage"><div class="orbit">${sourceMarks(["drive", "dropbox", "docs", "sheets", "github", "files"])}</div>${dittoFolder()}</div><div class="card-actions"><button type="button">Later</button><button id="replay-card" type="button">Connect</button></div></article>`)}`
+        const stage = document.querySelector("#files-stage")
+        runCapture(stage, () => {
+          stage.querySelector(".orbit").style.opacity = "0"
+          const folderMark = stage.querySelector(".folder-mark")
+          folderMark.classList.remove("is-docking")
+          reportAnimationCompleteAfter(520)
+        })
+        document
+          .querySelector("#replay-card")
+          ?.addEventListener("click", renderConnectFiles)
+      }
+
+      function renderConnectAccounts() {
+        clearWork()
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Rich message · Card 3 of 5</span>${dittoTurn(`<div class="message">Finally, connect the accounts and developer agents that should be available in chat. These are the real connection families Ditto exposes today.</div><article class="animation-card chat-block">${progress(2)}<span class="card-kicker">Accounts</span><h2>Connect your accounts</h2><p>Google, GitHub, Claude Code, OpenClaw, MCP clients, and more stay behind one account picker.</p><div class="display-stage" id="accounts-stage"><div class="orbit">${sourceMarks(["google", "github", "claude", "openclaw", "mcp", "more"])}</div>${dittoFolder()}<div class="result-preview accounts-preview"><div class="result-header"><img class="mini-folder-mark" src="${DITTO_FOLDER_ASSET}" alt="" aria-hidden="true" /><span>Account connection preview</span></div><div class="account-preview-row"><span>${PROVIDERS.google.icon}Google Workspace</span><small>Choose account</small></div><div class="account-preview-row"><span>${PROVIDERS.github.icon}GitHub</span><small>Choose repos</small></div><small class="preview-disclaimer">Preview only · no account connected</small></div></div><div class="card-actions"><button type="button">Later</button><button id="replay-card" type="button">Connect</button></div></article>`)}`
+        const stage = document.querySelector("#accounts-stage")
+        runCapture(stage, () => {
+          stage.querySelector(".orbit").style.opacity = "0"
+          stage.querySelector(".folder-mark").style.opacity = "0"
+          stage.querySelector(".accounts-preview").classList.add("is-visible")
+          reportAnimationCompleteAfter(620)
+        })
+        document
+          .querySelector("#replay-card")
+          ?.addEventListener("click", renderConnectAccounts)
+      }
+
+      function renderActivate() {
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Rich message · Card 4 of 5</span>${dittoTurn(`<div class="message">Activation stays optional until sharing or recovery makes it useful.</div><article class="animation-card chat-block">${progress(3)}<span class="card-kicker">Optional</span><h2>Activate when you need it</h2><p>Verify only when sharing or account recovery makes it useful.</p><div class="display-stage"><div class="activation-field"><span class="caret"></span>email or phone</div></div><div class="card-actions"><button type="button">Not now</button><button type="button">Activate</button></div></article>`)}`
+        reportAnimationCompleteAfter(620)
+      }
+
+      function renderSilenceNoise() {
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Rich message · permission card</span>${dittoTurn(`<div class="message">I can reduce notification noise. Review the exact boundary here, or keep chatting without changing anything.</div><article class="notification-card chat-block">${progress(4)}<span class="card-kicker">Notifications</span><h2>Silence the noise</h2><p>Keep Main Ditto available while muting nonessential alerts. Nothing changes until you approve the system permission.</p><div class="notification-preview"><strong>What stays visible</strong><span>Main Ditto, time-sensitive decisions, and work that needs your approval.</span></div><div class="card-actions"><button type="button">Not now</button><button type="button">Review access</button></div></article>`)}`
+        reportAnimationCompleteAfter(620)
+      }
+
+      function renderCollapse() {
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Persisted in Main Ditto</span>${userTurn("Can we finish setup later?")}${dittoTurn(`<div class="message">Absolutely. The deck stays here and the conversation stays open.</div><button class="collapsed-object" id="collapsed-deck" type="button"><span class="mini-glyph">⊞</span><span><strong>Getting started</strong><small>3 of 5 complete · tap to reopen</small></span><span>›</span></button>`)}`
+        document
+          .querySelector("#collapsed-deck")
+          ?.addEventListener("click", renderDeck)
+        reportAnimationCompleteAfter(620)
+      }
+
+      function renderConfirm() {
+        setChrome(true)
+        chat.className = "chat"
+        chat.innerHTML = `<span class="step-label">Inline action confirmation</span>${userTurn("Connect the files from this chat.")}${dittoTurn(`<div class="message">I can do that. The conversation stays live; only the proposed tool action asks for confirmation.</div>${inlineActionBlock("Connect the files from this chat to your Files surface.")}`)}`
+        reportAnimationCompleteAfter(720)
+      }
+
+      const renderers = {
+        "ob-01-boot": renderBoot,
+        "ob-02-shell": renderShell,
+        "ob-03-welcome": renderWelcome,
+        "ob-04-deck-arrival": renderDeck,
+        "ob-05-connect-chats": renderConnectChats,
+        "ob-06-connect-files": renderConnectFiles,
+        "ob-07-connect-accounts": renderConnectAccounts,
+        "ob-08-activate": renderActivate,
+        "ob-09-silence-noise": renderSilenceNoise,
+        "ob-10-collapse-unlock": renderCollapse,
+        "ob-11-confirm-send": renderConfirm,
+      }
+
+      function renderStep(step) {
+        clearWork()
+        const resolvedStep = STEP_ALIASES[step] || step
+        currentStep = STEPS.includes(resolvedStep) ? resolvedStep : STEPS[0]
+        simulator.dataset.step = currentStep
+        composerField.value = ""
+        renderers[currentStep]()
+        bindInlineControls(chat)
+        updateSendState()
+        scrollChatToEnd()
+        parent.postMessage(
+          { type: "ditto-onboarding-step", step: currentStep },
+          "*"
+        )
+      }
+
+      addEventListener("message", (event) => {
+        const message = event.data || {}
+        if (message.type === "set-step") {
+          renderStep(message.step)
+        }
+        if (message.type === "set-theme") {
+          document.documentElement.dataset.theme =
+            message.theme === "light" ? "light" : "dark"
+        }
+        if (message.type === "replay-step") renderStep(currentStep)
+        if (message.type === "toggle-pause") {
+          isPaused = !isPaused
+          simulator.classList.toggle("is-paused", isPaused)
+        }
+      })
+      addEventListener("pagehide", clearWork, { once: true })
+      document.addEventListener("visibilitychange", () => {
+        simulator.classList.toggle("is-paused", document.hidden || isPaused)
+      })
+      composerField.addEventListener("input", updateSendState)
+      composerField.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+          event.preventDefault()
+          sendComposerMessage()
+        }
+      })
+      sendButton.addEventListener("click", sendComposerMessage)
+      composerTools.addEventListener("click", showToolSettings)
+      renderStep(currentStep)
+    </script>
+  </body>
+</html>
