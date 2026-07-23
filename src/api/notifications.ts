@@ -24,50 +24,31 @@ export const NotificationSchema = z.object({
 
 export type FileNotification = z.infer<typeof NotificationSchema>
 
-/** Tolerates either `{ notifications: [...] }` or `{ items: [...] }`. */
-export const NotificationListSchema = z
-  .object({
-    notifications: z.array(NotificationSchema).optional(),
-    items: z.array(NotificationSchema).optional(),
-  })
-  .transform((data) => ({
-    notifications: data.notifications ?? data.items ?? [],
-  }))
-
-export type NotificationList = z.infer<typeof NotificationListSchema>
-
 export const UnreadCountSchema = z.object({
   count: z.number().optional().default(0),
 })
 
 export type UnreadCount = z.infer<typeof UnreadCountSchema>
 
-export function listNotifications() {
-  return fetchDittoAPIOrThrow(
-    () => "/api/v5/notifications",
-    NotificationListSchema
-  )
-}
-
-export function getUnreadCount() {
-  return fetchDittoAPIOrThrow(
-    () => "/api/v5/notifications/unread-count",
-    UnreadCountSchema
-  )
-}
-
+/**
+ * `POST /notifications/{id}/read` returns the updated notification object (200
+ * with a body). The result is unused by callers, so we accept any JSON body
+ * rather than a full schema — the point is not to throw on a present body the
+ * way `z.void()` did.
+ */
 export function markNotificationRead(id: string) {
   return fetchDittoAPIOrThrow(
     () => `/api/v5/notifications/${encodeURIComponent(id)}/read`,
-    z.void(),
+    z.unknown(),
     { method: "POST", body: {} }
   )
 }
 
+/** `POST /notifications/read-all` returns `{ ok: true }`. */
 export function markAllRead() {
   return fetchDittoAPIOrThrow(
     () => "/api/v5/notifications/read-all",
-    z.void(),
+    z.object({ ok: z.boolean() }).partial(),
     { method: "POST", body: {} }
   )
 }

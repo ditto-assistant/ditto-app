@@ -8,8 +8,9 @@ import {
   NotificationSchema,
   UnreadCountSchema,
 } from "@/api/notifications"
+import { requestArtifactViewer } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
-import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
+import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { queryClient } from "@/lib/queryClient"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -50,14 +51,31 @@ function refreshUnreadCount() {
 }
 
 /**
- * Navigate to the Files surface for a shared file and highlight it, then mark
+ * Navigate to the Files surface and open the exact shared artifact, then mark
  * the notification read. Used by the toast action and the badge click-through.
- * `agentId` from the payload IS the Files-surface workspace id (the artifact
- * list is scoped by agent), so requesting it opens the right workspace.
+ *
+ * We reuse the existing open-an-artifact-by-id path (`requestArtifactViewer`,
+ * the same one the chat/right-sidebar "View file" links use): the
+ * ArtifactsWorkspace inside the Files surface reads that request and selects +
+ * previews the artifact by id — it does NOT depend on the artifact being in the
+ * current workspace's list, so it works even though the payload's `agentId` is
+ * the SHARER's session id (which the recipient has no matching session for, so
+ * a workspace-list match alone would fail).
+ *
+ * `agentId` from the payload is the artifact's owning agent/session id (backend
+ * `art.AgentID`); we pass it to both the workspace switch (best-effort list
+ * scope) and the viewer request (used as the read scope for the artifact fetch).
  */
 export function openFileNotification(notification: FileNotification) {
-  requestFiles({ workspaceId: notification.agentId || null })
-  setFilesSurfaceSelection({ title: notification.title, kind: "file" })
+  const agentId = notification.agentId || null
+  // Switch to the Files surface. `requestFiles` applies the workspace via
+  // FilesSurface's onMount on a fresh entry; when we're already on Files that
+  // onMount won't refire, so also set the workspace signal directly (this is
+  // what the in-surface `switchFilesWorkspace` writes to).
+  requestFiles({ workspaceId: agentId })
+  setFilesSurfaceWorkspaceId(agentId)
+  // Deep-link the specific artifact by id (opens + highlights it in the viewer).
+  requestArtifactViewer(notification.artifactId || null, agentId)
   void markFileNotificationRead(notification.notificationId)
 }
 
@@ -112,13 +130,21 @@ export function handleNotificationEvent(event: ChatSocketEvent) {
   }
   const notification = parsed.data
 
-  // De-dupe: a resume/replay can redeliver the same frame.
+  // De-dupe: the `user:<uid>` topic replays frames on reconnect/resync, so the
+  // same notification can be redelivered. Track whether THIS frame is new inside
+  // the store updater (Solid runs the updater synchronously, so `isNew` is set
+  // before we read it below). A replayed frame must NOT re-bump the count or
+  // re-fire a stale toast — only the list de-dupe should run.
+  let isNew = false
   setFileNotifications((prev) => {
     if (prev.some((n) => n.notificationId === notification.notificationId)) {
       return prev
     }
+    isNew = true
     return [notification, ...prev]
   })
+  if (!isNew) return
+
   bumpUnreadCount(1)
   refreshUnreadCount()
 
