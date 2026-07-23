@@ -16,12 +16,16 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 
 describe("agentDraftPath", () => {
   it("builds the agent-scoped draft path", () => {
-    expect(agentDraftPath("main")).toBe("/api/v5/agents/main/draft")
-    expect(agentDraftPath("agent-123")).toBe("/api/v5/agents/agent-123/draft")
+    expect(agentDraftPath("main", "")).toBe("/api/v5/agents/main/draft?kg=")
+    expect(agentDraftPath("agent-123", "app_company_owner")).toBe(
+      "/api/v5/agents/agent-123/draft?kg=app_company_owner"
+    )
   })
 
   it("url-encodes the agent id", () => {
-    expect(agentDraftPath("a/b c")).toBe("/api/v5/agents/a%2Fb%20c/draft")
+    expect(agentDraftPath("a/b c", "app/a b")).toBe(
+      "/api/v5/agents/a%2Fb%20c/draft?kg=app%2Fa%20b"
+    )
   })
 })
 
@@ -41,38 +45,38 @@ describe("saveAgentDraft", () => {
   it("returns the result from fetchDittoAPI", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    const result = await saveAgentDraft("main", "Hello, world!")
+    const result = await saveAgentDraft("main", "", "Hello, world!")
     expect(result).toEqual({ ok: undefined })
   })
 
   it("calls fetchDittoAPI with the agent-scoped draft URL", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "test prompt")
+    await saveAgentDraft("main", "app_company_owner", "test prompt")
 
     expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
     const [url] = mockFetchDittoAPI.mock.calls[0]
-    expect(url).toBe("/api/v5/agents/main/draft")
+    expect(url).toBe("/api/v5/agents/main/draft?kg=app_company_owner")
   })
 
   it("scopes the URL to different agents", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("alice-agent", "test")
+    await saveAgentDraft("alice-agent", "", "test")
     expect(mockFetchDittoAPI.mock.calls[0][0]).toBe(
-      "/api/v5/agents/alice-agent/draft"
+      "/api/v5/agents/alice-agent/draft?kg="
     )
 
-    await saveAgentDraft("bob-agent", "test")
+    await saveAgentDraft("bob-agent", "app_b_owner", "test")
     expect(mockFetchDittoAPI.mock.calls[1][0]).toBe(
-      "/api/v5/agents/bob-agent/draft"
+      "/api/v5/agents/bob-agent/draft?kg=app_b_owner"
     )
   })
 
   it("passes z.void() as the validation schema", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "test")
+    await saveAgentDraft("main", "", "test")
 
     const [, schema] = mockFetchDittoAPI.mock.calls[0]
     expect(schema).toBeDefined()
@@ -82,7 +86,7 @@ describe("saveAgentDraft", () => {
   it("uses PATCH method", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "test prompt")
+    await saveAgentDraft("main", "", "test prompt")
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.method).toBe("PATCH")
@@ -91,7 +95,7 @@ describe("saveAgentDraft", () => {
   it("sends prompt in body", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await saveAgentDraft("main", "Hello, how are you?")
+    await saveAgentDraft("main", "", "Hello, how are you?")
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ prompt: "Hello, how are you?" })
@@ -101,7 +105,7 @@ describe("saveAgentDraft", () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
     const prompt = "Hello! How's the weather? 🌤️ <script>alert('test')</script>"
 
-    await saveAgentDraft("main", prompt)
+    await saveAgentDraft("main", "", prompt)
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ prompt })
@@ -111,7 +115,7 @@ describe("saveAgentDraft", () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
     const prompt = "a".repeat(10000)
 
-    await saveAgentDraft("main", prompt)
+    await saveAgentDraft("main", "", prompt)
 
     const [, , options] = mockFetchDittoAPI.mock.calls[0]
     expect(options.body).toEqual({ prompt })
@@ -120,7 +124,7 @@ describe("saveAgentDraft", () => {
   it("returns error result from fetchDittoAPI", async () => {
     mockFetchDittoAPI.mockResolvedValue({ err: "Network error" })
 
-    const result = await saveAgentDraft("main", "test")
+    const result = await saveAgentDraft("main", "", "test")
     expect(result).toEqual({ err: "Network error" })
   })
 })
@@ -141,11 +145,11 @@ describe("deleteAgentDraft", () => {
   it("calls fetchDittoAPI with the agent-scoped draft URL and DELETE", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    await deleteAgentDraft("main")
+    await deleteAgentDraft("main", "app_company_owner")
 
     expect(mockFetchDittoAPI).toHaveBeenCalledOnce()
     const [url, , options] = mockFetchDittoAPI.mock.calls[0]
-    expect(url).toBe("/api/v5/agents/main/draft")
+    expect(url).toBe("/api/v5/agents/main/draft?kg=app_company_owner")
     expect(options.method).toBe("DELETE")
     expect(options.body).toBeUndefined()
   })
@@ -153,7 +157,7 @@ describe("deleteAgentDraft", () => {
   it("returns the result from fetchDittoAPI", async () => {
     mockFetchDittoAPI.mockResolvedValue({ ok: undefined })
 
-    const result = await deleteAgentDraft("agent-9")
+    const result = await deleteAgentDraft("agent-9", "")
     expect(result).toEqual({ ok: undefined })
   })
 })

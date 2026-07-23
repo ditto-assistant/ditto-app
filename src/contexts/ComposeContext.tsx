@@ -110,15 +110,15 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     createSignal<MessageEditDraft | null>(null)
   let composerBeforeEdit: ComposerSnapshot | null = null
 
-  // Drafts are per-agent (see usePromptStorage). When the active agent changes
+  // Drafts are per-agent and graph (see usePromptStorage). When either changes
   // we RESET the "initialized" gate + typed guard and clear the composer so the
   // next effect repopulates from the new agent's own draft — each agent keeps
   // its own in-progress text. Tracks agentId ONLY (it writes the other signals
   // but doesn't read them), so it re-runs on switches, not on typing.
-  let prevAgentId: string | null = null
+  let previousDraftScope: string | null = null
   createEffect(() => {
-    const agentId = promptStorage.agentId()
-    if (prevAgentId !== null && prevAgentId !== agentId) {
+    const draftScope = promptStorage.scopeKey()
+    if (previousDraftScope !== null && previousDraftScope !== draftScope) {
       // An edit belongs to the thread where it started. Do not carry the edit
       // text or its cancel snapshot into another thread. Restore any attachment
       // draft kept in the snapshot; attachments are intentionally global today
@@ -134,7 +134,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       setUserHasTyped(false)
       setIsInitialized(false)
     }
-    prevAgentId = agentId
+    previousDraftScope = draftScope
   })
 
   // Populate the composer with the active agent's saved draft once its query
