@@ -24,8 +24,8 @@ import {
   useSendFriendRequest,
   useUserSearch,
 } from "@/hooks/useFriends"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
 export type V2FriendsView = "contacts" | "explore"
 type SortDirection = "ascending" | "descending"
@@ -267,9 +267,9 @@ function ContactsView(props: {
   onRemove: (id: number, message: string) => void
 }) {
   const { user } = useAuth()
+  const surfaces = useSurfaceCoordinator()
   const openProfile = (): void => {
-    setSettingsSurfaceTab("general")
-    requestSettings()
+    surfaces.openSettings("general")
   }
 
   const ownInitials = () =>

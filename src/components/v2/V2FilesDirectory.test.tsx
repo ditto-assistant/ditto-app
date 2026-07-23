@@ -1,0 +1,205 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  useV2FilesDirectory,
+  V2FilesDirectoryProvider,
+} from "./V2FilesDirectory"
+
+const artifact = {
+  id: "artifact-1",
+  agentId: "agent-9",
+  title: "Project brief",
+  path: "Project brief.md",
+  artifactType: "document",
+  fileType: "md",
+  contentType: "text/markdown",
+  userId: "user-1",
+  sourcePairID: "pair-1",
+  createdAt: "2026-07-24T12:00:00Z",
+  updatedAt: "2026-07-24T12:00:00Z",
+} as AgentArtifact
+
+const otherArtifact = {
+  ...artifact,
+  id: "artifact-2",
+  agentId: "main",
+  title: "Meeting notes",
+  path: "Meeting notes.md",
+  artifactType: "attachment",
+  originalFilename: "Meeting notes.md",
+  sourcePairID: "",
+} as AgentArtifact
+
+const sharedArtifact = {
+  ...artifact,
+  id: "artifact-3",
+  userId: "user-2",
+  agentId: "main",
+  title: "Shared roadmap",
+  path: "Shared roadmap.md",
+  sourcePairID: "pair-3",
+} as AgentArtifact
+
+const mocks = vi.hoisted(() => ({
+  createArtifact: vi.fn(),
+  openFiles: vi.fn(),
+  useArtifacts: vi.fn(),
+  useProjects: vi.fn(),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ sessions: () => [] }),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openFiles: mocks.openFiles }),
+}))
+
+vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => "files",
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
+
+vi.mock("@/hooks/useHippiusStorage", () => ({
+  useHippiusStorage: () => ({
+    data: { configured: false, enabled: false },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  ALL_AGENT_ARTIFACTS_ID: "all",
+  useAgentArtifactsInfinite: (...args: unknown[]) => {
+    mocks.useArtifacts(...args)
+    return {
+      data: { pages: [{ items: [artifact, otherArtifact, sharedArtifact] }] },
+      isError: false,
+      isLoading: false,
+      isPending: false,
+    }
+  },
+  useAgentProjects: (...args: unknown[]) => {
+    mocks.useProjects(...args)
+    return {
+      data: [],
+      isError: false,
+      isLoading: false,
+      isPending: false,
+    }
+  },
+  useCreateAgentArtifact: () => ({
+    isPending: false,
+    mutateAsync: mocks.createArtifact,
+  }),
+}))
+
+vi.mock("@/lib/v2Shell", () => ({
+  isV2AppShell: () => true,
+}))
+
+function DirectoryHarness() {
+  const directory = useV2FilesDirectory()
+  return (
+    <div>
+      <span data-testid="view">{directory.view()}</span>
+      <span data-testid="matches">
+        {directory
+          .artifacts()
+          .map((item) => item.title)
+          .join(",")}
+      </span>
+      <button type="button" onClick={() => directory.openArtifact(artifact)}>
+        Open artifact
+      </button>
+      <button type="button" onClick={() => directory.setQuery("meeting")}>
+        Filter
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectSourceFilter("generated")}
+      >
+        Generated
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectSourceFilter("shared-with-ditto")}
+      >
+        Shared with Ditto
+      </button>
+      <button
+        type="button"
+        onClick={() => directory.selectSourceFilter("shared-with-me")}
+      >
+        Shared with me
+      </button>
+    </div>
+  )
+}
+
+describe("V2FilesDirectory", () => {
+  afterEach(() => vi.clearAllMocks())
+
+  it("shares one query owner and opens the exact selected artifact", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(mocks.useArtifacts).toHaveBeenCalledOnce()
+    expect(mocks.useProjects).toHaveBeenCalledOnce()
+
+    await fireEvent.click(
+      screen.getAllByRole("button", { name: "Open artifact" })[0]
+    )
+
+    expect(screen.getAllByTestId("view")[0]).toHaveTextContent("editor")
+    expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: "agent-9" })
+  })
+
+  it("keeps directory filtering local to the shared Module", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes,Shared roadmap"
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Filter" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent("Meeting notes")
+  })
+
+  it("filters real artifacts by how they entered Storage", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Generated" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent("Project brief")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared with Ditto" })
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent("Meeting notes")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Shared with me" })
+    )
+    expect(screen.getByTestId("matches")).toHaveTextContent("Shared roadmap")
+  })
+})

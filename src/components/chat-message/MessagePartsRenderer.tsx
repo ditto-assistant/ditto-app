@@ -2206,12 +2206,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface">
+        <div class="chat-activity-group overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface">
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <div class="flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/35">
+            <div class="chat-activity-group-trigger flex w-full items-center gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-muted/35">
               <div
                 class={cn(
                   "flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-border/60 bg-muted/35 text-muted-foreground",

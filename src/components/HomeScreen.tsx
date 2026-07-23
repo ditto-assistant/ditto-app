@@ -10,7 +10,8 @@ import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -221,44 +222,26 @@ export default function HomeScreen() {
 
   return (
     <>
-      <LayoutSelector
-        topBar={<TopBar />}
-        chatFeed={
-          <ChatFeedErrorBoundary>
-            <ChatFeed
-              sendMessage={
-                <Switch>
-                  <Match when={activeGraph().status === "loading"}>
-                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                      <span>
-                        <T>Loading workspace…</T>
-                      </span>
-                    </div>
-                  </Match>
-                  <Match when={!activeGraph().ready}>
-                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                      <Eye class="h-4 w-4 shrink-0" />
-                      <span>
-                        <T>
-                          This workspace is unavailable. Switch to another
-                          Workspace to chat.
-                        </T>
-                      </span>
-                    </div>
-                  </Match>
-                  <Match when={!activeGraph().canWrite}>
-                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                      <Eye class="h-4 w-4 shrink-0" />
-                      <span>
-                        <T>
+      <V2FilesDirectoryProvider>
+        <LayoutSelector
+          topBar={<TopBar />}
+          chatFeed={
+            <ChatFeedErrorBoundary>
+              <ChatFeed
+                sendMessage={
+                  <Show
+                    when={isGraphWritable()}
+                    fallback={
+                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                        <Eye class="h-4 w-4 shrink-0" />
+                        <span>
                           This is a read-only workspace. Open Memories in the
                           sidebar to browse it, or switch to one of your own
                           Workspaces to chat.
-                        </T>
-                      </span>
-                    </div>
-                  </Match>
-                  <Match when={activeGraph().canWrite}>
+                        </span>
+                      </div>
+                    }
+                  >
                     <div style={{ display: isCameraOpen() ? "none" : "block" }}>
                       <SendMessage
                         onCameraOpen={handleCameraOpen}
@@ -267,13 +250,13 @@ export default function HomeScreen() {
                         }}
                       />
                     </div>
-                  </Match>
-                </Switch>
-              }
-            />
-          </ChatFeedErrorBoundary>
-        }
-      />
+                  </Show>
+                }
+              />
+            </ChatFeedErrorBoundary>
+          }
+        />
+      </V2FilesDirectoryProvider>
 
       <CameraModal
         isOpen={isCameraOpen()}

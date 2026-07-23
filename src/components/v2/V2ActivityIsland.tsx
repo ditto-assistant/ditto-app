@@ -1,10 +1,7 @@
 import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
-import {
-  mainSurface,
-  requestAgentTasks,
-  requestMainAgent,
-} from "@/hooks/useHomeScreen"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
 
@@ -22,6 +19,7 @@ const surfaceNames = {
 export default function V2ActivityIsland() {
   const [expanded, setExpanded] = createSignal(false)
   const { count: runningJobCount } = useRunningJobCount()
+  const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
   let rootRef: HTMLDivElement | undefined
   const setRootRef = (element: HTMLDivElement): void => {
@@ -53,9 +51,9 @@ export default function V2ActivityIsland() {
 
   const runAction = (): void => {
     if (runningJobCount() > 0) {
-      requestAgentTasks()
+      surfaces.openAgentTasks()
     } else if (mainSurface() === "new-chat") {
-      requestMainAgent()
+      surfaces.openMainAgent()
     }
     setExpanded(false)
   }
@@ -99,7 +97,7 @@ export default function V2ActivityIsland() {
           <V2Icon name="bolt" />
         </span>
         <span class="v2-island-summary">
-          {runningJobCount() > 0 ? `${runningJobCount()} active` : "Ditto"}
+          {runningJobCount() > 0 ? `${runningJobCount()} active` : "@ditto"}
         </span>
         <Show when={runningJobCount() > 0}>
           <span class="v2-island-live-dot" aria-hidden="true" />

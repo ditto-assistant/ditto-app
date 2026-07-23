@@ -12,8 +12,10 @@ import {
   IconChat,
   IconCheck,
   IconDoc,
+  IconDocPlus,
   IconFolder,
   IconForward,
+  IconGraph,
   IconHome,
   IconImage,
   IconLock,
@@ -37,8 +39,10 @@ export type V2IconName =
   | "chat"
   | "check"
   | "doc"
+  | "doc-plus"
   | "folder"
   | "forward"
+  | "graph"
   | "home"
   | "image"
   | "lock"
@@ -61,8 +65,10 @@ const iconComponents: Record<V2IconName, Component<DittoIconProps>> = {
   chat: IconChat,
   check: IconCheck,
   doc: IconDoc,
+  "doc-plus": IconDocPlus,
   folder: IconFolder,
   forward: IconForward,
+  graph: IconGraph,
   home: IconHome,
   image: IconImage,
   lock: IconLock,
@@ -80,9 +86,17 @@ export function V2Icon(props: {
   name: V2IconName
   class?: string
   label?: string
+  size?: number
 }): JSX.Element {
   const Icon = iconComponents[props.name]
-  return <Icon class={`v2-icon ${props.class ?? ""}`} label={props.label} />
+  return (
+    <Icon
+      class={`v2-icon ${props.class ?? ""}`}
+      data-v2-icon={props.name}
+      label={props.label}
+      size={props.size}
+    />
+  )
 }
 
 export function V2Glyph(props: {

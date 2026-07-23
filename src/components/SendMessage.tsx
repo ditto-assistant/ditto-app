@@ -5722,7 +5722,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 onPointerDown={vibrateLight}
                                 class="v2-composer-menu-item"
                               >
-                                <V2Icon name="mic" />
+                                <PhoneCall class="v2-icon" />
                                 <span>Live mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem

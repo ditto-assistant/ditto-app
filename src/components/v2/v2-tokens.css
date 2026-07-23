@@ -9,7 +9,14 @@
   --v2-muted: oklch(69% 0.006 265);
   --v2-line: oklch(32% 0.006 265);
   --v2-island: oklch(12% 0.005 265);
+  --v2-island-raised: var(--v2-raised);
+  --v2-island-ink: var(--v2-ink);
+  --v2-island-muted: var(--v2-muted);
   --v2-danger: oklch(65% 0.16 28);
+  --v2-message-sent: oklch(61% 0.2 253);
+  --v2-message-sent-ink: oklch(98.5% 0.003 265);
+  --v2-message-received: var(--v2-raised);
+  --v2-message-received-ink: var(--v2-ink);
 
   /* Shared geometry: one source for shell, directories, and command rails. */
   --v2-target-min: 44px;
@@ -27,4 +34,29 @@
   --v2-ease-out-quart: cubic-bezier(0.25, 1, 0.5, 1);
   --v2-ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
   --v2-ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/*
+  Light mode is a true inversion of the V2 material hierarchy. Messaging earns
+  the one chromatic exception: a contrast-safe system blue for sent bubbles,
+  matching the familiar iMessage sender/recipient distinction.
+*/
+html:not(.dark) :where(.v2-product-shell, .v2-portal-scope) {
+  color-scheme: light;
+
+  --v2-canvas: oklch(96.8% 0.004 265);
+  --v2-surface: oklch(99.2% 0.002 265);
+  --v2-raised: oklch(93.5% 0.004 265);
+  --v2-ink: oklch(18% 0.006 265);
+  --v2-muted: oklch(43% 0.006 265);
+  --v2-line: oklch(84% 0.004 265);
+  --v2-island: oklch(20% 0.006 265);
+  --v2-island-raised: oklch(29% 0.006 265);
+  --v2-island-ink: oklch(96% 0.004 265);
+  --v2-island-muted: oklch(72% 0.004 265);
+  --v2-danger: oklch(52% 0.17 28);
+  --v2-message-sent: oklch(55% 0.2 253);
+  --v2-message-sent-ink: oklch(98.5% 0.003 265);
+  --v2-message-received: oklch(92.5% 0.004 265);
+  --v2-message-received-ink: oklch(18% 0.006 265);
 }

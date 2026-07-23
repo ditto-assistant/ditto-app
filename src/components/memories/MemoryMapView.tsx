@@ -34,7 +34,7 @@ import {
   X,
 } from "lucide-solid"
 import { getKGGraph, type GraphNode, type KGGraph } from "@/api/kg"
-import { msg, Plural, T, useT, Var } from "@/i18n"
+import { V2Icon } from "@/components/v2/V2Brand"
 import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
@@ -234,8 +234,12 @@ interface NeighborLink {
   score: number // strongest component, for sorting
 }
 
-const MemoryMapView: Component = () => {
-  const t = useT()
+interface MemoryMapViewProps {
+  v2?: boolean
+  compactSmallGraph?: boolean
+}
+
+const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
   // Keyed on the RESOLVED kg_id (not the short ?graph= alias) so the atlas reads
   // the active graph's OWNER namespace — a transferred/company graph's pairs live
   // under the original owner's kg_id, so the alias would resolve to the caller's
@@ -519,6 +523,8 @@ const MemoryMapView: Component = () => {
     destroySigma()
     const { graph, groups, count } = model
 
+    const small = count <= 6
+    const compactViewport = el.clientWidth < 600
     const dense = count > 400
     const huge = count > 900
 
@@ -669,13 +675,14 @@ const MemoryMapView: Component = () => {
       // Sparse, well-spaced labels: a larger grid cell + lower density mean
       // Sigma draws fewer, non-overlapping labels (biggest/most-connected win),
       // revealing the rest on hover or zoom rather than stacking them.
-      labelDensity: huge ? 0.12 : dense ? 0.2 : 0.35,
-      labelGridCellSize: 200,
-      labelRenderedSizeThreshold: huge ? 16 : dense ? 13 : 10,
+      labelDensity: small ? 1 : huge ? 0.12 : dense ? 0.2 : 0.35,
+      labelGridCellSize: small ? 120 : 200,
+      labelRenderedSizeThreshold: small ? 0 : huge ? 16 : dense ? 13 : 10,
       labelColor: { color: labelColor },
       labelWeight: "600",
       defaultNodeColor: DEFAULT_NODE_COLOR,
       minEdgeThickness: 0.4,
+      stagePadding: small ? (compactViewport ? 56 : 112) : 30,
       // Skip drawing edges during pan/zoom so interaction stays smooth on large
       // maps (1000+ subjects) — they snap back as soon as the camera settles.
       hideEdgesOnMove: true,
@@ -685,7 +692,12 @@ const MemoryMapView: Component = () => {
         if (!d.label) return
         const fontSize = Math.max(13, Math.min(26, d.size * 0.66))
         context.font = `${settings.labelWeight} ${fontSize}px ${settings.labelFont}`
-        const x = d.x + d.size + 4
+        const textWidth = context.measureText(d.label).width
+        const rightX = d.x + d.size + 4
+        const x =
+          compactViewport && rightX + textWidth > el.clientWidth - 10
+            ? d.x - d.size - 4 - textWidth
+            : rightX
         const y = d.y + fontSize / 3
         // Neutral label text over a background halo — region identity is carried
         // by node color, so labels stay calm and readable.
@@ -849,6 +861,15 @@ const MemoryMapView: Component = () => {
         res.hidden = true
         return res
       }
+      if (small) {
+        res.color = hiColorOf(node)
+        res.forceLabel = true
+        res.size = compactViewport
+          ? Math.max(((attrs.size as number | undefined) ?? 6) * 2.4, 18)
+          : Math.max(((attrs.size as number | undefined) ?? 6) * 1.8, 12)
+        res.zIndex = 1
+        return res
+      }
       // Resting: clustered dots recede into their colored territory (the blob now
       // carries region identity); the unclustered long tail dims further so the
       // named clusters read as foreground.
@@ -914,6 +935,12 @@ const MemoryMapView: Component = () => {
       }
       if (searchTerm) {
         res.color = EDGE_FADED
+        return res
+      }
+      if (small) {
+        res.color = typedEdgeColor(edge)
+        res.size = Math.max(((attrs.size as number) ?? 1) * 2.4, 2)
+        res.zIndex = 1
         return res
       }
       // Resting view (no hover/selection/search). Picking a single edge type counts
@@ -1179,8 +1206,13 @@ const MemoryMapView: Component = () => {
 
   // (Re)mount the Sigma graph whenever data, container, or layout changes.
   createEffect(() => {
-    const el = containerEl()
     const model = graphModel()
+    if (props.compactSmallGraph && model && model.count <= 6) {
+      destroySigma()
+      return
+    }
+
+    const el = containerEl()
     const mode = layoutMode()
     if (!el || !model) return
     requestAnimationFrame(() => {
@@ -1215,6 +1247,10 @@ const MemoryMapView: Component = () => {
   const pendingNodeCount = createMemo(
     () => data()?.nodes.filter((n) => n.pending).length ?? 0
   )
+  const usesCompactGraph = createMemo(() => {
+    const nodeCount = data()?.nodes.length ?? 0
+    return props.compactSmallGraph === true && nodeCount > 0 && nodeCount <= 6
+  })
 
   // Live search → refresh reducers.
   createEffect(() => {
@@ -1347,10 +1383,12 @@ const MemoryMapView: Component = () => {
   }
 
   return (
-    <div class="flex h-full min-h-0 flex-col">
+    <div
+      class={cn("flex h-full min-h-0 flex-col", props.v2 && "v2-memory-map")}
+    >
       {/* Toolbar */}
-      <div class="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <div class="relative max-w-xs flex-1">
+      <div class="v2-memory-map-toolbar flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
+        <div class="relative min-w-0 flex-1 sm:max-w-xs">
           <Search class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
           <input
             type="search"
@@ -1373,7 +1411,7 @@ const MemoryMapView: Component = () => {
             </span>
           </Show>
         </div>
-        <div class="flex-1" />
+        <div class="hidden flex-1 sm:block" />
         <Show when={(data()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">
             <span>
@@ -1431,10 +1469,70 @@ const MemoryMapView: Component = () => {
             </div>
           </Match>
 
+          <Match when={props.v2 && usesCompactGraph()}>
+            <section
+              class="v2-memory-seed-map"
+              aria-label="Memory graph subjects"
+            >
+              <div class="v2-memory-seed-copy">
+                <span aria-hidden="true">
+                  <V2Icon name="graph" />
+                </span>
+                <h2>
+                  {renderedEdgeCount() > 0
+                    ? `${data()!.nodes.length} subjects · ${renderedEdgeCount()} connections`
+                    : `${data()!.nodes.length} ${
+                        data()!.nodes.length === 1 ? "subject" : "subjects"
+                      } ready to connect`}
+                </h2>
+                <p>
+                  {renderedEdgeCount() > 0
+                    ? "Your graph is small but active. Open a subject to inspect the memories behind it."
+                    : "Ditto has saved these subjects. Connections appear here as shared context builds across your memories."}
+                </p>
+              </div>
+              <div
+                class="v2-memory-seed-nodes"
+                classList={{
+                  "is-connected-pair":
+                    data()!.nodes.length === 2 && renderedEdgeCount() > 0,
+                }}
+                role="group"
+                aria-label="Memory graph subjects"
+              >
+                <For each={filteredNodes()}>
+                  {(node) => (
+                    <button
+                      type="button"
+                      class="v2-memory-seed-node"
+                      onClick={() => openFullSubject(node)}
+                      aria-label={`Open memory subject: ${node.title}`}
+                    >
+                      <span class="v2-memory-seed-dot" aria-hidden="true" />
+                      <span>
+                        <strong>{node.title}</strong>
+                        <small>
+                          {node.pairCount}{" "}
+                          {node.pairCount === 1 ? "memory" : "memories"}
+                        </small>
+                      </span>
+                      <V2Icon name="forward" />
+                    </button>
+                  )}
+                </For>
+              </div>
+            </section>
+          </Match>
+
           {/* Graph view */}
-          <Match when={(data()?.nodes.length ?? 0) > 0}>
-            <div class="flex h-full">
-              <div class="relative h-full min-w-0 flex-1">
+          <Match
+            when={
+              (data()?.nodes.length ?? 0) > 0 &&
+              (!props.v2 || !usesCompactGraph())
+            }
+          >
+            <div class="v2-memory-map-stage flex h-full">
+              <div class="v2-memory-canvas-stage relative h-full min-w-0 flex-1">
                 {/* Cluster blob-net overlay. Sits behind the Sigma canvas (both
                     are positioned, so DOM order decides z): the translucent
                     territory fills show through Sigma's transparent canvas, with
@@ -1488,7 +1586,7 @@ const MemoryMapView: Component = () => {
                   </div>
                 </Show>
                 {/* Top-left controls: edge filter + layout toggle */}
-                <div class="absolute left-3 top-3 flex flex-col gap-1.5">
+                <div class="v2-memory-map-controls absolute left-3 top-3 flex flex-col gap-1.5">
                   <div
                     role="group"
                     aria-label={t(msg("Filter connections"))}
@@ -1540,6 +1638,7 @@ const MemoryMapView: Component = () => {
                         msg("Clustered layout, grouped by topic region")
                       )}
                       class={cn(
+                        "v2-memory-layout-option",
                         "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "radial"
                           ? "bg-muted text-foreground"
@@ -1547,7 +1646,7 @@ const MemoryMapView: Component = () => {
                       )}
                     >
                       <Orbit class="h-3 w-3" />
-                      <T>Clustered</T>
+                      <span class="v2-memory-layout-label">Clustered</span>
                     </button>
                     <button
                       type="button"
@@ -1555,6 +1654,7 @@ const MemoryMapView: Component = () => {
                       aria-pressed={layoutMode() === "force"}
                       title={t(msg("Organic (force-directed) layout"))}
                       class={cn(
+                        "v2-memory-layout-option",
                         "flex min-h-11 items-center gap-1 rounded px-3 py-1 transition-colors",
                         layoutMode() === "force"
                           ? "bg-muted text-foreground"
@@ -1562,7 +1662,32 @@ const MemoryMapView: Component = () => {
                       )}
                     >
                       <Workflow class="h-3 w-3" />
-                      <T>Organic</T>
+                      <span class="v2-memory-layout-label">Organic</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLayoutMode((current) =>
+                          current === "radial" ? "force" : "radial"
+                        )
+                      }
+                      aria-label={`Switch to ${
+                        layoutMode() === "radial" ? "organic" : "clustered"
+                      } layout`}
+                      title={`Switch to ${
+                        layoutMode() === "radial" ? "organic" : "clustered"
+                      } layout`}
+                      class="v2-memory-layout-cycle min-h-11 items-center justify-center gap-1.5 rounded px-2 text-foreground transition-colors hover:bg-muted"
+                    >
+                      <Show
+                        when={layoutMode() === "radial"}
+                        fallback={<Workflow class="h-3.5 w-3.5" />}
+                      >
+                        <Orbit class="h-3.5 w-3.5" />
+                      </Show>
+                      <span>
+                        {layoutMode() === "radial" ? "Clustered" : "Organic"}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -1583,7 +1708,7 @@ const MemoryMapView: Component = () => {
 
                 {/* Collapsible legend. The wrapper is click-through except for
                     its interactive controls. */}
-                <div class="pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
+                <div class="v2-memory-map-legend pointer-events-none absolute bottom-3 left-3 flex flex-col items-start gap-1.5">
                   <button
                     type="button"
                     onClick={() => setLegendOpen((v) => !v)}
@@ -1678,7 +1803,7 @@ const MemoryMapView: Component = () => {
                 </div>
 
                 {/* Bottom-right: zoom controls */}
-                <div class="absolute bottom-3 right-3 flex flex-col gap-1">
+                <div class="v2-memory-map-zoom absolute bottom-3 right-3 flex flex-col gap-1">
                   <button
                     type="button"
                     onClick={() => zoom("in")}
@@ -1716,7 +1841,7 @@ const MemoryMapView: Component = () => {
                     onKeyDown={(e) => {
                       if (e.key === "Escape") setSelected(null)
                     }}
-                    class="flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
+                    class="v2-memory-subject-panel flex w-[260px] shrink-0 flex-col border-l border-border bg-background sm:w-[300px]"
                   >
                     <div class="flex items-start justify-between gap-2 border-b border-border px-4 py-3">
                       <div class="flex min-w-0 items-start gap-2">
@@ -1746,8 +1871,8 @@ const MemoryMapView: Component = () => {
                       <button
                         type="button"
                         onClick={() => setSelected(null)}
-                        aria-label={t(msg("Close details"))}
-                        class="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                        aria-label="Close details"
+                        class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                       >
                         <X class="h-4 w-4" />
                       </button>
@@ -1773,12 +1898,8 @@ const MemoryMapView: Component = () => {
                             <T>Connected</T>
                           </h4>
                           <p class="mb-2 text-[11px] leading-snug text-muted-foreground">
-                            <T>
-                              Relevance is each link's strength — semantic
-                              similarity (how close two subjects' meanings are),
-                              or shared memories (how often they're tagged
-                              together). Higher means more related.
-                            </T>
+                            Higher similarity and shared-memory counts mean a
+                            stronger connection.
                           </p>
                           <ul class="flex flex-col gap-0.5">
                             <For each={selectedNeighbors()}>

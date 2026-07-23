@@ -1,21 +1,6 @@
 import { useLocation, useNavigate } from "@solidjs/router"
 import { createEffect, createSignal, on } from "solid-js"
-import {
-  mainSurface,
-  memoriesTab,
-  requestAgentTasks,
-  requestFiles,
-  requestFriends,
-  requestMainAgent,
-  requestMemories,
-  requestNewChat,
-  requestSearch,
-  requestSettings,
-  setMemoriesTab,
-  setSettingsSurfaceTab,
-  settingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
-import { useThreads } from "@/hooks/useThreads"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { buildViewPath, parsePathToView } from "@/lib/viewRoutes"
 
 /**
@@ -39,7 +24,7 @@ export default function ViewUrlSync() {
 
   const location = useLocation()
   const navigate = useNavigate()
-  const { activeThreadId, setActiveThreadId } = useThreads()
+  const surfaces = useSurfaceCoordinator()
 
   // Gates the reflect effect so it can never overwrite the incoming URL before
   // the path has been hydrated into signals (guards against effect-order races
@@ -64,41 +49,7 @@ export default function ViewUrlSync() {
           return
         }
 
-        const view = parsePathToView(pathname)
-        switch (view.surface) {
-          case "new-chat":
-            requestNewChat()
-            break
-          case "chat":
-            requestMainAgent()
-            break
-          case "files":
-            requestFiles()
-            break
-          case "friends":
-            requestFriends()
-            break
-          case "search":
-            requestSearch()
-            break
-          case "settings":
-            requestSettings()
-            if (view.settingsTab) setSettingsSurfaceTab(view.settingsTab)
-            break
-          case "memories":
-            requestMemories()
-            if (view.memoriesTab) setMemoriesTab(view.memoriesTab)
-            break
-          case "agent-tasks":
-            requestAgentTasks()
-            break
-        }
-
-        if (view.surface === "chat") {
-          if ((activeThreadId() ?? null) !== view.threadId) {
-            setActiveThreadId(view.threadId)
-          }
-        }
+        surfaces.applyView(parsePathToView(pathname))
       }
     )
   )
@@ -111,10 +62,10 @@ export default function ViewUrlSync() {
   createEffect(() => {
     if (!hydrated()) return
     const desiredPath = buildViewPath({
-      surface: mainSurface(),
-      threadId: activeThreadId(),
-      settingsTab: settingsSurfaceTab(),
-      memoriesTab: memoriesTab(),
+      surface: surfaces.surface(),
+      threadId: surfaces.activeThreadId(),
+      settingsTab: surfaces.settingsTab(),
+      memoriesTab: surfaces.memoriesTab(),
     })
     const desired = desiredPath + location.search
     if (desired !== location.pathname + location.search) {

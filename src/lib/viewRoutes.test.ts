@@ -44,4 +44,37 @@ describe("V2 primary destination routes", () => {
       })
     ).toBe(path)
   })
+
+  it.each([
+    ["/files/memories", "subjects"],
+    ["/files/graph", "map"],
+    ["/files/insights", "insights"],
+  ] as const)("parses %s inside Files", (path, memoriesTab) => {
+    expect(parsePathToView(path)).toMatchObject({
+      surface: "memories",
+      memoriesTab,
+    })
+  })
+
+  it.each([
+    ["subjects", "/files/memories"],
+    ["map", "/files/graph"],
+    ["insights", "/files/insights"],
+  ] as const)("builds the nested Files path for %s", (memoriesTab, path) => {
+    expect(
+      buildViewPath({
+        surface: "memories",
+        threadId: null,
+        settingsTab: "general",
+        memoriesTab,
+      })
+    ).toBe(path)
+  })
+
+  it("keeps old Memories links readable before canonicalizing them", () => {
+    expect(parsePathToView("/memories/map")).toMatchObject({
+      surface: "memories",
+      memoriesTab: "map",
+    })
+  })
 })

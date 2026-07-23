@@ -14,29 +14,21 @@ import { Portal } from "solid-js/web"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
 import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
+import V2SettingsButton from "@/components/v2/V2SettingsButton"
 import V2SidebarContext from "@/components/v2/V2SidebarContext"
-import { V2SidebarWorkspaceSummary } from "@/components/v2/V2WorkspaceStrip"
-import {
-  activateV2OnboardingDevMode,
-  deactivateV2OnboardingDevMode,
-  v2OnboardingDevEnabled,
-} from "@/components/v2/v2OnboardingDevState"
+import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
+import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
+import { v2OnboardingDevEnabled } from "@/components/v2/v2OnboardingDevState"
 import { useAuth } from "@/hooks/useAuth"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import {
-  mainSurface,
-  requestFiles,
-  requestFriends,
-  requestNewChat,
-  requestSearch,
-  requestSettings,
-  setSettingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   shouldShowV2Dock,
+  shouldShowV2MobileCreate,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_SEARCH_DESTINATION,
@@ -63,6 +55,15 @@ export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const [sidebarOpen, setSidebarOpen] = createSignal(isDesktop())
 
+  onMount(() => {
+    const modalRoot = document.getElementById("modal-root")
+    const alreadyScoped = modalRoot?.classList.contains("v2-portal-scope")
+    modalRoot?.classList.add("v2-portal-scope")
+    onCleanup(() => {
+      if (!alreadyScoped) modalRoot?.classList.remove("v2-portal-scope")
+    })
+  })
+
   createEffect(
     on(
       isDesktop,
@@ -74,76 +75,72 @@ export default function V2Shell(props: V2ShellProps) {
   )
 
   return (
-    <div
-      class="v2-product-shell"
-      classList={{
-        "is-desktop-sidebar-collapsed": isDesktop() && !sidebarOpen(),
-        "is-onboarding-preview": v2OnboardingDevEnabled(),
-      }}
-      data-app-shell="v2"
+    <V2ShellNavigationContext.Provider
+      value={{ openSidebar: () => setSidebarOpen(true) }}
     >
-      <a href="#main-content" class="v2-skip-link">
-        Skip to main content
-      </a>
+      <div
+        class="v2-product-shell"
+        classList={{
+          "is-desktop-sidebar-collapsed": isDesktop() && !sidebarOpen(),
+          "is-onboarding-preview": v2OnboardingDevEnabled(),
+        }}
+        data-app-shell="v2"
+      >
+        <a href="#main-content" class="v2-skip-link">
+          Skip to main content
+        </a>
 
-      <Show when={isDesktop() && sidebarOpen()}>
-        <aside class="v2-desktop-sidebar" aria-label="Ditto navigation">
-          <V2Sidebar
-            persistent
-            onCollapse={() => setSidebarOpen(false)}
-            onNavigate={() => undefined}
-          />
-        </aside>
-      </Show>
-
-      <div class="v2-shell-stage">
-        <Show when={isDesktop() && !sidebarOpen()}>
-          <div class="v2-collapsed-sidebar-trigger">
-            <ProfileButton
-              onClick={() => setSidebarOpen(true)}
-              label="Expand sidebar"
+        <Show when={isDesktop() && sidebarOpen()}>
+          <aside class="v2-desktop-sidebar" aria-label="Ditto navigation">
+            <V2Sidebar
+              persistent
+              onCollapse={() => setSidebarOpen(false)}
+              onNavigate={() => undefined}
             />
-            <V2OnboardingDevButton />
-          </div>
+          </aside>
         </Show>
-        <Show when={!isDesktop()}>
-          <div class="v2-persistent-island">
-            <V2ActivityIsland />
-          </div>
-        </Show>
-        <Show
-          when={
-            !isDesktop() &&
-            (mainSurface() === "new-chat" || mainSurface() === "chat")
-          }
-        >
-          <V2ShellHeader
-            showSidebarTrigger={!isDesktop()}
-            onOpenSidebar={() => setSidebarOpen(true)}
-          />
-        </Show>
-        <main id="main-content" class="v2-main-content">
-          {props.chatFeed}
-        </main>
-        <Show
-          when={
-            !isDesktop() &&
-            mainSurface() !== "chat" &&
-            mainSurface() !== "settings" &&
-            mainSurface() !== "search"
-          }
-        >
-          <div class="v2-mobile-create-slot">
-            <V2CreateControl placement="mobile" />
-          </div>
-        </Show>
-        <V2MobileNavigation />
-      </div>
 
-      <Show when={!isDesktop() && sidebarOpen()}>
-        <V2MobileSidebar onClose={() => setSidebarOpen(false)} />
-      </Show>
-    </div>
+        <div class="v2-shell-stage">
+          <Show when={isDesktop() && !sidebarOpen()}>
+            <div class="v2-collapsed-sidebar-trigger">
+              <ProfileButton
+                onClick={() => setSidebarOpen(true)}
+                label="Expand sidebar"
+              />
+            </div>
+          </Show>
+          <Show when={!isDesktop()}>
+            <div class="v2-persistent-island">
+              <V2ActivityIsland />
+            </div>
+          </Show>
+          <Show
+            when={
+              !isDesktop() &&
+              (mainSurface() === "new-chat" || mainSurface() === "chat")
+            }
+          >
+            <V2ShellHeader
+              showSidebarTrigger={!isDesktop()}
+              onOpenSidebar={() => setSidebarOpen(true)}
+            />
+          </Show>
+          <main id="main-content" class="v2-main-content">
+            {props.chatFeed}
+          </main>
+          <Show when={!isDesktop() && shouldShowV2MobileCreate(mainSurface())}>
+            <div class="v2-mobile-create-slot">
+              <V2CreateControl placement="mobile" />
+            </div>
+          </Show>
+          <V2MobileNavigation />
+        </div>
+
+        <Show when={!isDesktop() && sidebarOpen()}>
+          <V2MobileSidebar onClose={() => setSidebarOpen(false)} />
+        </Show>
+      </div>
+    </V2ShellNavigationContext.Provider>
   )
 }
 
@@ -151,7 +148,8 @@ function V2ShellHeader(props: {
   showSidebarTrigger: boolean
   onOpenSidebar: () => void
 }) {
-  const { activeThreadId, sessions, setActiveThreadId } = useThreads()
+  const { activeThreadId, sessions } = useThreads()
+  const surfaces = useSurfaceCoordinator()
   const threadTitle = createMemo(() => {
     const id = activeThreadId()
     if (!id) return "Chats"
@@ -160,8 +158,7 @@ function V2ShellHeader(props: {
   const isThread = () => mainSurface() === "chat"
 
   const backToChats = (): void => {
-    setActiveThreadId(null)
-    requestNewChat()
+    surfaces.openNewChat()
   }
 
   return (
@@ -174,14 +171,19 @@ function V2ShellHeader(props: {
           </Show>
         }
       >
-        <button type="button" class="v2-header-back" onClick={backToChats}>
+        <button
+          type="button"
+          class="v2-header-back"
+          aria-label="Back to chats"
+          onClick={backToChats}
+        >
           <V2Icon name="back" />
-          <span>Chats</span>
+          <span class="v2-header-back-label">Chats</span>
         </button>
       </Show>
 
       <h1 class="v2-header-title">{threadTitle()}</h1>
-      <V2OnboardingDevButton />
+      <V2SettingsButton />
     </header>
   )
 }
@@ -213,28 +215,14 @@ function DestinationButton(props: {
   detached?: boolean
   onNavigate?: () => void
 }) {
-  const { setActiveThreadId } = useThreads()
+  const surfaces = useSurfaceCoordinator()
   const selected = () =>
     v2DestinationForSurface(mainSurface()) === props.destination
   const definition = () =>
     V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
 
   const navigate = (): void => {
-    switch (props.destination) {
-      case "chats":
-        setActiveThreadId(null)
-        requestNewChat()
-        break
-      case "friends":
-        requestFriends()
-        break
-      case "files":
-        requestFiles({ workspaceId: null })
-        break
-      case "search":
-        requestSearch()
-        break
-    }
+    surfaces.openPrimary(props.destination)
     props.onNavigate?.()
   }
 
@@ -268,7 +256,7 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "friends":
       return "People and shared context"
     case "files":
-      return "Documents and media"
+      return "Files, memories, and graphs"
     case "search":
       return "Find anything in this workspace"
   }
@@ -279,9 +267,9 @@ function V2Sidebar(props: {
   onCollapse?: () => void
   onNavigate: () => void
 }) {
+  const surfaces = useSurfaceCoordinator()
   const openAccount = (): void => {
-    setSettingsSurfaceTab("general")
-    requestSettings()
+    surfaces.openSettings("general")
     props.onNavigate()
   }
 
@@ -293,7 +281,7 @@ function V2Sidebar(props: {
           label="Open Account settings"
           expanded
         />
-        <V2OnboardingDevButton />
+        <V2SettingsButton onNavigate={props.onNavigate} />
         <button
           type="button"
           class="v2-sidebar-close"
@@ -313,10 +301,10 @@ function V2Sidebar(props: {
             <>
               <Suspense
                 fallback={
-                  <div class="v2-sidebar-workspace-card" aria-hidden="true" />
+                  <div class="v2-workspace-skeleton" aria-hidden="true" />
                 }
               >
-                <V2SidebarWorkspaceSummary />
+                <V2WorkspaceStrip />
               </Suspense>
               <Suspense
                 fallback={
@@ -373,40 +361,6 @@ function V2Sidebar(props: {
         </nav>
       </div>
     </div>
-  )
-}
-
-function V2OnboardingDevButton() {
-  const { setActiveThreadId } = useThreads()
-
-  const togglePreview = (): void => {
-    if (v2OnboardingDevEnabled()) {
-      deactivateV2OnboardingDevMode()
-      return
-    }
-    setActiveThreadId(null)
-    requestNewChat()
-    activateV2OnboardingDevMode()
-  }
-
-  return (
-    <Show when={import.meta.env.DEV}>
-      <button
-        type="button"
-        class="v2-onboarding-dev-trigger"
-        classList={{ "is-active": v2OnboardingDevEnabled() }}
-        aria-label={
-          v2OnboardingDevEnabled()
-            ? "Exit new user onboarding preview"
-            : "Preview new user onboarding"
-        }
-        aria-pressed={v2OnboardingDevEnabled()}
-        onClick={togglePreview}
-      >
-        <V2Icon name="sliders" />
-        <span>New user</span>
-      </button>
-    </Show>
   )
 }
 
