@@ -34,6 +34,10 @@ export const AgentArtifactSchema = z.object({
   editable: z.boolean(),
   sizeBytes: z.number(),
   totalLines: z.number(),
+  // Who created the artifact — surfaced in the viewer for shared/company docs so
+  // a member sees who added it. Backend-populated; optional for older responses.
+  createdByUid: z.string().optional(),
+  createdByName: z.string().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })

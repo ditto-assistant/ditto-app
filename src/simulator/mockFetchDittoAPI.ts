@@ -1481,6 +1481,33 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { prompt: "" } }
   }
 
+  // --- Notifications (useNotifications red Files badge) ---
+  // The shell reads the unread count on every render (MenuPanelContent), so
+  // without these mocks each scenario makes an unmocked local request and the
+  // stability harness fails. unread-count is matched before the bare list path.
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/notifications/unread-count")
+  ) {
+    return { handled: true, status: 200, body: { count: 0 } }
+  }
+  if (method === "POST" && path.startsWith("/api/v5/notifications/read-all")) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  const notificationReadMatch = path.match(
+    /\/api\/v5\/notifications\/([^/?]+)\/read(?:\?|$)/
+  )
+  if (method === "POST" && notificationReadMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: { id: decodeURIComponent(notificationReadMatch[1]), read: true },
+    }
+  }
+  if (method === "GET" && path.startsWith("/api/v5/notifications")) {
+    return { handled: true, status: 200, body: { items: [] } }
+  }
+
   // --- Agent tasks (jobs + workflows) success scenario ---
   // Order matters: list/events patterns are checked before the bare-id detail
   // pattern so `/agent/jobs` and `/agent/jobs/{id}/events` aren't swallowed.

@@ -9070,6 +9070,11 @@ ${instruction}`
                                     {artifact.path}
                                   </p>
                                 </Show>
+                                <Show when={artifact.createdByName}>
+                                  <p class="truncate text-[11px] leading-4 text-muted-foreground">
+                                    Created by {artifact.createdByName}
+                                  </p>
+                                </Show>
                               </div>
                             </Show>
                           }
@@ -9133,6 +9138,11 @@ ${instruction}`
                                   class="h-9 font-mono text-sm"
                                   aria-label="Artifact path"
                                 />
+                              </Show>
+                              <Show when={artifact.createdByName}>
+                                <p class="truncate px-2 text-[11px] leading-4 text-muted-foreground">
+                                  Created by {artifact.createdByName}
+                                </p>
                               </Show>
                             </div>
                             <Tooltip>

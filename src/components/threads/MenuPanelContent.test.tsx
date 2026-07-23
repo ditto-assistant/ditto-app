@@ -98,6 +98,13 @@ vi.mock("@/hooks/useAgentJobs", () => ({
   }),
 }))
 
+vi.mock("@/hooks/useNotifications", () => ({
+  useNotifications: () => ({
+    fileNotificationsUnreadCount: () => 0,
+  }),
+  markAllFileNotificationsRead: () => {},
+}))
+
 vi.mock("@/hooks/useArtifactViewer", () => ({
   setRightSidebarOpen: mocks.setRightSidebarOpen,
 }))

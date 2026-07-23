@@ -32,6 +32,10 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import {
+  markAllFileNotificationsRead,
+  useNotifications,
+} from "@/hooks/useNotifications"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { useSettingsSidebar } from "@/hooks/useSettingsSidebar"
@@ -73,6 +77,7 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
 
   const { leftSidebarCompact, setLeftSidebarCompact } = useSettingsSidebar()
   const { count: runningJobCount } = useRunningJobCount()
+  const { fileNotificationsUnreadCount } = useNotifications()
   const showRightSidebar = () =>
     mainSurface() !== "settings" && rightSidebarOpen()
   const showRightSidebarFullscreen = () =>
@@ -357,19 +362,28 @@ export default function DesktopLayout(props: DesktopLayoutProps) {
                       <button
                         type="button"
                         class={cn(
-                          "flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
+                          "relative flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-semibold transition-colors",
                           rightPaneTab() === "files"
                             ? "bg-muted text-foreground"
                             : "text-muted-foreground hover:text-foreground"
                         )}
-                        onClick={() =>
+                        onClick={() => {
                           withScrollPreservationSync(() =>
                             setRightPaneTab("files")
                           )
-                        }
+                          // Opening Files clears the unread file-share badge.
+                          if (fileNotificationsUnreadCount() > 0) {
+                            void markAllFileNotificationsRead()
+                          }
+                        }}
                       >
                         <Briefcase class="h-3.5 w-3.5" />
                         Files
+                        <Show when={fileNotificationsUnreadCount() > 0}>
+                          <span class="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                            {fileNotificationsUnreadCount()}
+                          </span>
+                        </Show>
                       </button>
                       <button
                         type="button"
