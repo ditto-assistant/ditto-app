@@ -10,9 +10,11 @@ import type {
 import {
   artifactAssistantApplyMessage,
   artifactAssistantApplyResolution,
+  artifactAssistantComposerDisabled,
   artifactForStableViewerMount,
   artifactPathExistsForAgent,
   artifactProjectActionAvailability,
+  artifactRenameControlVisible,
   buildArtifactTree,
   canBeginHippiusPublish,
   classifyArtifactEditPlanRecovery,
@@ -185,7 +187,35 @@ describe("artifact project workspace gate", () => {
   it("disables publish and take-offline for an unresolved alias", () => {
     expect(
       artifactProjectActionAvailability({ ready: false, canWrite: false })
-    ).toEqual({ publish: false, takeOffline: false })
+    ).toEqual({
+      newDocument: false,
+      rename: false,
+      delete: false,
+      publish: false,
+      takeOffline: false,
+      localEditor: false,
+      fileAssistant: false,
+    })
+  })
+
+  it("keeps every mutation surface disabled for viewers and enabled for editors", () => {
+    const viewer = artifactProjectActionAvailability({
+      ready: true,
+      canWrite: false,
+    })
+    const editor = artifactProjectActionAvailability({
+      ready: true,
+      canWrite: true,
+    })
+
+    expect(Object.values(viewer)).toEqual(Array(7).fill(false))
+    expect(artifactRenameControlVisible(viewer)).toBe(false)
+    expect(artifactAssistantComposerDisabled(viewer, false)).toBe(true)
+
+    expect(Object.values(editor)).toEqual(Array(7).fill(true))
+    expect(artifactRenameControlVisible(editor)).toBe(true)
+    expect(artifactAssistantComposerDisabled(editor, false)).toBe(false)
+    expect(artifactAssistantComposerDisabled(editor, true)).toBe(true)
   })
 })
 

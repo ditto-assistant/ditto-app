@@ -176,19 +176,21 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
           <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
             Agents
           </span>
-          <Button
-            variant="ghost"
-            size="icon"
-            class="h-6 w-6"
-            onClick={handleNewThread}
-            aria-label="New agent"
-            title="New agent"
-          >
-            <Plus class="h-4 w-4" />
-          </Button>
+          <Show when={isGraphWritable()}>
+            <Button
+              variant="ghost"
+              size="icon"
+              class="h-6 w-6"
+              onClick={handleNewThread}
+              aria-label="New agent"
+              title="New agent"
+            >
+              <Plus class="h-4 w-4" />
+            </Button>
+          </Show>
         </div>
       </Show>
-      <Show when={props.compact}>
+      <Show when={props.compact && isGraphWritable()}>
         <div class="w-full shrink-0 border-b border-border py-1">
           <CompactNewAgentButton
             title="New agent"
@@ -268,6 +270,7 @@ export function ThreadSidebarContent(props: ThreadSidebarContentProps) {
         >
           <EmptyAgentsState
             compact={props.compact}
+            writable={isGraphWritable()}
             onNewThread={handleNewThread}
           />
         </Show>
@@ -511,6 +514,7 @@ function SidebarLoadingState(props: { compact?: boolean; label: string }) {
 
 function EmptyAgentsState(props: {
   compact?: boolean
+  writable: boolean
   onNewThread: () => void
 }) {
   return (
@@ -523,16 +527,18 @@ function EmptyAgentsState(props: {
             Create an agent to organize conversations by topic
           </p>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
-          onClick={props.onNewThread}
-          title="New Agent"
-        >
-          <Plus class="h-3.5 w-3.5 mr-1.5" />
-          New Agent
-        </Button>
+        <Show when={props.writable}>
+          <Button
+            variant="outline"
+            size="sm"
+            class="mt-1 text-construction-green border-construction-green/30 hover:bg-construction-green/10"
+            onClick={props.onNewThread}
+            title="New Agent"
+          >
+            <Plus class="h-3.5 w-3.5 mr-1.5" />
+            New Agent
+          </Button>
+        </Show>
       </div>
     </Show>
   )
