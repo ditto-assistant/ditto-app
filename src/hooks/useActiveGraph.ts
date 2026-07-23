@@ -1,6 +1,14 @@
-import { type Accessor, createMemo } from "solid-js"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
-import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
+import { type Accessor, createEffect, createMemo } from "solid-js"
+import {
+  findKnowledgeGraphByAlias,
+  useAccessibleKnowledgeGraphs,
+  useResolvedAccessibleKnowledgeGraphAlias,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  activeGraphAlias,
+  graphAliasMatches,
+  setActiveGraphAlias,
+} from "@/hooks/activeGraphParam"
 
 // The active knowledge graph is identified by an ALIAS ("main", or a graph/app id
 // like "feedback-triager"). It lives in the URL as ?graph= (absent or "main" =
@@ -63,9 +71,42 @@ export function activeGraphTargetMatches(
 
 export function useActiveGraphState(): Accessor<ActiveGraphState> {
   const accessible = useAccessibleKnowledgeGraphs()
+  const alias = activeGraphAlias
+  const shouldResolveRedirect = () => {
+    const requested = alias()
+    if (
+      !requested.includes("/") ||
+      requested.startsWith("@") ||
+      accessible.isLoading ||
+      accessible.isPending
+    ) {
+      return false
+    }
+    return !findKnowledgeGraphByAlias(
+      accessible.data?.knowledgeGraphs ?? [],
+      requested
+    )
+  }
+  const redirected = useResolvedAccessibleKnowledgeGraphAlias(
+    alias,
+    shouldResolveRedirect
+  )
+  // Once the redirect-aware API has authorized and resolved the old path,
+  // replace it in the URL. Several settings surfaces intentionally consume the
+  // canonical accessible-graph list directly; converging the URL lets every
+  // existing consumer use that one cache and prevents a stale alias from
+  // lingering across the next reload.
+  createEffect(() => {
+    const canonicalAlias = redirected.isSuccess
+      ? redirected.data?.alias
+      : undefined
+    if (canonicalAlias && !graphAliasMatches(canonicalAlias, alias())) {
+      setActiveGraphAlias(canonicalAlias)
+    }
+  })
   return createMemo<ActiveGraphState>(() => {
-    const alias = activeGraphAlias()
-    if (!alias || alias === "main") {
+    const requestedAlias = alias()
+    if (!requestedAlias || requestedAlias === "main") {
       return {
         alias: "main",
         kgID: "",
@@ -80,7 +121,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     // undefined), and reading .data there still suspends. (#1845)
     if (accessible.isLoading || accessible.isPending) {
       return {
-        alias,
+        alias: requestedAlias,
         kgID: "",
         status: "loading",
         label: "Loading workspace…",
@@ -89,12 +130,23 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       }
     }
     const list = accessible.data?.knowledgeGraphs ?? []
-    const match =
-      list.find((g) => g.alias === alias) ??
-      list.find((g) => graphAliasMatches(g.alias, alias))
+    let match = findKnowledgeGraphByAlias(list, requestedAlias)
+    if (!match && shouldResolveRedirect()) {
+      if (redirected.isLoading || redirected.isPending) {
+        return {
+          alias: requestedAlias,
+          kgID: "",
+          status: "loading",
+          label: "Loading workspace…",
+          canWrite: false,
+          ready: false,
+        }
+      }
+      match = redirected.isSuccess ? redirected.data : undefined
+    }
     if (!match) {
       return {
-        alias,
+        alias: requestedAlias,
         kgID: "",
         status: "missing",
         label: "Unavailable workspace",
@@ -103,7 +155,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
       }
     }
     return {
-      alias,
+      alias: requestedAlias,
       kgID: match.kgID,
       status: "resolved",
       label: match.name?.trim() || match.alias,

@@ -12,7 +12,7 @@ const FIFTEEN_MINUTES_MS = 1000 * 60 * 15
 // accountScopedStateVersion to query keys + reshaped useThreads/useConversationHistory
 // without a bump → stuck skeleton screen surviving hard refresh). The self-healing
 // boundary below is the backstop; this is the deterministic per-deploy fix.
-const CACHE_BUSTER = "v3"
+const CACHE_BUSTER = "v4"
 
 // IndexedDB configuration
 const DB_NAME = "ditto-query-cache"

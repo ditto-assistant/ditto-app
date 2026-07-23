@@ -28,6 +28,7 @@ import { AgentJobDetail } from "./AgentJobDetail"
 const job = {
   id: "docx-job",
   userId: "actor",
+  kgId: "app_nested-company_owner",
   workspaceId: "workspace",
   status: "awaiting_approval",
   prompt: "Restyle the report",

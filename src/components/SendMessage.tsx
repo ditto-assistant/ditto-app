@@ -208,11 +208,16 @@ interface QueuePauseRequest {
   promise: Promise<boolean>
 }
 
-const queuedPromptMetadata = (
+export const queuedPromptMetadata = (
   input: PromptV2Content[],
+  kgID: string,
   skipMemories = false
 ) => ({
   input,
+  // Explicitly persist the active workspace, including the empty Personal Main
+  // sentinel. Omitting main lets a reused queue shell inherit a stale company
+  // graph when the background worker reconstructs the prompt.
+  kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
 })
@@ -562,6 +567,12 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
+
+  // Submission is a DOM event boundary. Capture the value the user can see at
+  // that boundary instead of trusting a draft signal that may still reflect a
+  // prior graph while Solid finishes a graph/new-chat transition.
+  const currentComposerMessage = () =>
+    textAreaRef?.isConnected ? textAreaRef.value : message()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const fusion = useFusionModels()
@@ -2290,14 +2301,14 @@ export default function SendMessage(props: SendMessageProps) {
   // on web and REST-backed for native foreground reconnect/resume gaps. Content
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
-  const queueFollowupMessage = async () => {
+  const queueFollowupMessage = async (messageText: string) => {
     const userID = authUser()?.uid
     if (!userID) {
       toast.error("Please log in to send a message")
       return
     }
     if (
-      message() === "" &&
+      messageText === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -2323,7 +2334,6 @@ export default function SendMessage(props: SendMessageProps) {
       toast.info("Loading your workspace — try again in a moment.")
       return
     }
-    const messageText = message()
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
@@ -2384,7 +2394,11 @@ export default function SendMessage(props: SendMessageProps) {
         input: {
           clientMessageID: newClientMessageID(),
           content,
-          metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
+          metadata: queuedPromptMetadata(
+            input,
+            target.kgID,
+            !memoryRecallEnabled()
+          ),
         },
       })
       setMessage("")
@@ -2969,6 +2983,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event) => {
     if (event) event.preventDefault()
+    const submittedMessageText = currentComposerMessage()
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -2981,14 +2996,14 @@ export default function SendMessage(props: SendMessageProps) {
         )
         return
       }
-      await queueFollowupMessage()
+      await queueFollowupMessage(submittedMessageText)
       return
     }
     if (submitInFlight) return
     if (!canUseThreadQueue() && isWaitingForResponse()) return
     if (
       messageEdit &&
-      message().trim() === "" &&
+      submittedMessageText.trim() === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -2999,7 +3014,7 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
     if (
-      message() === "" &&
+      submittedMessageText === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -3055,7 +3070,7 @@ export default function SendMessage(props: SendMessageProps) {
         return
       }
 
-      const messageText = message()
+      const messageText = submittedMessageText
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -3268,7 +3283,11 @@ export default function SendMessage(props: SendMessageProps) {
             input: {
               clientMessageID: interactiveClientMessageID,
               content,
-              metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
+              metadata: queuedPromptMetadata(
+                input,
+                target.kgID,
+                !memoryRecallEnabled()
+              ),
             },
           })
           if (!result.command) {
