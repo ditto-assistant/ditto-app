@@ -82,7 +82,7 @@ export const RecipeDetail: Component<{
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
-              onClick={() => runNow.mutate({ id: props.recipe.id })}
+              onClick={() => runNow.mutate({ id: props.recipe.id, kgId: "" })}
               disabled={runNow.isPending}
             >
               <Play size={15} /> Run now

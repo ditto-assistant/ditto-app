@@ -231,7 +231,7 @@ const RecipesSurface: Component = () => {
                                         title="Run now"
                                         aria-label="Run now"
                                         onClick={() =>
-                                          runNow.mutate({ id: r.id })
+                                          runNow.mutate({ id: r.id, kgId: "" })
                                         }
                                       >
                                         <Play size={15} />
