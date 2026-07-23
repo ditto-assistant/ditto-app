@@ -1,17 +1,15 @@
 import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
 import { useAuth } from "@/hooks/useAuth"
 import {
-  requestFiles,
-  requestNewChat,
-  requestSettings,
-  requestThreadView,
-  setSettingsSurfaceTab,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import { useThreads } from "@/hooks/useThreads"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 
 interface V2AccountSurfaceProps {
@@ -20,21 +18,71 @@ interface V2AccountSurfaceProps {
 
 export default function V2AccountSurface(props: V2AccountSurfaceProps) {
   const [profileOpen, setProfileOpen] = createSignal(false)
+  const navigation = useV2ShellNavigation()
 
   return (
     <Show
       when={settingsSurfaceTab() === "general"}
-      fallback={<div class="v2-settings-detail">{props.settingsSurface}</div>}
+      fallback={
+        <V2SettingsDetail
+          settingsSurface={props.settingsSurface}
+          onOpenSettingsNavigation={navigation.openSidebar}
+        />
+      }
     >
       <Show
         when={profileOpen()}
         fallback={
-          <V2AccountLanding onOpenProfile={() => setProfileOpen(true)} />
+          <V2AccountLanding
+            onOpenProfile={() => setProfileOpen(true)}
+            onOpenSettingsNavigation={navigation.openSidebar}
+          />
         }
       >
         <V2PublicProfile onBack={() => setProfileOpen(false)} />
       </Show>
     </Show>
+  )
+}
+
+function V2SettingsDetail(props: {
+  settingsSurface: JSX.Element
+  onOpenSettingsNavigation: () => void
+}) {
+  const surfaces = useSurfaceCoordinator()
+  const title = createMemo(() => settingsNavTitleForTab(settingsSurfaceTab()))
+  const backToAccount = (): void => {
+    surfaces.openSettings("general")
+  }
+
+  return (
+    <section
+      class="v2-depth-surface v2-settings-surface"
+      aria-label={`${title()} settings`}
+      data-main-surface="settings"
+    >
+      <h1 class="sr-only">{title()}</h1>
+      <header class="v2-depth-header v2-settings-depth-header">
+        <button
+          type="button"
+          class="v2-header-back"
+          aria-label="Back to Account"
+          onClick={backToAccount}
+        >
+          <V2Icon name="back" />
+          <span class="v2-header-back-label">Account</span>
+        </button>
+        <button
+          type="button"
+          class="v2-icon-action v2-settings-nav-trigger"
+          aria-label="Open settings navigation"
+          onClick={props.onOpenSettingsNavigation}
+        >
+          <V2Icon name="sliders" />
+        </button>
+      </header>
+      <div class="v2-settings-detail">{props.settingsSurface}</div>
+    </section>
   )
 }
 
@@ -61,8 +109,12 @@ function initialsFor(value: string): string {
     .join("")
 }
 
-function V2AccountLanding(props: { onOpenProfile: () => void }) {
+function V2AccountLanding(props: {
+  onOpenProfile: () => void
+  onOpenSettingsNavigation: () => void
+}) {
   const { user, signOut } = useAuth()
+  const surfaces = useSurfaceCoordinator()
   const profile = useUser()
   const storage = useHippiusStorage()
   const name = createMemo(() => profileName(profile, user()?.displayName))
@@ -99,14 +151,14 @@ function V2AccountLanding(props: { onOpenProfile: () => void }) {
   })
 
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
-    setSettingsSurfaceTab(tab)
-    requestSettings()
+    surfaces.openSettings(tab)
   }
 
   const settingsRows: Array<{
     label: string
     tab: SettingsSurfaceTab
   }> = [
+    { label: "Interface", tab: "preferences" },
     { label: "Proactive Suggestions", tab: "automations" },
     { label: "Privacy rules", tab: "memory" },
     { label: "Connectors", tab: "apps" },
@@ -118,9 +170,22 @@ function V2AccountLanding(props: { onOpenProfile: () => void }) {
       data-main-surface="account"
     >
       <header class="v2-depth-header">
-        <button type="button" class="v2-header-back" onClick={requestNewChat}>
+        <button
+          type="button"
+          class="v2-header-back"
+          aria-label="Back to chats"
+          onClick={surfaces.openNewChat}
+        >
           <V2Icon name="back" />
-          <span>Chats</span>
+          <span class="v2-header-back-label">Chats</span>
+        </button>
+        <button
+          type="button"
+          class="v2-icon-action v2-settings-nav-trigger"
+          aria-label="Open settings navigation"
+          onClick={props.onOpenSettingsNavigation}
+        >
+          <V2Icon name="sliders" />
         </button>
       </header>
 
@@ -198,7 +263,8 @@ function V2AccountLanding(props: { onOpenProfile: () => void }) {
 function V2PublicProfile(props: { onBack: () => void }) {
   const { user } = useAuth()
   const profile = useUser()
-  const { sessions, setActiveThreadId } = useThreads()
+  const { sessions } = useThreads()
+  const surfaces = useSurfaceCoordinator()
   const [tab, setTab] = createSignal<"dittos" | "files" | "companies">("dittos")
   const name = createMemo(() => profileName(profile, user()?.displayName))
   const handle = createMemo(() =>
@@ -245,11 +311,9 @@ function V2PublicProfile(props: { onBack: () => void }) {
                 classList={{ "is-active": tab() === item }}
                 onClick={() => {
                   setTab(item)
-                  if (item === "files") requestFiles({ workspaceId: null })
-                  if (item === "companies") {
-                    setSettingsSurfaceTab("companies")
-                    requestSettings()
-                  }
+                  if (item === "files")
+                    surfaces.openFiles({ workspaceId: null })
+                  if (item === "companies") surfaces.openSettings("companies")
                 }}
               >
                 {item[0].toUpperCase() + item.slice(1)}
@@ -268,10 +332,7 @@ function V2PublicProfile(props: { onBack: () => void }) {
                 <button
                   type="button"
                   class="v2-search-result"
-                  onClick={() => {
-                    setActiveThreadId(session.id)
-                    requestThreadView()
-                  }}
+                  onClick={() => surfaces.openThread(session.id)}
                 >
                   <span class="v2-result-copy">
                     <strong>{session.title || "Untitled Ditto"}</strong>

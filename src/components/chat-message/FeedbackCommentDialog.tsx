@@ -61,7 +61,7 @@ const FeedbackCommentDialog: Component<FeedbackCommentDialogProps> = (
 
   return (
     <Dialog open={props.open} onOpenChange={handleOpenChange}>
-      <DialogContent class="max-w-sm sm:max-w-md">
+      <DialogContent class="v2-message-dialog max-w-sm sm:max-w-md">
         <DialogHeader>
           <DialogTitle class="flex items-center gap-2">
             <Show

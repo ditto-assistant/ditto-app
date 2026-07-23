@@ -35,8 +35,4 @@ export {
   default as DittoGestureCoach,
   type DittoGestureCoachProps,
 } from "./DittoGestureCoach"
-export {
-  default as PixelWaterGrid,
-  type PixelWaterGridProps,
-} from "./PixelWaterGrid"
 export * from "./icons"

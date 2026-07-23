@@ -1,6 +1,7 @@
 import type { MainSurface } from "@/hooks/useHomeScreen"
+import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
-export type V2PrimaryDestination = "chats" | "friends" | "files" | "search"
+export type V2PrimaryDestination = PrimarySurfaceDestination
 
 export interface V2DestinationDefinition {
   id: V2PrimaryDestination
@@ -10,7 +11,7 @@ export interface V2DestinationDefinition {
 
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: "Chats", path: "/" },
-  { id: "files", label: "Files", path: "/files" },
+  { id: "files", label: "Storage", path: "/files" },
   { id: "friends", label: "Friends", path: "/friends" },
 ]
 
@@ -35,6 +36,7 @@ export function v2DestinationForSurface(
     case "friends":
       return "friends"
     case "files":
+    case "memories":
       return "files"
     case "search":
       return "search"
@@ -44,7 +46,16 @@ export function v2DestinationForSurface(
 }
 
 export function shouldShowV2Dock(surface: MainSurface): boolean {
-  return surface !== "chat" && surface !== "settings"
+  return surface !== "settings"
+}
+
+export function shouldShowV2MobileCreate(surface: MainSurface): boolean {
+  return (
+    surface !== "new-chat" &&
+    surface !== "chat" &&
+    surface !== "settings" &&
+    surface !== "search"
+  )
 }
 
 export type AppShellVariant = "legacy" | "v2"

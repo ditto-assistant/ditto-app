@@ -216,6 +216,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       classList={{
         "is-user": props.isUser,
         "is-assistant": !props.isUser,
+        "is-agent-memory": isAgentMemory(),
       }}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}

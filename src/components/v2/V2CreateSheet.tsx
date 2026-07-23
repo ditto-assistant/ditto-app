@@ -1,16 +1,9 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
-import { showV2FilesCreate } from "@/components/v2/V2FilesSurface"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { showV2FriendsView } from "@/components/v2/V2FriendsSurface"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
-import {
-  requestFiles,
-  requestFriends,
-  requestNewChat,
-  requestSettings,
-  setSettingsSurfaceTab,
-} from "@/hooks/useHomeScreen"
-import { useThreads } from "@/hooks/useThreads"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 
@@ -58,7 +51,8 @@ const createActions: CreateAction[] = [
 
 export default function V2CreateControl(props: { placement: CreatePlacement }) {
   const [open, setOpen] = createSignal(false)
-  const { setActiveThreadId } = useThreads()
+  const surfaces = useSurfaceCoordinator()
+  const files = useV2FilesDirectory()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let triggerRef: HTMLButtonElement | undefined
 
@@ -71,34 +65,20 @@ export default function V2CreateControl(props: { placement: CreatePlacement }) {
     setOpen(false)
     switch (action) {
       case "chat":
-        setActiveThreadId(null)
-        requestNewChat()
+        surfaces.openNewChat()
         break
       case "file":
-        showV2FilesCreate()
-        requestFiles({ workspaceId: null })
+        files.showCreate()
         break
       case "upload":
-        // Keep the established Files uploader as the single upload owner. Solid
-        // mounts the Files surface synchronously; the microtask retains the
-        // originating user activation for the real device picker.
-        showV2FilesCreate()
-        requestFiles({ workspaceId: null })
-        queueMicrotask(() =>
-          document
-            .querySelector<HTMLInputElement>(
-              'input[aria-label="Upload files from device"]'
-            )
-            ?.click()
-        )
+        files.openUploadPicker()
         break
       case "friend":
         showV2FriendsView("explore")
-        requestFriends()
+        surfaces.openFriends()
         break
       case "connection":
-        setSettingsSurfaceTab("apps")
-        requestSettings()
+        surfaces.openSettings("apps")
         break
     }
   }

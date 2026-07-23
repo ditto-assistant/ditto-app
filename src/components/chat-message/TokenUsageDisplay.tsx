@@ -53,16 +53,16 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
   })
 
   return (
-    <div class="mt-1.5 text-[11px] text-muted-foreground/70">
+    <div class="chat-token-usage mt-1.5 text-[11px] text-muted-foreground/70">
       <button
         type="button"
         aria-expanded={expanded()}
         onClick={() => setExpanded((v) => !v)}
-        class="flex items-center gap-1 rounded px-1 py-0.5 -mx-1 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
+        class="chat-token-usage-trigger flex items-center gap-1 rounded px-1 py-0.5 -mx-1 hover:text-muted-foreground hover:bg-muted/40 transition-colors"
         title="Token usage and billing for this message"
       >
         <Coins class="h-3 w-3" />
-        <span>
+        <span class="chat-token-usage-summary">
           <Show when={execution()?.totalAttempts}>
             {(count) => (
               <>
@@ -77,7 +77,10 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
           </Show>
         </span>
         <ChevronDown
-          class={cn("h-3 w-3 transition-transform", expanded() && "rotate-180")}
+          class={cn(
+            "chat-token-usage-chevron h-3 w-3 transition-transform",
+            expanded() && "rotate-180"
+          )}
         />
       </button>
       <Show when={expanded()}>

@@ -4,20 +4,33 @@ import {
   createSignal,
   For,
   Match,
+  on,
   Show,
+  Suspense,
   Switch,
 } from "solid-js"
-import type { AgentArtifact } from "@/api/agentArtifacts"
+import { AudioLines } from "lucide-solid"
+import type {
+  AgentArtifact,
+  AgentArtifactAttachment,
+} from "@/api/agentArtifacts"
 import type { ShareVisibility } from "@/api/artifactShares"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
+import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  formatV2FileUpdatedAt,
+  V2FileCategoryTabs,
+  V2FileDirectoryRow,
+  v2FileKind,
+  V2StorageGroupSelector,
+} from "@/components/v2/V2FileDirectoryControls"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useAuth } from "@/hooks/useAuth"
 import {
-  ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactRead,
   useAgentArtifactShare,
-  useAgentArtifactsInfinite,
-  useCreateAgentArtifact,
   useGrantShareAccess,
   usePublishAgentArtifactShare,
   useRevokeShareAccess,
@@ -26,93 +39,16 @@ import {
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import { useFriends } from "@/hooks/useFriends"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
-import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useThreads } from "@/hooks/useThreads"
-
-type FileView = "list" | "create" | "editor"
-
-const [v2FilesView, setV2FilesView] = createSignal<FileView>("list")
-const [v2SelectedArtifact, setV2SelectedArtifact] =
-  createSignal<AgentArtifact | null>(null)
-
-export function showV2FilesList(): void {
-  setV2FilesView("list")
-}
-
-export function showV2FilesCreate(): void {
-  setV2FilesView("create")
-}
-
-export function showV2FileArtifact(artifact: AgentArtifact): void {
-  setV2SelectedArtifact(artifact)
-  setV2FilesView("editor")
-}
-
-function fileKind(artifact: AgentArtifact): string {
-  const raw =
-    artifact.originalFilename || artifact.path || artifact.fileType || "FILE"
-  const extension = raw.includes(".") ? raw.split(".").pop() : artifact.fileType
-  return (extension || artifact.artifactType || "FILE")
-    .slice(0, 4)
-    .toUpperCase()
-}
-
-function formatUpdatedAt(value: string): string {
-  const date = new Date(value)
-  if (Number.isNaN(date.getTime())) return "Saved file"
-  const elapsed = Date.now() - date.getTime()
-  if (elapsed < 60_000) return "Updated just now"
-  if (elapsed < 3_600_000)
-    return `Updated ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
-  if (elapsed < 86_400_000) return "Updated today"
-  return `Updated ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
-}
-
-function arrayBufferToBase64(buffer: ArrayBuffer): string {
-  const bytes = new Uint8Array(buffer)
-  const chunkSize = 0x8000
-  let binary = ""
-  for (let index = 0; index < bytes.length; index += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(index, index + chunkSize))
-  }
-  return btoa(binary)
-}
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { artifactDisplayKind } from "@/lib/artifactTypes"
+import { parseCsv } from "@/lib/csvUtils"
 
 export default function V2FilesSurface() {
-  const [query, setQuery] = createSignal("")
   const isDesktop = useMediaQuery("(min-width: 960px)")
-  let uploadInputRef: HTMLInputElement | undefined
-  const setUploadInputRef = (element: HTMLInputElement): void => {
-    uploadInputRef = element
-  }
-
-  const { sessions } = useThreads()
   const { user } = useAuth()
-  const storageQuery = useHippiusStorage()
-  const createArtifact = useCreateAgentArtifact()
-  const artifactsQuery = useAgentArtifactsInfinite(
-    () => ALL_AGENT_ARTIFACTS_ID,
-    () => ({ compact: true }),
-    () => 100,
-    { allAgentIds: () => sessions().map((session) => session.id) }
-  )
-
-  const artifacts = createMemo<AgentArtifact[]>(() => {
-    if (artifactsQuery.isPending || artifactsQuery.isLoading) return []
-    const term = query().trim().toLowerCase()
-    return (artifactsQuery.data?.pages ?? [])
-      .flatMap((page) => page.items)
-      .filter((artifact) => {
-        if (!term) return true
-        return [artifact.title, artifact.path, artifact.originalFilename]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(term)
-      })
-  })
+  const directory = useV2FilesDirectory()
+  const surfaces = useSurfaceCoordinator()
 
   const initials = () =>
     (user()?.displayName || user()?.email || "D")
@@ -122,67 +58,8 @@ export default function V2FilesSurface() {
       .map((part) => part[0]?.toUpperCase())
       .join("")
 
-  const storageDetail = createMemo(() => {
-    if (storageQuery.isPending || storageQuery.isLoading)
-      return "Loading storage"
-    if (storageQuery.isError) return "Storage unavailable"
-    if (!storageQuery.data?.configured) return "Not connected"
-    if (!storageQuery.data.enabled) return "Connected, currently paused"
-    return storageQuery.data.bucket || "Connected storage"
-  })
-
   const openAccount = (): void => {
-    setSettingsSurfaceTab("storage")
-    requestSettings()
-  }
-
-  const openArtifact = (artifact: AgentArtifact): void => {
-    showV2FileArtifact(artifact)
-  }
-
-  const createDocument = async (): Promise<void> => {
-    const artifact = await createArtifact.mutateAsync({
-      agentId: "main",
-      title: "Untitled document",
-      path: `Untitled document ${new Date().toISOString().slice(0, 10)}.md`,
-      artifactType: "document",
-      fileType: "md",
-      contentType: "text/markdown",
-      content: "",
-    })
-    openArtifact(artifact)
-  }
-
-  const uploadFiles = async (files: FileList | null): Promise<void> => {
-    if (!files?.length) return
-    for (const file of Array.from(files)) {
-      const extension = file.name.includes(".")
-        ? file.name.split(".").pop()
-        : ""
-      const isTextFile =
-        file.type.startsWith("text/") ||
-        ["css", "csv", "html", "js", "json", "md", "ts", "txt"].includes(
-          extension?.toLowerCase() ?? ""
-        )
-      await createArtifact.mutateAsync({
-        agentId: "main",
-        title: file.name,
-        path: file.name,
-        artifactType: file.type.startsWith("image/")
-          ? "image"
-          : isTextFile
-            ? "document"
-            : "attachment",
-        fileType: extension || file.type,
-        contentType: file.type || "application/octet-stream",
-        originalFilename: file.name,
-        ...(isTextFile
-          ? { content: await file.text() }
-          : { contentBase64: arrayBufferToBase64(await file.arrayBuffer()) }),
-      })
-    }
-    if (uploadInputRef) uploadInputRef.value = ""
-    showV2FilesList()
+    surfaces.openSettings("storage")
   }
 
   return (
@@ -191,7 +68,7 @@ export default function V2FilesSurface() {
       data-main-surface="files"
     >
       <Switch>
-        <Match when={v2FilesView() === "list"}>
+        <Match when={directory.view() === "list"}>
           <Show when={!isDesktop()} fallback={<V2FilesDesktopEmpty />}>
             <header class="v2-depth-header">
               <button
@@ -205,10 +82,10 @@ export default function V2FilesSurface() {
               <button
                 type="button"
                 class="v2-icon-action"
-                onClick={showV2FilesCreate}
+                onClick={directory.showCreate}
                 aria-label="Add file"
               >
-                <V2Icon name="plus" />
+                <V2Icon name="doc-plus" size={24} />
               </button>
             </header>
 
@@ -217,135 +94,162 @@ export default function V2FilesSurface() {
                 <V2Icon name="search" />
                 <input
                   type="search"
-                  value={query()}
-                  onInput={(event) => setQuery(event.currentTarget.value)}
+                  value={directory.query()}
+                  onInput={(event) =>
+                    directory.setQuery(event.currentTarget.value)
+                  }
                   placeholder="Search files"
                   aria-label="Search files"
                 />
               </label>
 
-              <div class="v2-files-scope" aria-label="DittoStorage status">
-                <span>DittoStorage</span>
-                <small>{storageDetail()}</small>
+              <Suspense
+                fallback={
+                  <div class="v2-workspace-skeleton" aria-hidden="true" />
+                }
+              >
+                <V2WorkspaceStrip />
+              </Suspense>
+
+              <div class="v2-storage-navigation">
+                <V2StorageGroupSelector />
+                <V2FileCategoryTabs />
               </div>
 
-              <nav class="v2-file-buckets" aria-label="File ownership">
-                <button type="button" class="is-selected" aria-pressed="true">
-                  Personal
-                </button>
-                <button
-                  type="button"
-                  disabled
-                  aria-pressed="false"
-                  title="Shared-file indexing is not available yet"
-                >
-                  Shared with me
-                </button>
-                <button
-                  type="button"
-                  disabled
-                  aria-pressed="false"
-                  title="Shared-file indexing is not available yet"
-                >
-                  Shared
-                </button>
-              </nav>
-
-              <p class="v2-directory-letter">Recent</p>
+              <p class="v2-directory-letter">{directory.categoryLabel()}</p>
               <div class="v2-file-list">
                 <Switch>
-                  <Match
-                    when={artifactsQuery.isPending || artifactsQuery.isLoading}
-                  >
+                  <Match when={directory.categoryPending()}>
                     <div class="v2-directory-state" role="status">
-                      Loading files…
+                      Loading {directory.categoryLabel().toLowerCase()}…
                     </div>
                   </Match>
                   <Match
-                    when={artifactsQuery.isError && artifacts().length === 0}
+                    when={
+                      directory.categoryError() && directory.categoryEmpty()
+                    }
                   >
                     <div class="v2-directory-state is-error">
-                      Files could not be loaded.
+                      {directory.categoryLabel()} could not be loaded.
                     </div>
                   </Match>
-                  <Match when={artifacts().length === 0}>
+                  <Match when={directory.categoryEmpty()}>
                     <Show
-                      when={!query().trim()}
+                      when={
+                        !directory.query().trim() &&
+                        directory.sourceFilter() === "all"
+                      }
                       fallback={
-                        <div class="v2-directory-state">No matching files.</div>
+                        <div class="v2-directory-state">
+                          {directory.sourceFilterLabel()
+                            ? `No files match ${directory.sourceFilterLabel()}.`
+                            : "No matching files."}
+                        </div>
                       }
                     >
                       <section class="v2-files-zero">
                         <span aria-hidden="true">
-                          <V2Icon name="doc" />
+                          <V2Icon
+                            name={
+                              directory.category() === "projects"
+                                ? "folder"
+                                : directory.category() === "images"
+                                  ? "image"
+                                  : directory.category() === "audio"
+                                    ? "mic"
+                                    : "doc"
+                            }
+                          />
                         </span>
-                        <h2>No files yet</h2>
+                        <h2>
+                          No {directory.categoryLabel().toLowerCase()} yet
+                        </h2>
                         <p>
-                          Create a document, upload something, or connect a
-                          storage provider.
+                          {directory.category() === "projects"
+                            ? "Projects created by Ditto will appear here."
+                            : "Create a document, upload something, or connect a storage provider."}
                         </p>
-                        <button type="button" onClick={showV2FilesCreate}>
-                          Add your first file
-                        </button>
+                        <Show when={directory.category() !== "projects"}>
+                          <button type="button" onClick={directory.showCreate}>
+                            Add your first file
+                          </button>
+                        </Show>
                       </section>
                     </Show>
                   </Match>
-                  <Match when={artifacts().length > 0}>
-                    <For each={artifacts()}>
+                  <Match
+                    when={
+                      directory.category() === "projects" &&
+                      directory.projects().length > 0
+                    }
+                  >
+                    <For each={directory.projects()}>
+                      {(project) => (
+                        <V2FileDirectoryRow
+                          disabled={
+                            directory.openingProject() === project.projectDir
+                          }
+                          kind={project.projectType === "app" ? "APP" : "CODE"}
+                          title={project.name}
+                          detail={`${project.fileCount} ${
+                            project.fileCount === 1 ? "file" : "files"
+                          }`}
+                          onClick={() => void directory.openProject(project)}
+                        />
+                      )}
+                    </For>
+                  </Match>
+                  <Match
+                    when={
+                      directory.category() !== "projects" &&
+                      directory.artifacts().length > 0
+                    }
+                  >
+                    <For each={directory.artifacts()}>
                       {(artifact) => (
-                        <button
-                          type="button"
-                          class="v2-file-row"
-                          onClick={() => openArtifact(artifact)}
-                        >
-                          <span class="v2-file-kind">{fileKind(artifact)}</span>
-                          <span class="v2-person-copy">
-                            <strong>
-                              {artifact.title ||
-                                artifact.originalFilename ||
-                                artifact.path}
-                            </strong>
-                            <small>
-                              {formatUpdatedAt(
-                                artifact.updatedAt || artifact.createdAt
-                              )}
-                            </small>
-                          </span>
-                          <V2Icon name="forward" />
-                        </button>
+                        <V2FileDirectoryRow
+                          kind={v2FileKind(artifact)}
+                          title={
+                            artifact.title ||
+                            artifact.originalFilename ||
+                            artifact.path
+                          }
+                          detail={formatV2FileUpdatedAt(
+                            artifact.updatedAt || artifact.createdAt
+                          )}
+                          onClick={() => directory.openArtifact(artifact)}
+                        />
                       )}
                     </For>
                   </Match>
                 </Switch>
               </div>
+              <Show when={directory.projectError()}>
+                <p class="v2-directory-state is-error" role="alert">
+                  {directory.projectError()}
+                </p>
+              </Show>
             </div>
           </Show>
         </Match>
 
-        <Match when={v2FilesView() === "create"}>
+        <Match when={directory.view() === "create"}>
           <V2FileCreate
-            busy={createArtifact.isPending}
-            onBack={showV2FilesList}
-            onCreate={() => void createDocument()}
-            onUpload={() => uploadInputRef?.click()}
+            busy={directory.createPending()}
+            onBack={directory.showList}
+            onCreate={() => void directory.createDocument()}
+            onUpload={directory.openUploadPicker}
           />
         </Match>
 
-        <Match when={v2FilesView() === "editor" && v2SelectedArtifact()}>
+        <Match
+          when={directory.view() === "editor" && directory.selectedArtifact()}
+        >
           {(artifact) => (
-            <V2FileEditor artifact={artifact()} onBack={showV2FilesList} />
+            <V2FileEditor artifact={artifact()} onBack={directory.showList} />
           )}
         </Match>
       </Switch>
-
-      <input
-        ref={setUploadInputRef}
-        class="v2-visually-hidden"
-        type="file"
-        multiple
-        onChange={(event) => void uploadFiles(event.currentTarget.files)}
-        aria-label="Upload files from device"
-      />
     </section>
   )
 }
@@ -373,9 +277,14 @@ function V2FileCreate(props: {
   return (
     <>
       <header class="v2-depth-header">
-        <button type="button" class="v2-header-back" onClick={props.onBack}>
+        <button
+          type="button"
+          class="v2-header-back"
+          aria-label="Back to files"
+          onClick={props.onBack}
+        >
           <V2Icon name="back" />
-          <span>Files</span>
+          <span class="v2-header-back-label">Files</span>
         </button>
       </header>
       <div class="v2-depth-scroll">
@@ -423,7 +332,8 @@ function V2FileCreate(props: {
 }
 
 function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
-  const [draft, setDraft] = createSignal("")
+  const [draft, setDraft] = createSignal(props.artifact.content || "")
+  const [viewMode, setViewMode] = createSignal<"preview" | "source">("preview")
   const [shareOpen, setShareOpen] = createSignal(false)
   const readQuery = useAgentArtifactRead(
     () => props.artifact.agentId,
@@ -435,27 +345,44 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
     readQuery.isPending || readQuery.isLoading ? undefined : readQuery.data
   )
   const artifact = createMemo(() => detail()?.artifact ?? props.artifact)
-  const isText = createMemo(
+  const attachment = createMemo<AgentArtifactAttachment | undefined>(
+    () => detail()?.attachment
+  )
+  const displayKind = createMemo(() => {
+    const detected = artifactDisplayKind(artifact(), {
+      content: draft(),
+      attachment: attachment(),
+    })
+    if (
+      detected === "unknown" &&
+      ["md", "markdown"].includes(artifact().fileType.toLowerCase())
+    ) {
+      return "markdown"
+    }
+    return detected
+  })
+  const isPlainText = createMemo(
     () =>
-      artifact().editable ||
-      artifact().contentType.startsWith("text/") ||
-      [
-        "md",
-        "markdown",
-        "txt",
-        "csv",
-        "json",
-        "html",
-        "css",
-        "js",
-        "ts",
-      ].includes(artifact().fileType.toLowerCase())
+      displayKind() === "unknown" &&
+      (artifact().contentType.startsWith("text/") ||
+        ["css", "js", "json", "jsonl", "ts", "txt"].includes(
+          artifact().fileType.toLowerCase()
+        ))
+  )
+  const canShowSource = createMemo(
+    () => ["html", "markdown", "csv"].includes(displayKind()) || isPlainText()
   )
 
   createEffect(() => {
     const content = detail()?.content
     if (content !== undefined) setDraft(content)
   })
+  createEffect(
+    on(
+      () => props.artifact.id,
+      () => setViewMode("preview")
+    )
+  )
 
   const save = (): void => {
     const current = detail()
@@ -471,9 +398,14 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
   return (
     <>
       <header class="v2-depth-header v2-editor-header">
-        <button type="button" class="v2-header-back" onClick={props.onBack}>
+        <button
+          type="button"
+          class="v2-header-back"
+          aria-label="Back to files"
+          onClick={props.onBack}
+        >
           <V2Icon name="back" />
-          <span>Files</span>
+          <span class="v2-header-back-label">Files</span>
         </button>
         <button
           type="button"
@@ -484,20 +416,26 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
         </button>
       </header>
 
-      <div class="v2-editor-tools" aria-label="Manual editing tools">
-        <button type="button" class="is-active">
-          Text
-        </button>
-        <button type="button" disabled>
-          Highlight
-        </button>
-        <button type="button" disabled>
-          Comment
-        </button>
-        <button type="button" disabled aria-label="More editing tools">
-          <V2Icon name="more" />
-        </button>
-      </div>
+      <Show when={canShowSource()}>
+        <div class="v2-editor-tools" aria-label="File view">
+          <button
+            type="button"
+            classList={{ "is-active": viewMode() === "preview" }}
+            aria-pressed={viewMode() === "preview"}
+            onClick={() => setViewMode("preview")}
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            classList={{ "is-active": viewMode() === "source" }}
+            aria-pressed={viewMode() === "source"}
+            onClick={() => setViewMode("source")}
+          >
+            Source
+          </button>
+        </div>
+      </Show>
 
       <div class="v2-editor-canvas">
         <Switch>
@@ -511,7 +449,7 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
               This file could not be opened.
             </div>
           </Match>
-          <Match when={isText()}>
+          <Match when={viewMode() === "source" && canShowSource()}>
             <textarea
               value={draft()}
               onInput={(event) => setDraft(event.currentTarget.value)}
@@ -519,32 +457,33 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
               aria-label={`Edit ${artifact().title || "file"}`}
             />
           </Match>
-          <Match when={!isText()}>
-            <div class="v2-binary-file">
-              <span class="v2-file-kind">{fileKind(artifact())}</span>
-              <strong>{artifact().title || artifact().originalFilename}</strong>
-              <small>{artifact().contentType || "File"}</small>
-              <Show
-                when={
-                  artifact().previewURL ||
-                  artifact().downloadURL ||
-                  artifact().fileURL
-                }
-              >
-                {(url) => (
-                  <a href={url()} target="_blank" rel="noreferrer">
-                    Open file
-                  </a>
-                )}
-              </Show>
-            </div>
+          <Match when={viewMode() === "preview" || !canShowSource()}>
+            <V2ArtifactPreview
+              artifact={artifact()}
+              attachment={attachment()}
+              content={draft()}
+              displayKind={displayKind()}
+              plainText={isPlainText()}
+            />
           </Match>
         </Switch>
       </div>
 
       <footer class="v2-editor-footer">
-        <span>{updateArtifact.isPending ? "Saving…" : "Saved locally"}</span>
-        <Show when={artifact().editable && isText()}>
+        <span>
+          {updateArtifact.isPending
+            ? "Saving…"
+            : viewMode() === "source"
+              ? artifact().editable
+                ? "Editable source"
+                : "Read-only source"
+              : `${displayKind().toUpperCase()} preview`}
+        </span>
+        <Show
+          when={
+            artifact().editable && canShowSource() && viewMode() === "source"
+          }
+        >
           <button
             type="button"
             disabled={updateArtifact.isPending}
@@ -562,6 +501,157 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
         />
       </Show>
     </>
+  )
+}
+
+function extractHtmlDocument(content: string): string {
+  const match = /^```html?\s*\r?\n([\s\S]*?)\r?\n?```$/i.exec(content.trim())
+  return match?.[1] ?? content
+}
+
+function safeBrowserURL(value: string | undefined): string {
+  if (!value) return ""
+  try {
+    const url = new URL(value, window.location.href)
+    return ["http:", "https:", "blob:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+function artifactOpenURL(
+  artifact: AgentArtifact,
+  attachment?: AgentArtifactAttachment
+): string {
+  return safeBrowserURL(
+    artifact.previewURL ||
+      attachment?.previewURL ||
+      artifact.fileURL ||
+      attachment?.fileURL ||
+      artifact.downloadURL ||
+      attachment?.url
+  )
+}
+
+function V2ArtifactPreview(props: {
+  artifact: AgentArtifact
+  attachment?: AgentArtifactAttachment
+  content: string
+  displayKind: ReturnType<typeof artifactDisplayKind> | "markdown"
+  plainText: boolean
+}) {
+  const openURL = () => artifactOpenURL(props.artifact, props.attachment)
+  const storedHtml = () =>
+    props.displayKind === "html" && props.content.trim()
+      ? extractHtmlDocument(props.content)
+      : ""
+  const serviceURL = () => {
+    const raw = props.artifact.metadata?.serviceUrl
+    const legacy = props.artifact.metadata?.serviceURL
+    return safeBrowserURL(
+      typeof raw === "string"
+        ? raw
+        : typeof legacy === "string"
+          ? legacy
+          : undefined
+    )
+  }
+  const csvRows = createMemo(() =>
+    props.displayKind === "csv" ? parseCsv(props.content) : []
+  )
+
+  return (
+    <Switch
+      fallback={
+        <div class="v2-binary-file">
+          <span class="v2-file-kind">{v2FileKind(props.artifact)}</span>
+          <strong>
+            {props.artifact.title || props.artifact.originalFilename}
+          </strong>
+          <small>
+            {openURL()
+              ? props.artifact.contentType || "File"
+              : "No browser preview is available for this file."}
+          </small>
+          <Show when={openURL()}>
+            {(url) => (
+              <a href={url()} target="_blank" rel="noreferrer">
+                Open file
+              </a>
+            )}
+          </Show>
+        </div>
+      }
+    >
+      <Match when={props.displayKind === "html" && !!storedHtml()}>
+        <iframe
+          class="v2-html-preview"
+          title={props.artifact.title || "HTML preview"}
+          sandbox="allow-forms allow-modals allow-popups allow-scripts"
+          srcdoc={storedHtml()}
+        />
+      </Match>
+      <Match
+        when={
+          props.displayKind === "html" &&
+          !storedHtml() &&
+          (serviceURL() || openURL())
+        }
+      >
+        {(url) => (
+          <iframe
+            class="v2-html-preview"
+            title={props.artifact.title || "HTML preview"}
+            sandbox="allow-forms allow-modals allow-popups allow-same-origin allow-scripts"
+            src={url()}
+          />
+        )}
+      </Match>
+      <Match when={props.displayKind === "markdown"}>
+        <article class="v2-document-preview">
+          <MarkdownRenderer>{props.content}</MarkdownRenderer>
+        </article>
+      </Match>
+      <Match when={props.displayKind === "csv"}>
+        <div class="v2-csv-preview">
+          <table>
+            <tbody>
+              <For each={csvRows()}>
+                {(row) => (
+                  <tr>
+                    <For each={row}>{(cell) => <td>{cell}</td>}</For>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+        </div>
+      </Match>
+      <Match when={props.displayKind === "image" && !!openURL()}>
+        <div class="v2-media-preview">
+          <img src={openURL()} alt={props.artifact.title || "File preview"} />
+        </div>
+      </Match>
+      <Match when={props.displayKind === "audio" && !!openURL()}>
+        <div class="v2-audio-preview">
+          <AudioLines aria-hidden="true" />
+          <strong>
+            {props.artifact.title || props.artifact.originalFilename}
+          </strong>
+          <audio controls preload="metadata" src={openURL()} />
+        </div>
+      </Match>
+      <Match when={props.displayKind === "pdf" && !!openURL()}>
+        <iframe
+          class="v2-document-frame"
+          title={props.artifact.title || "PDF preview"}
+          src={openURL()}
+        />
+      </Match>
+      <Match when={props.plainText}>
+        <pre class="v2-plain-text-preview">{props.content}</pre>
+      </Match>
+    </Switch>
   )
 }
 

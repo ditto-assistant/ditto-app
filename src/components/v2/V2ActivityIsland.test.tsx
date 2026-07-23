@@ -13,7 +13,13 @@ vi.mock("@/hooks/useAgentJobs", () => ({
 
 vi.mock("@/hooks/useHomeScreen", () => ({
   mainSurface: () => "new-chat",
-  requestAgentTasks: mocks.requestAgentTasks,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openAgentTasks: mocks.requestAgentTasks,
+    openMainAgent: vi.fn(),
+  }),
 }))
 
 vi.mock("@/lib/activityIslandDevice", () => ({
@@ -34,7 +40,7 @@ describe("V2ActivityIsland", () => {
     expect(anchor).toHaveAttribute("data-hardware-replica", "false")
     expect(container.querySelector(".v2-island-camera")).toBeNull()
     expect(container.querySelector(".v2-island-sensor")).toBeNull()
-    expect(screen.getByText("Ditto")).toBeInTheDocument()
+    expect(screen.getByText("@ditto")).toBeInTheDocument()
   })
 
   it("opens real activity content without invoking camera behavior", async () => {

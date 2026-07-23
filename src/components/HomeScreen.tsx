@@ -10,6 +10,7 @@ import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
+import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -219,39 +220,41 @@ export default function HomeScreen() {
 
   return (
     <>
-      <LayoutSelector
-        topBar={<TopBar />}
-        chatFeed={
-          <ChatFeedErrorBoundary>
-            <ChatFeed
-              sendMessage={
-                <Show
-                  when={isGraphWritable()}
-                  fallback={
-                    <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
-                      <Eye class="h-4 w-4 shrink-0" />
-                      <span>
-                        This is a read-only workspace. Open Memories in the
-                        sidebar to browse it, or switch to one of your own
-                        Workspaces to chat.
-                      </span>
+      <V2FilesDirectoryProvider>
+        <LayoutSelector
+          topBar={<TopBar />}
+          chatFeed={
+            <ChatFeedErrorBoundary>
+              <ChatFeed
+                sendMessage={
+                  <Show
+                    when={isGraphWritable()}
+                    fallback={
+                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                        <Eye class="h-4 w-4 shrink-0" />
+                        <span>
+                          This is a read-only workspace. Open Memories in the
+                          sidebar to browse it, or switch to one of your own
+                          Workspaces to chat.
+                        </span>
+                      </div>
+                    }
+                  >
+                    <div style={{ display: isCameraOpen() ? "none" : "block" }}>
+                      <SendMessage
+                        onCameraOpen={handleCameraOpen}
+                        onImageCapture={(handler) => {
+                          imageCaptureHandlerRef = handler
+                        }}
+                      />
                     </div>
-                  }
-                >
-                  <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                    <SendMessage
-                      onCameraOpen={handleCameraOpen}
-                      onImageCapture={(handler) => {
-                        imageCaptureHandlerRef = handler
-                      }}
-                    />
-                  </div>
-                </Show>
-              }
-            />
-          </ChatFeedErrorBoundary>
-        }
-      />
+                  </Show>
+                }
+              />
+            </ChatFeedErrorBoundary>
+          }
+        />
+      </V2FilesDirectoryProvider>
 
       <CameraModal
         isOpen={isCameraOpen()}

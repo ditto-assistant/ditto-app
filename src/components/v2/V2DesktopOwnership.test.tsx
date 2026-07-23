@@ -8,6 +8,7 @@ import V2SearchSurface, { setV2SearchQuery } from "./V2SearchSurface"
 const mocks = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   focusMainInput: vi.fn(),
+  isDesktop: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
   requestFiles: vi.fn(),
   requestMainAgent: vi.fn(),
@@ -17,12 +18,14 @@ const mocks = vi.hoisted(() => ({
   requestThreadView: vi.fn(),
   setActiveThreadId: vi.fn(),
   setFilesSurfaceSelection: vi.fn(),
+  openFileArtifact: vi.fn(),
+  searchArtifacts: [] as Array<Record<string, unknown>>,
   setMessage: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
-  useMediaQuery: () => () => true,
+  useMediaQuery: () => mocks.isDesktop,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -61,7 +64,16 @@ vi.mock("@/hooks/useAgentArtifacts", () => {
     ALL_AGENT_ARTIFACTS_ID: "all",
     useAgentArtifactRead: emptyQuery,
     useAgentArtifactShare: emptyQuery,
-    useAgentArtifactsInfinite: emptyQuery,
+    useAgentArtifactsInfinite: () => ({
+      ...emptyQuery(),
+      data: { pages: [{ items: mocks.searchArtifacts }] },
+    }),
+    useAgentProjects: () => ({
+      data: [],
+      isError: false,
+      isLoading: false,
+      isPending: false,
+    }),
     useCreateAgentArtifact: mutation,
     useGrantShareAccess: mutation,
     usePublishAgentArtifactShare: mutation,
@@ -71,6 +83,10 @@ vi.mock("@/hooks/useAgentArtifacts", () => {
     useUpdateAgentArtifactContent: mutation,
   }
 })
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => "",
+}))
 
 vi.mock("@/hooks/useFriends", () => {
   const emptyQuery = () => ({
@@ -91,6 +107,8 @@ vi.mock("@/hooks/useFriends", () => {
 })
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  mainSurface: () => "files",
+  memoriesTab: () => "subjects",
   requestAgentTasks: mocks.requestAgentTasks,
   requestFiles: mocks.requestFiles,
   requestMainAgent: mocks.requestMainAgent,
@@ -99,6 +117,50 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.requestSettings,
   requestThreadView: mocks.requestThreadView,
   setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openAgentTasks: mocks.requestAgentTasks,
+    openFiles: mocks.requestFiles,
+    openFriends: vi.fn(),
+    openMainAgent: mocks.requestMainAgent,
+    openNewChat: mocks.requestNewChat,
+    openSearch: mocks.requestSearch,
+    openSettings: mocks.requestSettings,
+    openThread: mocks.requestThreadView,
+  }),
+}))
+
+vi.mock("./V2FilesDirectory", () => ({
+  useV2FilesDirectory: () => ({
+    view: () => "list",
+    category: () => "docs",
+    selectedArtifact: () => null,
+    query: () => "",
+    setQuery: vi.fn(),
+    artifacts: () => [],
+    projects: () => [],
+    categoryLabel: () => "Docs",
+    categoryPending: () => false,
+    categoryError: () => false,
+    categoryEmpty: () => true,
+    openingProject: () => null,
+    projectError: () => "",
+    storageDetail: () => "Not connected",
+    storageStatus: () => "DittoStorage not connected",
+    sourceFilter: () => "all",
+    sourceFilterLabel: () => "",
+    createPending: () => false,
+    showList: vi.fn(),
+    showCreate: vi.fn(),
+    selectCategory: vi.fn(),
+    selectSourceFilter: vi.fn(),
+    openArtifact: mocks.openFileArtifact,
+    openProject: vi.fn(),
+    createDocument: vi.fn(),
+    openUploadPicker: vi.fn(),
+  }),
 }))
 
 vi.mock("@/contexts/ComposeContext", () => ({
@@ -123,6 +185,8 @@ vi.mock("./V2WorkspaceStrip", () => ({
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
     setV2SearchQuery("")
+    mocks.searchArtifacts = []
+    mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
   })
 
@@ -143,8 +207,30 @@ describe("V2 desktop content ownership", () => {
       screen.queryByRole("searchbox", { name: "Search files" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("navigation", { name: "File ownership" })
+      screen.queryByRole("navigation", { name: "File categories" })
     ).not.toBeInTheDocument()
+  })
+
+  it("restores the real workspace selector on the mobile Files surface", () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    render(() => <V2FilesSurface />)
+
+    expect(screen.getByText("Workspace switcher")).toBeInTheDocument()
+    expect(screen.queryByText("DittoStorage")).not.toBeInTheDocument()
+    const groupSelector = screen.getByRole("navigation", {
+      name: "Files or Memories",
+    })
+    const filterButton = screen.getByRole("button", {
+      name: "Filter files: Docs",
+    })
+    expect(
+      screen
+        .getByRole("button", { name: "Add file" })
+        .querySelector('[data-v2-icon="doc-plus"]')
+    ).toBeInTheDocument()
+    expect(groupSelector).toBeInTheDocument()
+    expect(groupSelector.parentElement).toBe(filterButton.parentElement)
   })
 
   it("keeps search controls in the sidebar and results in the main pane", () => {
@@ -159,12 +245,36 @@ describe("V2 desktop content ownership", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("opens a V2 file result through the shared Files directory", async () => {
+    mocks.searchArtifacts = [
+      {
+        id: "artifact-1",
+        agentId: "main",
+        title: "Project brief",
+        path: "Project brief.md",
+        artifactType: "document",
+        fileType: "md",
+      },
+    ]
+    setV2SearchQuery("project")
+    render(() => <V2SearchSurface />)
+
+    await screen.findByText("Project brief")
+    await screen.getByText("Project brief").click()
+
+    expect(mocks.openFileArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "artifact-1" })
+    )
+    expect(mocks.setFilesSurfaceSelection).not.toHaveBeenCalled()
+  })
+
   it("does not repeat the workspace selector on the desktop chat canvas", () => {
     render(() => <V2HomeSurface />)
 
     expect(screen.queryByText("Workspace switcher")).not.toBeInTheDocument()
+    expect(screen.getByText("What should Ditto work on?")).toBeInTheDocument()
     expect(
-      screen.getByText("Start with the work, not setup")
-    ).toBeInTheDocument()
+      screen.queryByText("Start with the work, not setup")
+    ).not.toBeInTheDocument()
   })
 })

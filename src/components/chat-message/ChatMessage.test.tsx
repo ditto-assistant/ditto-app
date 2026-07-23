@@ -115,6 +115,7 @@ describe("ChatMessage", () => {
 
     const banner = screen.getByTestId("agent-memory-banner")
     expect(banner).toHaveTextContent("Saved to memory by claude-code")
+    expect(banner.closest(".chat-message-row")).toHaveClass("is-agent-memory")
   })
 
   it("labels a default 'mcp' source generically in the provenance banner", () => {

@@ -1,16 +1,23 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createMemo, For, Match, onMount, Show, Switch } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
   friendDisplayName,
   type Friendship,
   friendshipCounterpart,
 } from "@/api/friends"
+import AtlasPipeline from "@/components/memories/AtlasPipeline"
+import { V2SubjectDirectory } from "@/components/SubjectSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
 import {
-  showV2FileArtifact,
-  showV2FilesCreate,
-  showV2FilesList,
-} from "@/components/v2/V2FilesSurface"
+  formatV2FileUpdatedAt,
+  V2FileCategoryTabs,
+  V2FileDirectoryRow,
+  v2FileKind,
+  type V2FilesDestination,
+  V2StorageGroupSelector,
+} from "@/components/v2/V2FileDirectoryControls"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import { isV2FileCategory } from "@/components/v2/v2FilesState"
 import {
   showV2FriendsView,
   V2FriendsSidebarDirectory,
@@ -20,18 +27,22 @@ import {
 import { V2SearchControls } from "@/components/v2/V2SearchSurface"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import {
-  ALL_AGENT_ARTIFACTS_ID,
-  useAgentArtifactsInfinite,
-} from "@/hooks/useAgentArtifacts"
+  FLAG_APPS,
+  FLAG_COMPANIES,
+  FLAG_DEDICATED_GRAPHS,
+} from "@/api/features"
+import {
+  SETTINGS_SECTION_ORDER,
+  settingsNavItems,
+} from "@/components/modals/Settings/settingsNav"
 import { useFriendRequests, useFriends } from "@/hooks/useFriends"
+import { useFeatures } from "@/hooks/useFeatures"
 import {
   mainSurface,
-  requestFiles,
-  requestFriends,
-  requestSearch,
+  memoriesTab,
+  settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
-import { useHippiusStorage } from "@/hooks/useHippiusStorage"
-import { useThreads } from "@/hooks/useThreads"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { v2DestinationForSurface } from "@/lib/v2Shell"
 
 interface V2SidebarContextProps {
@@ -51,17 +62,6 @@ function initialsForFriendship(friendship: Friendship): string {
 
 function artifactLabel(artifact: AgentArtifact): string {
   return artifact.title || artifact.originalFilename || artifact.path
-}
-
-function artifactKind(artifact: AgentArtifact): string {
-  const raw =
-    artifact.originalFilename ||
-    artifact.path ||
-    artifact.fileType ||
-    artifact.artifactType ||
-    "FILE"
-  const extension = raw.includes(".") ? raw.split(".").pop() : raw
-  return (extension || "FILE").slice(0, 4).toUpperCase()
 }
 
 export default function V2SidebarContext(props: V2SidebarContextProps) {
@@ -97,12 +97,104 @@ export default function V2SidebarContext(props: V2SidebarContextProps) {
             onNavigate={props.onNavigate}
           />
         </Match>
+        <Match when={mainSurface() === "settings"}>
+          <V2SettingsSidebarContext onNavigate={props.onNavigate} />
+        </Match>
       </Switch>
     </div>
   )
 }
 
+function V2SettingsSidebarContext(props: V2SidebarContextProps) {
+  const features = useFeatures()
+  const surfaces = useSurfaceCoordinator()
+  let settingsListRef: HTMLDivElement | undefined
+  const visibleItems = createMemo(() =>
+    settingsNavItems().filter((item) => {
+      const flag =
+        item.id === "companies"
+          ? FLAG_COMPANIES
+          : item.id === "groups"
+            ? FLAG_DEDICATED_GRAPHS
+            : item.id === "apps" || item.id === "developer"
+              ? FLAG_APPS
+              : undefined
+      if (!flag) return true
+      if (features.isLoading || features.isPending) return false
+      return features.data?.features?.[flag] === true
+    })
+  )
+
+  const selectSettingsTab = (
+    tab: ReturnType<typeof settingsNavItems>[number]["id"]
+  ): void => {
+    surfaces.openSettings(tab)
+    props.onNavigate?.()
+  }
+
+  onMount(() => {
+    queueMicrotask(() => {
+      const activeLink = settingsListRef?.querySelector<HTMLElement>(
+        ".v2-sidebar-settings-link[aria-current='page']"
+      )
+      activeLink?.scrollIntoView?.({ block: "center" })
+    })
+  })
+
+  return (
+    <section class="v2-sidebar-section" aria-label="Settings sections">
+      <header class="v2-sidebar-section-header">
+        <span>
+          <strong>Settings</strong>
+          <small>Account, preferences, and connections</small>
+        </span>
+      </header>
+
+      <div
+        ref={(element) => {
+          settingsListRef = element
+        }}
+        class="v2-sidebar-settings-list"
+      >
+        <For each={SETTINGS_SECTION_ORDER}>
+          {(section) => {
+            const items = () =>
+              visibleItems().filter((item) => item.section === section)
+            return (
+              <Show when={items().length > 0}>
+                <div class="v2-sidebar-settings-group">
+                  <span class="v2-sidebar-settings-label">{section}</span>
+                  <For each={items()}>
+                    {(item) => (
+                      <button
+                        type="button"
+                        class="v2-sidebar-settings-link"
+                        classList={{
+                          "is-active": settingsSurfaceTab() === item.id,
+                          "is-danger": item.customClass === "danger",
+                        }}
+                        aria-current={
+                          settingsSurfaceTab() === item.id ? "page" : undefined
+                        }
+                        onClick={() => selectSettingsTab(item.id)}
+                      >
+                        <span aria-hidden="true">{item.icon}</span>
+                        <strong>{item.label}</strong>
+                      </button>
+                    )}
+                  </For>
+                </div>
+              </Show>
+            )
+          }}
+        </For>
+      </div>
+    </section>
+  )
+}
+
 function V2FriendsSidebarContext(props: V2SidebarContextProps) {
+  const surfaces = useSurfaceCoordinator()
   const friendsQuery = useFriends()
   const requestsQuery = useFriendRequests()
   const friends = createMemo<Friendship[]>(() =>
@@ -118,7 +210,7 @@ function V2FriendsSidebarContext(props: V2SidebarContextProps) {
 
   const openView = (view: V2FriendsView): void => {
     showV2FriendsView(view)
-    requestFriends()
+    surfaces.openFriends()
     props.onNavigate?.()
   }
 
@@ -227,162 +319,228 @@ function V2FriendsSidebarContext(props: V2SidebarContextProps) {
 }
 
 function V2FilesSidebarContext(props: V2SidebarContextProps) {
-  const [query, setQuery] = createSignal("")
-  const { sessions } = useThreads()
-  const storageQuery = useHippiusStorage()
-  const artifactsQuery = useAgentArtifactsInfinite(
-    () => ALL_AGENT_ARTIFACTS_ID,
-    () => ({ compact: true }),
-    () => 100,
-    { allAgentIds: () => sessions().map((session) => session.id) }
-  )
-  const artifacts = createMemo<AgentArtifact[]>(() => {
-    if (artifactsQuery.isPending || artifactsQuery.isLoading) return []
-    const term = query().trim().toLowerCase()
-    const matches = (artifactsQuery.data?.pages ?? [])
-      .flatMap((page) => page.items)
-      .filter((artifact) => {
-        if (!term) return true
-        return [artifact.title, artifact.path, artifact.originalFilename]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-          .includes(term)
-      })
-    return props.desktop ? matches : matches.slice(0, 7)
-  })
-  const storageStatus = createMemo(() => {
-    if (storageQuery.isPending || storageQuery.isLoading)
-      return "DittoStorage loading"
-    if (storageQuery.isError) return "DittoStorage unavailable"
-    if (!storageQuery.data?.configured) return "DittoStorage not connected"
-    if (!storageQuery.data.enabled) return "DittoStorage paused"
-    return "DittoStorage connected"
-  })
+  const directory = useV2FilesDirectory()
+  const surfaces = useSurfaceCoordinator()
+  const artifacts = () =>
+    props.desktop ? directory.artifacts() : directory.artifacts().slice(0, 7)
+  const projects = () =>
+    props.desktop ? directory.projects() : directory.projects().slice(0, 7)
 
-  const openFiles = (): void => {
-    showV2FilesList()
-    requestFiles({ workspaceId: null })
+  const openDestination = (destination: V2FilesDestination): void => {
+    if (isV2FileCategory(destination)) {
+      directory.selectCategory(destination)
+      surfaces.openFiles({ workspaceId: null })
+    } else {
+      surfaces.openMemories(destination === "graph" ? "map" : "subjects")
+    }
     props.onNavigate?.()
   }
 
   const createFile = (): void => {
-    showV2FilesCreate()
-    requestFiles({ workspaceId: null })
+    directory.showCreate()
     props.onNavigate?.()
   }
 
   const openArtifact = (artifact: AgentArtifact): void => {
-    showV2FileArtifact(artifact)
-    requestFiles({ workspaceId: null })
+    directory.openArtifact(artifact)
+    props.onNavigate?.()
+  }
+
+  const openProject = async (
+    project: ReturnType<typeof projects>[number]
+  ): Promise<void> => {
+    await directory.openProject(project)
     props.onNavigate?.()
   }
 
   return (
-    <section class="v2-sidebar-section" aria-label="Files sidebar">
+    <section class="v2-sidebar-section" aria-label="Storage sidebar">
       <header class="v2-sidebar-section-header">
         <span>
-          <strong>Files</strong>
-          <small>{storageStatus()}</small>
+          <strong>Storage</strong>
+          <small>
+            {mainSurface() === "memories"
+              ? "Memories and knowledge graphs"
+              : directory.storageStatus()}
+          </small>
         </span>
-        <button type="button" onClick={createFile} aria-label="Add file">
-          <V2Icon name="plus" />
-        </button>
+        <Show
+          when={mainSurface() === "files"}
+          fallback={
+            <Show when={memoriesTab() === "subjects"}>
+              <button
+                type="button"
+                class="v2-sidebar-graph-action"
+                onClick={() => surfaces.openMemories("map")}
+                aria-label="Open graph"
+              >
+                <V2Icon name="graph" size={18} />
+                <span>Graph</span>
+              </button>
+            </Show>
+          }
+        >
+          <button type="button" onClick={createFile} aria-label="Add file">
+            <V2Icon name="doc-plus" size={24} />
+          </button>
+        </Show>
       </header>
 
-      <Show when={props.desktop}>
+      <Show when={mainSurface() !== "memories" || memoriesTab() !== "map"}>
+        <div class="v2-storage-navigation is-sidebar-navigation">
+          <V2StorageGroupSelector
+            class="is-sidebar"
+            onNavigate={props.onNavigate}
+          />
+          <V2FileCategoryTabs class="is-sidebar" onSelect={openDestination} />
+        </div>
+      </Show>
+
+      <Show when={props.desktop && mainSurface() === "files"}>
         <label class="v2-search-field v2-sidebar-search-field">
           <V2Icon name="search" />
           <input
             type="search"
-            value={query()}
-            onInput={(event) => setQuery(event.currentTarget.value)}
+            value={directory.query()}
+            onInput={(event) => directory.setQuery(event.currentTarget.value)}
             placeholder="Search files"
             aria-label="Search files"
           />
         </label>
       </Show>
 
-      <nav class="v2-sidebar-file-filters" aria-label="File ownership">
-        <button
-          type="button"
-          class="is-active"
-          aria-pressed="true"
-          onClick={openFiles}
-        >
-          Personal
-        </button>
-        <button
-          type="button"
-          disabled
-          aria-pressed="false"
-          title="Shared-file indexing is not available yet"
-        >
-          Shared with me
-        </button>
-        <button
-          type="button"
-          disabled
-          aria-pressed="false"
-          title="Shared-file indexing is not available yet"
-        >
-          Shared
-        </button>
-      </nav>
+      <Show
+        when={
+          props.desktop &&
+          mainSurface() === "memories" &&
+          memoriesTab() === "subjects"
+        }
+      >
+        <AtlasPipeline v2 />
+        <V2SubjectDirectory />
+      </Show>
 
-      <div class="v2-sidebar-compact-list" aria-label="Recent files">
-        <Switch>
-          <Match when={artifactsQuery.isPending || artifactsQuery.isLoading}>
-            <div class="v2-sidebar-state" role="status">
-              Loading files…
-            </div>
-          </Match>
-          <Match when={artifactsQuery.isError && artifacts().length === 0}>
-            <div class="v2-sidebar-state">Files could not be loaded.</div>
-          </Match>
-          <Match when={artifacts().length === 0 && !!query().trim()}>
-            <div class="v2-sidebar-state">No matching files.</div>
-          </Match>
-          <Match when={artifacts().length === 0}>
-            <button
-              type="button"
-              class="v2-sidebar-empty-action"
-              onClick={createFile}
+      <Show when={mainSurface() === "files"}>
+        <div
+          class="v2-sidebar-compact-list is-file-list"
+          aria-label={`${directory.categoryLabel()} files`}
+        >
+          <Switch>
+            <Match when={directory.categoryPending()}>
+              <div class="v2-sidebar-state" role="status">
+                Loading {directory.categoryLabel().toLowerCase()}…
+              </div>
+            </Match>
+            <Match
+              when={directory.categoryError() && directory.categoryEmpty()}
             >
-              <V2Icon name="doc" />
-              <span>
-                <strong>Add your first file</strong>
-                <small>Create or upload into Personal</small>
-              </span>
-            </button>
-          </Match>
-          <Match when={artifacts().length > 0}>
-            <For each={artifacts()}>
-              {(artifact) => (
-                <button
-                  type="button"
-                  class="v2-sidebar-file-row"
-                  aria-label={`Open ${artifactLabel(artifact)}`}
-                  onClick={() => openArtifact(artifact)}
-                >
-                  <span>{artifactKind(artifact)}</span>
-                  <span>
-                    <strong>{artifactLabel(artifact)}</strong>
-                    <small>{artifact.path || "Workspace file"}</small>
-                  </span>
-                </button>
-              )}
-            </For>
-          </Match>
-        </Switch>
-      </div>
+              <div class="v2-sidebar-state">
+                {directory.categoryLabel()} could not be loaded.
+              </div>
+            </Match>
+            <Match
+              when={directory.categoryEmpty() && !!directory.query().trim()}
+            >
+              <div class="v2-sidebar-state">No matching files.</div>
+            </Match>
+            <Match
+              when={
+                directory.categoryEmpty() && directory.sourceFilter() !== "all"
+              }
+            >
+              <div class="v2-sidebar-state">
+                No files match {directory.sourceFilterLabel()}.
+              </div>
+            </Match>
+            <Match when={directory.categoryEmpty()}>
+              <button
+                type="button"
+                class="v2-sidebar-empty-action"
+                disabled={directory.category() === "projects"}
+                onClick={
+                  directory.category() === "projects" ? undefined : createFile
+                }
+              >
+                <V2Icon
+                  name={
+                    directory.category() === "projects"
+                      ? "folder"
+                      : directory.category() === "images"
+                        ? "image"
+                        : directory.category() === "audio"
+                          ? "mic"
+                          : "doc"
+                  }
+                />
+                <span>
+                  <strong>
+                    {directory.category() === "projects"
+                      ? "No projects yet"
+                      : `Add ${directory.categoryLabel().toLowerCase()}`}
+                  </strong>
+                  <small>
+                    {directory.category() === "projects"
+                      ? "Ditto-created projects appear here"
+                      : "Create or upload into this workspace"}
+                  </small>
+                </span>
+              </button>
+            </Match>
+            <Match
+              when={
+                directory.category() === "projects" && projects().length > 0
+              }
+            >
+              <For each={projects()}>
+                {(project) => (
+                  <V2FileDirectoryRow
+                    class="is-sidebar"
+                    disabled={directory.openingProject() === project.projectDir}
+                    kind={project.projectType === "app" ? "APP" : "CODE"}
+                    title={project.name}
+                    detail={`${project.fileCount} ${
+                      project.fileCount === 1 ? "file" : "files"
+                    }`}
+                    onClick={() => void openProject(project)}
+                  />
+                )}
+              </For>
+            </Match>
+            <Match
+              when={
+                directory.category() !== "projects" && artifacts().length > 0
+              }
+            >
+              <For each={artifacts()}>
+                {(artifact) => (
+                  <V2FileDirectoryRow
+                    class="is-sidebar"
+                    kind={v2FileKind(artifact)}
+                    title={artifactLabel(artifact)}
+                    detail={formatV2FileUpdatedAt(
+                      artifact.updatedAt || artifact.createdAt
+                    )}
+                    onClick={() => openArtifact(artifact)}
+                  />
+                )}
+              </For>
+            </Match>
+          </Switch>
+          <Show when={directory.projectError()}>
+            <div class="v2-sidebar-state" role="alert">
+              {directory.projectError()}
+            </div>
+          </Show>
+        </div>
+      </Show>
     </section>
   )
 }
 
 function V2SearchSidebarContext(props: V2SidebarContextProps) {
+  const surfaces = useSurfaceCoordinator()
   const openSearch = (): void => {
-    requestSearch()
+    surfaces.openSearch()
     props.onNavigate?.()
   }
 
