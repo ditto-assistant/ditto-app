@@ -18,25 +18,20 @@ import {
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
-import { useDraftFormRoute } from "@/hooks/useDraftFormRoute"
 import {
   useAutomationsList,
   useAutomationTools,
-  useCreateAutomation,
   useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
-  useUpdateAutomation,
 } from "@/hooks/useAutomations"
 import {
-  useCreateRecipe,
   useDeleteRecipe,
   useRecipe,
   useRecipesList,
   useRunRecipeNow,
 } from "@/hooks/useRecipes"
 import { AutomationDetail } from "@/components/automations/AutomationDetail"
-import { AutomationForm } from "@/components/automations/AutomationForm"
 import { AutomationRunDetail } from "@/components/automations/AutomationRunDetail"
 import {
   fmtCost,
@@ -44,7 +39,6 @@ import {
 } from "@/components/automations/automationsShared"
 import { formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
-import { RecipeForm } from "@/components/recipes/RecipeForm"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
@@ -60,9 +54,10 @@ import { WorkflowEditor } from "./WorkflowEditor"
  * surface joins + deduplicates them (buildWorkflowRows) and dispatches to the
  * existing detail/run/form components by row kind.
  *
- * URL params are preserved from both source surfaces so old deep links and the
- * in-chat Apply cards keep working: ?a= (automation detail), ?r= (recipe
- * detail), shared ?run=, ?aedit= / ?redit= (open form).
+ * URL params are preserved so old deep links and the in-chat Apply cards keep
+ * working: ?a= (automation detail), ?r= (recipe detail), shared ?run=. Creating
+ * and editing every workflow — simple or graph — happens entirely on the single
+ * WorkflowEditor page; there is no separate editor route.
  */
 const WorkflowsSurface: Component = () => {
   const automationsQ = useAutomationsList()
@@ -72,11 +67,8 @@ const WorkflowsSurface: Component = () => {
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
   const delAutomation = useDeleteAutomation()
-  const createAutomation = useCreateAutomation()
-  const updateAutomation = useUpdateAutomation()
   const runRecipe = useRunRecipeNow()
   const delRecipe = useDeleteRecipe()
-  const createRecipe = useCreateRecipe()
 
   // Per-user automation cap (live automations only). Shown so the limit is
   // visible before create starts failing.
@@ -128,29 +120,10 @@ const WorkflowsSurface: Component = () => {
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
 
-  // Two form routes — one per underlying primitive — so ?aedit=/?redit= deep
-  // links and autosaved draft resumption keep working exactly as before.
-  const automationForm = useDraftFormRoute<Automation>({
-    paramKey: "aedit",
-    clearParams: ["a", "r", "run"],
-    find: (id) =>
-      automationsQ.isPending
-        ? undefined
-        : automationsQ.data?.automations.find((x) => x.id === id),
-    listReady: () => !automationsQ.isPending,
-  })
-  const recipeForm = useDraftFormRoute<Recipe>({
-    paramKey: "redit",
-    clearParams: ["a", "r", "run"],
-    find: (id) =>
-      recipesQ.isPending
-        ? undefined
-        : recipesQ.data?.recipes.find((x) => x.id === id),
-    listReady: () => !recipesQ.isPending,
-  })
-  // Creation AND editing happen on one page: the WorkflowEditor (name + inline
-  // steps + optional schedule). "New workflow" opens it blank; a template or an
-  // existing workflow seeds it.
+  // Creation AND editing both happen on one page: the WorkflowEditor (name +
+  // inline steps + optional schedule + an in-place graph editor for branches).
+  // "New workflow" opens it blank; a template or an existing workflow seeds it.
+  // There is no separate editor route — the single page is the only editor.
   type EditorSchedule = {
     runMode: "manual" | "once" | "cron"
     cronExpr?: string
@@ -161,6 +134,9 @@ const WorkflowsSurface: Component = () => {
   const [editorSeed, setEditorSeed] = createSignal<{
     name?: string
     steps?: { type: "agentic" | "script"; goal?: string; script?: string }[]
+    // A branchy workflow (graph template / multi-step edit) opens the editor
+    // straight into the inline graph editor, seeded with this spec.
+    advancedSpec?: RecipeWriteSpec
     schedule?: EditorSchedule
     existing?: {
       automationId?: string
@@ -169,8 +145,38 @@ const WorkflowsSurface: Component = () => {
     }
     n: number
   } | null>(null)
-  const [graphSeed, setGraphSeed] = createSignal<RecipeWriteSpec | null>(null)
   let seedNonce = 0
+
+  // A live recipe's full graph → a write spec the editor's inline graph editor
+  // seeds from (step keys = ids so edges round-trip through an edit unchanged).
+  const recipeToWriteSpec = (r: Recipe): RecipeWriteSpec => ({
+    name: r.name,
+    description: r.description,
+    steps: r.steps.map((s) => ({
+      name: s.name,
+      key: s.id,
+      kind: s.kind,
+      goal: s.goal,
+      script: s.script,
+      model: s.model,
+      allowedTools: s.allowedTools,
+      autoApproveTools: s.autoApproveTools,
+      inputMapping: s.inputMapping,
+      outputKey: s.outputKey,
+      control: s.control,
+      condition: s.condition,
+      onError: s.onError,
+    })),
+    edges: r.edges.map((e) => ({
+      from: e.fromStepId,
+      to: e.toStepId,
+      kind: e.kind,
+      guard: e.guard,
+      ordinal: e.ordinal,
+      maxIterations: e.maxIterations,
+    })),
+    inputSchema: r.inputSchema,
+  })
 
   // Editing a multi-step workflow needs the recipe's steps (the list omits step
   // bodies), so we fetch them, then seed the editor — unless the flow branches
@@ -221,7 +227,19 @@ const WorkflowsSurface: Component = () => {
       r.steps.every((s) => s.kind === "agentic" || s.kind === "script")
     setEditLoad(null)
     if (!linear) {
-      recipeForm.openExisting(r) // branches/loops → advanced canvas
+      // Branches/loops → open the editor straight into its inline graph editor.
+      setEditorSeed({
+        name: el.name,
+        advancedSpec: recipeToWriteSpec(r),
+        schedule: el.schedule,
+        existing: {
+          automationId: el.automationId,
+          recipeId: el.recipeId,
+          keepAutomation: el.keepAutomation,
+        },
+        n: ++seedNonce,
+      })
+      setCreatingNew(true)
       return
     }
     setEditorSeed({
@@ -303,24 +321,24 @@ const WorkflowsSurface: Component = () => {
 
   const openNew = () => {
     setEditorSeed(null)
-    setGraphSeed(null)
     setCreatingNew(true)
   }
   const closeEditor = () => {
     setCreatingNew(false)
     setEditorSeed(null)
   }
-  // A one-step ("simple") template seeds the single-page editor. A multi-step
+  // A one-step ("simple") template seeds the editor's step list. A multi-step
   // ("graph") template is inherently a graph (branches/loops), so it opens the
-  // advanced canvas pre-built instead of flattening onto the linear editor.
+  // editor straight into its inline graph editor, pre-built.
   const pickTemplate = (t: WorkflowTemplate) => {
     if (t.kind === "graph") {
-      setCreatingNew(false)
-      setGraphSeed(t.spec)
-      automationForm.close()
-      recipeForm.openNew()
+      setEditorSeed({
+        name: t.spec.name,
+        advancedSpec: t.spec,
+        n: ++seedNonce,
+      })
+      setCreatingNew(true)
     } else {
-      setGraphSeed(null)
       setEditorSeed({
         name: t.spec.name,
         steps: [
@@ -334,84 +352,6 @@ const WorkflowsSurface: Component = () => {
       })
       setCreatingNew(true)
     }
-  }
-
-  // Promotion: turn a simple (agentic/script) workflow into a scheduled
-  // multi-step one WITHOUT dropping its schedule. Create a recipe seeded with the
-  // current goal/script as node 1, then repoint the same automation at it
-  // (executionMode:"recipe" + recipeId) so the schedule/budget carry forward and
-  // no duplicate is created. If autosave hasn't yet created a draft automation,
-  // create one so the schedule still survives. Finally open the graph canvas.
-  const handlePromote = async (spec: AutomationWriteSpec) => {
-    const draftId = formAutomation()?.id
-    // Everything needs a non-empty name (the create endpoints reject a blank one,
-    // which is what produced the 400 when promoting an un-named draft).
-    const name = spec.name?.trim() || "New workflow"
-    const isScript = spec.executionMode === "script"
-    const recipeSpec: RecipeWriteSpec = {
-      name,
-      description: spec.description,
-      status: "draft",
-      steps: [
-        {
-          name: "Step 1",
-          kind: isScript ? "script" : "agentic",
-          goal: isScript ? undefined : spec.goal,
-          script: isScript ? spec.script : undefined,
-          allowedTools: spec.allowedTools,
-          autoApproveTools: spec.autoApproveTools,
-          onError: "stop",
-        },
-      ],
-      edges: [],
-      inputSchema: [],
-    }
-    try {
-      const recipe = await createRecipe.mutateAsync(recipeSpec)
-      // Preserve the schedule by wiring the SAME workflow to the new recipe (or
-      // creating one if autosave hadn't yet). Best-effort: if this fails the
-      // recipe still exists, so we open its canvas rather than stranding the user.
-      const recipeMode: AutomationWriteSpec = {
-        ...spec,
-        name,
-        executionMode: "recipe",
-        recipeId: recipe.id,
-        goal: "",
-        script: "",
-      }
-      try {
-        if (draftId) {
-          await updateAutomation.mutateAsync({ id: draftId, spec: recipeMode })
-        } else {
-          await createAutomation.mutateAsync({ ...recipeMode, status: "draft" })
-        }
-      } catch {
-        // Scheduling wiring failed; the recipe is still valid to edit.
-      }
-      automationForm.close()
-      recipeForm.openExisting(recipe)
-    } catch {
-      // The recipe itself failed; onError toasts. Leave the simple form open.
-    }
-  }
-
-  // Open the step canvas for an existing multi-step workflow (its linked recipe).
-  const openRecipeCanvas = (recipeId: string) => {
-    if (!recipeId) return
-    const r = recipesQ.isSuccess
-      ? recipesQ.data.recipes.find((x) => x.id === recipeId)
-      : undefined
-    automationForm.close()
-    if (r) recipeForm.openExisting(r)
-    else openRecipe(recipeId)
-  }
-  const formAutomation = (): Automation | undefined => {
-    const t = automationForm.target()
-    return t && t !== "new" ? t : undefined
-  }
-  const formRecipe = (): Recipe | undefined => {
-    const t = recipeForm.target()
-    return t && t !== "new" ? t : undefined
   }
 
   // Hold the last known selection across refetch blips so an open detail never
@@ -477,53 +417,7 @@ const WorkflowsSurface: Component = () => {
             <Show
               when={creatingNew()}
               fallback={
-                <Show
-                  when={!automationForm.hasRoute() && !recipeForm.hasRoute()}
-                  fallback={
-                    <Show
-                      when={automationForm.hasRoute()}
-                      fallback={
-                        <Show
-                          when={!recipeForm.isResolving()}
-                          fallback={
-                            <p class="text-sm text-muted-foreground">
-                              Loading draft…
-                            </p>
-                          }
-                        >
-                          <RecipeForm
-                            recipe={formRecipe()}
-                            initialSpec={graphSeed() ?? undefined}
-                            onDone={() => {
-                              setGraphSeed(null)
-                              recipeForm.close()
-                            }}
-                            onDraftId={recipeForm.reflectCreatedId}
-                          />
-                        </Show>
-                      }
-                    >
-                      <Show
-                        when={!automationForm.isResolving()}
-                        fallback={
-                          <p class="text-sm text-muted-foreground">
-                            Loading draft…
-                          </p>
-                        }
-                      >
-                        {/* Editing an existing draft/simple workflow. */}
-                        <AutomationForm
-                          workflow
-                          automation={formAutomation()}
-                          onDone={() => automationForm.close()}
-                          onDraftId={automationForm.reflectCreatedId}
-                          onPromoteToGraph={handlePromote}
-                          onEditSteps={openRecipeCanvas}
-                        />
-                      </Show>
-                    </Show>
-                  }
-                >
+                <>
                   {/* Run detail (disambiguated by ?a=/?r=), then detail, then list. */}
                   <Show
                     when={!selectedRunId()}
@@ -685,11 +579,11 @@ const WorkflowsSurface: Component = () => {
                       </div>
                     </Show>
                   </Show>
-                </Show>
+                </>
               }
             >
               {/* Single-page workflow editor. The template gallery seeds it;
-                  graph templates open the advanced canvas instead. */}
+                  graph templates open its inline graph editor. */}
               <div class="flex flex-col gap-4">
                 <WorkflowTemplateGallery onPick={pickTemplate} />
                 {/* Keyed so a picked template re-seeds a fresh editor. */}
@@ -697,6 +591,7 @@ const WorkflowsSurface: Component = () => {
                   <WorkflowEditor
                     seedName={editorSeed()?.name}
                     seedSteps={editorSeed()?.steps}
+                    seedAdvancedSpec={editorSeed()?.advancedSpec}
                     seedSchedule={editorSeed()?.schedule}
                     existing={editorSeed()?.existing}
                     onViewRuns={() => viewRunsFor(editorSeed()?.existing)}

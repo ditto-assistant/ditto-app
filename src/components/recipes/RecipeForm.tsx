@@ -23,6 +23,7 @@ import {
   Show,
 } from "solid-js"
 import { createStore, produce } from "solid-js/store"
+import { Dynamic } from "solid-js/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
   CONDITION_OPS,
@@ -1009,11 +1010,33 @@ const selectClass =
   "h-9 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
 const optionClass = "bg-background text-foreground"
 
+// RecipeFormHandle is the imperative surface an embedding editor (WorkflowEditor)
+// reads instead of RecipeForm persisting on its own: the live write spec and the
+// graph's validity. When embedded, RecipeForm owns no name field, no save button,
+// no autosave — it is purely the graph editor, and the parent orchestrates save.
+export interface RecipeFormHandle {
+  // The current write spec (the parent overrides `name`, which it owns).
+  spec: () => RecipeWriteSpec
+  // The graph validation error, or null. Excludes the name check — the parent
+  // owns the name.
+  validationError: () => string | null
+  // Whether any step has content yet (parent uses this to gate its autosave).
+  hasContent: () => boolean
+  // Replace the whole graph (steps + edges + inputs) in place — used when the
+  // parent regenerates the workflow from a description while the editor is open.
+  load: (spec: RecipeWriteSpec) => void
+}
+
 /**
  * RecipeForm creates or edits a recipe — an ordered list of steps, each agentic
  * (a natural-language goal) or script (Code Mode). Each step's output threads
  * into later steps via output keys, so users combine flexible reasoning with
  * cheap deterministic steps. Create mode POSTs; edit mode PATCHes.
+ *
+ * When `embedded`, it renders only the graph body (inputs + flow canvas) — no
+ * header, name field, autosave, or save/cancel bar — and reports its live spec
+ * and validity to the parent through `onReady`. WorkflowEditor uses this to make
+ * the graph editor an in-place expansion of its single page.
  */
 export const RecipeForm: Component<{
   recipe?: Recipe
@@ -1028,6 +1051,12 @@ export const RecipeForm: Component<{
   // no existing entity) sets this false so a Cancel/Dismiss doesn't strand a
   // status:'draft' row created on first edit.
   autosave?: boolean
+  // Embedded mode: render only the graph body and hand persistence to the parent
+  // (WorkflowEditor). Hides the chrome (header, name, generate/templates, save
+  // bar) and disables internal autosave; the parent reads `onReady`.
+  embedded?: boolean
+  // Called once with the imperative handle when embedded.
+  onReady?: (handle: RecipeFormHandle) => void
 }> = (props) => {
   // An existing live recipe is an "edit" (no autosave — don't mutate a live
   // recipe mid-edit). A draft passed in is being "resumed": autosave stays on
@@ -1099,7 +1128,7 @@ export const RecipeForm: Component<{
   // Autosave whenever the form changes — for a new recipe OR a resumed draft
   // (anything that isn't editing an already-live recipe). defer skips the initial
   // run so an untouched blank form never creates an empty draft.
-  if (!editingActive() && autosaveEnabled()) {
+  if (!editingActive() && autosaveEnabled() && !props.embedded) {
     createEffect(
       on(
         () => toSpec(f),
@@ -1223,7 +1252,8 @@ export const RecipeForm: Component<{
   }
 
   const validationError = createMemo<string | null>(() => {
-    if (!f.name.trim()) return "Recipe name is required."
+    // The parent owns the name when embedded, so don't block on it here.
+    if (!props.embedded && !f.name.trim()) return "Recipe name is required."
     if (f.steps.length === 0) return "Add at least one step."
     for (let i = 0; i < f.steps.length; i++) {
       const s = f.steps[i]
@@ -1625,34 +1655,63 @@ export const RecipeForm: Component<{
       })
     )
 
+  // Embedded: hand the parent (WorkflowEditor) the live spec + validity + an
+  // in-place loader so it can own name, schedule, save, autosave, and regenerate
+  // the graph from a description for the single-page editor.
+  if (props.embedded) {
+    props.onReady?.({
+      spec: () => toSpec(f),
+      validationError: () => validationError(),
+      hasContent: () =>
+        f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
+      load: (spec) => {
+        const form = specToForm(spec)
+        set("name", form.name)
+        set("description", form.description)
+        set("steps", form.steps)
+        set("edges", form.edges)
+        set("inputSchema", form.inputSchema)
+        setSelectedKey(form.steps[0]?.key ?? null)
+        setSelectedEdgeKey(null)
+      },
+    })
+  }
+
   return (
-    <form
+    <Dynamic
+      component={props.embedded ? "div" : "form"}
       class="flex flex-col gap-6"
-      onSubmit={save}
+      onSubmit={props.embedded ? undefined : save}
       // Leaving any field flushes the pending draft immediately, so autosave
       // doesn't hinge on the trailing debounce (no-op when nothing changed).
-      onFocusOut={() => {
-        if (!editingActive() && autosaveEnabled()) void draft.flush()
-      }}
+      onFocusOut={
+        props.embedded
+          ? undefined
+          : () => {
+              if (!editingActive() && autosaveEnabled()) void draft.flush()
+            }
+      }
     >
-      <button
-        type="button"
-        class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        onClick={props.onDone}
-      >
-        <ArrowLeft size={14} /> Cancel
-      </button>
+      <Show when={!props.embedded}>
+        <button
+          type="button"
+          class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          onClick={props.onDone}
+        >
+          <ArrowLeft size={14} /> Cancel
+        </button>
 
-      <h3 class="text-lg font-semibold">
-        {editingActive()
-          ? "Edit workflow"
-          : resuming()
-            ? "Resume draft"
-            : "New workflow"}
-      </h3>
+        <h3 class="text-lg font-semibold">
+          {editingActive()
+            ? "Edit workflow"
+            : resuming()
+              ? "Resume draft"
+              : "New workflow"}
+        </h3>
+      </Show>
 
       {/* Autosave notice: this is a draft that persists in the list to resume. */}
-      <Show when={!editingActive()}>
+      <Show when={!editingActive() && !props.embedded}>
         <p class="text-xs text-muted-foreground">
           {resuming()
             ? "Resuming your saved draft."
@@ -1663,7 +1722,14 @@ export const RecipeForm: Component<{
 
       {/* Persistent warning when a draft autosave failed — never let progress
           silently stop being saved. */}
-      <Show when={!editingActive() && autosaveEnabled() && draft.lastError()}>
+      <Show
+        when={
+          !editingActive() &&
+          autosaveEnabled() &&
+          !props.embedded &&
+          draft.lastError()
+        }
+      >
         <div
           role="alert"
           class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
@@ -1674,8 +1740,9 @@ export const RecipeForm: Component<{
       </Show>
 
       {/* Agentic authoring: describe the whole flow once and let the model
-          design the steps. Create mode only. */}
-      <Show when={!isEdit()}>
+          design the steps. Create mode only; hidden when embedded (the parent
+          editor owns the prompt-to-draft bar). */}
+      <Show when={!isEdit() && !props.embedded}>
         <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
           <div class="flex items-center gap-1.5 text-sm font-medium text-foreground">
             <Sparkles size={14} class="text-primary" />
@@ -1724,8 +1791,9 @@ export const RecipeForm: Component<{
 
       {/* Quick-start templates + tips (create mode only). Hidden when the form
           was seeded from a template/promotion — the unified Workflows gallery
-          already made that choice, so a second picker here would only confuse. */}
-      <Show when={!isEdit() && !props.initialSpec}>
+          already made that choice, so a second picker here would only confuse —
+          and when embedded (the parent editor owns starters). */}
+      <Show when={!isEdit() && !props.initialSpec && !props.embedded}>
         <div class="flex flex-col gap-2">
           <div class="flex flex-wrap items-center gap-3">
             <button
@@ -1806,16 +1874,18 @@ export const RecipeForm: Component<{
 
       <Section title="Basics">
         <Grid>
-          <Field label="Name">
-            {(id) => (
-              <Input
-                id={id}
-                value={f.name}
-                onInput={(e) => set("name", e.currentTarget.value)}
-                placeholder="e.g. Morning weather digest"
-              />
-            )}
-          </Field>
+          <Show when={!props.embedded}>
+            <Field label="Name">
+              {(id) => (
+                <Input
+                  id={id}
+                  value={f.name}
+                  onInput={(e) => set("name", e.currentTarget.value)}
+                  placeholder="e.g. Morning weather digest"
+                />
+              )}
+            </Field>
+          </Show>
           <Field label="Description">
             {(id) => (
               <Input
@@ -1831,7 +1901,7 @@ export const RecipeForm: Component<{
 
       <Section title={`Inputs (${f.inputSchema.length})`}>
         <p class="text-xs text-muted-foreground">
-          Declared parameters make this recipe callable with a signature.
+          Declared parameters make this workflow callable with a signature.
           They're filled on Run now (and by scheduled/chat triggers) and
           readable in steps as <code>inputs.&lt;name&gt;</code>.
         </p>
@@ -1961,7 +2031,7 @@ export const RecipeForm: Component<{
               type="button"
               aria-label="Toggle context flow"
               aria-pressed={showContext()}
-              title="Show how context flows through the recipe"
+              title="Show how context flows through the workflow"
               class={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs ${
                 showContext()
                   ? "border-primary bg-primary/10 text-primary"
@@ -2131,15 +2201,21 @@ export const RecipeForm: Component<{
         <p class="text-sm text-destructive">{validationError()}</p>
       </Show>
 
-      <div class="flex gap-2">
-        <Button type="submit" disabled={pending() || !!validationError()}>
-          {pending() ? "Saving…" : isEdit() ? "Save changes" : "Create recipe"}
-        </Button>
-        <Button type="button" variant="outline" onClick={props.onDone}>
-          Cancel
-        </Button>
-      </div>
-    </form>
+      <Show when={!props.embedded}>
+        <div class="flex gap-2">
+          <Button type="submit" disabled={pending() || !!validationError()}>
+            {pending()
+              ? "Saving…"
+              : isEdit()
+                ? "Save changes"
+                : "Create recipe"}
+          </Button>
+          <Button type="button" variant="outline" onClick={props.onDone}>
+            Cancel
+          </Button>
+        </div>
+      </Show>
+    </Dynamic>
   )
 }
 
@@ -2574,7 +2650,7 @@ const StepConditionEditor: Component<{
                   Skip just this step
                 </option>
                 <option class={optionClass} value="stop">
-                  Stop the recipe (run completes)
+                  Stop the workflow (run completes)
                 </option>
               </select>
             )}
@@ -2719,7 +2795,7 @@ const StepTools: Component<{
         >
           <p class="text-xs text-muted-foreground">
             By default, destructive/outbound tools (delete, send, deploy) pause
-            the whole recipe for your approval. Pick any to let them run
+            the whole workflow for your approval. Pick any to let them run
             automatically in this step.
           </p>
           <ToolAccessMatrix
