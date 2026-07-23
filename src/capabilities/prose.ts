@@ -80,7 +80,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "friends",
     category: "account",
     summary:
-      "Add friends and manage who you share memory and workspace access with.",
+      "Add friends and manage who you share memory and Ditto access with.",
     exampleQueries: ["how do I add a friend", "share my memories with someone"],
     howTo: ["Open Settings → Friends", "Add people and manage sharing"],
   },
@@ -88,14 +88,14 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "groups",
     category: "memory",
     summary:
-      "Create and manage groups, their access keys, and transfers between accounts.",
+      "Create and manage Dittos, their access keys, and transfers between accounts.",
     exampleQueries: [
       "how do I make a second group",
       "how do I make a second knowledge graph",
       "manage my group keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Settings → Groups", "Create or manage groups"],
+    howTo: ["Open Settings → Dittos", "Create or manage Dittos"],
   },
   {
     tab: "usage",
@@ -1422,9 +1422,9 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "about.sharing",
-    title: "How sharing & multiple workspaces work",
+    title: "How sharing and multiple Dittos work",
     summary:
-      "You can keep more than one workspace and share specific ones with friends or apps — each workspace is separate, so others see only what you've shared.",
+      "You can keep more than one Ditto and share specific ones with friends or apps. Each Ditto is separate, so others see only what you've shared.",
     category: "about",
     kind: "concept",
     exampleQueries: [
@@ -1434,9 +1434,9 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "how do friends see my memories",
     ],
     howTo: [
-      "Your main workspace is private to you by default",
-      "Create additional workspaces for different contexts or to share",
-      "Grant a friend or app access to a specific workspace — they don't see your others",
+      "Your Main Ditto is private to you by default",
+      "Create additional Dittos for different contexts or to share",
+      "Grant a friend or app access to a specific Ditto — they don't see your others",
       "You can change or revoke that access at any time",
     ],
     keywords: [

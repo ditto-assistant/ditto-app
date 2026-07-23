@@ -47,11 +47,26 @@ export async function fetchWithDittoHeaders(
   urlOrBuilder: string | ((userID: string) => string),
   options: RequestInit = {}
 ): Promise<Response> {
+  const user = await waitForAuthReady()
+  return fetchWithDittoHeadersForUser(user, urlOrBuilder, options)
+}
+
+/**
+ * Fetch with an immutable auth principal captured by the caller.
+ *
+ * This is required for requests that do meaningful async work before or while
+ * resolving their URL. Consulting the active Firebase app afterward can move
+ * the request to a newly selected account or Ditto.
+ */
+export async function fetchWithDittoHeadersForUser(
+  user: User | null,
+  urlOrBuilder: string | ((userID: string) => string),
+  options: RequestInit = {}
+): Promise<Response> {
   const headers = new Headers(options.headers)
   headers.set("X-Device-ID", getDeviceID())
   headers.set("X-App-Version", APP_VERSION)
   headers.set("X-Platform", getPlatformString())
-  const user = await waitForAuthReady()
   let url: string
   if (typeof urlOrBuilder === "function") {
     if (!user) {

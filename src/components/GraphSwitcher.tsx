@@ -348,8 +348,8 @@ export default function GraphSwitcher(props: {
               ref={triggerRef}
               type="button"
               onClick={openPalette}
-              aria-label={`Group: ${triggerLabel()}. Activate to switch or create a group.`}
-              title="Switch or create a group"
+              aria-label={`Ditto: ${triggerLabel()}. Activate to switch or create a Ditto.`}
+              title="Switch or create a Ditto"
               aria-haspopup="dialog"
               class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             >
@@ -380,8 +380,8 @@ export default function GraphSwitcher(props: {
           ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label={`Group: ${triggerLabel()}. Activate to switch or create a group.`}
-          title="Switch or create a group"
+          aria-label={`Ditto: ${triggerLabel()}. Activate to switch or create a Ditto.`}
+          title="Switch or create a Ditto"
           aria-haspopup="dialog"
           class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -411,7 +411,7 @@ export default function GraphSwitcher(props: {
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Switch group"
+              aria-label="Switch Ditto"
               class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
@@ -421,11 +421,11 @@ export default function GraphSwitcher(props: {
                   // Inline "name your new graph" step
                   <div class="p-4">
                     <h2 class="mb-1 text-sm font-semibold text-foreground">
-                      New group
+                      New Ditto
                     </h2>
                     <p class="mb-3 text-xs text-muted-foreground">
-                      A private knowledge group you own. Nest groups to model
-                      teams, projects, and access boundaries.
+                      A sovereign multi-agent space for chats, files, memories,
+                      agents, and access controls.
                     </p>
                     <input
                       ref={nameRef}
@@ -447,7 +447,7 @@ export default function GraphSwitcher(props: {
                           queueMicrotask(() => inputRef?.focus())
                         }
                       }}
-                      placeholder="Group name (e.g. engineering)"
+                      placeholder="Ditto name (e.g. engineering)"
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">
@@ -467,7 +467,7 @@ export default function GraphSwitcher(props: {
                         class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                         onClick={() => void submitNewGraph()}
                       >
-                        {createGraph.isPending ? "Creating…" : "Create group"}
+                        {createGraph.isPending ? "Creating…" : "Create Ditto"}
                       </button>
                     </div>
                   </div>
@@ -483,12 +483,12 @@ export default function GraphSwitcher(props: {
                       setQuery(e.currentTarget.value)
                       setActiveIndex(0)
                     }}
-                    placeholder="Search workspaces…"
+                    placeholder="Search Dittos…"
                     class="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
                   <button
                     type="button"
-                    aria-label="Close group switcher"
+                    aria-label="Close Ditto switcher"
                     class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     onClick={close}
                   >
@@ -502,7 +502,7 @@ export default function GraphSwitcher(props: {
                     when={groups().length > 0}
                     fallback={
                       <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                        No workspaces match “{query()}”
+                        No Dittos match “{query()}”
                       </div>
                     }
                   >
@@ -617,15 +617,15 @@ export default function GraphSwitcher(props: {
                             <span class="min-w-0 flex-1">
                               <span class="block truncate text-sm text-foreground">
                                 {it.kind === "new-graph"
-                                  ? "New workspace"
+                                  ? "New Ditto"
                                   : "New company"}
                               </span>
                               <span class="block truncate text-xs text-muted-foreground">
                                 {it.kind === "new-graph"
-                                  ? "A standalone workspace you own"
+                                  ? "A standalone Ditto you own"
                                   : locked
                                     ? "Upgrade to Hero to create a company"
-                                    : "A shared workspace for your team"}
+                                    : "A collection of shared Dittos for your team"}
                               </span>
                             </span>
                             <Show when={locked}>
@@ -656,9 +656,7 @@ export default function GraphSwitcher(props: {
                   </span>
                   <span>
                     {list().filter(matches).length}{" "}
-                    {list().filter(matches).length === 1
-                      ? "workspace"
-                      : "workspaces"}
+                    {list().filter(matches).length === 1 ? "Ditto" : "Dittos"}
                   </span>
                 </div>
               </Show>

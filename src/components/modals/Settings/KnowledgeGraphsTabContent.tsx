@@ -660,7 +660,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
       <div class="space-y-3 border-t border-border/60 pt-3">
         <div>
           <h4 class="flex items-center gap-1.5 text-sm font-medium">
-            <Network class="h-4 w-4" /> Group access
+            <Network class="h-4 w-4" /> Ditto access
           </h4>
           <p class="mt-1 text-xs text-muted-foreground">
             Give another group's members access here. To share with everyone in
@@ -671,7 +671,7 @@ const GroupAccessManager: Component<{ appId: Accessor<string> }> = (props) => {
         <Show
           when={sharesQuery.isError && groupShares().length === 0}
           fallback={
-            <ul class="space-y-2" aria-label="Group access">
+            <ul class="space-y-2" aria-label="Ditto access">
               <For each={groups()}>
                 {(group) => {
                   const role = () => shareFor(group.kgID)?.role ?? "none"
@@ -1343,7 +1343,7 @@ export default function KnowledgeGraphsTabContent() {
   return (
     <div class="space-y-8 p-4">
       <section class="space-y-2">
-        <label class="text-sm font-semibold">Group</label>
+        <label class="text-sm font-semibold">Ditto</label>
         <GraphSwitcher />
         <p class="text-xs text-muted-foreground">
           Configure addressing and sharing for your main memory or any group you
@@ -1397,7 +1397,7 @@ export default function KnowledgeGraphsTabContent() {
           >
             {(company) => (
               <section class="space-y-1">
-                <h3 class="text-sm font-semibold">Group address</h3>
+                <h3 class="text-sm font-semibold">Ditto address</h3>
                 <p class="text-sm text-muted-foreground">
                   This company group uses the company handle: @{company().slug}.
                   Change it in Settings → Companies.

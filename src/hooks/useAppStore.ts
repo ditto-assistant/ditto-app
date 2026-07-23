@@ -149,7 +149,7 @@ export function useCreateDedicatedGraph() {
           queryKey: ["companyGraphs", companyId],
         })
       }
-      toast.success("Group created")
+      toast.success("Ditto created")
     },
     onError: (e: Error) => toast.error(e.message || "Failed to create group"),
   }))

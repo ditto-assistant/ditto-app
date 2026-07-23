@@ -1,5 +1,6 @@
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
+import type { User } from "firebase/auth"
 import { html } from "@codemirror/lang-html"
 import { basicSetup } from "codemirror"
 import {
@@ -2279,9 +2280,43 @@ export const handleArtifactSaveShortcut = (
   return true
 }
 
+type ArtifactAssistantSubmissionContext = {
+  artifact: AgentArtifact
+  attachment?: AgentArtifactAttachment
+  target: ActiveGraphTarget
+  accountVersion: number
+  user: User
+}
+
+type ArtifactAssistantAttachmentFiles = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+}
+
+export async function runArtifactAssistantSubmission<TContext, TAttachments>({
+  captureContext,
+  upload,
+  contextStillActive,
+  submit,
+}: {
+  captureContext: () => TContext | null
+  upload: (context: TContext) => Promise<TAttachments>
+  contextStillActive: (context: TContext) => boolean
+  submit: (context: TContext, attachments: TAttachments) => Promise<void>
+}): Promise<"submitted" | "unavailable" | "stale"> {
+  const context = captureContext()
+  if (!context) return "unavailable"
+  const attachments = await upload(context)
+  if (!contextStillActive(context)) return "stale"
+  await submit(context, attachments)
+  return "submitted"
+}
+
 const ArtifactChatBox: Component<{
   disabled: boolean
   isBusy: boolean
+  writeScopeKey: string
   compact?: boolean
   hasUnread?: boolean
   onOpenHistory?: () => void
@@ -2289,9 +2324,14 @@ const ArtifactChatBox: Component<{
   toggleComposerIcon?: JSX.Element
   toggleComposerLabel?: string
   toggleComposerTooltip?: string
+  captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
+  submissionContextStillActive: (
+    context: ArtifactAssistantSubmissionContext
+  ) => boolean
   onSubmit: (
     instruction: string,
-    attachments?: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
 }> = (props) => {
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -2301,6 +2341,7 @@ const ArtifactChatBox: Component<{
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [uploadLabel, setUploadLabel] = createSignal("")
+  let activeUploadController: AbortController | null = null
   const inputIdPrefix = `artifact-assistant-${Math.random()
     .toString(36)
     .slice(2)}`
@@ -2314,6 +2355,24 @@ const ArtifactChatBox: Component<{
   createEffect(() => {
     const urls = imagePreviewUrls()
     onCleanup(() => urls.forEach((url) => URL.revokeObjectURL(url)))
+  })
+
+  createEffect(
+    on(
+      () => props.writeScopeKey,
+      () => {
+        activeUploadController?.abort(
+          new DOMException("Ditto changed during upload", "AbortError")
+        )
+        activeUploadController = null
+      },
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    activeUploadController?.abort(
+      new DOMException("Artifact assistant closed", "AbortError")
+    )
   })
 
   const canSubmit = () =>
@@ -2382,22 +2441,33 @@ const ArtifactChatBox: Component<{
     }
   }
 
-  const uploadAttachments = async (): Promise<PromptV2Content[]> => {
+  const uploadAttachments = async (
+    files: ArtifactAssistantAttachmentFiles,
+    context: ArtifactAssistantSubmissionContext,
+    signal: AbortSignal
+  ): Promise<PromptV2Content[]> => {
     const attachmentInputs: PromptV2Content[] = []
-    if (attachmentCount() === 0) return attachmentInputs
+    if (
+      files.images.length + files.documents.length + files.audios.length ===
+      0
+    )
+      return attachmentInputs
 
     setIsUploading(true)
     try {
-      for (const [index, file] of images().entries()) {
+      for (const [index, file] of files.images.entries()) {
         setUploadLabel(file.name || `Image ${index + 1}`)
-        const url = await uploadImage(file)
+        const url = await uploadImage(file, { user: context.user, signal })
         if (url instanceof Error) throw url
         attachmentInputs.push({ type: "image", content: url })
       }
 
-      for (const [index, file] of documents().entries()) {
+      for (const [index, file] of files.documents.entries()) {
         setUploadLabel(file.name || `Document ${index + 1}`)
-        const result = await uploadFile(file, "gallery")
+        const result = await uploadFile(file, "gallery", {
+          user: context.user,
+          signal,
+        })
         if (result instanceof Error) throw result
         attachmentInputs.push({
           type: artifactAssistantDocumentContentTypeFor(
@@ -2409,9 +2479,12 @@ const ArtifactChatBox: Component<{
         })
       }
 
-      for (const [index, file] of audios().entries()) {
+      for (const [index, file] of files.audios.entries()) {
         setUploadLabel(file.name || `Audio ${index + 1}`)
-        const result = await uploadFile(file, "audio")
+        const result = await uploadFile(file, "audio", {
+          user: context.user,
+          signal,
+        })
         if (result instanceof Error) throw result
         attachmentInputs.push({
           type: result.contentType as PromptV2Content["type"],
@@ -2430,15 +2503,42 @@ const ArtifactChatBox: Component<{
   const submitInstruction = async () => {
     const value = instruction().trim()
     if (!canSubmit()) return
-    const attachments = await uploadAttachments()
-    setInstruction("")
-    setImages([])
-    setDocuments([])
-    setAudios([])
-    await props.onSubmit(
-      value || "Please use the attached files to help edit this document.",
-      attachments
+    const files = {
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const controller = new AbortController()
+    activeUploadController?.abort(
+      new DOMException("A newer upload started", "AbortError")
     )
+    activeUploadController = controller
+    try {
+      const outcome = await runArtifactAssistantSubmission({
+        captureContext: props.captureSubmissionContext,
+        upload: (context) =>
+          uploadAttachments(files, context, controller.signal),
+        contextStillActive: props.submissionContextStillActive,
+        submit: (context, attachments) =>
+          props.onSubmit(
+            value ||
+              "Please use the attached files to help edit this document.",
+            attachments,
+            context
+          ),
+      })
+      if (outcome !== "submitted") return
+      setInstruction("")
+      setImages([])
+      setDocuments([])
+      setAudios([])
+    } catch (error) {
+      if (controller.signal.aborted) return
+      console.error("Failed to upload artifact assistant attachments:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      if (activeUploadController === controller) activeUploadController = null
+    }
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -2905,6 +3005,7 @@ const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
+  writeScopeKey: string
   pending: PendingArtifactAssistantEdit | null
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
@@ -2917,9 +3018,14 @@ const ArtifactFloatingAssistant: Component<{
   onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
+  captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
+  submissionContextStillActive: (
+    context: ArtifactAssistantSubmissionContext
+  ) => boolean
   onSubmit: (
     instruction: string,
-    attachments?: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
 }> = (props) => (
   <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
@@ -3008,9 +3114,12 @@ const ArtifactFloatingAssistant: Component<{
               compact
               disabled={props.disabled}
               isBusy={props.isBusy}
+              writeScopeKey={props.writeScopeKey}
               hasUnread={props.hasUnread}
               onOpenHistory={props.onOpenHistory}
               onToggleComposer={() => props.onOpenChange(false)}
+              captureSubmissionContext={props.captureSubmissionContext}
+              submissionContextStillActive={props.submissionContextStillActive}
               onSubmit={props.onSubmit}
             />
           </div>
@@ -3979,7 +4088,7 @@ const HippiusBucketArtifactViewer: Component<{
     }
   }
 
-  const publishAs = async (visibility: ShareVisibility) => {
+  const publishAs = async (visibility: ShareVisibility, handle?: string) => {
     const existingArtifact = actionArtifact()
     if (
       !canBeginHippiusPublish({
@@ -3996,6 +4105,7 @@ const HippiusBucketArtifactViewer: Component<{
         agentId: artifact.agentId,
         artifactId: artifact.id,
         visibility,
+        handle,
       })
       if (visibility === "public" && state.publicUrl) {
         await copyLink(state.publicUrl)
@@ -4159,6 +4269,13 @@ const HippiusBucketArtifactViewer: Component<{
                       visibility={share()?.visibility ?? ""}
                       publicUrl={share()?.publicUrl ?? ""}
                       shareId={share()?.shareId ?? ""}
+                      ownerType={share()?.ownerType}
+                      ownerName={share()?.ownerName}
+                      canonicalHandle={share()?.canonicalHandle}
+                      customHandle={share()?.customHandle}
+                      canManagePublicHandle={
+                        share()?.canManagePublicHandle ?? false
+                      }
                       onPublish={publishAs}
                       onUnpublish={unpublish}
                       onCopyLink={(url) => void copyLink(url)}
@@ -4980,7 +5097,7 @@ export const ArtifactsWorkspace: Component<{
   // assistant prompt to the active workspace, so a subscribed/shared graph reads
   // the OWNER's artifacts (read-only) just like SendMessage.
   const activeKgID = useActiveGraphKgID()
-  const { user: authUser } = useAuth()
+  const { user: authUser, accountScopedStateVersion } = useAuth()
   const activeGraph = useActiveGraphState()
   const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
     const target = writableActiveGraphTarget(activeGraph())
@@ -5002,6 +5119,17 @@ export const ArtifactsWorkspace: Component<{
       `Workspace changed. Switch back to ${target.label} and try again.`
     )
     return false
+  }
+  const artifactWriteScopeKey = () => {
+    const graph = activeGraph()
+    return JSON.stringify([
+      accountScopedStateVersion(),
+      authUser()?.uid ?? "",
+      graph.status,
+      graph.alias,
+      graph.kgID,
+      graph.companyID ?? "",
+    ])
   }
   const userQuery = useUser()
   const modal = useModal()
@@ -5435,6 +5563,46 @@ export const ArtifactsWorkspace: Component<{
     }
     return listArtifact
   })
+  const captureArtifactAssistantSubmissionContext =
+    (): ArtifactAssistantSubmissionContext | null => {
+      const user = authUser()
+      const artifact = selectedArtifact()
+      const target = captureArtifactWriteTarget()
+      if (!user || !artifact || !target) return null
+      const attachment = selectedRead()?.attachment
+      return {
+        artifact: { ...artifact },
+        attachment: attachment ? { ...attachment } : undefined,
+        target,
+        accountVersion: accountScopedStateVersion(),
+        user,
+      }
+    }
+  const artifactAssistantSubmissionContextStillActive = (
+    context: ArtifactAssistantSubmissionContext
+  ) => {
+    const artifact = selectedArtifact()
+    if (
+      !artifact ||
+      artifact.id !== context.artifact.id ||
+      artifact.agentId !== context.artifact.agentId
+    ) {
+      toast.error("The selected file changed. Open it again and retry.")
+      return false
+    }
+    if (
+      authUser()?.uid !== context.user.uid ||
+      accountScopedStateVersion() !== context.accountVersion
+    ) {
+      toast.error("Account changed. Switch back and try again.")
+      return false
+    }
+    return artifactWriteTargetStillActive(context.target)
+  }
+  const artifactAssistantWriteScopeKey = () =>
+    `${artifactWriteScopeKey()}:${selectedArtifact()?.id ?? ""}:${
+      selectedArtifact()?.agentId ?? ""
+    }`
   const imageVersionArtifacts = createMemo(() => {
     const byId = new Map<string, AgentArtifact>()
     for (const artifact of loadedArtifacts()) {
@@ -7378,17 +7546,16 @@ ${instruction}`
   }
 
   const submitImageArtifactAssistantInstruction = async (
-    artifact: AgentArtifact,
     instruction: string,
-    attachments: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
-    const attachment = selectedRead()?.attachment
+    const { artifact, attachment, target } = context
     const imageURL =
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
     if (!imageURL || artifactAssistantBusy()) return
-    const target = captureArtifactWriteTarget()
-    if (!target) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
 
     setArtifactAssistantComposerOpen(true)
     setArtifactAssistantJobProposal(null)
@@ -7436,7 +7603,7 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactWriteTargetStillActive(target)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
@@ -7455,24 +7622,23 @@ ${instruction}`
   }
 
   const submitDocxArtifactAssistantInstruction = async (
-    artifact: AgentArtifact,
     instruction: string,
-    _attachments: PromptV2Content[]
+    _attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
+    const { artifact, target, user } = context
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
       toast.error("The Word document is still opening. Try again in a moment.")
       return
     }
-    const userId = authUser()?.uid
-    const target = captureArtifactWriteTarget()
-    if (!userId || !target) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
     setArtifactAssistantComposerOpen(true)
     setArtifactAssistantJobProposal(null)
     appendArtifactAssistantMessage("user", instruction)
     setArtifactAssistantBusy(true)
     try {
-      const proposal = await createDocxEditProposal(userId, {
+      const proposal = await createDocxEditProposal(user.uid, {
         prompt: instruction,
         title: artifact.title,
         artifactId: artifact.id,
@@ -7480,7 +7646,7 @@ ${instruction}`
         baseRevision: session.revision,
         kgID: target.kgID,
       })
-      if (!artifactWriteTargetStillActive(target)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       setArtifactAssistantJobProposal(proposal)
       appendArtifactAssistantMessage(
         "assistant",
@@ -7497,23 +7663,25 @@ ${instruction}`
 
   const submitArtifactAssistantInstruction = async (
     instruction: string,
-    attachments: PromptV2Content[] = []
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
-    const artifact = selectedArtifact()
-    if (!artifact || artifactAssistantBusy()) return
-    if (isImageArtifact(artifact, selectedRead()?.attachment)) {
+    const { artifact, attachment, target } = context
+    if (artifactAssistantBusy()) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (isImageArtifact(artifact, attachment)) {
       await submitImageArtifactAssistantInstruction(
-        artifact,
         instruction,
-        attachments
+        attachments,
+        context
       )
       return
     }
     if (isDocxArtifact(artifact)) {
       await submitDocxArtifactAssistantInstruction(
-        artifact,
         instruction,
-        attachments
+        attachments,
+        context
       )
       return
     }
@@ -7521,9 +7689,6 @@ ${instruction}`
     if (!read) return
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
       return
-    const target = captureArtifactWriteTarget()
-    if (!target) return
-
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
@@ -7579,7 +7744,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
-      if (!artifactWriteTargetStillActive(target)) return
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,
@@ -8161,7 +8326,11 @@ ${instruction}`
 
   const publishArtifact = async (
     artifact: AgentArtifact,
-    options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
+    options: {
+      skipHandleCheck?: boolean
+      visibility?: ShareVisibility
+      handle?: string
+    } = {}
   ): Promise<AgentArtifactShareState | null> => {
     const target = captureArtifactWriteTarget()
     if (!target) return null
@@ -8184,6 +8353,7 @@ ${instruction}`
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
         ...(visibility ? { visibility } : {}),
+        ...(options.handle ? { handle: options.handle } : {}),
       })
       if (!artifactWriteTargetStillActive(target)) return null
       setHandlePromptArtifactId(null)
@@ -8240,7 +8410,8 @@ ${instruction}`
 
   const publishArtifactAs = async (
     artifact: AgentArtifact,
-    visibility: ShareVisibility
+    visibility: ShareVisibility,
+    handle?: string
   ): Promise<AgentArtifactShareState | null> => {
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -8252,7 +8423,7 @@ ${instruction}`
       }
       return null
     }
-    return await publishArtifact(artifact, { visibility })
+    return await publishArtifact(artifact, { visibility, handle })
   }
 
   const handlePromptPopover = (artifact: AgentArtifact) => (
@@ -9040,10 +9211,24 @@ ${instruction}`
                                     }
                                     publicUrl={selectedPublicUrl()}
                                     shareId={selectedShare()?.shareId ?? ""}
+                                    ownerType={selectedShare()?.ownerType}
+                                    ownerName={selectedShare()?.ownerName}
+                                    canonicalHandle={
+                                      selectedShare()?.canonicalHandle
+                                    }
+                                    customHandle={selectedShare()?.customHandle}
+                                    canManagePublicHandle={
+                                      selectedShare()?.canManagePublicHandle ??
+                                      false
+                                    }
                                     copyOnTrigger={usesMobilePublishedCopyAction()}
                                     class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
-                                    onPublish={(visibility) =>
-                                      publishArtifactAs(artifact, visibility)
+                                    onPublish={(visibility, handle) =>
+                                      publishArtifactAs(
+                                        artifact,
+                                        visibility,
+                                        handle
+                                      )
                                     }
                                     onUnpublish={() =>
                                       unpublishArtifact(artifact)
@@ -9489,13 +9674,27 @@ ${instruction}`
                                   visibility={selectedShare()?.visibility ?? ""}
                                   publicUrl={selectedPublicUrl()}
                                   shareId={selectedShare()?.shareId ?? ""}
+                                  ownerType={selectedShare()?.ownerType}
+                                  ownerName={selectedShare()?.ownerName}
+                                  canonicalHandle={
+                                    selectedShare()?.canonicalHandle
+                                  }
+                                  customHandle={selectedShare()?.customHandle}
+                                  canManagePublicHandle={
+                                    selectedShare()?.canManagePublicHandle ??
+                                    false
+                                  }
                                   copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
                                     !canPublishHere(artifact) && "opacity-45"
                                   )}
-                                  onPublish={(visibility) =>
-                                    publishArtifactAs(artifact, visibility)
+                                  onPublish={(visibility, handle) =>
+                                    publishArtifactAs(
+                                      artifact,
+                                      visibility,
+                                      handle
+                                    )
                                   }
                                   onUnpublish={() =>
                                     unpublishArtifact(artifact)
@@ -9945,6 +10144,7 @@ ${instruction}`
                         open={artifactAssistantComposerOpen()}
                         disabled={artifactAssistantDisabled()}
                         isBusy={artifactAssistantBusy()}
+                        writeScopeKey={artifactAssistantWriteScopeKey()}
                         pending={pendingArtifactAssistantEdit()}
                         jobProposal={artifactAssistantJobProposal()}
                         streamingParts={artifactAssistantStreamingParts()}
@@ -9967,6 +10167,12 @@ ${instruction}`
                         }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
+                        captureSubmissionContext={
+                          captureArtifactAssistantSubmissionContext
+                        }
+                        submissionContextStillActive={
+                          artifactAssistantSubmissionContextStillActive
+                        }
                         onSubmit={submitArtifactAssistantInstruction}
                       />
                     </Show>
@@ -10064,6 +10270,7 @@ ${instruction}`
                         <ArtifactChatBox
                           disabled={artifactAssistantDisabled()}
                           isBusy={artifactAssistantBusy()}
+                          writeScopeKey={artifactAssistantWriteScopeKey()}
                           onToggleComposer={
                             !isWideViewport()
                               ? () => setArtifactAssistantOpen(false)
@@ -10072,6 +10279,12 @@ ${instruction}`
                           toggleComposerIcon={<X class="h-4 w-4" />}
                           toggleComposerLabel="Close Ditto chat"
                           toggleComposerTooltip="Close chat"
+                          captureSubmissionContext={
+                            captureArtifactAssistantSubmissionContext
+                          }
+                          submissionContextStillActive={
+                            artifactAssistantSubmissionContextStillActive
+                          }
                           onSubmit={submitArtifactAssistantInstruction}
                         />
                       </div>

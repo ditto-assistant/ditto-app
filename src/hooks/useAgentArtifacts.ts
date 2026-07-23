@@ -894,14 +894,17 @@ export function usePublishAgentArtifactShare() {
 
   return createMutation(() => ({
     mutationFn: (
-      input: AgentArtifactShareInput & { visibility?: ShareVisibility }
+      input: AgentArtifactShareInput & {
+        visibility?: ShareVisibility
+        handle?: string
+      }
     ) =>
       publishAgentArtifactShare(
         {
           ...input,
           kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
         },
-        input.visibility
+        { visibility: input.visibility, handle: input.handle }
       ),
     onSuccess: (share, input) => {
       const kg = resolvedArtifactMutationKG(input.kg, activeKgID())
@@ -938,24 +941,27 @@ export function useUnpublishAgentArtifactShare() {
           authUser()?.uid,
           kg
         ),
-        {
+        (previous) => ({
           artifactId: input.artifactId,
           agentId: normalizedAgentId(input.agentId),
           shareId: "",
           published: false,
           visibility: "",
           publicUrl: "",
-          username: "",
-          handle: "",
-          ownerType: "user",
-          ownerId: "",
-          ownerName: "",
+          username: previous?.username ?? "",
+          handle: previous?.handle ?? "",
+          ownerType: previous?.ownerType ?? "user",
+          ownerId: previous?.ownerId ?? "",
+          ownerName: previous?.ownerName ?? "",
           kgId: kg,
-          title: "",
-          contentType: "",
-          createdAt: "",
-          updatedAt: "",
-        }
+          canonicalHandle: previous?.canonicalHandle ?? "",
+          customHandle: previous?.customHandle ?? "",
+          canManagePublicHandle: previous?.canManagePublicHandle ?? false,
+          title: previous?.title ?? "",
+          contentType: previous?.contentType ?? "",
+          createdAt: previous?.createdAt ?? "",
+          updatedAt: previous?.updatedAt ?? "",
+        })
       )
     },
   }))

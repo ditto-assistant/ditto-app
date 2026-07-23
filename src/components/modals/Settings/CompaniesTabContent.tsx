@@ -801,7 +801,7 @@ function CompanyPanel(props: { company: Company; mergeTargets: Company[] }) {
 
       {/* Company groups */}
       <div class="space-y-2">
-        <h4 class="text-sm font-medium">Groups</h4>
+        <h4 class="text-sm font-medium">Dittos</h4>
         <p class="text-xs text-muted-foreground">
           Private knowledge groups owned by this company. Members only see the
           groups explicitly shared with them or with one of their groups.
@@ -1557,8 +1557,8 @@ export default function CompaniesTabContent() {
       <div>
         <h2 class="text-lg font-semibold">Companies</h2>
         <p class="text-sm text-muted-foreground">
-          Group people into a company to co-manage shared workspaces and share
-          with your whole team at once.
+          Bring people into a company to co-manage shared Dittos and share with
+          your whole team at once.
         </p>
       </div>
 
