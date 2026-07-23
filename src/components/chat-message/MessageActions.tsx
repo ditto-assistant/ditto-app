@@ -47,6 +47,8 @@ interface MessageActionsProps {
   initialFeedbackComment?: string
   onCopy: () => Promise<boolean>
   onDelete: () => void
+  /** Whether the signed-in actor may delete this pair. */
+  canDelete?: boolean
   /**
    * Only true for the latest user pair in the active thread — restricts the
    * Edit action so users can't edit older turns out of order.
@@ -326,7 +328,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
             </DropdownMenuItem>
 
-            <Show when={!props.hideActions.delete && isWritable()}>
+            <Show
+              when={
+                !props.hideActions.delete &&
+                props.canDelete !== false &&
+                isWritable()
+              }
+            >
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"

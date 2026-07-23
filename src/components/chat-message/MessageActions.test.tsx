@@ -6,7 +6,7 @@
  * knowledge graph is writable, and clicking it must trigger haptic feedback,
  * analytics tracking, and the caller's onEdit callback.
  */
-import { cleanup, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import MessageActions from "./MessageActions"
 
@@ -114,6 +114,35 @@ describe("MessageActions - Edit button", () => {
     expect(
       screen.queryByRole("button", { name: "Edit message" })
     ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }))
+    expect(screen.queryByText("Delete")).not.toBeInTheDocument()
+  })
+
+  it("does not render Edit for a peer-authored pair", () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        canEdit={false}
+        canDelete={false}
+        onEdit={vi.fn()}
+      />
+    ))
+    expect(
+      screen.queryByRole("button", { name: "Edit message" })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "More actions" }))
+    expect(screen.queryByText("Delete")).not.toBeInTheDocument()
+  })
+
+  it("keeps the legacy author fallback editable", () => {
+    render(() => (
+      <MessageActions {...baseProps} canEdit={true} onEdit={vi.fn()} />
+    ))
+    expect(
+      screen.getByRole("button", { name: "Edit message" })
+    ).toBeInTheDocument()
   })
 
   it("renders Edit for the latest user pair on a writable graph", () => {

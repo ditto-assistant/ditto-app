@@ -16,6 +16,7 @@ export interface MessageEditDraft {
   pairID: string
   originalText: string
   agentID: string
+  kgID?: string
 }
 
 interface ComposerSnapshot {
@@ -40,7 +41,11 @@ interface ComposeContextType {
   audios: Accessor<File[]>
   setAudios: Setter<File[]>
   editingMessage: Accessor<MessageEditDraft | null>
-  beginMessageEdit: (pairID: string, originalText: string) => void
+  beginMessageEdit: (
+    pairID: string,
+    originalText: string,
+    kgID?: string
+  ) => void
   cancelMessageEdit: () => void
   finishMessageEdit: () => void
   handleSubmit: () => void
@@ -179,7 +184,11 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     }
   }
 
-  const beginMessageEdit = (pairID: string, originalText: string) => {
+  const beginMessageEdit = (
+    pairID: string,
+    originalText: string,
+    kgID?: string
+  ) => {
     if (editingMessage() || !pairID || !originalText.trim()) return
 
     composerBeforeEdit = {
@@ -192,6 +201,7 @@ export function ComposeProvider(props: { children: JSX.Element }) {
       pairID,
       originalText,
       agentID: promptStorage.agentId(),
+      ...(kgID !== undefined ? { kgID } : {}),
     })
     setLocalMessage(originalText)
     setImages([])
