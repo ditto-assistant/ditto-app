@@ -1,4 +1,6 @@
 /// <reference lib="dom" />
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { cleanup, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it } from "vitest"
 import DittoAvatar from "@/components/brand/DittoAvatar"
@@ -8,6 +10,15 @@ import DittoLogo from "@/components/brand/DittoLogo"
 import DittoStepDots from "@/components/brand/DittoStepDots"
 import DittoThinking from "@/components/brand/DittoThinking"
 import { IconPlus } from "@/components/brand/icons"
+
+const brandStyles = readFileSync(
+  resolve("src/components/brand/brand.css"),
+  "utf8"
+)
+const wordmarkAsset = readFileSync(
+  resolve("public/assets/v2-onboarding/ditto-wordmark.svg"),
+  "utf8"
+)
 
 afterEach(() => cleanup())
 
@@ -30,6 +41,25 @@ describe("DittoGlyph", () => {
     expect(svg?.classList.contains("ditto-glyph-thinking")).toBe(true)
     expect(svg?.classList.contains("ditto-glyph-type-in")).toBe(true)
     expect(svg?.classList.contains("ditto-wink")).toBe(true)
+  })
+
+  it("closes every visible eyelid top-to-bottom in screen space", () => {
+    expect(brandStyles).not.toContain("ditto-wink-blink-x")
+    expect(brandStyles).not.toMatch(
+      /@keyframes\s+(?:ditto-[\w-]*wink|dl-wink)[\s\S]*?scaleX\(0\.12\)/
+    )
+    expect(brandStyles).toMatch(
+      /\.ditto-wink \.ditto-dot[\s\S]*?animation: ditto-wink-blink/
+    )
+    expect(brandStyles).toMatch(
+      /@keyframes ditto-wink-blink[\s\S]*?transform: scaleY\(0\.12\)/
+    )
+    expect(brandStyles).toMatch(
+      /@keyframes dl-wink[\s\S]*?transform: scaleY\(0\.12\)/
+    )
+    expect(wordmarkAsset).toContain(
+      "@keyframes wink{45%{transform:scaleY(.12)}}"
+    )
   })
 
   it("rotates into the smiley in face mode", () => {

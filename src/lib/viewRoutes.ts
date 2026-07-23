@@ -19,6 +19,9 @@ import {
  *   /chat/:threadId      chat surface, specific thread
  *   /friends             friends
  *   /files               files
+ *   /files/memories      remembered subjects
+ *   /files/graph         memory graph
+ *   /files/insights      memory insights
  *   /search              universal search
  *   /settings[/:tab]     settings
  *   /memories[/:tab]     memories
@@ -53,6 +56,30 @@ export function parsePathToView(pathname: string): ParsedView {
         memoriesTab: null,
       }
     case "files":
+      if (sub === "memories") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "subjects",
+        }
+      }
+      if (sub === "graph") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "map",
+        }
+      }
+      if (sub === "insights") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "insights",
+        }
+      }
       return {
         surface: "files",
         threadId: null,
@@ -144,7 +171,15 @@ export function buildViewPath(args: {
     case "settings":
       return `/settings/${args.settingsTab}`
     case "memories":
-      return `/memories/${args.memoriesTab}`
+      switch (args.memoriesTab) {
+        case "subjects":
+          return "/files/memories"
+        case "insights":
+          return "/files/insights"
+        case "map":
+        default:
+          return "/files/graph"
+      }
     case "agent-tasks":
       return "/agents"
     case "new-chat":

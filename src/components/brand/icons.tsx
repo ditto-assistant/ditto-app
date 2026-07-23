@@ -209,6 +209,24 @@ export const IconDoc = (props: DittoIconProps) => (
   </IconBase>
 )
 
+export const IconDocPlus = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M5.6 3.8 H13 L18.4 9.2 V20.2 H5.6 Z" />
+    <path d="M13 3.8 V9.2 H18.4" />
+    <path d="M8.4 15.5 H15.6 M12 12.2 V18.8" />
+  </IconBase>
+)
+
+/** Three square Ditto nodes joined as one knowledge graph. */
+export const IconGraph = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <rect class="di-dot" x="9.75" y="3.3" width="4.5" height="4.5" />
+    <rect class="di-dot" x="3.5" y="16.2" width="4.5" height="4.5" />
+    <rect class="di-dot" x="16" y="16.2" width="4.5" height="4.5" />
+    <path d="M10.7 7.8 L7 16.2 M13.3 7.8 L17 16.2 M8 18.45 H16" />
+  </IconBase>
+)
+
 export const IconBookmark = (props: DittoIconProps) => (
   <IconBase {...props}>
     <path d="M6.6 4.6 H17.4 V19.4 L12 14.9 L6.6 19.4 Z" />

@@ -538,6 +538,135 @@ async function main() {
       run: () => Promise<Record<string, unknown> | void>
     }> = [
       {
+        id: "v2-composer-controls-share-centerline",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "mobile onboarding-simulator geometry" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only composer geometry" }
+          }
+
+          const textarea = page.getByPlaceholder("Message Ditto")
+          await textarea.waitFor({ state: "visible", timeout: 45_000 })
+          const metrics = await page.evaluate(() => {
+            const readBox = (element: Element | null) => {
+              if (!element) throw new Error("composer control is missing")
+              const box = element.getBoundingClientRect()
+              return {
+                left: box.left,
+                top: box.top,
+                width: box.width,
+                height: box.height,
+                center: box.top + box.height / 2,
+              }
+            }
+
+            const message = document.querySelector(
+              'textarea[placeholder="Message Ditto"]'
+            )
+            if (!message) throw new Error("composer field is missing")
+            const messageStyle = getComputedStyle(message)
+            const form = document.querySelector(".composer-form-body")
+            if (!form) throw new Error("composer surface is missing")
+            const formStyle = getComputedStyle(form)
+            return {
+              viewportWidth: window.innerWidth,
+              form: readBox(form),
+              formPadding: formStyle.padding,
+              formGap: formStyle.gap,
+              message: readBox(message),
+              messagePadding: messageStyle.padding,
+              messageFontSize: messageStyle.fontSize,
+              messageLineHeight: messageStyle.lineHeight,
+              add: readBox(
+                document.querySelector(
+                  'button[aria-label="Add context or action"]'
+                )
+              ),
+              send: readBox(
+                document.querySelector('button[aria-label="Send message"]')
+              ),
+              dock: readBox(document.querySelector(".v2-tab-bar")),
+              search: readBox(
+                document.querySelector(".v2-tab-button.is-detached-search")
+              ),
+            }
+          })
+
+          const centers = [
+            metrics.message.center,
+            metrics.add.center,
+            metrics.send.center,
+          ]
+          const maxCenterDelta = Math.max(...centers) - Math.min(...centers)
+          if (maxCenterDelta > 1) {
+            throw new Error(
+              `composer controls differ by ${maxCenterDelta.toFixed(1)}px instead of sharing a centerline`
+            )
+          }
+
+          const assertNear = (
+            actual: number,
+            expected: number,
+            label: string
+          ) => {
+            if (Math.abs(actual - expected) > 1) {
+              throw new Error(
+                `${label} is ${actual.toFixed(1)}px; onboarding simulator requires ${expected}px`
+              )
+            }
+          }
+
+          assertNear(metrics.form.left, 0, "composer left edge")
+          assertNear(
+            metrics.form.width,
+            metrics.viewportWidth,
+            "composer width"
+          )
+          assertNear(metrics.form.height, 56, "composer height")
+          assertNear(metrics.message.height, 44, "message field height")
+          assertNear(metrics.add.height, 44, "Add height")
+          assertNear(metrics.send.height, 44, "Send height")
+          assertNear(metrics.dock.height, 58, "dock height")
+          assertNear(metrics.search.width, 52, "search width")
+          if (metrics.formPadding !== "4px 14px 8px") {
+            throw new Error(
+              `composer padding is ${metrics.formPadding}; onboarding simulator requires 4px 14px 8px`
+            )
+          }
+          if (metrics.formGap !== "8px") {
+            throw new Error(
+              `composer gap is ${metrics.formGap}; onboarding simulator requires 8px`
+            )
+          }
+          if (metrics.messagePadding !== "12px 15px 10px") {
+            throw new Error(
+              `message padding is ${metrics.messagePadding}; onboarding simulator requires 12px 15px 10px`
+            )
+          }
+          if (
+            metrics.messageFontSize !== "12px" ||
+            metrics.messageLineHeight !== "20px"
+          ) {
+            throw new Error(
+              `message type is ${metrics.messageFontSize}/${metrics.messageLineHeight}; onboarding simulator requires 12px/20px`
+            )
+          }
+
+          return {
+            formCenter: metrics.form.center,
+            messageCenter: metrics.message.center,
+            addCenter: metrics.add.center,
+            sendCenter: metrics.send.center,
+            maxCenterDelta,
+            composer: `${metrics.form.width}×${metrics.form.height}`,
+            messageType: `${metrics.messageFontSize}/${metrics.messageLineHeight}`,
+            dockHeight: metrics.dock.height,
+          }
+        },
+      },
+      {
         id: "invalidate-mid-scroll",
         run: async () => {
           const before = await setScrollFraction(page, 0.45)
@@ -1076,7 +1205,7 @@ async function main() {
           if (isV2Shell) {
             await page.locator(".v2-header-back").click()
             await page
-              .getByRole("button", { name: "Files", exact: true })
+              .getByRole("button", { name: "Storage", exact: true })
               .last()
               .click()
           } else {

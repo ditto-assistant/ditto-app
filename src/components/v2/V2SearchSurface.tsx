@@ -2,18 +2,14 @@ import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { friendDisplayName, type FriendUser } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactsInfinite,
 } from "@/hooks/useAgentArtifacts"
 import { useUserSearch } from "@/hooks/useFriends"
-import { setFilesSurfaceSelection } from "@/hooks/useFilesSurfaceSelection"
-import {
-  requestFiles,
-  requestNewChat,
-  requestThreadView,
-} from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 
 export type V2SearchFilter = "all" | "chats" | "people" | "files"
@@ -35,7 +31,9 @@ export default function V2SearchSurface() {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const query = v2SearchQuery
   const filter = v2SearchFilter
-  const { sessions, setActiveThreadId } = useThreads()
+  const { sessions } = useThreads()
+  const surfaces = useSurfaceCoordinator()
+  const files = useV2FilesDirectory()
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
   const peopleQuery = useUserSearch(() => query())
@@ -97,13 +95,7 @@ export default function V2SearchSurface() {
       (showFiles() && (artifactsQuery.isPending || artifactsQuery.isLoading)))
 
   const openArtifact = (artifact: AgentArtifact): void => {
-    setFilesSurfaceSelection({
-      title: artifact.title || artifact.originalFilename || artifact.path,
-      kind: artifact.artifactType || artifact.fileType,
-    })
-    requestFiles({
-      workspaceId: artifact.agentId === "main" ? null : artifact.agentId,
-    })
+    files.openArtifact(artifact)
   }
 
   return (
@@ -113,7 +105,11 @@ export default function V2SearchSurface() {
     >
       <Show when={!isDesktop()}>
         <header class="v2-depth-header">
-          <button type="button" class="v2-text-action" onClick={requestNewChat}>
+          <button
+            type="button"
+            class="v2-text-action"
+            onClick={surfaces.openNewChat}
+          >
             Cancel
           </button>
         </header>
@@ -159,10 +155,7 @@ export default function V2SearchSurface() {
                       <button
                         type="button"
                         class="v2-search-result"
-                        onClick={() => {
-                          setActiveThreadId(session.id)
-                          requestThreadView()
-                        }}
+                        onClick={() => surfaces.openThread(session.id)}
                       >
                         <span class="v2-result-copy">
                           <strong>{session.title || "Untitled chat"}</strong>

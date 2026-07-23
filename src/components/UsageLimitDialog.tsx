@@ -25,7 +25,7 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
       <DialogContent
-        class="max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"
+        class="v2-message-dialog max-w-md gap-0 overflow-hidden rounded-3xl border p-0 shadow-2xl"
         hideCloseButton
         style={{
           background: "var(--v2-surface, var(--background))",
@@ -66,7 +66,7 @@ export function UsageLimitDialog(props: UsageLimitDialogProps) {
           <li>
             <button
               type="button"
-              class="flex min-h-16 w-full items-center gap-3 bg-foreground px-6 py-4 text-left text-background transition-opacity duration-200 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+              class="v2-message-dialog-primary flex min-h-16 w-full items-center gap-3 bg-foreground px-6 py-4 text-left text-background transition-opacity duration-200 hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
               onClick={props.onBuyCredits}
             >
               <Coins class="h-5 w-5 shrink-0" aria-hidden="true" />

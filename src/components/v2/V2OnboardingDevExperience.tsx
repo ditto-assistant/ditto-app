@@ -13,7 +13,6 @@ import {
   DittoGestureCoach,
   DittoStepDots,
   DittoSwipeStamp,
-  PixelWaterGrid,
 } from "@/components/brand"
 import { V2Glyph, V2Icon, V2Wordmark } from "@/components/v2/V2Brand"
 import V2OnboardingSourceMark, {
@@ -32,8 +31,8 @@ import {
   useComposeContext,
 } from "@/contexts/ComposeContext"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
-import { requestMainAgent } from "@/hooks/useHomeScreen"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
 interface V2OnboardingDevExperienceProps {
   liveConversation: JSX.Element
@@ -156,6 +155,7 @@ export default function V2OnboardingDevExperience(
   const compose = useComposeContext()
   const activeGraph = useActiveGraphState()
   const reduceMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const surfaces = useSurfaceCoordinator()
   const [deckState, setDeckState] = createSignal<DeckState>("entry")
   const [connectionResultVisible, setConnectionResultVisible] =
     createSignal(false)
@@ -200,7 +200,7 @@ export default function V2OnboardingDevExperience(
     compose.setMessage(
       buildV2OnboardingAgentPrompt(visibleMessage, instruction)
     )
-    requestMainAgent()
+    surfaces.openMainAgent()
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
     const receipt = await compose.handleSubmit()
     setLiveSubmitReceipt(receipt)
@@ -389,8 +389,6 @@ export default function V2OnboardingDevExperience(
       </header>
 
       <div class="v2-onboarding-dev-canvas">
-        <PixelWaterGrid class="v2-onboarding-water" />
-
         <Switch>
           <Match when={v2OnboardingDevStep() === 0}>
             <div class="v2-onboarding-boot" aria-live="polite">

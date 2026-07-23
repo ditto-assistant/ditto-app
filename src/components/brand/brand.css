@@ -41,26 +41,6 @@
   transform: rotate(90deg);
 }
 
-/* In face orientation the dots' local y-axis is horizontal on screen, so
-   eye blinks squash on the local x-axis instead. Declared after the base
-   wink so it wins for faces. */
-.ditto-smiley.ditto-wink .ditto-dot {
-  animation: ditto-wink-blink-x 6s ease-in-out infinite;
-}
-
-@keyframes ditto-wink-blink-x {
-  0%,
-  90%,
-  96%,
-  100% {
-    transform: scaleX(1);
-  }
-
-  93% {
-    transform: scaleX(0.12);
-  }
-}
-
 /* Flat caps everywhere; stroke widths are per-element attributes matching
    the production asset's per-letter weights. */
 .ditto-glyph .ditto-bowl,
@@ -71,20 +51,15 @@
 }
 
 /* --- Idle wink -------------------------------------------------------------
-   The colon blinks every few seconds: the D winks at you. Declared first so
-   thinking / loader / assemble rules further down win the animation slot. */
+   Every visible eye closes top-to-bottom. Keep all glyph orientations on this
+   one Y-axis animation so a sideways or rotated mount cannot silently restore
+   the old side-to-side pinch. Declared first so stateful animations further
+   down can still override it. */
 
 .ditto-wink .ditto-dot {
   transform-box: fill-box;
   transform-origin: center;
   animation: ditto-wink-blink 6s ease-in-out infinite;
-}
-
-/* The D in the horizontal wordmark is also the mascot lying on its side.
-   Its eyelids therefore close along screen x, perpendicular to the bowl's
-   sideways face orientation. Keep upright/standalone glyph motion separate. */
-.ditto-wordmark.ditto-wink .ditto-dot {
-  animation: ditto-wink-blink-x 6s ease-in-out infinite;
 }
 
 @keyframes ditto-wink-blink {
@@ -109,17 +84,6 @@
 
   45% {
     transform: scaleY(0.12);
-  }
-}
-
-@keyframes ditto-wink-once-x {
-  0%,
-  100% {
-    transform: scaleX(1);
-  }
-
-  45% {
-    transform: scaleX(0.12);
   }
 }
 
@@ -204,22 +168,22 @@
 .ditto-wordmark.ditto-assemble.ditto-wink .ditto-dot-1 {
   animation:
     ditto-part-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) both,
-    ditto-wink-once-x 0.4s ease-in-out 1.45s,
-    ditto-wink-blink-x 6s ease-in-out 2.4s infinite;
+    ditto-wink-once 0.4s ease-in-out 1.45s,
+    ditto-wink-blink 6s ease-in-out 2.4s infinite;
 }
 
 .ditto-wordmark.ditto-assemble.ditto-wink .ditto-dot-2 {
   animation:
     ditto-part-pop 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both,
-    ditto-wink-once-x 0.4s ease-in-out 1.45s,
-    ditto-wink-blink-x 6s ease-in-out 2.4s infinite;
+    ditto-wink-once 0.4s ease-in-out 1.45s,
+    ditto-wink-blink 6s ease-in-out 2.4s infinite;
 }
 
 /* Hover: the wordmark winks back. Declared after assemble so a hover can
    always answer, and before thinking/loader so working states keep their
    own motion. */
 .ditto-wordmark:hover .ditto-dot {
-  animation: ditto-wink-once-x 0.5s ease-in-out;
+  animation: ditto-wink-once 0.5s ease-in-out;
 }
 
 @keyframes ditto-part-pop {
@@ -499,11 +463,11 @@
 @keyframes dl-wink {
   0%,
   100% {
-    transform: scaleX(1);
+    transform: scaleY(1);
   }
 
   45% {
-    transform: scaleX(0.12);
+    transform: scaleY(0.12);
   }
 }
 
