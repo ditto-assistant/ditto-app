@@ -1,6 +1,6 @@
 ---
 name: solid-ui-stability
-description: Use when Ditto app UI feels unstable from focus loss, double refocus, scroll jumps, app-shell remounts, Suspense fallback flashes, Solid Query idle-pending reads, or broad stability audits that need parallel auditors plus atomic Graphite PR stacks. Don't use for isolated cosmetic CSS tweaks, backend-only incidents, or simple one-file SolidJS fixes that do not affect focus, scroll, or mounted surface identity.
+description: Use when Ditto app UI feels unstable from focus loss, double refocus, scroll jumps, app-shell remounts, Suspense fallback flashes, Solid Query idle-pending reads, or broad stability audits that need parallel auditors plus atomic GitHub PR stacks. Don't use for isolated cosmetic CSS tweaks, backend-only incidents, or simple one-file SolidJS fixes that do not affect focus, scroll, or mounted surface identity.
 ---
 
 # Solid UI Stability
@@ -43,7 +43,7 @@ Use this workflow for product-visible instability in the Ditto app frontend: cha
 
 ### 4. Implement Atomic Fix Branches
 
-1. Put each independent behavior fix in its own Graphite branch:
+1. Put each independent behavior fix in its own GitHub Stack branch:
    - One branch for a Settings/Admin query guard.
    - One branch for feature flag row identity.
    - One branch for composer callback lifecycle.
@@ -89,7 +89,7 @@ Use this workflow for product-visible instability in the Ditto app frontend: cha
 4. Run lint-rule tests when the stack adds custom rules: `bun run test:lint-rules`.
 5. Run the stability simulator harness when shell/focus/scroll invariants are involved: `bun run test:simulator-stability:ci`.
 6. Run the ChatFeed scroll harness when ChatFeed-adjacent behavior or shared shell Suspense behavior may affect scroll: `bun run test:simulator-scroll:ci`. If port `3001` is occupied, rerun with `SIMULATOR_PORT=<open-port>`.
-7. Use `../graphite/SKILL.md` for branch creation, tracking, submission, and PR body updates.
+7. Use the stack workflow in `../github/SKILL.md` for branch creation, tracking, submission, and PR body updates.
 8. Submit draft PRs unless the user explicitly asks for ready PRs. Include the invariant and validation commands in each PR body.
 
 ## Error Handling
