@@ -466,18 +466,30 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "agent.workflows",
-    title: "Run multi-agent workflows",
+    title: "Run a team of agents in parallel",
     summary:
-      "For bigger jobs Ditto can orchestrate several agents in parallel — e.g. a security + performance + correctness audit, or building schema + backend + frontend at once.",
+      "For bigger one-off jobs Ditto can dispatch several agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface, not a saved multi-step workflow (see 'Build multi-step workflows' for that).",
     category: "code",
     kind: "agent-tool",
+    // Deliberately avoids the bare word "workflow" in its queries/keywords: that
+    // vocabulary belongs to the saved Workflows surface (agent.recipes), and two
+    // capabilities competing for the same phrasing makes capability search — and
+    // therefore Ditto's routing — ambiguous.
     exampleQueries: [
       "run a parallel audit",
       "build an app with multiple workers",
       "research this from several angles",
+      "use a team of agents on this",
     ],
-    howTo: ["Start an agent workflow from the agent tasks surface"],
-    keywords: ["parallel", "multi-agent", "orchestrate", "audit"],
+    howTo: ["Start a parallel agent job from the Tasks surface"],
+    keywords: [
+      "parallel",
+      "multi-agent",
+      "agent team",
+      "orchestrate",
+      "fan out",
+      "audit",
+    ],
   },
   {
     id: "agent.automations",
@@ -510,9 +522,9 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "agent.recipes",
-    title: "Build multi-step recipes",
+    title: "Build multi-step workflows",
     summary:
-      "Ditto designs multi-step recipes from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, outputs thread between steps, and run-only-if conditions branch or stop the run.",
+      "Ditto designs multi-step workflows from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, and outputs thread between steps. Flows are not limited to a straight line — Ditto can branch on a condition, run steps in parallel and merge them, loop a bounded number of times, or fan a sub-goal out over a list, and it proposes the flow as a diagram you can inspect and edit before saving.",
     category: "code",
     kind: "agent-tool",
     deepLink: "/settings/workflows",
@@ -521,9 +533,12 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "gather data, summarize it, then save it",
       "make a pipeline with an approval step",
       "design a multi-step workflow for me",
+      "branch depending on the result",
+      "retry that step until it succeeds",
     ],
     howTo: [
       "Describe the whole flow in chat — Ditto proposes a workflow card to Apply",
+      "Branchy flows show as a diagram on the card; click Edit to adjust before applying",
       "Or open Settings → Workflows and build/edit steps by hand (templates included)",
       "Run it now or on a schedule — the schedule is a field on the workflow",
       "Each run shows per-step status, cost, outputs, and any skipped steps",
@@ -535,13 +550,18 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "orchestration",
       "conditions",
       "steps",
+      "branch",
+      "loop",
+      "parallel steps",
+      "graph",
+      "dag",
     ],
   },
   {
     id: "about.code-mode",
     title: "How Code Mode works",
     summary:
-      "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in automations and recipes.",
+      "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in workflows.",
     category: "about",
     kind: "concept",
     deepLink: "/settings/code-mode",
@@ -553,7 +573,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically past ~40 connected tools)",
       "Browse the full tool reference at Settings → Code Mode",
-      "Automation and recipe script steps always run in the same sandbox — deterministic and free per run",
+      "Workflow script steps always run in the same sandbox — deterministic and free per run",
     ],
     keywords: ["code mode", "sandbox", "scripts", "tools", "scaling", "mcp"],
   },

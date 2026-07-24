@@ -8,9 +8,22 @@ import {
 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
-import type { RecipeWriteSpec } from "@/api/recipes"
+import {
+  EDGE_KINDS,
+  InputParamSchema,
+  NODE_KINDS,
+  NodeControlSchema,
+  type RecipeWriteSpec,
+  StepConditionSchema,
+} from "@/api/recipes"
 import { Button } from "@/components/ui/button"
+import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
+import {
+  isGraphSpec,
+  nodeSummary,
+  specToCanvas,
+} from "@/components/recipes/specCanvas"
 import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
 
 /**
@@ -21,7 +34,11 @@ import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
  */
 const RecipeStepSpecSchema = z.object({
   name: z.string(),
-  kind: z.enum(["agentic", "script"]),
+  // Every node kind the graph engine executes, not just the two linear ones —
+  // a proposal may be a graph with router/fanout/subrecipe control nodes.
+  kind: z.enum(NODE_KINDS),
+  // key correlates edges to steps before persisted ids exist.
+  key: z.string().optional(),
   goal: z.string().optional(),
   script: z.string().optional(),
   model: z.string().optional(),
@@ -38,7 +55,26 @@ const RecipeStepSpecSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().optional(),
   outputSchema: z.unknown().optional(),
+  // control is kind-specific config for control nodes (fanout/subrecipe).
+  control: NodeControlSchema.nullish().transform((v) => v ?? null),
+  condition: StepConditionSchema.nullish().transform((v) => v ?? null),
   onError: z.enum(["stop", "continue"]).optional(),
+})
+
+// One typed control-flow edge. from/to reference step keys.
+const RecipeEdgeSpecSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  kind: z.enum(EDGE_KINDS).default("seq"),
+  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
+  ordinal: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
+  maxIterations: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
 })
 
 export const RecipeWriteSpecSchema = z.object({
@@ -49,6 +85,17 @@ export const RecipeWriteSpecSchema = z.object({
     .array(RecipeStepSpecSchema)
     .nullable()
     .optional()
+    .transform((v) => v ?? []),
+  // Edges make the proposal graph-shaped; absent/empty = a linear chain. These
+  // MUST survive parsing — dropping them would silently flatten a branchy
+  // workflow into a straight line on Apply.
+  edges: z
+    .array(RecipeEdgeSpecSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  inputSchema: z
+    .array(InputParamSchema)
+    .nullish()
     .transform((v) => v ?? []),
 })
 
@@ -123,6 +170,12 @@ export const RecipeApprovalCard: Component<{
   const steps = createMemo(() => spec().steps ?? [])
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
   const implications = createMemo(() => props.proposal.implications ?? [])
+  const inputs = createMemo(() => spec().inputSchema ?? [])
+  // A branchy/parallel/looping proposal is shown as a read-only canvas — the
+  // shape IS the information, and a numbered list cannot express it. A linear
+  // proposal stays a numbered list, which reads better and costs less.
+  const isGraph = createMemo(() => isGraphSpec(spec() as RecipeWriteSpec))
+  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
 
   const onApply = async () => {
     setState("applying")
@@ -133,7 +186,7 @@ export const RecipeApprovalCard: Component<{
       setState("applied")
     } catch (e) {
       setState("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to create recipe")
+      setErrorMsg(e instanceof Error ? e.message : "Failed to create workflow")
     }
   }
 
@@ -163,8 +216,55 @@ export const RecipeApprovalCard: Component<{
               {steps().length} step{steps().length === 1 ? "" : "s"}
             </p>
 
+            {/* Declared inputs are the workflow's callable signature — show them
+                so it's clear what the user will be asked for on each run. */}
+            <Show when={inputs().length > 0}>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span class="text-xs text-muted-foreground">Inputs:</span>
+                <For each={inputs()}>
+                  {(p) => (
+                    <span
+                      class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                      title={p.description || undefined}
+                    >
+                      {p.name}
+                      <span class="opacity-60"> {p.type}</span>
+                      <Show when={p.required}>
+                        <span class="text-destructive" aria-label="required">
+                          {" "}
+                          *
+                        </span>
+                      </Show>
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Graph proposals render the flow itself, read-only: the user can
+                see the branches/loops before committing, and clicking Edit
+                below opens the same graph in the full editor. */}
+            <Show when={isGraph()}>
+              <div
+                class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/30 p-2"
+                role="img"
+                aria-label={`Workflow diagram: ${canvas().nodes.length} steps, ${canvas().edges.length} connections`}
+              >
+                <RecipeCanvas
+                  nodes={canvas().nodes}
+                  edges={canvas().edges}
+                  density="compact"
+                  readOnly
+                />
+              </div>
+              <p class="mt-1.5 text-xs text-muted-foreground">
+                Click Edit to open this flow in the editor.
+              </p>
+            </Show>
+
             {/* Ordered step outline. Prefer the backend's summary lines; fall
-                back to the spec steps if absent. */}
+                back to the spec steps if absent. For a graph the summary lines
+                describe each step's routes, so they complement the canvas. */}
             <ol class="mt-2 flex flex-col gap-1.5">
               <Show
                 when={summary().length > 0}
@@ -181,7 +281,7 @@ export const RecipeApprovalCard: Component<{
                             {s.kind}
                           </span>
                           <p class="line-clamp-2 text-xs text-muted-foreground">
-                            {s.kind === "agentic" ? s.goal : s.script}
+                            {nodeSummary(s)}
                           </p>
                         </div>
                       </li>
@@ -221,7 +321,7 @@ export const RecipeApprovalCard: Component<{
                 fallback={
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    {state() === "applied" ? "Recipe created" : "Dismissed"}
+                    {state() === "applied" ? "Workflow created" : "Dismissed"}
                   </span>
                 }
               >
@@ -232,7 +332,7 @@ export const RecipeApprovalCard: Component<{
                 >
                   <Show
                     when={state() === "applying"}
-                    fallback={<>Create recipe</>}
+                    fallback={<>Create workflow</>}
                   >
                     <Loader2 size={14} class="animate-spin" /> Creating…
                   </Show>
