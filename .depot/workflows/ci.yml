@@ -14,8 +14,9 @@ on:
   workflow_dispatch:
 jobs:
   optimize_ci:
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     outputs:
       skip: ${{ steps.check_skip.outputs.skip }}
     steps:
@@ -27,8 +28,9 @@ jobs:
   changes:
     needs: optimize_ci
     if: needs.optimize_ci.outputs.skip == 'false'
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     outputs:
       js: ${{ steps.changed.outputs.js }}
     steps:
@@ -70,8 +72,9 @@ jobs:
   lint:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -90,8 +93,9 @@ jobs:
   knip:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -112,8 +116,9 @@ jobs:
   faircopy:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -134,8 +139,9 @@ jobs:
   typecheck:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -156,8 +162,9 @@ jobs:
   capabilities:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -180,8 +187,9 @@ jobs:
   test:
     needs: [optimize_ci, changes]
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && needs.changes.outputs.js == 'true' }}
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -219,12 +227,13 @@ jobs:
     # re-download the browser each run. Running on the host (not a root container)
     # also avoids leaving root-owned files in the runner workspace, which
     # previously broke later jobs' checkout ("cannot lock ref ...: Permission denied").
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-      depot-ubuntu-latest, # was: linux. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+        depot-ubuntu-latest, # was: linux. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     env:
       # All runners share the github-runner HOME, so one cache serves them all.
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
@@ -256,11 +265,12 @@ jobs:
     # Same host setup as simulator-scroll: Chromium + system libs are
     # provisioned once on the self-hosted runners and shared via the
     # persistent PLAYWRIGHT_BROWSERS_PATH below.
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-      depot-ubuntu-latest, # was: linux. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+        depot-ubuntu-latest, # was: linux. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     env:
-      PLAYWRIGHT_BROWSERS_PATH: /opt/github-runners/.playwright-browsers
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}/.playwright-browsers
     steps:
       - name: Checkout
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3

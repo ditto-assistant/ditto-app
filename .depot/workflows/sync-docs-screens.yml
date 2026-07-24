@@ -24,8 +24,9 @@ on:
       - "bun.lock"
 jobs:
   dispatch:
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - name: Trigger landing-astro docs-screens regeneration
         env:

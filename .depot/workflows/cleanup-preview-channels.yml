@@ -12,8 +12,9 @@ on:
   workflow_dispatch: # Allow manual trigger
 jobs:
   cleanup:
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     permissions:
       pull-requests: read
     steps:

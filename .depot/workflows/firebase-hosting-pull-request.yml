@@ -17,8 +17,9 @@ permissions:
   pull-requests: write
 jobs:
   optimize_ci:
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     outputs:
       skip: ${{ steps.check_skip.outputs.skip }}
     steps:
@@ -30,8 +31,9 @@ jobs:
   changes:
     needs: optimize_ci
     if: needs.optimize_ci.outputs.skip == 'false'
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     outputs:
       preview: ${{ steps.changed.outputs.preview }}
     steps:
@@ -86,8 +88,9 @@ jobs:
     if: ${{ needs.optimize_ci.outputs.skip == 'false' && github.event.pull_request.head.repo.full_name == github.repository && needs.changes.outputs.preview == 'true' }}
     # The deploy action is a Node action and does not require macOS. Keep previews
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:

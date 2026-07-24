@@ -19,8 +19,9 @@ jobs:
   build_and_deploy:
     # The deploy action is a Node action and does not require macOS. Keep deploys
     # on the healthy generic self-hosted pool rather than pinning them to macOS.
-    runs-on: [depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
-    ]
+    runs-on: [
+        depot-ubuntu-latest, # was: self-hosted. Nonstandard GitHub runner label detected, changed to default Depot runner.
+      ]
     steps:
       - uses: oven-sh/setup-bun@v2
         with:
