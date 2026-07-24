@@ -321,13 +321,34 @@ const RunInputsForm: Component<{
     }
   }
 
-  const submit = () => {
+  // Values actually sent: anything left blank is omitted so the backend applies
+  // the declared default.
+  const resolved = createMemo(() => {
     const out: Record<string, unknown> = {}
     for (const p of props.params) {
       const v = coerce(p, values()[p.name] ?? "")
       if (v !== undefined && v !== "") out[p.name] = v
     }
-    props.onRun(out)
+    return out
+  })
+
+  // A required param with no value AND no default would be rejected by the
+  // backend (SeedInputs enforces required). Catch it here so the user sees which
+  // field is missing instead of a generic failed-run toast.
+  const missingRequired = createMemo(() =>
+    props.params
+      .filter(
+        (p) =>
+          p.required &&
+          p.default === undefined &&
+          resolved()[p.name] === undefined
+      )
+      .map((p) => p.name)
+  )
+
+  const submit = () => {
+    if (missingRequired().length > 0) return
+    props.onRun(resolved())
   }
 
   return (
@@ -387,8 +408,17 @@ const RunInputsForm: Component<{
           )}
         </For>
       </div>
+      <Show when={missingRequired().length > 0}>
+        <p class="mt-2 text-xs text-muted-foreground" role="status">
+          Fill in {missingRequired().join(", ")} to run.
+        </p>
+      </Show>
       <div class="mt-3 flex gap-2">
-        <Button size="sm" onClick={submit} disabled={props.pending}>
+        <Button
+          size="sm"
+          onClick={submit}
+          disabled={props.pending || missingRequired().length > 0}
+        >
           <Play size={14} /> Run
         </Button>
         <Button size="sm" variant="outline" onClick={props.onCancel}>
