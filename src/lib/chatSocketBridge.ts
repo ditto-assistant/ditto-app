@@ -71,14 +71,18 @@ export function kgOwnerUid(kgID: string, selfUid: string): string {
 export function activeThreadChatTopic(
   kgID: string,
   selfUid: string,
-  activeThreadId: string | null
+  activeThreadId: string | null,
+  threadOwnerUID = ""
 ): string {
-  const ownerUid = activeThreadId ? kgOwnerUid(kgID, selfUid) : selfUid
+  const ownerUid = activeThreadId
+    ? threadOwnerUID || kgOwnerUid(kgID, selfUid)
+    : selfUid
   return threadTopic(ownerUid, activeThreadId ?? MAIN_SESSION_ID)
 }
 
 export interface ActiveThreadTopicGraph {
   kgID: string
+  threadOwnerUID?: string
   ready: boolean
 }
 
@@ -89,7 +93,12 @@ export function activeThreadChatTopicForGraph(
   activeThreadId: string | null
 ): string | null {
   if (!graph.ready) return null
-  return activeThreadChatTopic(graph.kgID, selfUid, activeThreadId)
+  return activeThreadChatTopic(
+    graph.kgID,
+    selfUid,
+    activeThreadId,
+    graph.threadOwnerUID
+  )
 }
 
 // ---------------------------------------------------------------------------
