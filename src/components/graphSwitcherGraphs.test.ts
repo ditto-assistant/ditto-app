@@ -1,64 +1,83 @@
 import { describe, expect, it } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import type { Company } from "@/api/companies"
-import { withCompanyMainGraphs } from "./graphSwitcherGraphs"
+import { groupGraphSwitcherGraphs } from "./graphSwitcherGraphs"
 
 const main: AccessibleKnowledgeGraph = {
   alias: "main",
   kgID: "user_memories_owner",
   isMain: true,
+  isCompanyMain: false,
   appID: "",
+  graphSlug: "",
+  mode: "personal",
+  role: "owner",
   canRead: true,
   canWrite: true,
   name: "",
   owned: false,
 }
 
-const company = (role: string): Company => ({
-  id: "company-id",
-  slug: "omniaura",
-  name: "Omni Aura",
-  description: "",
-  createdAt: "",
-  kind: "company",
-  mainKgID: "app_omniaura-b6ea13_owner",
-  role,
-})
-
-describe("withCompanyMainGraphs", () => {
-  it("recovers a missing writable company main graph", () => {
-    expect(withCompanyMainGraphs([main], [company("owner")])).toEqual([
-      main,
-      {
-        alias: "omniaura",
-        kgID: "app_omniaura-b6ea13_owner",
-        isMain: false,
-        appID: "",
-        canRead: true,
-        canWrite: true,
-        name: "Omni Aura",
-        owned: false,
-      },
-    ])
-  })
-
-  it("updates a cached company graph alias without duplicating it", () => {
-    const existing = {
+describe("groupGraphSwitcherGraphs", () => {
+  it("groups native and transferred company graphs together", () => {
+    const personal = {
       ...main,
-      alias: "old-handle",
-      kgID: "app_omniaura-b6ea13_owner",
+      alias: "personal",
+      kgID: "personal",
       isMain: false,
-      name: "Omni Aura graph",
-      owned: false,
+      owned: true,
+      mode: "personal" as const,
+      role: "owner" as const,
     }
-    expect(withCompanyMainGraphs([main, existing], [company("owner")])).toEqual(
-      [main, { ...existing, alias: "omniaura" }]
-    )
-  })
+    const companyMain = {
+      ...main,
+      alias: "omniaura",
+      kgID: "company-main",
+      isMain: false,
+      isCompanyMain: true,
+      graphSlug: "root",
+      owned: false,
+      companyID: "company-id",
+      companySlug: "omniaura",
+      companyName: "Omni Aura",
+      mode: "company" as const,
+      role: "viewer" as const,
+      canWrite: false,
+    }
+    const transferred = {
+      ...companyMain,
+      alias: "omniaura/feedback-triager",
+      kgID: "transferred-owner-namespace",
+      name: "feedback-triager",
+      isCompanyMain: false,
+      graphSlug: "feedback-triager",
+      canWrite: true,
+      role: "editor" as const,
+    }
+    const subscribed = {
+      ...main,
+      alias: "@minos",
+      kgID: "minos",
+      isMain: false,
+      owned: false,
+      canWrite: false,
+      mode: "shared" as const,
+      role: "viewer" as const,
+    }
 
-  it("recovers viewer company graphs as read-only", () => {
-    const recovered = withCompanyMainGraphs([main], [company("viewer")])[1]
-    expect(recovered.canRead).toBe(true)
-    expect(recovered.canWrite).toBe(false)
+    const groups = groupGraphSwitcherGraphs([
+      main,
+      personal,
+      transferred,
+      companyMain,
+      subscribed,
+    ])
+    expect(
+      groups.map((group) => [group.label, group.items.map((g) => g.kgID)])
+    ).toEqual([
+      ["", [main.kgID]],
+      ["Your Dittos", ["personal"]],
+      ["Omni Aura", ["transferred-owner-namespace", "company-main"]],
+      ["Subscribed", ["minos"]],
+    ])
   })
 })

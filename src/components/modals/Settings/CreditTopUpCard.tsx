@@ -38,15 +38,19 @@ import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance, formatTokenBalance } from "@/lib/billingFormat"
 import { isNativeIOSPlatform, isNativePlatform } from "@/lib/platform"
 import {
+  isRevenueCatOwnershipConflict,
   isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts,
   type NativeCreditProduct,
   purchaseRevenueCatCreditProduct,
+  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE,
+  REVENUECAT_TRANSACTION_PENDING_CODE,
+  REVENUECAT_VERIFICATION_UNAVAILABLE_CODE,
   revenueCatPurchaseErrorSummary,
 } from "@/lib/revenueCatPurchases"
 import { DITTO_WEB_USAGE_URL } from "@/lib/urls"
 import { cn } from "@/lib/utils"
-import { getErrorStatus } from "@/types/errors"
+import { getErrorCode, getErrorStatus } from "@/types/errors"
 
 const CREDIT_PACK_STALE_TIME_MS = 5 * 60 * 1000
 const CREDIT_PURCHASE_REFRESH_ATTEMPTS = 4
@@ -59,9 +63,40 @@ function wait(ms: number) {
 
 function shouldRetryCreditPurchaseRefresh(error: unknown) {
   const status = getErrorStatus(error)
+  const code = getErrorCode(error)
   return (
-    status === undefined || status === 409 || status === 429 || status >= 500
+    status === undefined ||
+    code === REVENUECAT_TRANSACTION_PENDING_CODE ||
+    status === 429 ||
+    (typeof status === "number" && status >= 500)
   )
+}
+
+function creditPurchaseFailureMessage(
+  error: unknown,
+  purchaseCompleted: boolean
+): string {
+  if (isRevenueCatOwnershipConflict(error)) {
+    return purchaseCompleted
+      ? "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+      : REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE
+  }
+
+  const code = getErrorCode(error)
+  if (purchaseCompleted && code === REVENUECAT_TRANSACTION_PENDING_CODE) {
+    return "Apple completed the purchase, but RevenueCat is still publishing the transaction. No Ditto credits have been added yet. Open Usage settings again in a moment."
+  }
+  if (purchaseCompleted && code === REVENUECAT_VERIFICATION_UNAVAILABLE_CODE) {
+    return "Apple completed the purchase, but Ditto could not verify receipt ownership. No Ditto credits were added. Try again later or contact support."
+  }
+
+  const purchaseErrorSummary = revenueCatPurchaseErrorSummary(error)
+  if (purchaseCompleted) {
+    return "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
+  }
+  if (purchaseErrorSummary)
+    return `Unable to buy credits. ${purchaseErrorSummary}`
+  return error instanceof Error ? error.message : "Unable to buy credits"
 }
 
 async function refreshRevenueCatCreditPurchaseWithRetry(
@@ -283,16 +318,7 @@ export const NativeCreditTopUpSection: Component<{
         )
         return
       }
-      const purchaseErrorSummary = revenueCatPurchaseErrorSummary(error)
-      toast.error(
-        purchaseCompleted
-          ? "Apple completed the purchase, but Ditto could not confirm the credits yet. Open Usage settings again in a moment."
-          : purchaseErrorSummary
-            ? `Unable to buy credits. ${purchaseErrorSummary}`
-            : error instanceof Error
-              ? error.message
-              : "Unable to buy credits"
-      )
+      toast.error(creditPurchaseFailureMessage(error, purchaseCompleted))
     } finally {
       setPurchasingProductId(null)
     }

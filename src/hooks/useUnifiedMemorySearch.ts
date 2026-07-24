@@ -78,6 +78,18 @@ export function useUnifiedMemorySearch(): UnifiedSearchResult {
     // Capture the active graph alias ONCE so every downstream call in this
     // search scopes to the same KG, even if the user switches mid-flight.
     const kg = activeKgID()
+    if (kg === undefined) {
+      setState({
+        isSearching: false,
+        searchTerm: term,
+        subjects: [],
+        memories: [],
+        externalMemories: [],
+        pairDetails: {},
+        error: "Workspace is unavailable",
+      })
+      return
+    }
 
     // Claim a sequence number for this invocation; every setState below bails
     // if a newer search has since started.

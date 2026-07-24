@@ -1,8 +1,17 @@
 import { Globe, Network, Plus, ShieldCheck, Trash2 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { CrossAppGrant } from "@/api/crossAppGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import {
   useCrossAppGrants,
   useGrantCrossApp,
@@ -82,11 +91,11 @@ const CrossAppInterop: Component = () => {
     if (isAllowAll) {
       // Allow-all is broad and de-emphasized: confirm deliberately.
       showConfirmationDialog({
-        title: "Allow access to ALL your app graphs?",
+        title: "Allow access to ALL your app workspaces?",
         content: (
           <span>
             <span class="font-medium">{appName(grantee)}</span> will be able to
-            read every one of your other apps' graphs, including apps you
+            read every one of your other apps' workspaces, including apps you
             connect in the future. Granting a specific app instead is safer. You
             can revoke this anytime.
           </span>
@@ -109,7 +118,7 @@ const CrossAppInterop: Component = () => {
           <span class="font-medium">{appName(g.granteeAppID)}</span> will no
           longer be able to read{" "}
           {g.allowAll ? (
-            "your other apps' graphs"
+            "your other apps' workspaces"
           ) : (
             <span class="font-medium">{appName(g.granterAppID)}</span>
           )}
@@ -133,7 +142,7 @@ const CrossAppInterop: Component = () => {
       <div>
         <h3 class="flex items-center gap-2 text-sm font-medium">
           <Network class="h-4 w-4" />
-          Apps that can read your other apps' graphs
+          Apps that can read your other apps' workspaces
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           Let one approved app read another app's isolated memory it keeps for
@@ -148,18 +157,23 @@ const CrossAppInterop: Component = () => {
         <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Active access
         </h4>
-        <Show
-          when={!grantsQuery.isLoading && !grantsQuery.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
-        >
-          <Show
-            when={activeGrants().length > 0}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                No apps can read your other apps' graphs.
-              </p>
-            }
-          >
+        <Switch>
+          <Match when={grantsQuery.isError && activeGrants().length === 0}>
+            <ErrorState
+              title="Couldn't load cross-app access"
+              message="Something went wrong fetching your grants. Check your connection and try again."
+              onRetry={() => grantsQuery.refetch()}
+            />
+          </Match>
+          <Match when={grantsQuery.isLoading || grantsQuery.isPending}>
+            <p class="text-sm text-muted-foreground">Loading…</p>
+          </Match>
+          <Match when={activeGrants().length === 0}>
+            <p class="text-sm text-muted-foreground">
+              No apps can read your other apps' workspaces.
+            </p>
+          </Match>
+          <Match when={true}>
             <For each={activeGrants()}>
               {(g) => (
                 <div class="flex items-center justify-between gap-2 rounded-lg border border-border/60 p-3">
@@ -199,8 +213,8 @@ const CrossAppInterop: Component = () => {
                 </div>
               )}
             </For>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
 
       {/* Grant new access */}
@@ -208,19 +222,24 @@ const CrossAppInterop: Component = () => {
         <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
           Grant access
         </h4>
-        <Show
-          when={!storeApps.isLoading && !storeApps.isPending}
-          fallback={<p class="text-sm text-muted-foreground">Loading apps…</p>}
-        >
-          <Show
-            when={approvedApps().length >= 2}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                You need at least two approved apps before you can share graphs
-                between them.
-              </p>
-            }
-          >
+        <Switch>
+          <Match when={storeApps.isError && approvedApps().length === 0}>
+            <ErrorState
+              title="Couldn't load your apps"
+              message="Something went wrong fetching your approved apps. Check your connection and try again."
+              onRetry={() => storeApps.refetch()}
+            />
+          </Match>
+          <Match when={storeApps.isLoading || storeApps.isPending}>
+            <p class="text-sm text-muted-foreground">Loading apps…</p>
+          </Match>
+          <Match when={approvedApps().length < 2}>
+            <p class="text-sm text-muted-foreground">
+              You need at least two approved apps before you can share
+              workspaces between them.
+            </p>
+          </Match>
+          <Match when={true}>
             <div class="space-y-3">
               <label class="block space-y-1">
                 <span class="text-sm font-medium">App to grant</span>
@@ -242,15 +261,15 @@ const CrossAppInterop: Component = () => {
               </label>
 
               <label class="block space-y-1">
-                <span class="text-sm font-medium">Graph it can read</span>
+                <span class="text-sm font-medium">Workspace it can read</span>
                 <select
                   value={granterAppID()}
                   onChange={(e) => setGranterAppID(e.currentTarget.value)}
                   disabled={!granteeAppID()}
                   class="w-full rounded-md border border-border bg-transparent px-2.5 py-1.5 text-sm disabled:opacity-50"
-                  aria-label="Graph the app can read"
+                  aria-label="Workspace the app can read"
                 >
-                  <option value="">Select an app's graph…</option>
+                  <option value="">Select an app's workspace…</option>
                   <For each={granterOptions()}>
                     {(a) => (
                       <option value={a.appId}>{a.name || a.appId}</option>
@@ -266,8 +285,8 @@ const CrossAppInterop: Component = () => {
                 Grant access
               </Button>
             </div>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )

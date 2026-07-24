@@ -18,13 +18,21 @@ export type AgentJobStatus = z.infer<typeof AgentJobStatusSchema>
 export const AgentJobSchema = z.object({
   id: z.string(),
   userId: z.string(),
+  // Persisted canonical execution scope. Personal Main is the explicit empty
+  // string sentinel; company/group jobs carry their exact non-empty KG.
+  kgId: z.string(),
   workspaceId: z.string(),
   status: AgentJobStatusSchema,
   prompt: z.string(),
+  // Specialized jobs reuse Agent Tasks history/approval/artifact chrome but do
+  // not expose Ditto Code's terminal controls. Missing means legacy "agent".
+  executionKind: z.enum(["agent", "docx"]).optional(),
   // Short flash-lite-generated title for the task header; absent/"" until generated.
   title: z.string().optional(),
   model: z.string(),
   billingMode: z.string(),
+  // Execution harness (#1962): 'ditto-code' (default) | 'claude-code' | 'codex' | 'cursor'.
+  harness: z.string().nullable().optional(),
   timeoutSeconds: z.number(),
   tools: z
     .array(z.string())
@@ -69,6 +77,41 @@ export const AgentJobSchema = z.object({
 })
 export type AgentJob = z.infer<typeof AgentJobSchema>
 
+export const DocxEditProposalSchema = z.object({
+  kind: z.literal("job_approval_proposal"),
+  executionKind: z.literal("docx"),
+  status: z.literal("awaiting_approval"),
+  jobId: z.string(),
+  workspaceId: z.string(),
+  prompt: z.string(),
+  model: z.string(),
+  billingMode: z.string(),
+  timeoutSeconds: z.number(),
+  createdAt: z.string(),
+  sourceArtifactId: z.string(),
+  sourcePath: z.string(),
+  baseRevision: z.number().int().positive(),
+  kgID: z.string(),
+})
+export type DocxEditProposal = z.infer<typeof DocxEditProposalSchema>
+
+export const AgentJobScopeSchema = z.object({
+  jobId: z.string(),
+  kgID: z.string(),
+})
+export type AgentJobScope = z.infer<typeof AgentJobScopeSchema>
+
+export interface CreateDocxEditProposalInput {
+  prompt: string
+  title?: string
+  artifactId: string
+  path: string
+  baseRevision: number
+  kgID: string
+  audience?: string
+  stylePreset?: string
+}
+
 export const AgentJobListResponseSchema = z.object({
   jobs: z
     .array(AgentJobSchema)
@@ -93,6 +136,9 @@ export const AgentJobEventsResponseSchema = z.object({
     .nullable()
     .transform((v) => v ?? []),
 })
+export type AgentJobEventsResponse = z.infer<
+  typeof AgentJobEventsResponseSchema
+>
 
 // One row of the run's file manifest: every file a run produced and what
 // happened to it. `persisted` files also appear in `artifacts`; the others
@@ -178,6 +224,8 @@ export interface CreateAgentJobPayload {
   tools?: string[]
   timeout?: number
   repoUrl?: string
+  // Execution harness (#1962); omitted = user default → ditto-code.
+  harness?: string
   // The active knowledge graph to run in ("" / omitted = main). The server
   // gates a non-empty graph by write access and tags the job + its artifacts.
   kgID?: string
@@ -285,28 +333,50 @@ export type ApproveAgentJobResponse = z.infer<
  */
 export async function approveAgentJob(
   userId: string,
-  jobId: string
+  jobId: string,
+  harness?: string
 ): Promise<ApproveAgentJobResponse> {
   return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/approve`,
     ApproveAgentJobResponseSchema,
-    { method: "POST" }
+    { method: "POST", body: harness ? { harness } : undefined }
+  )
+}
+
+/** Hard-routed DOCX edit proposal. This endpoint can only plan DOCX Studio. */
+export async function createDocxEditProposal(
+  userId: string,
+  input: CreateDocxEditProposalInput
+): Promise<DocxEditProposal> {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/docx/proposals`,
+    DocxEditProposalSchema,
+    { method: "POST", body: input }
+  )
+}
+
+/** Resolve a persisted job's canonical KG without guessing from active UI. */
+export async function getAgentJobScope(userId: string, jobId: string) {
+  return fetchDittoAPIOrThrow(
+    `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/scope`,
+    AgentJobScopeSchema
   )
 }
 
 export async function listAgentJobEvents(
   userId: string,
   jobId: string,
-  since?: number
-): Promise<AgentJobEvent[]> {
+  since = 0,
+  kgID = ""
+): Promise<AgentJobEventsResponse> {
   const params = new URLSearchParams()
-  if (since !== undefined) params.set("since", String(since))
+  if (since > 0) params.set("since", String(since))
+  if (kgID) params.set("kg", kgID)
   const qs = params.toString()
-  const res = await fetchDittoAPIOrThrow(
+  return fetchDittoAPIOrThrow(
     `/api/v2/users/${encodeURIComponent(userId)}/agent/jobs/${encodeURIComponent(jobId)}/events${qs ? `?${qs}` : ""}`,
     AgentJobEventsResponseSchema
   )
-  return res.events
 }
 
 /**
@@ -384,14 +454,15 @@ export interface RedeployResult {
 
 export async function redeployAgentApp(
   userId: string,
-  projectDir: string
+  projectDir: string,
+  kgID: string
 ): Promise<RedeployResult> {
   const { getAuth } = await import("firebase/auth")
   const user = getAuth().currentUser
   if (!user) throw new Error("Not authenticated")
   const token = await user.getIdToken()
   const resp = await fetch(
-    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy`,
+    `${getAPIBaseURL()}/api/v2/users/${userId}/agent/apps/${encodeURIComponent(projectDir)}/redeploy?kg=${encodeURIComponent(kgID)}`,
     {
       method: "POST",
       headers: {

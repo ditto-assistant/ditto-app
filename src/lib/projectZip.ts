@@ -1,5 +1,6 @@
 import { type AgentArtifact, readAgentArtifact } from "@/api/agentArtifacts"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { isDocxArtifact } from "@/lib/artifactTypes"
 
 /**
  * Dependency-free ZIP writer + helpers for exporting an entire code/app project
@@ -169,11 +170,13 @@ export const unwrapFencedContent = (content: string): string => {
 }
 
 const BINARY_CONTENT_TYPE = /^(image|audio|video|font)\//i
-const isBinaryContentType = (contentType: string): boolean =>
+export const isBinaryContentType = (contentType: string): boolean =>
   BINARY_CONTENT_TYPE.test(contentType) ||
   contentType === "application/pdf" ||
   contentType === "application/octet-stream" ||
-  contentType === "application/zip"
+  contentType === "application/zip" ||
+  contentType ===
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 const fetchBinaryArtifact = async (
   artifact: AgentArtifact
@@ -186,14 +189,15 @@ const fetchBinaryArtifact = async (
 }
 
 /** Resolve the raw bytes for a single project artifact. */
-const resolveArtifactBytes = async (
+export const resolveArtifactBytes = async (
   artifact: AgentArtifact,
   agentId: string,
   kg?: string
 ): Promise<Uint8Array> => {
-  if (isBinaryContentType(artifact.contentType)) {
+  if (isBinaryContentType(artifact.contentType) || isDocxArtifact(artifact)) {
     const bytes = await fetchBinaryArtifact(artifact)
     if (bytes) return bytes
+    throw new Error(`Could not fetch binary artifact: ${artifact.path}`)
   }
   // Text / code: read authoritative full content, then unwrap the fence wrapper.
   const result = await readAgentArtifact(agentId, artifact.id, kg)

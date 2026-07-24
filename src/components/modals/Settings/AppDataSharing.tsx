@@ -6,10 +6,19 @@ import {
   Trash2,
   X,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import type { AppGrant } from "@/api/appGrants"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import {
   scopeLabel,
   useAppGrants,
@@ -61,8 +70,8 @@ const PendingRequestCard: Component<{ appID: string; scopes: AppGrant[] }> = (
     )
     if (grantsMain) {
       showConfirmationDialog({
-        title: "Grant access to your main knowledge graph?",
-        content: `${appName()} will be able to read your MAIN knowledge graph (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
+        title: "Grant access to your main workspace?",
+        content: `${appName()} will be able to read your MAIN workspace (your personal memories), not just its own app data. You can revoke this anytime in this panel.`,
         confirmLabel: "Grant main access",
         cancelLabel: "Cancel",
         variant: "destructive",
@@ -292,50 +301,63 @@ const AppDataSharing: Component = () => {
         </p>
       </div>
 
-      <Show
-        when={!grantsQuery.isLoading && !grantsQuery.isPending}
-        fallback={<p class="text-sm text-muted-foreground">Loading…</p>}
-      >
-        {/* Pending requests */}
-        <Show when={pendingByApp().length > 0}>
+      <Switch>
+        {/* Error — gated on nothing-to-show so a failed background refetch
+            never clears an already-rendered list. isError is false while
+            pending, so the .data read here cannot suspend. */}
+        <Match when={grantsQuery.isError && !grantsQuery.data}>
+          <ErrorState
+            title="Couldn't load app access"
+            message="Your connected apps and pending requests couldn't be loaded."
+            onRetry={() => void grantsQuery.refetch()}
+            class="p-4"
+          />
+        </Match>
+        <Match when={grantsQuery.isPending}>
+          <p class="text-sm text-muted-foreground">Loading…</p>
+        </Match>
+        <Match when={true}>
+          {/* Pending requests */}
+          <Show when={pendingByApp().length > 0}>
+            <div class="space-y-3">
+              <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                Requests
+              </h4>
+              <For each={pendingByApp()}>
+                {([appID, scopes]) => (
+                  <PendingRequestCard appID={appID} scopes={scopes} />
+                )}
+              </For>
+            </div>
+          </Show>
+
+          {/* Connected apps */}
           <div class="space-y-3">
             <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-              Requests
+              Connected apps
             </h4>
-            <For each={pendingByApp()}>
-              {([appID, scopes]) => (
-                <PendingRequestCard appID={appID} scopes={scopes} />
-              )}
-            </For>
+            <Show
+              when={activeByApp().length > 0}
+              fallback={
+                <p class="text-sm text-muted-foreground">
+                  No apps have access to your memories.
+                </p>
+              }
+            >
+              <For each={activeByApp()}>
+                {([appID, scopes]) => (
+                  <ConnectedAppCard
+                    appID={appID}
+                    scopes={scopes}
+                    name={appMeta(appID)?.name}
+                    launchURL={appMeta(appID)?.launchURL}
+                  />
+                )}
+              </For>
+            </Show>
           </div>
-        </Show>
-
-        {/* Connected apps */}
-        <div class="space-y-3">
-          <h4 class="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-            Connected apps
-          </h4>
-          <Show
-            when={activeByApp().length > 0}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                No apps have access to your memories.
-              </p>
-            }
-          >
-            <For each={activeByApp()}>
-              {([appID, scopes]) => (
-                <ConnectedAppCard
-                  appID={appID}
-                  scopes={scopes}
-                  name={appMeta(appID)?.name}
-                  launchURL={appMeta(appID)?.launchURL}
-                />
-              )}
-            </For>
-          </Show>
-        </div>
-      </Show>
+        </Match>
+      </Switch>
     </div>
   )
 }

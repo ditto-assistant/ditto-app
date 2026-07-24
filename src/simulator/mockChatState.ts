@@ -46,6 +46,82 @@ const makeSimulatorPartsMemory = (
   output,
 })
 
+const usageFooterRaceResponse =
+  "Hey Nick — good to hear from you again. Want another story tonight?"
+
+const usageFooterRacePart: ContentV2 = {
+  type: "token_usage",
+  content: JSON.stringify({
+    pairID: "sim-usage-footer-history",
+    model: "simulator/usage-footer-race",
+    agentTurns: 1,
+    inputTokens: 17,
+    outputTokens: 14,
+    costCredits: 23,
+    billed: true,
+    costAvailable: true,
+  }),
+}
+
+const automationProposal = {
+  kind: "automation_proposal",
+  status: "awaiting_confirmation",
+  scheduleSummary: 'Runs on schedule "0 * * * *" (UTC)',
+  implications: ["This automation will run save_artifact automatically."],
+  spec: {
+    enabled: null,
+    name: "Hourly Market Prices Tracker",
+    kgId: "",
+    description: "Fetches current market prices every hour",
+    status: "",
+    triggerType: "cron",
+    cronExpr: "0 * * * *",
+    timezone: "UTC",
+    runAt: null,
+    executionMode: "agentic",
+    goal: "Fetch market prices and append them to an artifact",
+    script: "",
+    model: "",
+    recipeId: "",
+    idempotencyKey: "",
+    concurrencyPolicy: "",
+    allowedTools: null,
+    autoApproveTools: ["save_artifact"],
+    maxCostMillicents: 0,
+    budgetMillicents: 0,
+    maxRuns: 0,
+    disableOnFailureCount: 0,
+    timeoutSeconds: 0,
+    maxToolCalls: 0,
+    maxTurns: 0,
+    startAt: null,
+    expiresAt: null,
+  },
+}
+
+const automationProposalParts: ContentV2[] = [
+  {
+    type: "tool_call",
+    content: "",
+    toolCall: {
+      id: "sim-automation-proposal-call",
+      name: "create_automation",
+      args: "{}",
+    },
+  },
+  {
+    type: "tool_result",
+    content: "",
+    toolCallResponse: {
+      id: "sim-automation-proposal-call",
+      // Persisted tool output can retain a transport wrapper around the actual
+      // proposal. This fixture guards the chat-rehydration path that previously
+      // rendered the raw payload instead of the interactive card.
+      output: JSON.stringify({ output: JSON.stringify(automationProposal) }),
+    },
+  },
+]
+
 const slowImage = (name: string, variant: string) =>
   `/assets/simulator/${name}.svg?variant=${variant}`
 
@@ -80,6 +156,26 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-29T18:00:00.000Z",
     updatedAt: "2026-04-30T01:00:00.000Z",
   },
+  {
+    id: "sim-usage-footer-race",
+    type: "chat",
+    title: "Usage Footer Race QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:15:00.000Z",
+    updatedAt: "2026-04-30T01:15:00.000Z",
+  },
+  {
+    id: "sim-automation-proposal",
+    type: "chat",
+    title: "Automation Proposal QA",
+    status: "active",
+    pinned: false,
+    metadata: null,
+    createdAt: "2026-04-30T01:20:00.000Z",
+    updatedAt: "2026-04-30T01:20:00.000Z",
+  },
   ...Array.from(
     { length: 96 },
     (_, index): Session => ({
@@ -97,8 +193,53 @@ export const simulatorSessions: Session[] = [
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
   [
+    "sim-automation-proposal",
+    [
+      makeSimulatorPartsMemory(
+        "sim-automation-proposal-memory",
+        [
+          makeText(
+            "Every hour, fetch market prices and append them to my artifact."
+          ),
+        ],
+        automationProposalParts,
+        "2026-04-30T01:20:00.000Z"
+      ),
+    ],
+  ],
+  [
+    "sim-usage-footer-race",
+    [
+      makeSimulatorPartsMemory(
+        "sim-usage-footer-history",
+        [makeText("Show the persisted usage footer race fixture.")],
+        [makeText(usageFooterRaceResponse), usageFooterRacePart],
+        "2026-04-30T01:15:00.000Z"
+      ),
+    ],
+  ],
+  [
     "main",
     [
+      // Agent-saved memory (MCP save_memory): the backend stamps agentSaved on
+      // the v2 conversations feed — exercises the provenance banner on the
+      // user bubble. Items are newest-first, so this renders at the bottom of
+      // the feed.
+      {
+        id: "sim-main-mcp-memory",
+        score: 1,
+        timestamp: new Date("2026-04-30T00:40:00.000Z"),
+        vector_distance: 0.82,
+        depth: 0,
+        source: "claude-code",
+        agentSaved: true,
+        input: [
+          makeText(
+            "Completed hourly GitHub triage for backend and ditto-app. No major newly opened issues; sent a digest covering high-impact stale and blocker issues."
+          ),
+        ],
+        output: [],
+      },
       makeSimulatorMemory(
         "sim-main-1",
         "Can you turn the Drive access research into a decision memo for tomorrow?",

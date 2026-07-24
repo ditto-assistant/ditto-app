@@ -71,14 +71,18 @@ export function kgOwnerUid(kgID: string, selfUid: string): string {
 export function activeThreadChatTopic(
   kgID: string,
   selfUid: string,
-  activeThreadId: string | null
+  activeThreadId: string | null,
+  threadOwnerUID = ""
 ): string {
-  const ownerUid = activeThreadId ? kgOwnerUid(kgID, selfUid) : selfUid
+  const ownerUid = activeThreadId
+    ? threadOwnerUID || kgOwnerUid(kgID, selfUid)
+    : selfUid
   return threadTopic(ownerUid, activeThreadId ?? MAIN_SESSION_ID)
 }
 
 export interface ActiveThreadTopicGraph {
   kgID: string
+  threadOwnerUID?: string
   ready: boolean
 }
 
@@ -89,7 +93,12 @@ export function activeThreadChatTopicForGraph(
   activeThreadId: string | null
 ): string | null {
   if (!graph.ready) return null
-  return activeThreadChatTopic(graph.kgID, selfUid, activeThreadId)
+  return activeThreadChatTopic(
+    graph.kgID,
+    selfUid,
+    activeThreadId,
+    graph.threadOwnerUID
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -262,9 +271,9 @@ export function chatEventInvalidations(
 // ---------------------------------------------------------------------------
 
 /**
- * Map a prompt.status frame to a per-thread ("agent") waiting update for
- * ComposeContext.setThreadWaiting, or null when the frame carries no streaming
- * flag / isn't a prompt.status.
+ * Map a stream status/terminal frame to a per-thread ("agent") waiting update
+ * for ComposeContext.setThreadWaiting, or null when the frame carries no
+ * waiting-state information.
  *
  * Unlike promptStatusComposerIntent (which gates the LOCAL composer and so
  * filters to same-session self-authored streams), this drives the background
@@ -272,11 +281,21 @@ export function chatEventInvalidations(
  * session, so another member's stream in a shared graph — or the user's own
  * stream in a background thread — still lights up that thread's "Streaming" pill.
  * The session id comes from the frame's attribution, falling back to the thread
- * topic's threadID, then the default "main" thread.
+ * topic's threadID, then the default "main" thread. Terminal stream frames also
+ * clear the flag; otherwise a missed prompt.status false leaves every composer
+ * permanently routing through Queue.
  */
 export function promptStatusThreadWaiting(
   event: ChatSocketEvent
 ): { sessionId: string; waiting: boolean } | null {
+  if (event.type === "stream.start") {
+    const sessionId = streamSessionIDForEvent(event)
+    return sessionId ? { sessionId, waiting: true } : null
+  }
+  if (event.type === "stream.done" || event.type === "stream.error") {
+    const sessionId = streamSessionIDForEvent(event)
+    return sessionId ? { sessionId, waiting: false } : null
+  }
   if (event.type !== "prompt.status") return null
   const isStreaming = promptStatusIsStreaming(event)
   if (isStreaming === null) return null
@@ -297,6 +316,14 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
+  "tool.call.progress",
+  "tool.call.completed",
+  "tool.result",
+  "image.partial",
+  "image.completed",
+  "artifact.present",
+  "prompt.moderation",
+  "pair.created",
   "stream.done",
   "stream.error",
 ])
@@ -312,42 +339,74 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
  *   is scoped to the one turn: a DIFFERENT turn's frames on the same session
  *   (e.g. a rapidly-queued follow-up that runs on the worker) carry a different
  *   clientMessageID and fall through to `stream`/`ignore` so they still render.
- * - `stream`   — an in-flight content/reasoning frame for a REMOTE stream on the
- *   session the user is CURRENTLY VIEWING (the active thread). Drives a
- *   per-session streaming slot so a dequeued queued message renders its tokens
- *   live, exactly like the local turn does. `chat.content` carries token
- *   deltas; `content` is the per-frame DELTA (append semantics).
- * - `ignore`   — an in-flight (start/content) frame for a REMOTE stream on a
- *   session the user is NOT viewing: nothing to render live on an off-screen
- *   feed, and nothing durable to write yet; the terminal frame rehydrates.
+ * - `stream`   — an in-flight frame for a REMOTE stream. The conversation store
+ *   is keyed by graph + session, so background turns can accumulate off-screen
+ *   and render immediately if the user switches to that thread mid-stream.
+ * - `ignore`   — reserved for a stream outside the client's current graph scope.
  * - `rehydrate`— a terminal (done/error) frame for a REMOTE stream: refetch that
  *   session's feed to pull the durable pair the backend saved. Finalizes both
  *   the live-rendered active thread (the caller also clears its live slot) and
  *   the sanctioned background-completion path (a feed the user isn't viewing).
  */
+export interface StreamEventIdentity {
+  streamID?: string
+  turnID?: string
+}
+
+type StreamIdentityPlan = { identity?: StreamEventIdentity }
+
 export type StreamEventPlan =
   | { kind: "none" }
   | { kind: "suppress" }
   | { kind: "ignore" }
-  | {
+  | ({
       kind: "stream"
+      graphId: string
       sessionId: string
       phase: "start" | "content" | "reasoning-content" | "reasoning-complete"
       content: string
-    }
-  | {
+    } & StreamIdentityPlan)
+  | ({
       kind: "stream"
+      graphId: string
       sessionId: string
       phase: "seed-memories"
       data: unknown
-    }
-  | {
+    } & StreamIdentityPlan)
+  | ({
       kind: "stream"
+      graphId: string
+      sessionId: string
+      phase:
+        | "tool-call-progress"
+        | "tool-call-completed"
+        | "tool-result"
+        | "image-partial"
+        | "image-completed"
+        | "artifact-present"
+        | "prompt-moderation"
+      data: unknown
+    } & StreamIdentityPlan)
+  | ({
+      kind: "stream"
+      graphId: string
       sessionId: string
       phase: "usage"
       usage: TokenUsage
-    }
-  | { kind: "rehydrate"; sessionId: string }
+    } & StreamIdentityPlan)
+  | ({
+      kind: "stream"
+      graphId: string
+      sessionId: string
+      phase: "pair-created"
+      pairId: string
+    } & StreamIdentityPlan)
+  | ({
+      kind: "rehydrate"
+      graphId: string
+      sessionId: string
+      pairId?: string
+    } & StreamIdentityPlan)
 
 export interface StreamPlanScope {
   /**
@@ -363,9 +422,49 @@ export interface StreamPlanScope {
    * very frames, so treating it as an echo would drop every chat.content
    * after the first (startRemoteStream sets a `remote-*` pendingMessageId).
    */
-  isLocalEcho: (sessionId: string, clientMessageID: string) => boolean
+  isLocalEcho: (
+    sessionId: string,
+    clientMessageID: string,
+    graphID: string
+  ) => boolean
   /** Resolved session id of the thread the user is currently viewing. */
   activeSessionId: string
+}
+
+function sessionIDFromPayload(event: ChatSocketEvent): string {
+  for (const container of [event.data, event.metadata]) {
+    if (!container || typeof container !== "object" || Array.isArray(container))
+      continue
+    const value = (container as Record<string, unknown>).sessionID
+    if (typeof value === "string" && value) return value
+  }
+  return ""
+}
+
+function streamSessionIDForEvent(event: ChatSocketEvent): string {
+  const parsed = event.topic ? parseThreadTopic(event.topic) : null
+  if (parsed) return parsed.threadID || MAIN_SESSION_ID
+  return event.threadID || sessionIDFromPayload(event) || event.agentID || ""
+}
+
+function eventPayloadText(
+  event: ChatSocketEvent,
+  keys: readonly string[] = ["data", "content", "text"]
+): string {
+  if (event.content) return event.content
+  if (typeof event.data === "string") return event.data
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  )
+    return ""
+  const record = event.data as Record<string, unknown>
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === "string") return value
+  }
+  return ""
 }
 
 function tokenUsageFromData(data: unknown): TokenUsage | null {
@@ -385,63 +484,134 @@ function tokenUsageFromData(data: unknown): TokenUsage | null {
   return usage as unknown as TokenUsage
 }
 
+function streamIdentityPlan(event: ChatSocketEvent): StreamIdentityPlan {
+  const streamID = event.streamID || undefined
+  const turnID = event.turnID || event.messageID || undefined
+  return streamID || turnID ? { identity: { streamID, turnID } } : {}
+}
+
+function pairIDForEvent(event: ChatSocketEvent): string {
+  if (event.type === "pair.created" && event.id) return event.id
+  if (
+    !event.data ||
+    typeof event.data !== "object" ||
+    Array.isArray(event.data)
+  )
+    return ""
+  const record = event.data as Record<string, unknown>
+  for (const key of ["pairID", "pairId", "id"]) {
+    const value = record[key]
+    if (typeof value === "string" && value) return value
+  }
+  return ""
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
 ): StreamEventPlan {
   if (!STREAM_EVENT_TYPES.has(event.type)) return { kind: "none" }
-  const parsed = event.topic ? parseThreadTopic(event.topic) : null
-  if (!parsed) return { kind: "none" }
-  const sessionId = parsed.threadID || MAIN_SESSION_ID
-  if (scope.isLocalEcho(sessionId, event.clientMessageID))
+  const sessionId = streamSessionIDForEvent(event)
+  const graphId = event.graphID
+  const identity = streamIdentityPlan(event)
+  if (!sessionId) return { kind: "none" }
+  if (scope.isLocalEcho(sessionId, event.clientMessageID, graphId))
     return { kind: "suppress" }
   if (event.type === "stream.done" || event.type === "stream.error") {
-    return { kind: "rehydrate", sessionId }
+    const pairId = pairIDForEvent(event)
+    return {
+      kind: "rehydrate",
+      graphId,
+      sessionId,
+      ...(pairId ? { pairId } : {}),
+      ...identity,
+    }
   }
-  // In-flight (start/content) REMOTE frame: render live only on the thread the
-  // user is viewing; leave off-screen feeds to background rehydrate-on-terminal.
-  if (sessionId === scope.activeSessionId) {
-    if (event.type === "chat.usage") {
-      const usage = tokenUsageFromData(event.data)
-      return usage
-        ? { kind: "stream", sessionId, phase: "usage", usage }
-        : { kind: "ignore" }
-    }
-    if (event.type === "seed.memories") {
-      return {
-        kind: "stream",
-        sessionId,
-        phase: "seed-memories",
-        data: event.data,
-      }
-    }
-    const phase =
-      event.type === "stream.start"
-        ? "start"
-        : event.type === "chat.content"
-          ? "content"
-          : event.type === "reasoning.content"
-            ? "reasoning-content"
-            : "reasoning-complete"
+  if (event.type === "pair.created") {
+    const pairId = pairIDForEvent(event)
+    return pairId
+      ? {
+          kind: "stream",
+          graphId,
+          sessionId,
+          phase: "pair-created",
+          pairId,
+          ...identity,
+        }
+      : { kind: "ignore" }
+  }
+  // Keep every session's in-flight slot current. Only the active session is
+  // rendered, but retaining background frames avoids an empty typing bubble if
+  // the user switches threads after stream.start already arrived.
+  if (event.type === "chat.usage") {
+    const usage = tokenUsageFromData(event.data)
+    return usage
+      ? {
+          kind: "stream",
+          graphId,
+          sessionId,
+          phase: "usage",
+          usage,
+          ...identity,
+        }
+      : { kind: "ignore" }
+  }
+  const dataPhase =
+    event.type === "seed.memories"
+      ? "seed-memories"
+      : event.type === "tool.call.progress"
+        ? "tool-call-progress"
+        : event.type === "tool.call.completed"
+          ? "tool-call-completed"
+          : event.type === "tool.result"
+            ? "tool-result"
+            : event.type === "image.partial"
+              ? "image-partial"
+              : event.type === "image.completed"
+                ? "image-completed"
+                : event.type === "artifact.present"
+                  ? "artifact-present"
+                  : event.type === "prompt.moderation"
+                    ? "prompt-moderation"
+                    : null
+  if (dataPhase) {
     return {
       kind: "stream",
+      graphId,
       sessionId,
-      phase,
-      content:
-        event.type === "reasoning.content" && typeof event.data === "string"
-          ? event.data
-          : event.content,
+      phase: dataPhase,
+      data: event.data,
+      ...identity,
     }
   }
-  return { kind: "ignore" }
+  const phase =
+    event.type === "stream.start"
+      ? "start"
+      : event.type === "chat.content"
+        ? "content"
+        : event.type === "reasoning.content"
+          ? "reasoning-content"
+          : "reasoning-complete"
+  return {
+    kind: "stream",
+    graphId,
+    sessionId,
+    phase,
+    content:
+      event.type === "stream.start"
+        ? eventPayloadText(event, ["content", "input", "message", "prompt"])
+        : eventPayloadText(event),
+    ...identity,
+  }
 }
 
 // ---------------------------------------------------------------------------
-// Queue snapshots → ["chatQueue", agentID] cache
+// Queue snapshots → ["chatQueue", graphID, agentID] cache
 // ---------------------------------------------------------------------------
 
 /** Query key for a single agent's queued/running chat messages. */
-export const chatQueueKey = (agentID: string) => ["chatQueue", agentID] as const
+export const chatQueueKey = (graphID: string, agentID: string) =>
+  ["chatQueue", graphID, agentID] as const
 
 /**
  * The ["chatQueue", agentID] cache: the queued/running messages for one agent
@@ -493,6 +663,60 @@ const QUEUE_MESSAGE_STATUSES: ReadonlySet<string> = new Set([
   "failed",
   "canceled",
 ])
+
+function queueLifecycleStatus(event: ChatSocketEvent): string {
+  if (event.type === "message" && QUEUE_MESSAGE_STATUSES.has(event.status)) {
+    return event.status
+  }
+  if (event.type === "stream.start") return "running"
+  if (event.type === "stream.done") return "completed"
+  if (event.type === "stream.error") return "failed"
+  if (event.type === "prompt.status") {
+    const isStreaming = promptStatusIsStreaming(event)
+    if (isStreaming === true) return "running"
+    if (isStreaming === false) return "completed"
+  }
+  return ""
+}
+
+function activeQueueLifecycleCandidates(
+  state: ChatQueueState | undefined,
+  status: string
+): ChatSocketEvent[] {
+  const activeRows = state?.items ?? []
+  if (status === "running" || TERMINAL_MESSAGE_STATUSES.has(status)) {
+    return activeRows.filter(
+      (row) => row.status === "queued" || row.status === "running"
+    )
+  }
+  return []
+}
+
+function queueEventForState(
+  state: ChatQueueState | undefined,
+  event: ChatSocketEvent,
+  status: string
+): ChatSocketEvent | null {
+  const queueEvent = status === event.status ? event : { ...event, status }
+  if (queueMessageIdentifiers(queueEvent).length > 0) return queueEvent
+
+  const candidates = activeQueueLifecycleCandidates(state, status)
+  if (candidates.length !== 1) return null
+
+  const row = candidates[0]
+  return {
+    ...queueEvent,
+    id: queueEvent.id || row.id,
+    messageID: queueEvent.messageID || row.messageID,
+    clientMessageID: queueEvent.clientMessageID || row.clientMessageID,
+    agentTitle: queueEvent.agentTitle || row.agentTitle,
+    role: queueEvent.role || row.role,
+    content: queueEvent.content || row.content,
+    metadata: queueEvent.metadata ?? row.metadata,
+    createdAt: queueEvent.createdAt || row.createdAt,
+    updatedAt: queueEvent.updatedAt || row.updatedAt,
+  }
+}
 
 /**
  * Dedupe a snapshot's message list by stable key, keeping each key's LAST
@@ -587,7 +811,7 @@ function readSnapshotItems(data: unknown): unknown[] {
 
 function agentIDForEvent(event: ChatSocketEvent): string {
   if (event.agentID) return event.agentID
-  return (event.topic ? parseThreadTopic(event.topic)?.threadID : "") || ""
+  return streamSessionIDForEvent(event)
 }
 
 /**
@@ -595,6 +819,7 @@ function agentIDForEvent(event: ChatSocketEvent): string {
  * caller loops these and runs setQueryData(chatQueueKey(agentID), apply).
  */
 export interface QueueSnapshotPatch {
+  graphID: string
   agentID: string
   apply: (state: ChatQueueState | undefined) => ChatQueueState
 }
@@ -614,7 +839,11 @@ export function planQueueSnapshot(
       .map((raw) => ChatSocketEventSchema.safeParse(raw))
       .flatMap((parsed) => (parsed.success ? [parsed.data] : []))
     return [
-      { agentID, apply: (state) => applyQueueMessages(state, agentID, items) },
+      {
+        graphID: event.graphID,
+        agentID,
+        apply: (state) => applyQueueMessages(state, agentID, items),
+      },
     ]
   }
   if (event.type === "queue.summary.snapshot") {
@@ -624,6 +853,7 @@ export function planQueueSnapshot(
     const patches = summaries
       .filter((summary) => summary.agentID)
       .map((summary) => ({
+        graphID: summary.graphID,
         agentID: summary.agentID,
         apply: (state: ChatQueueState | undefined) =>
           applyQueueSummary(state, summary),
@@ -669,24 +899,33 @@ export function applyQueueMessageEvent(
 }
 
 /**
- * Turn a live `message` frame into a per-agent ["chatQueue"] patch, or null when
- * the frame is not a queue-lifecycle message (no recognized status, or no
- * resolvable agent id). Unlike the snapshots this is an INCREMENTAL upsert —
- * the enqueue echo makes a row appear (optimistically) and terminal frames make
- * it disappear. A terminal frame ALSO finalizes the feed, so the caller must
- * still let it flow to the invalidation fallback.
+ * Turn a live queue-lifecycle frame into a per-agent ["chatQueue"] patch, or
+ * null when the frame cannot address a queue row. `message` frames carry
+ * explicit lifecycle statuses; stream start/done/error frames are treated as
+ * running/completed/failed so the composer panel follows the feed immediately
+ * even when a queued-message `message` echo is delayed or missing.
  */
 export function planQueueMessage(
   event: ChatSocketEvent
 ): QueueSnapshotPatch[] | null {
-  if (event.type !== "message") return null
-  if (!QUEUE_MESSAGE_STATUSES.has(event.status)) return null
+  const status = queueLifecycleStatus(event)
+  if (!status) return null
+  if (event.type === "message" && queueMessageIdentifiers(event).length === 0) {
+    return null
+  }
   const agentID = agentIDForEvent(event)
   if (!agentID) return null
   return [
     {
+      graphID: event.graphID,
       agentID,
-      apply: (state) => applyQueueMessageEvent(state, agentID, event),
+      apply: (state) => {
+        const queueEvent = queueEventForState(state, event, status)
+        if (!queueEvent) {
+          return state ?? applyQueueMessages(undefined, agentID, [])
+        }
+        return applyQueueMessageEvent(state, agentID, queueEvent)
+      },
     },
   ]
 }

@@ -47,6 +47,15 @@ import {
 
 export const ALL_AGENT_ARTIFACTS_ID = "__all_agent_artifacts__"
 
+function resolvedArtifactMutationKG(
+  explicitKG: string | undefined,
+  activeKG: string | undefined
+): string {
+  const kg = explicitKG ?? activeKG
+  if (kg === undefined) throw new Error("Workspace scope is not resolved")
+  return kg
+}
+
 export const agentArtifactKeys = {
   list: (agentId: string) => ["agent-artifacts", agentId] as const,
   infiniteList: (
@@ -180,11 +189,13 @@ export const getAgentArtifactsNextPageParam = (
   return undefined
 }
 
-const agentArtifactDetailQueryKey = (
+export const agentArtifactDetailQueryKey = (
   agentId: string,
   artifactId: string,
-  userId: string | undefined
-) => [...agentArtifactKeys.detail(agentId, artifactId), userId] as const
+  userId: string | undefined,
+  scopeKey: string
+) =>
+  [...agentArtifactKeys.detail(agentId, artifactId), userId, scopeKey] as const
 
 const countMarkdownLines = (content: string) => {
   if (content.trim() === "") return 0
@@ -232,6 +243,12 @@ const hydrateArtifactFromReadResult = (
   return { ...result, artifact }
 }
 
+export const newestArtifactReadResult = (
+  previous: AgentArtifactReadResult | undefined,
+  next: AgentArtifactReadResult
+): AgentArtifactReadResult =>
+  previous && previous.revision > next.revision ? previous : next
+
 const replaceArtifactInPage = (
   page: AgentArtifactListResult,
   artifact: AgentArtifact
@@ -244,6 +261,7 @@ const replaceArtifactInPage = (
     ) {
       return item
     }
+    if (item.revision > artifact.revision) return item
     changed = true
     return { ...item, ...artifact }
   })
@@ -284,6 +302,42 @@ const updateArtifactListCaches = (
     }
     return replaceArtifactInPage(current, artifact)
   })
+}
+
+export const acknowledgeAgentArtifactSave = (
+  queryClient: QueryClient,
+  artifact: AgentArtifact,
+  userId: string | undefined,
+  kg: string,
+  content?: string
+): AgentArtifact => {
+  const acknowledged =
+    content === undefined
+      ? artifact
+      : artifactWithContentStats(artifact, content)
+  queryClient.setQueryData<AgentArtifactReadResult>(
+    agentArtifactDetailQueryKey(
+      acknowledged.agentId,
+      acknowledged.id,
+      userId,
+      kg
+    ),
+    (current) => {
+      if (current && current.revision > acknowledged.revision) return current
+      return current
+        ? {
+            ...current,
+            artifact: { ...current.artifact, ...acknowledged },
+            ...(content === undefined ? {} : { content }),
+            revision: acknowledged.revision,
+            totalBytes: acknowledged.sizeBytes,
+            totalLines: acknowledged.totalLines,
+          }
+        : readResultFromArtifact(acknowledged, content)
+    }
+  )
+  updateArtifactListCaches(queryClient, acknowledged)
+  return acknowledged
 }
 
 const removeArtifactFromListCaches = (
@@ -365,7 +419,7 @@ export function useAgentArtifacts(
           pageSize: currentPageSize,
           kg,
         }),
-      enabled: !!userId,
+      enabled: !!userId && kg !== undefined,
       staleTime: 30 * 1000,
     }
   })
@@ -429,6 +483,7 @@ export function useAgentArtifactsInfinite(
       getNextPageParam: getAgentArtifactsNextPageParam,
       enabled:
         !!userId &&
+        kg !== undefined &&
         (options.enabled?.() ?? true) &&
         (!isAllAgents || currentAllAgentIds.length > 0),
       staleTime: 30 * 1000,
@@ -483,6 +538,7 @@ export function useAgentProjects(
       },
       enabled:
         !!userId &&
+        kg !== undefined &&
         (options.enabled?.() ?? true) &&
         (!isAllAgents || allAgentIds.length > 0),
       staleTime: 30 * 1000,
@@ -520,11 +576,12 @@ export function useAgentArtifactRead(
             candidateAgentIds.join("|"),
             kg,
           ]
-        : [
-            ...agentArtifactKeys.detail(normalized, currentArtifactId),
+        : agentArtifactDetailQueryKey(
+            normalized,
+            currentArtifactId ?? "",
             userId,
-            kg,
-          ],
+            kg ?? ""
+          ),
       queryFn: async () => {
         if (!currentArtifactId) {
           throw new Error("Missing artifact id")
@@ -537,7 +594,8 @@ export function useAgentArtifactRead(
             agentArtifactDetailQueryKey(
               hydrated.artifact.agentId,
               hydrated.artifact.id,
-              userId
+              userId,
+              kg ?? ""
             ),
             hydrated
           )
@@ -570,11 +628,13 @@ export function useAgentArtifactRead(
       },
       enabled:
         !!userId &&
+        kg !== undefined &&
         enabled() &&
         !!currentArtifactId &&
         (!isAllAgents || candidateAgentIds.length > 0),
       staleTime: 0,
       refetchOnMount: "always" as const,
+      structuralSharing: newestArtifactReadResult,
     }
   })
 }
@@ -585,14 +645,26 @@ export function useCreateAgentArtifact() {
   const activeKgID = useActiveGraphKgID()
 
   return createMutation(() => ({
-    mutationFn: (input: CreateAgentArtifactInput) =>
-      createAgentArtifact({ ...input, kg: input.kg ?? activeKgID() }),
-    onSuccess: (artifact) => {
+    mutationFn: ({
+      suppressErrorToast: _suppressErrorToast,
+      ...input
+    }: CreateAgentArtifactInput & { suppressErrorToast?: boolean }) =>
+      createAgentArtifact({
+        ...input,
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      }),
+    onMutate: (input) => ({
+      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+    }),
+    onSuccess: (artifact, input, context) => {
+      const kg =
+        context?.kg ?? resolvedArtifactMutationKG(input.kg, activeKgID())
       queryClient.setQueryData(
         agentArtifactDetailQueryKey(
           artifact.agentId,
           artifact.id,
-          authUser()?.uid
+          authUser()?.uid,
+          kg
         ),
         readResultFromArtifact(artifact)
       )
@@ -600,9 +672,12 @@ export function useCreateAgentArtifact() {
         queryKey: ["agent-artifacts"],
       })
     },
-    onError: (error) => {
+    onError: (
+      error,
+      input: CreateAgentArtifactInput & { suppressErrorToast?: boolean }
+    ) => {
       console.error("Failed to create artifact:", error)
-      toast.error("Failed to create artifact")
+      if (!input.suppressErrorToast) toast.error("Failed to create artifact")
     },
   }))
 }
@@ -616,55 +691,28 @@ export function useUpdateAgentArtifactContent() {
     // Scope writes to the active graph like reads, so saves in a
     // shared/subscribed graph resolve to the owner's artifact rows.
     mutationFn: (input: UpdateAgentArtifactContentInput) =>
-      updateAgentArtifactContent({ ...input, kg: input.kg ?? activeKgID() }),
-    onSuccess: (artifact, input) => {
-      const artifactForContent = artifactWithContentStats(
+      updateAgentArtifactContent({
+        ...input,
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      }),
+    onMutate: (input) => ({
+      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+    }),
+    onSuccess: (artifact, input, context) => {
+      const kg =
+        context?.kg ?? resolvedArtifactMutationKG(input.kg, activeKgID())
+      const artifactForContent = acknowledgeAgentArtifactSave(
+        queryClient,
         artifact,
+        authUser()?.uid,
+        kg,
         input.content
       )
 
       if (input.silent) {
-        queryClient.setQueryData<AgentArtifactReadResult>(
-          agentArtifactDetailQueryKey(
-            artifactForContent.agentId,
-            artifactForContent.id,
-            authUser()?.uid
-          ),
-          (current) =>
-            current
-              ? {
-                  ...current,
-                  artifact: { ...current.artifact, ...artifactForContent },
-                  content: input.content,
-                  revision: artifactForContent.revision,
-                  totalBytes: artifactForContent.sizeBytes,
-                  totalLines: artifactForContent.totalLines,
-                }
-              : readResultFromArtifact(artifactForContent, input.content)
-        )
-        updateArtifactListCaches(queryClient, artifactForContent)
         return
       }
 
-      queryClient.setQueryData<AgentArtifactReadResult>(
-        agentArtifactDetailQueryKey(
-          artifactForContent.agentId,
-          artifactForContent.id,
-          authUser()?.uid
-        ),
-        (current) =>
-          current
-            ? {
-                ...current,
-                artifact: { ...current.artifact, ...artifactForContent },
-                content: input.content,
-                revision: artifactForContent.revision,
-                totalBytes: artifactForContent.sizeBytes,
-                totalLines: artifactForContent.totalLines,
-              }
-            : readResultFromArtifact(artifactForContent, input.content)
-      )
-      updateArtifactListCaches(queryClient, artifactForContent)
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
       })
@@ -686,7 +734,7 @@ export function useUpdateAgentArtifactContent() {
         // a toast plus a detail refetch so the next save uses the fresh
         // revision. The editor keeps the local draft in both cases.
         if (!input.silent) {
-          toast.error("Someone saved a newer version")
+          toast.error("This file changed after your edit started")
           queryClient.invalidateQueries({
             queryKey: ["agent-artifact"],
             predicate: (query) => query.queryKey[2] === input.artifactId,
@@ -708,48 +756,21 @@ export function useRenameAgentArtifact() {
 
   return createMutation(() => ({
     mutationFn: (input: RenameAgentArtifactInput) =>
-      renameAgentArtifact({ ...input, kg: input.kg ?? activeKgID() }),
-    onSuccess: (artifact, input) => {
+      renameAgentArtifact({
+        ...input,
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+      }),
+    onMutate: (input) => ({
+      kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+    }),
+    onSuccess: (artifact, input, context) => {
+      const kg =
+        context?.kg ?? resolvedArtifactMutationKG(input.kg, activeKgID())
+      acknowledgeAgentArtifactSave(queryClient, artifact, authUser()?.uid, kg)
       if (input.silent) {
-        queryClient.setQueryData<AgentArtifactReadResult>(
-          agentArtifactDetailQueryKey(
-            artifact.agentId,
-            artifact.id,
-            authUser()?.uid
-          ),
-          (current) =>
-            current
-              ? {
-                  ...current,
-                  artifact: { ...current.artifact, ...artifact },
-                  revision: artifact.revision,
-                  totalBytes: artifact.sizeBytes,
-                  totalLines: artifact.totalLines,
-                }
-              : readResultFromArtifact(artifact)
-        )
-        updateArtifactListCaches(queryClient, artifact)
         return
       }
 
-      queryClient.setQueryData<AgentArtifactReadResult>(
-        agentArtifactDetailQueryKey(
-          artifact.agentId,
-          artifact.id,
-          authUser()?.uid
-        ),
-        (current) =>
-          current
-            ? {
-                ...current,
-                artifact: { ...current.artifact, ...artifact },
-                revision: artifact.revision,
-                totalBytes: artifact.sizeBytes,
-                totalLines: artifact.totalLines,
-              }
-            : readResultFromArtifact(artifact)
-      )
-      updateArtifactListCaches(queryClient, artifact)
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
       })
@@ -778,7 +799,7 @@ export function useDeleteAgentArtifact() {
       deleteAgentArtifact(
         input.agentId,
         input.artifactId,
-        input.kg ?? activeKgID()
+        resolvedArtifactMutationKG(input.kg, activeKgID())
       ),
     onMutate: async (input) => {
       const agentId = normalizedAgentId(input.agentId)
@@ -859,7 +880,7 @@ export function useAgentArtifactShare(
           artifactId: currentArtifactId ?? "",
           kg,
         }),
-      enabled: !!userId && !!currentArtifactId && enabled(),
+      enabled: !!userId && kg !== undefined && !!currentArtifactId && enabled(),
       staleTime: 10 * 1000,
       retry: false,
     }
@@ -873,14 +894,20 @@ export function usePublishAgentArtifactShare() {
 
   return createMutation(() => ({
     mutationFn: (
-      input: AgentArtifactShareInput & { visibility?: ShareVisibility }
+      input: AgentArtifactShareInput & {
+        visibility?: ShareVisibility
+        handle?: string
+      }
     ) =>
       publishAgentArtifactShare(
-        { ...input, kg: input.kg ?? activeKgID() },
-        input.visibility
+        {
+          ...input,
+          kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+        },
+        { visibility: input.visibility, handle: input.handle }
       ),
     onSuccess: (share, input) => {
-      const kg = input.kg ?? activeKgID()
+      const kg = resolvedArtifactMutationKG(input.kg, activeKgID())
       queryClient.setQueryData(
         agentArtifactKeys.share(
           normalizedAgentId(input.agentId),
@@ -903,10 +930,10 @@ export function useUnpublishAgentArtifactShare() {
     mutationFn: (input: AgentArtifactShareInput) =>
       unpublishAgentArtifactShare({
         ...input,
-        kg: input.kg ?? activeKgID(),
+        kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
       }),
     onSuccess: (_, input) => {
-      const kg = input.kg ?? activeKgID()
+      const kg = resolvedArtifactMutationKG(input.kg, activeKgID())
       queryClient.setQueryData<AgentArtifactShareState>(
         agentArtifactKeys.share(
           normalizedAgentId(input.agentId),
@@ -914,20 +941,27 @@ export function useUnpublishAgentArtifactShare() {
           authUser()?.uid,
           kg
         ),
-        {
+        (previous) => ({
           artifactId: input.artifactId,
           agentId: normalizedAgentId(input.agentId),
           shareId: "",
           published: false,
           visibility: "",
           publicUrl: "",
-          username: "",
-          handle: "",
-          title: "",
-          contentType: "",
-          createdAt: "",
-          updatedAt: "",
-        }
+          username: previous?.username ?? "",
+          handle: previous?.handle ?? "",
+          ownerType: previous?.ownerType ?? "user",
+          ownerId: previous?.ownerId ?? "",
+          ownerName: previous?.ownerName ?? "",
+          kgId: kg,
+          canonicalHandle: previous?.canonicalHandle ?? "",
+          customHandle: previous?.customHandle ?? "",
+          canManagePublicHandle: previous?.canManagePublicHandle ?? false,
+          title: previous?.title ?? "",
+          contentType: previous?.contentType ?? "",
+          createdAt: previous?.createdAt ?? "",
+          updatedAt: previous?.updatedAt ?? "",
+        })
       )
     },
   }))
@@ -958,8 +992,15 @@ export function useGrantShareAccess() {
   const { user: authUser } = useAuth()
 
   return createMutation(() => ({
-    mutationFn: (input: { shareId: string; username: string }) =>
-      grantShareAccess(input.shareId, input.username),
+    mutationFn: (input: {
+      shareId: string
+      username?: string
+      groupId?: string
+    }) =>
+      grantShareAccess(input.shareId, {
+        username: input.username,
+        groupId: input.groupId,
+      }),
     onSuccess: (_, input) => {
       queryClient.invalidateQueries({
         queryKey: agentArtifactKeys.shareAccess(input.shareId, authUser()?.uid),
@@ -967,7 +1008,7 @@ export function useGrantShareAccess() {
     },
     onError: (error) => {
       console.error("Failed to grant share access:", error)
-      toast.error("Failed to share with friend")
+      toast.error("Failed to update access")
     },
   }))
 }

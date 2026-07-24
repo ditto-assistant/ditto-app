@@ -185,19 +185,21 @@ export function useDeleteRecipe() {
 export function useRunRecipeNow() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  return useMutation<RecipeRun, Error, { id: string; inputs?: unknown }>(
-    () => ({
-      mutationFn: async ({ id, inputs }) =>
-        unwrap(await runRecipeNow(user()!.uid, id, inputs)),
-      onSuccess: (_r, vars) => {
-        queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
-        queryClient.invalidateQueries({ queryKey: ["recipes"] })
-        track("recipes", { action: "run_now", context: vars.id })
-        toast.success("Run started")
-      },
-      onError: (e) => toast.error(e.message || "Failed to start run"),
-    })
-  )
+  return useMutation<
+    RecipeRun,
+    Error,
+    { id: string; kgId: string; inputs?: unknown }
+  >(() => ({
+    mutationFn: async ({ id, kgId, inputs }) =>
+      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs)),
+    onSuccess: (_r, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      track("recipes", { action: "run_now", context: vars.id })
+      toast.success("Run started")
+    },
+    onError: (e) => toast.error(e.message || "Failed to start run"),
+  }))
 }
 
 export function useResolveRecipeAction() {

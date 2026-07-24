@@ -9,6 +9,7 @@ import {
   Network,
   Plus,
   Search,
+  X,
 } from "lucide-solid"
 import {
   createEffect,
@@ -20,6 +21,7 @@ import {
   Show,
 } from "solid-js"
 import { Portal } from "solid-js/web"
+import { toast } from "sonner-solid"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import {
   activeGraphAlias,
@@ -40,7 +42,7 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { cn } from "@/lib/utils"
-import { withCompanyMainGraphs } from "@/components/graphSwitcherGraphs"
+import { groupGraphSwitcherGraphs } from "@/components/graphSwitcherGraphs"
 
 const HERO_TIER = 3
 
@@ -50,6 +52,20 @@ type PaletteItem =
   | { kind: "graph"; graph: AccessibleKnowledgeGraph }
   | { kind: "new-graph" }
   | { kind: "new-company"; locked: boolean }
+
+/**
+ * iOS Safari can dispatch a compatibility click to content below a backdrop
+ * when the backdrop disappears during a touch. Consume pointer-down before
+ * closing so dismissal never activates the underlying page.
+ */
+export function dismissGraphSwitcherFromBackdrop(
+  event: Pick<PointerEvent, "preventDefault" | "stopPropagation">,
+  close: () => void
+): void {
+  event.preventDefault()
+  event.stopPropagation()
+  close()
+}
 
 function graphLabel(g: AccessibleKnowledgeGraph): string {
   if (g.isMain) return "Main memory"
@@ -67,7 +83,10 @@ function graphSubtitle(g: AccessibleKnowledgeGraph): string {
 // + groups every graph you can reach (your graphs, shared/company graphs, and
 // read-only subscriptions) and can create a new graph or company. Writes the
 // ?graph= URL param (single source of truth) via setActiveGraphAlias.
-export default function GraphSwitcher(props: { collapsed?: boolean }) {
+export default function GraphSwitcher(props: {
+  collapsed?: boolean
+  onBeforeOpen?: () => void
+}) {
   const accessible = useAccessibleKnowledgeGraphs()
   const companies = useCompanies()
   const user = useUser()
@@ -96,16 +115,10 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   // close (a11y requirement for modal dialogs).
   let previouslyFocused: HTMLElement | null = null
 
-  const list = createMemo<AccessibleKnowledgeGraph[]>(() => {
-    const graphs =
-      accessible.isLoading || accessible.isPending
-        ? []
-        : (accessible.data?.knowledgeGraphs ?? [])
-    const companyList =
-      companies.isLoading || companies.isPending
-        ? []
-        : (companies.data?.companies ?? [])
-    return withCompanyMainGraphs(graphs, companyList)
+  const list = createMemo<readonly AccessibleKnowledgeGraph[]>(() => {
+    return accessible.isLoading || accessible.isPending
+      ? []
+      : (accessible.data?.knowledgeGraphs ?? [])
   })
 
   // Company create normally requires Hero, with an explicit per-user whitelist
@@ -130,20 +143,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     )
   }
 
-  // Groups in priority order. Main leads; "Your graphs" = ones you own; "Shared"
-  // = writable but not owned (company/team graphs); "Read-only" = subscriptions.
+  // Product ownership drives the hierarchy. A transferred graph keeps its
+  // origin uid in storage, but belongs under its company in the switcher.
   const groups = createMemo(() => {
     const all = list().filter(matches)
-    const main = all.filter((g) => g.isMain)
-    const own = all.filter((g) => !g.isMain && g.owned)
-    const shared = all.filter((g) => !g.isMain && !g.owned && g.canWrite)
-    const readonly = all.filter((g) => !g.isMain && !g.canWrite && g.canRead)
-    return [
-      { label: "", items: main },
-      { label: "Your graphs", items: own },
-      { label: "Shared", items: shared },
-      { label: "Read-only", items: readonly },
-    ].filter((grp) => grp.items.length > 0)
+    return groupGraphSwitcherGraphs(all)
   })
 
   // Flat, keyboard-navigable list: every visible graph, then the create actions.
@@ -185,12 +189,19 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   })
   const triggerLabel = createMemo(() => {
     const g = activeGraph()
-    return g ? graphLabel(g) : "Main memory"
+    if (g) return graphLabel(g)
+    const alias = activeGraphAlias()
+    if (!alias || alias === "main") return "Main memory"
+    return accessible.isLoading || accessible.isPending
+      ? "Loading workspace…"
+      : "Unavailable workspace"
   })
 
   const openPalette = () => {
+    const focused = document.activeElement as HTMLElement | null
     previouslyFocused =
-      (document.activeElement as HTMLElement | null) ?? triggerRef ?? null
+      focused && focused !== document.body ? focused : (triggerRef ?? null)
+    props.onBeforeOpen?.()
     setQuery("")
     setMode("list")
     setActiveIndex(0)
@@ -203,7 +214,13 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
     setMode("list")
     setNewName("")
     // Restore focus to whatever opened the palette (trigger button or composer).
-    const target = previouslyFocused ?? triggerRef
+    const preferredTarget = previouslyFocused ?? triggerRef
+    const target =
+      preferredTarget?.isConnected && !preferredTarget.closest("[inert]")
+        ? preferredTarget
+        : document.querySelector<HTMLElement>(
+            "[data-modal-return-focus-default='true']"
+          )
     queueMicrotask(() => target?.focus())
     previouslyFocused = null
   }
@@ -211,6 +228,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
     setActiveGraphAlias(g.isMain ? "main" : g.alias)
     track("graph_switcher", { action: "switch", readonly: !g.canWrite })
+    toast.success(`Switched to ${graphLabel(g)}`)
     close()
   }
 
@@ -330,8 +348,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
               ref={triggerRef}
               type="button"
               onClick={openPalette}
-              aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
-              title="Switch or create a graph"
+              aria-label={`Ditto: ${triggerLabel()}. Activate to switch or create a Ditto.`}
+              title="Switch or create a Ditto"
               aria-haspopup="dialog"
               class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
             >
@@ -362,8 +380,8 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
           ref={triggerRef}
           type="button"
           onClick={openPalette}
-          aria-label={`Knowledge graph: ${triggerLabel()}. Activate to switch or create a graph.`}
-          title="Switch or create a graph"
+          aria-label={`Ditto: ${triggerLabel()}. Activate to switch or create a Ditto.`}
+          title="Switch or create a Ditto"
           aria-haspopup="dialog"
           class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
         >
@@ -380,18 +398,20 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
         <Portal>
           <div class="fixed inset-0 z-[300] flex items-start justify-center">
             {/* Scrim */}
-            <button
-              type="button"
-              aria-label="Close graph switcher"
-              class="absolute inset-0 bg-foreground/20 backdrop-blur-[1px]"
-              onClick={close}
+            <div
+              aria-hidden="true"
+              data-testid="graph-switcher-backdrop"
+              class="absolute inset-0 touch-none bg-foreground/20 backdrop-blur-[1px]"
+              onPointerDown={(event) =>
+                dismissGraphSwitcherFromBackdrop(event, close)
+              }
             />
             {/* Panel */}
             <div
               ref={panelRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Switch graph"
+              aria-label="Switch Ditto"
               class="relative mt-[12vh] flex max-h-[min(76vh,760px)] w-[min(92vw,560px)] flex-col overflow-hidden rounded-xl border border-border bg-popover shadow-2xl"
               onKeyDown={onListKeyDown}
             >
@@ -401,11 +421,11 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                   // Inline "name your new graph" step
                   <div class="p-4">
                     <h2 class="mb-1 text-sm font-semibold text-foreground">
-                      New graph
+                      New Ditto
                     </h2>
                     <p class="mb-3 text-xs text-muted-foreground">
-                      A standalone knowledge graph you own — perfect for an
-                      agent or a project workspace.
+                      A sovereign multi-agent space for chats, files, memories,
+                      agents, and access controls.
                     </p>
                     <input
                       ref={nameRef}
@@ -427,7 +447,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                           queueMicrotask(() => inputRef?.focus())
                         }
                       }}
-                      placeholder="Graph name (e.g. feedback-triager)"
+                      placeholder="Ditto name (e.g. engineering)"
                       class="w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
                     />
                     <div class="mt-3 flex items-center justify-end gap-2">
@@ -447,7 +467,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                         class="rounded-md bg-primary px-3 py-1.5 text-sm font-medium text-primary-foreground disabled:opacity-50"
                         onClick={() => void submitNewGraph()}
                       >
-                        {createGraph.isPending ? "Creating…" : "Create graph"}
+                        {createGraph.isPending ? "Creating…" : "Create Ditto"}
                       </button>
                     </div>
                   </div>
@@ -463,9 +483,17 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                       setQuery(e.currentTarget.value)
                       setActiveIndex(0)
                     }}
-                    placeholder="Search graphs…"
-                    class="w-full bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
+                    placeholder="Search Dittos…"
+                    class="min-w-0 flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    aria-label="Close Ditto switcher"
+                    class="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                    onClick={close}
+                  >
+                    <X class="h-4 w-4" aria-hidden="true" />
+                  </button>
                 </div>
 
                 {/* Results */}
@@ -474,7 +502,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                     when={groups().length > 0}
                     fallback={
                       <div class="px-4 py-8 text-center text-sm text-muted-foreground">
-                        No graphs match “{query()}”
+                        No Dittos match “{query()}”
                       </div>
                     }
                   >
@@ -512,7 +540,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                                           ? "bg-amber-500/15 text-amber-500"
                                           : g.owned
                                             ? "bg-primary/15 text-primary"
-                                            : "bg-sky-500/15 text-sky-500"
+                                            : "bg-primary/15 text-primary"
                                     )}
                                   >
                                     <Show
@@ -589,15 +617,15 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                             <span class="min-w-0 flex-1">
                               <span class="block truncate text-sm text-foreground">
                                 {it.kind === "new-graph"
-                                  ? "New graph"
+                                  ? "New Ditto"
                                   : "New company"}
                               </span>
                               <span class="block truncate text-xs text-muted-foreground">
                                 {it.kind === "new-graph"
-                                  ? "A standalone knowledge graph you own"
+                                  ? "A standalone Ditto you own"
                                   : locked
                                     ? "Upgrade to Hero to create a company"
-                                    : "A shared workspace for your team"}
+                                    : "A collection of shared Dittos for your team"}
                               </span>
                             </span>
                             <Show when={locked}>
@@ -628,7 +656,7 @@ export default function GraphSwitcher(props: { collapsed?: boolean }) {
                   </span>
                   <span>
                     {list().filter(matches).length}{" "}
-                    {list().filter(matches).length === 1 ? "graph" : "graphs"}
+                    {list().filter(matches).length === 1 ? "Ditto" : "Dittos"}
                   </span>
                 </div>
               </Show>

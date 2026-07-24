@@ -1,7 +1,8 @@
 import { ChevronDown, FolderGit2, Github, Lock, X } from "lucide-solid"
-import { createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { GitHubRepo } from "@/api/github"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
+import { useAuth } from "@/hooks/useAuth"
 import { getRecentRepos } from "@/lib/recentRepos"
 
 interface RepoPickerProps {
@@ -25,12 +26,16 @@ function searchableQuery(value: string): string {
  * GitHub connection state.
  */
 export function RepoPicker(props: RepoPickerProps) {
+  const { user, accountScopedStateVersion } = useAuth()
   const status = useGitHubStatus()
   const reposQuery = useGitHubRepos()
   const [open, setOpen] = createSignal(false)
   // Snapshot recents once on mount — the modal re-mounts each time it opens,
   // so a fresh read here always reflects the latest persisted list.
-  const recents = getRecentRepos()
+  const recents = getRecentRepos({
+    uid: user()?.uid ?? "",
+    accountVersion: accountScopedStateVersion(),
+  })
 
   const connected = () => !status.isPending && !!status.data?.connected
 
@@ -148,22 +153,24 @@ export function RepoPicker(props: RepoPickerProps) {
             role="listbox"
             class="absolute left-0 right-0 top-full z-50 mt-1 max-h-[260px] overflow-y-auto rounded-md border border-border bg-popover p-1 shadow-lg"
           >
-            <Show
-              when={!reposQuery.isLoading}
-              fallback={
+            <Switch>
+              <Match when={reposQuery.isError && repos().length === 0}>
+                <div class="px-2.5 py-2 text-xs text-muted-foreground">
+                  Couldn't load repositories. Check your GitHub connection or
+                  paste a URL
+                </div>
+              </Match>
+              <Match when={reposQuery.isPending}>
                 <div class="px-2.5 py-2 text-xs text-muted-foreground">
                   Loading repositories…
                 </div>
-              }
-            >
-              <Show
-                when={filtered().length > 0}
-                fallback={
-                  <div class="px-2.5 py-2 text-xs text-muted-foreground">
-                    No matching repositories
-                  </div>
-                }
-              >
+              </Match>
+              <Match when={filtered().length === 0}>
+                <div class="px-2.5 py-2 text-xs text-muted-foreground">
+                  No matching repositories
+                </div>
+              </Match>
+              <Match when={true}>
                 <For each={filtered()}>
                   {(repo) => (
                     <button
@@ -192,8 +199,8 @@ export function RepoPicker(props: RepoPickerProps) {
                     </button>
                   )}
                 </For>
-              </Show>
-            </Show>
+              </Match>
+            </Switch>
           </div>
         </Show>
       </div>

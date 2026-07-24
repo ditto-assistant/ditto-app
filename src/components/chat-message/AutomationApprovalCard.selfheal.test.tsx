@@ -5,9 +5,14 @@ import { JSX } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
-  mutateAsync: vi.fn(),
+  createMutateAsync: vi.fn(),
+  setEnabledMutateAsync: vi.fn(),
   byKeyData: undefined as unknown,
   byKeyPending: false,
+  formSpec: undefined as unknown,
+  formIdempotencyKey: undefined as string | undefined,
+  formOnCreated: undefined as ((automation: unknown) => void) | undefined,
+  formOnDone: undefined as (() => void) | undefined,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -16,7 +21,11 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useCreateAutomation: () => ({
     isPending: false,
-    mutateAsync: mocks.mutateAsync,
+    mutateAsync: mocks.createMutateAsync,
+  }),
+  useSetAutomationEnabled: () => ({
+    isPending: false,
+    mutateAsync: mocks.setEnabledMutateAsync,
   }),
   useAutomationByKey: () => ({
     get data() {
@@ -27,12 +36,26 @@ vi.mock("@/hooks/useAutomations", () => ({
     },
   }),
 }))
-// The Edit path pulls in the heavy form; stub it since these tests don't edit.
+// The Edit path pulls in the heavy form; capture its persistence contract.
 vi.mock("@/components/automations/AutomationForm", () => ({
-  AutomationForm: () => null,
+  AutomationForm: (props: {
+    initialSpec: unknown
+    idempotencyKey?: string
+    onCreated?: (automation: unknown) => void
+    onDone: () => void
+  }) => {
+    mocks.formSpec = props.initialSpec
+    mocks.formIdempotencyKey = props.idempotencyKey
+    mocks.formOnCreated = props.onCreated
+    mocks.formOnDone = props.onDone
+    return <button onClick={props.onDone}>Cancel edit</button>
+  },
 }))
 
-import { AutomationApprovalCard } from "./AutomationApprovalCard"
+import {
+  AutomationApprovalCard,
+  AutomationApprovalProposalSchema,
+} from "./AutomationApprovalCard"
 
 const withQuery = (ui: () => JSX.Element) => {
   const queryClient = new QueryClient({
@@ -57,26 +80,66 @@ const proposal = {
   scheduleSummary: "Every day at 9am",
 }
 
+const automation = (overrides: Record<string, unknown> = {}) => ({
+  id: "a1",
+  userId: "u1",
+  kgId: "",
+  name: "Daily digest",
+  description: "",
+  enabled: true,
+  status: "active",
+  triggerType: "cron",
+  cronExpr: "0 9 * * *",
+  timezone: "America/Chicago",
+  executionMode: "agentic",
+  goal: "Write a digest",
+  script: "",
+  model: "",
+  recipeId: "",
+  allowedTools: [],
+  autoApproveTools: [],
+  maxCostMillicents: 0,
+  timeoutSeconds: 180,
+  maxToolCalls: 64,
+  maxTurns: 8,
+  budgetMillicents: 0,
+  spentMillicents: 0,
+  maxRuns: 0,
+  runCount: 0,
+  consecutiveFailures: 0,
+  disableOnFailureCount: 0,
+  concurrencyPolicy: "skip",
+  createdAt: "2026-07-20T12:00:00Z",
+  updatedAt: "2026-07-20T12:00:00Z",
+  ...overrides,
+})
+
 describe("AutomationApprovalCard self-heal", () => {
   beforeEach(() => {
-    mocks.mutateAsync.mockReset()
+    mocks.createMutateAsync.mockReset()
+    mocks.setEnabledMutateAsync.mockReset()
     mocks.byKeyData = undefined
     mocks.byKeyPending = false
+    mocks.formSpec = undefined
+    mocks.formIdempotencyKey = undefined
+    mocks.formOnCreated = undefined
+    mocks.formOnDone = undefined
   })
 
-  it("renders the Apply button when the automation has not been created yet", () => {
+  it("labels the pending action Apply", () => {
     render(
       withQuery(() => (
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
+    expect(screen.getByRole("button", { name: /^apply$/i })).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: /create automation/i })
-    ).toBeTruthy()
+      screen.queryByRole("button", { name: /create automation/i })
+    ).toBeNull()
   })
 
-  it("self-heals to the terminal state when the by-key lookup finds the automation", () => {
-    mocks.byKeyData = { id: "a1", name: "Daily digest" }
+  it("self-heals to a cancel action when the lookup finds the automation", () => {
+    mocks.byKeyData = automation()
     render(
       withQuery(() => (
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
@@ -84,22 +147,137 @@ describe("AutomationApprovalCard self-heal", () => {
     )
     expect(screen.getByText(/automation created/i)).toBeTruthy()
     expect(
-      screen.queryByRole("button", { name: /create automation/i })
-    ).toBeNull()
+      screen.getByRole("button", { name: /cancel automation/i })
+    ).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
   })
 
-  it("stamps the idempotency key on the create call", async () => {
-    mocks.mutateAsync.mockResolvedValue({ id: "a1" })
+  it("keeps a disabled automation terminal after reload", () => {
+    mocks.byKeyData = automation({ enabled: false })
     render(
       withQuery(() => (
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
-    fireEvent.click(screen.getByRole("button", { name: /create automation/i }))
-    await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
-    expect(mocks.mutateAsync.mock.calls[0][0]).toMatchObject({
+    expect(screen.getByText(/automation cancelled/i)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
+  })
+
+  it("stamps the idempotency key on the create call", async () => {
+    mocks.createMutateAsync.mockResolvedValue(automation())
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /^apply$/i }))
+    await waitFor(() =>
+      expect(mocks.createMutateAsync).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.createMutateAsync.mock.calls[0][0]).toMatchObject({
       name: "Daily digest",
       idempotencyKey: "call-1",
     })
+    expect(
+      screen.getByRole("button", { name: /cancel automation/i })
+    ).toBeTruthy()
+  })
+
+  it("passes the workspace binding (kgId) through on Apply and flags it", async () => {
+    mocks.createMutateAsync.mockResolvedValue(automation())
+    const scoped = {
+      ...proposal,
+      spec: { ...proposal.spec, kgId: "app_myapp_u1" },
+    }
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={scoped} idempotencyKey="call-1" />
+      ))
+    )
+    expect(screen.getByText(/workspace-scoped/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /^apply$/i }))
+    await waitFor(() =>
+      expect(mocks.createMutateAsync).toHaveBeenCalledTimes(1)
+    )
+    expect(mocks.createMutateAsync.mock.calls[0][0]).toMatchObject({
+      kgId: "app_myapp_u1",
+      idempotencyKey: "call-1",
+    })
+  })
+
+  it("keeps kgId when the proposal payload is parsed (zod must not strip it)", () => {
+    const parsed = AutomationApprovalProposalSchema.safeParse({
+      ...proposal,
+      spec: { ...proposal.spec, kgId: "app_myapp_u1" },
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.spec.kgId).toBe("app_myapp_u1")
+  })
+
+  it("normalizes the backend empty concurrency policy to the default", () => {
+    const parsed = AutomationApprovalProposalSchema.safeParse({
+      ...proposal,
+      spec: { ...proposal.spec, concurrencyPolicy: "" },
+    })
+    expect(parsed.success).toBe(true)
+    expect(parsed.success && parsed.data.spec.concurrencyPolicy).toBeUndefined()
+  })
+
+  it("keeps proposal identity and Main scope when Edit opens after reload", () => {
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }))
+    expect(mocks.formSpec).toMatchObject({ kgId: "" })
+    expect(mocks.formIdempotencyKey).toBe("call-1")
+  })
+
+  it("retains the edited server schedule after creation", async () => {
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+    fireEvent.click(screen.getByRole("button", { name: /edit/i }))
+
+    mocks.formOnCreated?.(
+      automation({
+        cronExpr: "30 14 * * 1",
+        timezone: "America/Chicago",
+      })
+    )
+    mocks.formOnDone?.()
+
+    expect(
+      await screen.findByText("Weekly on Mon at 2:30 PM (America/Chicago)")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: /cancel automation/i })
+    ).toBeTruthy()
+  })
+
+  it("cancels the created automation without making Apply available again", async () => {
+    mocks.byKeyData = automation()
+    mocks.setEnabledMutateAsync.mockResolvedValue(
+      automation({ enabled: false })
+    )
+    render(
+      withQuery(() => (
+        <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
+      ))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: /cancel automation/i }))
+    await waitFor(() =>
+      expect(mocks.setEnabledMutateAsync).toHaveBeenCalledWith({
+        id: "a1",
+        enabled: false,
+        idempotencyKey: "call-1",
+      })
+    )
+    expect(screen.getByText(/automation cancelled/i)).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
   })
 })

@@ -38,6 +38,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import AppDataSharing from "@/components/modals/Settings/AppDataSharing"
 import CrossAppInterop from "@/components/modals/Settings/CrossAppInterop"
+import { GitHubLinkedAccounts } from "@/components/modals/Settings/GitHubLinkedAccounts"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
@@ -223,40 +224,44 @@ const MyInvites: Component = () => {
   )
   return (
     <Show when={list().length > 0}>
-      <section class="space-y-3">
-        <div>
-          <h3 class="text-sm font-semibold">App invitations</h3>
-          <p class="text-xs text-muted-foreground">
-            Apps that invited you to try them. Accepting gives the app its own
-            isolated memory for you. It must ask separately before touching your
-            main memory.
-          </p>
-        </div>
-        <For each={list()}>
-          {(inv) => (
-            <div class="flex items-center gap-3 rounded-lg border border-border p-3">
-              <AppIcon url={inv.iconUrl} alt={inv.appName} />
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-medium">
-                  {inv.appName || inv.appId}
-                </div>
-                <Show when={inv.adminEmail}>
-                  <div class="truncate text-xs text-muted-foreground">
-                    Invited by {inv.adminEmail}
-                  </div>
-                </Show>
-              </div>
-              <Button
-                size="sm"
-                disabled={accept.isPending}
-                onClick={() => accept.mutate(inv.token)}
-              >
-                Accept
-              </Button>
+      <Card>
+        <CardContent class="pt-6">
+          <section class="space-y-3">
+            <div>
+              <h3 class="text-sm font-semibold">App invitations</h3>
+              <p class="text-xs text-muted-foreground">
+                Apps that invited you to try them. Accepting gives the app its
+                own isolated memory for you. It must ask separately before
+                touching your main memory.
+              </p>
             </div>
-          )}
-        </For>
-      </section>
+            <For each={list()}>
+              {(inv) => (
+                <div class="flex items-center gap-3 rounded-lg border border-border p-3">
+                  <AppIcon url={inv.iconUrl} alt={inv.appName} />
+                  <div class="min-w-0 flex-1">
+                    <div class="truncate text-sm font-medium">
+                      {inv.appName || inv.appId}
+                    </div>
+                    <Show when={inv.adminEmail}>
+                      <div class="truncate text-xs text-muted-foreground">
+                        Invited by {inv.adminEmail}
+                      </div>
+                    </Show>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={accept.isPending}
+                    onClick={() => accept.mutate(inv.token)}
+                  >
+                    Accept
+                  </Button>
+                </div>
+              )}
+            </For>
+          </section>
+        </CardContent>
+      </Card>
     </Show>
   )
 }
@@ -381,11 +386,7 @@ const AppsTabContent: Component = () => {
       </Card>
 
       {/* Tryout invites addressed to me */}
-      <Card>
-        <CardContent class="pt-6">
-          <MyInvites />
-        </CardContent>
-      </Card>
+      <MyInvites />
 
       {/* Discover public apps */}
       <Card>
@@ -453,15 +454,33 @@ const AppsTabContent: Component = () => {
             <Show
               when={status()?.accounts && status()!.accounts.length > 0}
               fallback={
-                <div class="text-center py-6">
-                  <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
-                  <p class="text-sm text-muted-foreground">
-                    No Google accounts connected
-                  </p>
-                  <p class="text-xs text-muted-foreground mt-1">
-                    Connect your Google account to enable Workspace apps
-                  </p>
-                </div>
+                <Show
+                  when={!(googleStatus.isError && !googleStatus.data)}
+                  fallback={
+                    <div class="space-y-2" role="alert">
+                      <p class="text-sm text-destructive">
+                        We couldn&apos;t check your Google connection.
+                      </p>
+                      <Button
+                        onClick={() => void googleStatus.refetch()}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Try again
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div class="text-center py-6">
+                    <Unlink class="h-8 w-8 mx-auto mb-2 text-muted-foreground opacity-40" />
+                    <p class="text-sm text-muted-foreground">
+                      No Google accounts connected
+                    </p>
+                    <p class="text-xs text-muted-foreground mt-1">
+                      Connect your Google account to enable Workspace apps
+                    </p>
+                  </div>
+                </Show>
               }
             >
               <div class="divide-y divide-border">
@@ -583,7 +602,14 @@ const CodeModeSection: Component = () => {
 const GitHubSection: Component = () => {
   const status = useGitHubStatus()
   const repos = useGitHubRepos()
-  const { connect, disconnect, isConnecting } = useGitHubOAuth()
+  const {
+    connect,
+    disconnect,
+    prepareAppInstallation,
+    isConnecting,
+    isDisconnecting,
+    isInstalling,
+  } = useGitHubOAuth()
   const ghTools = useGitHubToolPreferences()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [search, setSearch] = createSignal("")
@@ -594,7 +620,7 @@ const GitHubSection: Component = () => {
     showConfirmationDialog({
       title: "Disconnect GitHub",
       content:
-        "This will remove your GitHub connection. Ditto Code will no longer be able to access your repositories.",
+        "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected.",
       confirmLabel: "Disconnect",
       cancelLabel: "Cancel",
       onConfirm: () => {
@@ -664,7 +690,10 @@ const GitHubSection: Component = () => {
         <Show
           when={!status.isPending}
           fallback={
-            <div class="flex items-center gap-2 text-sm text-muted-foreground">
+            <div
+              class="flex items-center gap-2 text-sm text-muted-foreground"
+              aria-live="polite"
+            >
               <Loader2 class="h-4 w-4 animate-spin" />
               Checking connection...
             </div>
@@ -673,20 +702,38 @@ const GitHubSection: Component = () => {
           <Show
             when={status.data?.connected && status.data?.connection}
             fallback={
-              <Button
-                onClick={connect}
-                disabled={isConnecting()}
-                variant="outline"
-                class="gap-2"
+              <Show
+                when={!status.isError}
+                fallback={
+                  <div class="space-y-2" role="alert">
+                    <p class="text-sm text-destructive">
+                      We couldn&apos;t check your GitHub connection.
+                    </p>
+                    <Button
+                      onClick={() => void status.refetch()}
+                      variant="outline"
+                      size="sm"
+                    >
+                      Try again
+                    </Button>
+                  </div>
+                }
               >
-                <Show
-                  when={isConnecting()}
-                  fallback={<Github class="h-4 w-4" />}
+                <Button
+                  onClick={connect}
+                  disabled={isConnecting()}
+                  variant="outline"
+                  class="gap-2"
                 >
-                  <Loader2 class="h-4 w-4 animate-spin" />
-                </Show>
-                {isConnecting() ? "Connecting..." : "Connect GitHub"}
-              </Button>
+                  <Show
+                    when={isConnecting()}
+                    fallback={<Github class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  {isConnecting() ? "Connecting..." : "Connect GitHub"}
+                </Button>
+              </Show>
             }
           >
             {(_) => {
@@ -694,8 +741,8 @@ const GitHubSection: Component = () => {
                 status.isPending ? undefined : status.data?.connection
               return (
                 <div class="space-y-4">
-                  <div class="flex items-center justify-between rounded-lg border border-green-500/20 bg-green-500/5 p-3">
-                    <div class="flex items-center gap-3">
+                  <div class="flex items-center justify-between gap-3 rounded-lg border border-green-500/20 bg-green-500/5 p-3">
+                    <div class="flex min-w-0 items-center gap-3">
                       <Show
                         when={conn()?.avatarUrl}
                         fallback={
@@ -708,9 +755,9 @@ const GitHubSection: Component = () => {
                           class="h-8 w-8 rounded-full"
                         />
                       </Show>
-                      <div>
-                        <div class="flex items-center gap-2">
-                          <span class="text-sm font-medium">
+                      <div class="min-w-0">
+                        <div class="flex min-w-0 flex-wrap items-center gap-2">
+                          <span class="truncate text-sm font-medium">
                             {conn()!.githubLogin}
                           </span>
                           <Badge
@@ -731,12 +778,22 @@ const GitHubSection: Component = () => {
                       variant="ghost"
                       size="sm"
                       onClick={handleDisconnect}
-                      class="text-red-400 hover:text-red-300 hover:bg-red-400/10 min-w-[44px] min-h-[44px]"
+                      disabled={isDisconnecting()}
+                      class="min-h-[44px] min-w-[44px] shrink-0 text-red-400 hover:bg-red-400/10 hover:text-red-300"
                       aria-label="Disconnect GitHub"
                     >
-                      <Unlink class="h-4 w-4" />
+                      <Show
+                        when={!isDisconnecting()}
+                        fallback={<Loader2 class="h-4 w-4 animate-spin" />}
+                      >
+                        <Unlink class="h-4 w-4" />
+                      </Show>
                     </Button>
                   </div>
+
+                  <GitHubLinkedAccounts
+                    accounts={status.data?.dittoAccounts ?? []}
+                  />
 
                   {/* Main-agent GitHub tools (official GitHub MCP server) */}
                   <div class="rounded-lg border p-3 space-y-3">
@@ -788,16 +845,36 @@ const GitHubSection: Component = () => {
                         Install the app on your GitHub account to grant access
                         to your private repositories and organizations.
                       </p>
-                      <a
+                      <Button
+                        as="a"
                         href="https://github.com/apps/ditto-code/installations/new"
                         target="_blank"
                         rel="noopener noreferrer"
+                        variant="outline"
+                        size="sm"
+                        class="mt-1 min-h-11 gap-2"
+                        aria-busy={isInstalling()}
+                        aria-disabled={isInstalling()}
+                        onClick={(event: MouseEvent) => {
+                          if (isInstalling()) {
+                            event.preventDefault()
+                            return
+                          }
+                          prepareAppInstallation()
+                        }}
                       >
-                        <Button variant="outline" size="sm" class="gap-2 mt-1">
+                        <Show
+                          when={!isInstalling()}
+                          fallback={
+                            <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                          }
+                        >
                           <Github class="h-3.5 w-3.5" />
-                          Install on GitHub
-                        </Button>
-                      </a>
+                        </Show>
+                        {isInstalling()
+                          ? "Checking installation..."
+                          : "Install on GitHub"}
+                      </Button>
                     </div>
                   </Show>
 
@@ -815,9 +892,27 @@ const GitHubSection: Component = () => {
                     <Show
                       when={allRepos().length > 0}
                       fallback={
-                        <p class="text-xs text-muted-foreground/70 py-2">
-                          No repositories found.
-                        </p>
+                        <Show
+                          when={!(repos.isError && allRepos().length === 0)}
+                          fallback={
+                            <div class="space-y-2" role="alert">
+                              <p class="text-sm text-destructive">
+                                We couldn&apos;t load your repositories.
+                              </p>
+                              <Button
+                                onClick={() => void repos.refetch()}
+                                variant="outline"
+                                size="sm"
+                              >
+                                Try again
+                              </Button>
+                            </div>
+                          }
+                        >
+                          <p class="text-xs text-muted-foreground/70 py-2">
+                            No repositories found.
+                          </p>
+                        </Show>
                       }
                     >
                       {/* Search + filters */}
@@ -1113,7 +1208,7 @@ const SlackInstallRow: Component<{
             <div class="text-sm font-medium">Save channel memories</div>
             <p class="text-xs text-muted-foreground">
               Let Ditto remember channel conversations in this workspace, saved
-              to one shared graph the whole team can search. Off by default.
+              to one shared workspace the whole team can search. Off by default.
               Your DMs always save to your personal memory, regardless of this
               setting.
             </p>
@@ -1133,7 +1228,7 @@ const SlackInstallRow: Component<{
               for={`slack-graph-${props.install.id}`}
               class="text-xs font-medium"
             >
-              Shared memory graph
+              Shared memory workspace
             </label>
             <select
               id={`slack-graph-${props.install.id}`}
@@ -1142,7 +1237,7 @@ const SlackInstallRow: Component<{
               disabled={updateInstall.isPending}
               class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
             >
-              <option value="">Select a graph…</option>
+              <option value="">Select a workspace…</option>
               {/* Keep the current value visible even if it isn't in the writable
                   list (e.g. a company graph not returned here) so opening
                   settings never silently drops the target. */}
@@ -1161,8 +1256,8 @@ const SlackInstallRow: Component<{
                 <div class="flex items-start gap-1.5 text-xs text-amber-500">
                   <AlertTriangle class="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
                   <span>
-                    Pick a shared graph so channel memories have a home — until
-                    then nothing is saved from channels.
+                    Pick a shared workspace so channel memories have a home —
+                    until then nothing is saved from channels.
                   </span>
                 </div>
               }
@@ -1170,7 +1265,7 @@ const SlackInstallRow: Component<{
               <p class="text-xs text-muted-foreground">
                 Channel memories save to{" "}
                 <span class="font-medium">
-                  {selectedGraphLabel() || "the selected graph"}
+                  {selectedGraphLabel() || "the selected workspace"}
                 </span>
                 , visible to anyone with access to it.
               </p>
@@ -1192,8 +1287,10 @@ const SlackInstallRow: Component<{
             </p>
           </div>
           <ToolAccessMatrix
-            catalog={toolCatalog.data?.tools ?? []}
-            loading={toolCatalog.isLoading}
+            catalog={
+              toolCatalog.isPending ? [] : (toolCatalog.data?.tools ?? [])
+            }
+            loading={toolCatalog.isPending}
             error={toolCatalog.isError}
             allByDefault
             allowed={csv(allowedTools())}
@@ -1283,9 +1380,9 @@ const SlackInstallRow: Component<{
             <div class="space-y-0.5">
               <div class="text-sm font-medium">Memory Ditto can read</div>
               <p class="text-xs text-muted-foreground">
-                By default Ditto reads from every shared graph you can access.
-                Check specific graphs to limit reads to just those. Your
-                personal DM memory is always available regardless.
+                By default Ditto reads from every shared workspace you can
+                access. Check specific workspaces to limit reads to just those.
+                Your personal DM memory is always available regardless.
               </p>
             </div>
             <div class="space-y-1">
@@ -1308,8 +1405,8 @@ const SlackInstallRow: Component<{
             </div>
             <p class="text-xs text-muted-foreground">
               {readGraphIds().length === 0
-                ? "Reading from all accessible graphs."
-                : `Reading from ${readGraphIds().length} selected graph${
+                ? "Reading from all accessible workspaces."
+                : `Reading from ${readGraphIds().length} selected workspace${
                     readGraphIds().length === 1 ? "" : "s"
                   } only.`}
             </p>
@@ -1421,7 +1518,8 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
           <span class="font-medium">DMs</span> use and save your personal
           memory. In channels, Ditto draws on the shared and company knowledge
           you're authorized to read, but never anyone's private notes. It can
-          save channel memories to a shared team graph once you enable it below.
+          save channel memories to a shared team workspace once you enable it
+          below.
         </p>
       </div>
     </Show>
@@ -1575,23 +1673,41 @@ const SlackSection: Component = () => {
             <Show
               when={status.data?.connected && installs().length > 0}
               fallback={
-                <div class="space-y-3">
-                  <Button
-                    onClick={connect}
-                    disabled={isConnecting()}
-                    variant="outline"
-                    class="gap-2"
-                  >
-                    <Show
-                      when={isConnecting()}
-                      fallback={<Slack class="h-4 w-4" />}
+                <Show
+                  when={!(status.isError && !status.data)}
+                  fallback={
+                    <div class="space-y-2" role="alert">
+                      <p class="text-sm text-destructive">
+                        We couldn&apos;t check your Slack connection.
+                      </p>
+                      <Button
+                        onClick={() => void status.refetch()}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Try again
+                      </Button>
+                    </div>
+                  }
+                >
+                  <div class="space-y-3">
+                    <Button
+                      onClick={connect}
+                      disabled={isConnecting()}
+                      variant="outline"
+                      class="gap-2"
                     >
-                      <Loader2 class="h-4 w-4 animate-spin" />
-                    </Show>
-                    {isConnecting() ? "Connecting..." : "Connect Slack"}
-                  </Button>
-                  <SlackSetupGuide connected={false} />
-                </div>
+                      <Show
+                        when={isConnecting()}
+                        fallback={<Slack class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                      {isConnecting() ? "Connecting..." : "Connect Slack"}
+                    </Button>
+                    <SlackSetupGuide connected={false} />
+                  </div>
+                </Show>
               }
             >
               <div class="space-y-3">

@@ -56,7 +56,6 @@ export function useAgentAccountsList() {
     url: "/api/v5/agents",
     schema: AgentAccountListResponseSchema,
     staleTime: 60 * 1000,
-    fallback: { agents: [] },
   })
 }
 
@@ -138,11 +137,10 @@ const AGENT_THREADS_QUERY_KEY = "agentThreads"
 
 export function useAgentThreads(agentId: Accessor<string | null | undefined>) {
   return useDittoQuery({
-    queryKey: ["agentThreads", agentId()],
-    url: `/api/v5/agents/${agentId()}/threads`,
+    queryKey: () => ["agentThreads", agentId()],
+    url: () => `/api/v5/agents/${agentId()}/threads`,
     schema: AgentThreadsResponseSchema,
     enabled: () => !!agentId(),
-    fallback: { threadIds: [] },
   })
 }
 

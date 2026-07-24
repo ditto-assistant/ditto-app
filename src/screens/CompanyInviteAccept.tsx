@@ -29,8 +29,13 @@ export default function CompanyInviteAccept() {
     const r = await getCompanyInviteLinkInfo(t)
     return r.ok ?? null
   })
+  // Loading-safe accessor: reading info() while the resource is loading would
+  // suspend the whole screen at the per-route <Suspense> in FullApp. Checking
+  // info.loading first (a plain reactive boolean) skips the suspending read and
+  // lets the card render immediately with its designed loading-time values.
+  const inviteInfo = () => (info.loading ? undefined : info())
   const companyLabel = createMemo(() => {
-    const i = info()
+    const i = inviteInfo()
     if (!i) return "this company"
     return (
       i.companyName || (i.companySlug ? `@${i.companySlug}` : "this company")
@@ -42,7 +47,7 @@ export default function CompanyInviteAccept() {
   // Matched by the public info's company slug against the user's companies.
   const companies = useCompanies()
   const existingMembership = createMemo(() => {
-    const slug = info()?.companySlug?.toLowerCase()
+    const slug = inviteInfo()?.companySlug?.toLowerCase()
     if (!slug || companies.isLoading || companies.isPending) return undefined
     return (companies.data?.companies ?? []).find(
       (c) => c.slug.toLowerCase() === slug
@@ -138,7 +143,7 @@ export default function CompanyInviteAccept() {
               }
             >
               <Show
-                when={info()?.valid !== false}
+                when={inviteInfo()?.valid !== false}
                 fallback={
                   <div class="flex flex-col items-center gap-3 py-4 text-center">
                     <XCircle class="h-10 w-10 text-destructive" />
@@ -155,7 +160,7 @@ export default function CompanyInviteAccept() {
                 <p class="text-sm text-muted-foreground">
                   You've been invited to join{" "}
                   <span class="font-medium">{companyLabel()}</span> on Ditto.
-                  Joining lets you co-manage the company's shared graphs.
+                  Joining lets you co-manage the company's shared workspaces.
                 </p>
                 <Button
                   class="w-full"

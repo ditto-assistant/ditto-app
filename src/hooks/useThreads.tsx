@@ -47,6 +47,10 @@ interface ThreadContextType {
   isFetching: Accessor<boolean>
   /** Fetching additional thread pages */
   isFetchingNextPage: Accessor<boolean>
+  /** Sessions fetch failed (after retries) with no data */
+  isError: Accessor<boolean>
+  /** Retry the sessions fetch after an error */
+  refetchThreads: () => Promise<unknown>
   /** More thread pages are available */
   hasNextPage: Accessor<boolean>
   fetchNextPage: () => Promise<unknown>
@@ -75,6 +79,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     const suffix = sessionId ? `/${encodeURIComponent(sessionId)}` : ""
     const url = `${getAPIBaseURL()}/api/v3/users/${uid}/sessions${suffix}`
     const kgID = activeKgID()
+    if (kgID === undefined) {
+      throw new Error("Workspace scope is not resolved")
+    }
     if (!kgID) return url
     return `${url}?${new URLSearchParams({ kg: kgID })}`
   }
@@ -102,7 +109,9 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         limit: String(SESSION_PAGE_SIZE),
       })
       if (pageParam) params.set("cursor", pageParam as string)
-      if (activeKgID()) params.set("kg", activeKgID())
+      const kgID = activeKgID()
+      if (kgID === undefined) throw new Error("Workspace scope is not resolved")
+      if (kgID) params.set("kg", kgID)
       return fetchDittoAPIOrThrow(
         () => `/api/v3/users/${uid}/sessions?${params}`,
         SessionListSchema
@@ -110,7 +119,7 @@ export function ThreadProvider(props: { children: JSX.Element }) {
     },
     initialPageParam: "",
     getNextPageParam: (lastPage) => lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000, // 5 min — show cached threads while refetching
     gcTime: 30 * 60 * 1000, // 30 min — keep threads in cache for offline use
   }))
@@ -261,6 +270,8 @@ export function ThreadProvider(props: { children: JSX.Element }) {
         isLoading: () => sessionsQuery.isLoading,
         isFetching: () => sessionsQuery.isFetching,
         isFetchingNextPage: () => sessionsQuery.isFetchingNextPage,
+        isError: () => sessionsQuery.isError,
+        refetchThreads: () => sessionsQuery.refetch(),
         hasNextPage: () => !!sessionsQuery.hasNextPage,
         fetchNextPage: () => sessionsQuery.fetchNextPage(),
         createThread,

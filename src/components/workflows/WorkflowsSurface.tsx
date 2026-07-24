@@ -16,7 +16,11 @@ import {
   Show,
 } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
-import type { Recipe, RecipeWriteSpec } from "@/api/recipes"
+import {
+  PERSONAL_MAIN_RECIPE_KG_ID,
+  type Recipe,
+  type RecipeWriteSpec,
+} from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationsList,
@@ -39,6 +43,7 @@ import {
 } from "@/components/automations/automationsShared"
 import { formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
+import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import { buildWorkflowRows, type WorkflowRow } from "./workflowRow"
 import { WorkflowTemplateGallery } from "./WorkflowTemplateGallery"
@@ -67,6 +72,9 @@ const WorkflowsSurface: Component = () => {
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
   const delAutomation = useDeleteAutomation()
+  // Hide write affordances on a read-only workspace (parity with the retired
+  // AutomationsSurface); the backend rejects the write anyway.
+  const isWritable = useSelectedKgWritable()
   const runRecipe = useRunRecipeNow()
   const delRecipe = useDeleteRecipe()
 
@@ -449,6 +457,7 @@ const WorkflowsSurface: Component = () => {
                               onBack={() => openAutomation(null)}
                               onSelectRun={openRun}
                               onDeleted={() => openAutomation(null)}
+                              writable={isWritable()}
                             />
                           }
                         >
@@ -545,7 +554,10 @@ const WorkflowsSurface: Component = () => {
                                           }
                                           onOpen={() => editWorkflow(row)}
                                           onRun={(id) =>
-                                            runRecipe.mutate({ id })
+                                            runRecipe.mutate({
+                                              id,
+                                              kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+                                            })
                                           }
                                           onDelete={(id) =>
                                             delRecipe.mutate(id)

@@ -46,6 +46,7 @@ import {
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
   captureChatScrollState,
@@ -68,6 +69,8 @@ interface ChatSocketContextValue {
   status: Accessor<ChatSocketStatus>
   /** The session's socket client, or null when signed out. */
   client: Accessor<ChatSocketClient | null>
+  /** Reactive capability check negotiated by the ticket/ready handshake. */
+  supports: (capability: string) => boolean
 }
 
 const ChatSocketContext = createContext<ChatSocketContextValue | undefined>(
@@ -96,6 +99,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
 
   const [status, setStatus] = createSignal<ChatSocketStatus>("idle")
   const [client, setClient] = createSignal<ChatSocketClient | null>(null)
+  const [capabilities, setCapabilities] = createSignal<readonly string[]>([])
 
   // Lifecycle state lives OUTSIDE signals so the create/teardown effect does
   // not track its own writes (reading client() there would re-trigger it).
@@ -104,6 +108,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   let currentThreadTopic = ""
   let disposeStatus: (() => void) | null = null
   let disposeEvents: (() => void) | null = null
+  let disposeCapabilities: (() => void) | null = null
 
   // Write a batch of per-agent queue patches, wrapped in the chat-scroll
   // capture/restore so a panel reflow never steals a mid-history reader's spot.
@@ -111,7 +116,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const scrollSnapshot = captureChatScrollState()
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.agentID),
+        chatQueueKey(patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
@@ -160,6 +165,9 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     disposeStatus = null
     disposeEvents?.()
     disposeEvents = null
+    disposeCapabilities?.()
+    disposeCapabilities = null
+    setCapabilities([])
     currentThreadTopic = ""
     const closing = currentClient
     currentClient = null
@@ -179,7 +187,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     teardownClient()
     if (!uid) return
 
-    const next = createChatSocketClient({ userID: uid })
+    const next = createChatSocketClient({
+      userID: uid,
+      replayActiveStreams: true,
+    })
     disposeStatus = next.onStatus((nextStatus) => {
       setStatus(nextStatus)
       // Mirror open/closed health to the module-level signal so background
@@ -196,6 +207,22 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // rest and gives a visible signal even when nothing is awaiting.
       if (event.type === "error") {
         surfaceChatError(event)
+        return
+      }
+      // Internal notifications (file shares, …) ride the user:<uid> topic.
+      // Push into the notifications store, bump the RED Files badge, and toast
+      // with a click-through to the shared file. The persistent "you got a
+      // file" chat bubble arrives separately as a normal message frame below.
+      if (event.type === "notification") {
+        handleNotificationEvent(event)
+        return
+      }
+      if (event.type === "resume.miss" && event.threadID) {
+        conversation.clearRemoteStream(event.threadID, event.graphID, {
+          streamID: event.streamID || undefined,
+          turnID: event.turnID || event.messageID || undefined,
+        })
+        conversation.invalidateConversation(event.threadID, event.graphID)
         return
       }
 
@@ -221,8 +248,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // them); render a REMOTE stream LIVE on the thread the user is viewing;
       // rehydrate a REMOTE stream's feed on its terminal frame.
       const streamPlan = planStreamEvent(event, {
-        isLocalEcho: (sessionId, clientMessageID) =>
-          conversation.isLocalEcho(sessionId, clientMessageID),
+        isLocalEcho: (sessionId, clientMessageID, graphID) =>
+          conversation.isLocalEcho(sessionId, clientMessageID, graphID),
         activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
       })
       if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
@@ -234,30 +261,100 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         if (streamPlan.phase === "start") {
           conversation.startRemoteStream(
             streamPlan.sessionId,
-            streamPlan.content
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "content") {
           conversation.appendRemoteStream(
             streamPlan.sessionId,
-            streamPlan.content
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "reasoning-content") {
           conversation.appendRemoteReasoning(
             streamPlan.sessionId,
-            streamPlan.content
+            streamPlan.content,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "seed-memories") {
           conversation.addRemoteSeedMemories(
             streamPlan.sessionId,
-            streamPlan.data
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "prompt-moderation") {
+          conversation.flagRemoteInputForAndroidModeration(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-call-progress") {
+          conversation.addRemoteToolCallProgress(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-call-completed") {
+          conversation.addRemoteToolCallCompleted(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "tool-result") {
+          conversation.addRemoteToolResult(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "image-partial") {
+          conversation.setRemoteImagePartial(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "image-completed") {
+          conversation.setRemoteImageCompleted(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "artifact-present") {
+          conversation.presentRemoteArtifact(
+            streamPlan.sessionId,
+            streamPlan.data,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else if (streamPlan.phase === "usage") {
           conversation.setRemoteTokenUsage(
             streamPlan.sessionId,
-            streamPlan.usage
+            streamPlan.usage,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
+        } else if (streamPlan.phase === "pair-created") {
+          conversation.setRemotePairID(
+            streamPlan.sessionId,
+            streamPlan.pairId,
+            streamPlan.graphId,
+            streamPlan.identity
           )
         } else {
-          conversation.completeRemoteReasoning(streamPlan.sessionId)
+          conversation.completeRemoteReasoning(
+            streamPlan.sessionId,
+            streamPlan.graphId,
+            streamPlan.identity
+          )
         }
         return
       }
@@ -265,12 +362,16 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         // Clear any live slot we were rendering for this session so the
         // refetched durable pair replaces the stream with no ghost/dupe (no-op
         // for a background session that never had a live slot).
-        conversation.clearRemoteStream(streamPlan.sessionId)
-        conversation.invalidateConversation(streamPlan.sessionId)
+        conversation.finishRemoteStream(
+          streamPlan.sessionId,
+          streamPlan.pairId,
+          streamPlan.graphId,
+          streamPlan.identity
+        )
         // Refresh thread-list ordering (a completed stream bumps updatedAt) —
         // SCOPED to the active graph and COALESCED so a burst of queued-turn
         // terminals triggers at most one sessions refetch, not one per terminal.
-        scheduleSessionsInvalidation(activeKgID())
+        scheduleSessionsInvalidation(streamPlan.graphId)
         return
       }
 
@@ -294,6 +395,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
         }
       }
     })
+    disposeCapabilities = next.onCapabilities(setCapabilities)
     next.subscribe(userTopic(uid))
     next.connect()
     currentClient = next
@@ -331,7 +433,13 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
   })
 
   return (
-    <ChatSocketContext.Provider value={{ status, client }}>
+    <ChatSocketContext.Provider
+      value={{
+        status,
+        client,
+        supports: (capability) => capabilities().includes(capability),
+      }}
+    >
       {props.children}
     </ChatSocketContext.Provider>
   )

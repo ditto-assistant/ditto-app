@@ -22,8 +22,13 @@
 
 import { createSignal } from "solid-js"
 import { z } from "zod"
+import { getToken } from "@/api/auth"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
+import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
+import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
 
 export const CHAT_SOCKET_SUBPROTOCOL = "ditto-agent-chat"
@@ -37,6 +42,10 @@ export const THREAD_TOPIC_SEPARATOR = "\x00"
 
 export function userTopic(uid: string): string {
   return `user:${uid}`
+}
+
+export function userStreamTopic(uid: string): string {
+  return `userstream:${uid}`
 }
 
 export function threadTopic(ownerUid: string, threadID: string): string {
@@ -73,9 +82,21 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
+  "tool.call.progress",
+  "tool.call.completed",
+  "tool.result",
+  "image.partial",
+  "image.completed",
+  "artifact.present",
+  "prompt.moderation",
+  "pair.created",
   "stream.done",
+  "stream.chat.done",
   "stream.error",
   "prompt.status",
+  "command.ack",
+  "command.nack",
+  "resume.miss",
   "sync.required",
   "error",
 ] as const
@@ -92,6 +113,8 @@ export const ChatSocketEventSchema = z.object({
   topic: z.string().optional().default(""),
   eventID: z.string().optional().default(""),
   id: z.string().optional().default(""),
+  commandID: z.string().optional(),
+  turnID: z.string().optional(),
   clientMessageID: z.string().optional().default(""),
   messageID: z.string().optional().default(""),
   streamID: z.string().optional().default(""),
@@ -100,6 +123,9 @@ export const ChatSocketEventSchema = z.object({
   status: z.string().optional().default(""),
   seq: z.number().optional().default(0),
   sequence: z.number().optional().default(0),
+  revision: z.number().optional(),
+  protocolVersion: z.number().optional(),
+  capabilities: z.array(z.string()).optional(),
   agentID: z.string().optional().default(""),
   authorUID: z.string().optional().default(""),
   agentTitle: z.string().optional().default(""),
@@ -108,6 +134,8 @@ export const ChatSocketEventSchema = z.object({
   metadata: MetadataSchema,
   data: z.unknown().optional(),
   error: z.string().optional().default(""),
+  code: z.string().optional(),
+  retryable: z.boolean().optional(),
   createdAt: DateStringSchema,
   updatedAt: DateStringSchema,
 })
@@ -117,6 +145,7 @@ export const ChatHistorySchema = z.object({
 })
 
 export const ChatQueueSummarySchema = z.object({
+  graphID: z.string().optional().default(""),
   agentID: z.string(),
   agentTitle: z.string().optional().default(""),
   queuedCount: z.number().optional().default(0),
@@ -131,7 +160,77 @@ export const ChatQueueSummaryListSchema = z.object({
 const ChatSocketTicketSchema = z.object({
   ticket: z.string(),
   expiresAt: z.string().optional().default(""),
+  protocolVersion: z.number().optional(),
+  capabilities: z.array(z.string()).optional(),
 })
+
+export const CHAT_COMMAND_CAPABILITY = "chat_commands_v2"
+export const CHAT_EDIT_LEASE_CAPABILITY = "queue_edit_leases_v1"
+export const CHAT_QUEUE_REORDER_CAPABILITY = "queue_reorder_v1"
+
+export const CHAT_COMMAND_NAMES = [
+  "turn.submit",
+  "turn.cancel",
+  "turn.promote",
+  "turn.reorder",
+  "queue.pause",
+  "turn.edit.begin",
+  "turn.edit.renew",
+  "turn.edit.commit",
+  "turn.edit.release",
+] as const
+
+export type ChatCommandName = (typeof CHAT_COMMAND_NAMES)[number]
+
+export interface ChatCommandTarget {
+  graphID?: string
+  threadID: string
+}
+
+export interface ChatCommandInput {
+  commandID?: string
+  name: ChatCommandName
+  target: ChatCommandTarget
+  payload: Record<string, unknown>
+  expectedRevision?: number
+}
+
+export interface ChatCommandRequest extends ChatCommandInput {
+  commandID: string
+}
+
+export const ChatCommandResultSchema = z.object({
+  turnID: z.string(),
+  messageID: z.string(),
+  disposition: z.string().optional().default(""),
+  leaseID: z.string().optional().default(""),
+  message: ChatSocketEventSchema,
+  messages: z.array(ChatSocketEventSchema).optional().default([]),
+  revision: z.number().optional().default(0),
+  queuePosition: z.number().optional().default(0),
+})
+
+export type ChatCommandResult = z.infer<typeof ChatCommandResultSchema>
+
+export class ChatCommandError extends Error {
+  readonly code: string
+  readonly retryable: boolean
+
+  constructor(event: ChatSocketEvent) {
+    super(event.error || "The chat command was rejected.")
+    this.name = "ChatCommandError"
+    this.code = event.code ?? ""
+    this.retryable = event.retryable ?? false
+  }
+}
+
+export function chatCommandResult(
+  event: ChatSocketEvent | null | undefined
+): ChatCommandResult | null {
+  if (!event || event.type !== "command.ack") return null
+  const parsed = ChatCommandResultSchema.safeParse(event.data)
+  return parsed.success ? parsed.data : null
+}
 
 export type ChatSocketEvent = z.infer<typeof ChatSocketEventSchema>
 export type ChatHistory = z.infer<typeof ChatHistorySchema>
@@ -305,6 +404,28 @@ export function chatSocketURL(
   return baseURL.toString()
 }
 
+export async function executeChatCommandREST(
+  command: ChatCommandRequest
+): Promise<ChatSocketEvent> {
+  const event = await fetchDittoAPIOrThrow(
+    "/api/v5/agents/chat/commands",
+    ChatSocketEventSchema,
+    { method: "POST", body: command }
+  )
+  if (event.type === "command.nack") throw new ChatCommandError(event)
+  if (event.type !== "command.ack") {
+    throw new Error("The server returned an invalid chat command response.")
+  }
+  return event
+}
+
+function newChatCommandID(): string {
+  return (
+    globalThis.crypto?.randomUUID?.() ??
+    `command-${Date.now()}-${Math.random().toString(36).slice(2)}`
+  )
+}
+
 // ---------------------------------------------------------------------------
 // Client
 // ---------------------------------------------------------------------------
@@ -350,6 +471,12 @@ export interface ChatSocketClient {
   status(): ChatSocketStatus
   /** Subscribe to status changes; fires immediately with current status. */
   onStatus(listener: (status: ChatSocketStatus) => void): () => void
+  /** Subscribe to protocol capability negotiation; fires immediately. */
+  onCapabilities(
+    listener: (capabilities: readonly string[]) => void
+  ): () => void
+  capabilities(): readonly string[]
+  supports(capability: string): boolean
   /** Subscribe to all server events (including keepalive/sync.required). */
   onEvent(listener: (event: ChatSocketEvent) => void): () => void
   /**
@@ -362,6 +489,8 @@ export interface ChatSocketClient {
   unsubscribe(topic: string): void
   subscribedTopics(): string[]
   lastEventID(topic: string): string
+  /** Execute one correlated, idempotent v2 command over WS or REST fallback. */
+  executeCommand(command: ChatCommandInput): Promise<ChatSocketEvent>
   enqueue(topic: string, input: EnqueueChatMessageInput): boolean
   claim(topic: string): boolean
   update(
@@ -384,9 +513,27 @@ export interface ChatSocketClient {
 }
 
 const PERSIST_DEBOUNCE_MS = 250
+const CHAT_COMMAND_ACK_TIMEOUT_MS = 8_000
 // A hung ws-session mint must not pin `dialing=true` forever (that permanently
 // blocks all reconnection). Bound it and fall through to the reconnect path.
 const MINT_TICKET_TIMEOUT_MS = 30_000
+
+class ChatSocketUnavailableError extends Error {}
+
+interface PendingChatCommand {
+  resolve: (event: ChatSocketEvent) => void
+  reject: (error: Error) => void
+  timer: ReturnType<typeof setTimeout>
+}
+
+interface ChatStreamSequenceState {
+  lastSeq: number
+  pending: Map<number, ChatSocketEvent>
+  resumeRequested: boolean
+  terminal: boolean
+  graphID: string
+  threadID: string
+}
 
 export function createChatSocketClient(
   options: ChatSocketClientOptions
@@ -416,12 +563,37 @@ export function createChatSocketClient(
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   let persistTimer: ReturnType<typeof setTimeout> | null = null
   let dialing = false
+  let backgrounded = false
 
   const topics = new Set<string>()
+  const activeStreams = new Set<string>()
   const lastEventIDs = readChatSocketLastEventIDs(userID)
   const pendingSends: string[] = []
+  const pendingCommands = new Map<string, PendingChatCommand>()
+  const turnEventFallbacks = new Map<string, AbortController>()
+  const streamSequences = new Map<string, ChatStreamSequenceState>()
   const statusListeners = new Set<(status: ChatSocketStatus) => void>()
+  const capabilityListeners = new Set<
+    (capabilities: readonly string[]) => void
+  >()
   const eventListeners = new Set<(event: ChatSocketEvent) => void>()
+  let negotiatedCapabilities: string[] = []
+
+  function setCapabilities(next: readonly string[]) {
+    const normalized = [...new Set(next.filter(Boolean))].sort()
+    if (
+      normalized.length === negotiatedCapabilities.length &&
+      normalized.every(
+        (capability, index) => capability === negotiatedCapabilities[index]
+      )
+    ) {
+      return
+    }
+    negotiatedCapabilities = normalized
+    for (const listener of [...capabilityListeners]) {
+      listener(negotiatedCapabilities)
+    }
+  }
 
   function setStatus(next: ChatSocketStatus) {
     if (status === next) return
@@ -447,6 +619,205 @@ export function createChatSocketClient(
         }
       }
     }
+  }
+
+  function streamSequenceState(
+    event: ChatSocketEvent
+  ): ChatStreamSequenceState {
+    let state = streamSequences.get(event.streamID)
+    if (!state) {
+      state = {
+        lastSeq: 0,
+        pending: new Map(),
+        resumeRequested: false,
+        terminal: false,
+        graphID: event.graphID,
+        threadID:
+          event.threadID || parseThreadTopic(event.topic)?.threadID || "",
+      }
+      streamSequences.set(event.streamID, state)
+      // Bound completed-stream dedupe state for long-running app sessions.
+      if (streamSequences.size > 256) {
+        const oldest = streamSequences.keys().next().value
+        if (oldest) streamSequences.delete(oldest)
+      }
+    } else {
+      if (!state.graphID && event.graphID) state.graphID = event.graphID
+      if (!state.threadID && event.threadID) state.threadID = event.threadID
+    }
+    return state
+  }
+
+  function requestStreamResume(
+    streamID: string,
+    state: ChatStreamSequenceState
+  ) {
+    if (state.resumeRequested || !socketOpen) return
+    state.resumeRequested = true
+    sendFrame({
+      type: "resume",
+      graphID: state.graphID,
+      threadID: state.threadID,
+      streamID,
+      lastSeq: state.lastSeq,
+    })
+  }
+
+  function orderedStreamEvents(event: ChatSocketEvent): ChatSocketEvent[] {
+    if (!event.streamID || !event.seq) return [event]
+    const state = streamSequenceState(event)
+    if (event.seq <= state.lastSeq || state.pending.has(event.seq)) return []
+    state.pending.set(event.seq, event)
+    const ready: ChatSocketEvent[] = []
+    let next = state.pending.get(state.lastSeq + 1)
+    while (next) {
+      state.pending.delete(state.lastSeq + 1)
+      state.lastSeq += 1
+      ready.push(next)
+      if (next.type === "stream.done" || next.type === "stream.error") {
+        state.terminal = true
+      }
+      next = state.pending.get(state.lastSeq + 1)
+    }
+    if (state.pending.size > 0) {
+      requestStreamResume(event.streamID, state)
+    } else {
+      state.resumeRequested = false
+    }
+    return ready
+  }
+
+  function resumeActiveStreams(target: ChatWebSocketLike) {
+    const resumes = [...streamSequences.entries()]
+      .filter(([, state]) => !state.terminal)
+      .map(([streamID, state]) => ({
+        graphID: state.graphID,
+        threadID: state.threadID,
+        streamID,
+        lastSeq: state.lastSeq,
+      }))
+    if (resumes.length > 0) {
+      target.send(JSON.stringify({ type: "resume", resumes }))
+    }
+  }
+
+  function rejectPendingCommands(error: Error) {
+    for (const [commandID, pending] of pendingCommands) {
+      clearTimeout(pending.timer)
+      pendingCommands.delete(commandID)
+      pending.reject(error)
+    }
+  }
+
+  function settlePendingCommand(event: ChatSocketEvent): boolean {
+    if (!event.commandID) return false
+    const pending = pendingCommands.get(event.commandID)
+    if (!pending) return false
+    pendingCommands.delete(event.commandID)
+    clearTimeout(pending.timer)
+    if (event.type === "command.nack") {
+      pending.reject(new ChatCommandError(event))
+    } else {
+      pending.resolve(event)
+    }
+    return true
+  }
+
+  async function startTurnEventFallback(turnID: string) {
+    if (!turnID || turnEventFallbacks.has(turnID)) return
+    const controller = new AbortController()
+    turnEventFallbacks.set(turnID, controller)
+    try {
+      const token = await getToken()
+      if (token.err) throw token.err
+      if (!token.ok) throw new Error("Unable to authenticate chat stream")
+      const headers: Record<string, string> = {
+        Authorization: `Bearer ${token.ok.token}`,
+        "X-Device-ID": getDeviceID(),
+        "X-App-Version": APP_VERSION,
+        "X-Platform": getPlatformString(),
+        "X-Email": token.ok.email ?? "",
+      }
+      await fetchEventSource(
+        `${getAPIBaseURL()}/api/v5/agents/chat/turns/${encodeURIComponent(turnID)}/events`,
+        {
+          headers,
+          signal: controller.signal,
+          fetch: getNativeEventSourceFetch(),
+          openWhenHidden: true,
+          onopen: async (response) => {
+            if (!response.ok) {
+              throw new Error(`Chat event stream failed (${response.status})`)
+            }
+          },
+          onmessage: (message) => {
+            let raw: unknown
+            try {
+              raw = JSON.parse(message.data)
+            } catch {
+              return
+            }
+            const parsed = ChatSocketEventSchema.safeParse(raw)
+            if (!parsed.success) return
+            handleServerEvent(parsed.data)
+            if (
+              parsed.data.type === "stream.done" ||
+              parsed.data.type === "stream.error"
+            ) {
+              controller.abort()
+            }
+          },
+        }
+      )
+    } catch (error) {
+      if (!controller.signal.aborted && import.meta.env.DEV) {
+        console.warn("[chatSocket] Turn SSE fallback failed:", error)
+      }
+    } finally {
+      turnEventFallbacks.delete(turnID)
+    }
+  }
+
+  function commandOverSocket(
+    command: ChatCommandRequest
+  ): Promise<ChatSocketEvent> {
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingCommands.delete(command.commandID)
+        reject(
+          new ChatSocketUnavailableError(
+            "Chat command acknowledgement timed out"
+          )
+        )
+      }, CHAT_COMMAND_ACK_TIMEOUT_MS)
+      pendingCommands.set(command.commandID, { resolve, reject, timer })
+      const sent = sendFrame({ type: "command", ...command })
+      if (!sent) {
+        clearTimeout(timer)
+        pendingCommands.delete(command.commandID)
+        reject(new ChatSocketUnavailableError("Chat socket is unavailable"))
+      }
+    })
+  }
+
+  async function commandOverREST(
+    command: ChatCommandRequest
+  ): Promise<ChatSocketEvent> {
+    const event = await executeChatCommandREST(command)
+    const result = chatCommandResult(event)
+    const messages = result?.messages ?? []
+    if (messages.length > 0) {
+      for (const message of messages) handleServerEvent(message)
+    } else if (result?.message) {
+      handleServerEvent(result.message)
+    }
+    if (
+      result?.turnID &&
+      (command.name === "turn.submit" || command.name === "turn.promote")
+    ) {
+      void startTurnEventFallback(result.turnID)
+    }
+    return event
   }
 
   function schedulePersist() {
@@ -476,6 +847,13 @@ export function createChatSocketClient(
     return typeof navigator === "undefined" || navigator.onLine !== false
   }
 
+  function isBackgrounded(): boolean {
+    return (
+      backgrounded ||
+      (typeof document !== "undefined" && document.visibilityState === "hidden")
+    )
+  }
+
   function teardownSocket() {
     if (!socket) return
     const closing = socket
@@ -490,6 +868,15 @@ export function createChatSocketClient(
     } catch {
       // Already closed.
     }
+  }
+
+  function parkBackgroundSocketIfIdle(): boolean {
+    if (!started || !isBackgrounded() || activeStreams.size > 0) return false
+    clearReconnectTimer()
+    teardownSocket()
+    flushPersist()
+    setStatus("degraded")
+    return true
   }
 
   function sendFrame(frame: Record<string, unknown>): boolean {
@@ -528,7 +915,7 @@ export function createChatSocketClient(
 
   function scheduleReconnect() {
     if (!started || reconnectTimer !== null || dialing) return
-    if (!isOnline() || !chatSocketRoutesAvailable()) {
+    if (!isOnline() || isBackgrounded() || !chatSocketRoutesAvailable()) {
       // Parked: an online/visibility wakeup (or explicit connect()) resumes.
       return
     }
@@ -547,7 +934,7 @@ export function createChatSocketClient(
 
   async function openConnection() {
     if (!started || dialing || socket) return
-    if (!isOnline()) {
+    if (!isOnline() || isBackgrounded()) {
       setStatus("degraded")
       return
     }
@@ -572,6 +959,9 @@ export function createChatSocketClient(
       ])
       // Any successful mint proves the chat routes exist on this backend.
       setChatSocketRoutesAvailable(true)
+      if (ticket.capabilities && ticket.capabilities.length > 0) {
+        setCapabilities(ticket.capabilities)
+      }
     } catch (error) {
       dialing = false
       if (!started || session !== mySession) return
@@ -586,8 +976,9 @@ export function createChatSocketClient(
     } finally {
       clearTimeout(mintTimer)
     }
-    if (!started || session !== mySession) {
+    if (!started || session !== mySession || isBackgrounded()) {
       dialing = false
+      if (started && session === mySession) setStatus("degraded")
       return
     }
 
@@ -618,6 +1009,7 @@ export function createChatSocketClient(
       if (socket !== ws || !started) return
       socketOpen = true
       sendSubscribes(ws)
+      resumeActiveStreams(ws)
       for (const payload of pendingSends.splice(0)) {
         ws.send(payload)
       }
@@ -644,17 +1036,34 @@ export function createChatSocketClient(
       if (socket !== ws || !started) return
       socket = null
       socketOpen = false
+      rejectPendingCommands(
+        new ChatSocketUnavailableError("Chat socket disconnected")
+      )
       setStatus("degraded")
       scheduleReconnect()
     }
   }
 
   function handleServerEvent(event: ChatSocketEvent) {
-    if (event.type === "ready") {
-      // Server-confirmed session: reset backoff only once the server accepts
-      // us, so an accept-then-drop loop still backs off.
-      attempts = 0
+    // Transport cursors are per TOPIC, while stream rendering is deduped by
+    // (streamID, seq) across the thread + userstream fan-out. Record the raw
+    // frame before stream dedupe so both topic cursors advance even when the
+    // second application-level copy is intentionally dropped.
+    recordTransportCursor(event)
+    if (event.type === "resume.miss" && event.streamID) {
+      const state = streamSequences.get(event.streamID)
+      streamSequences.delete(event.streamID)
+      emitEvent({
+        ...event,
+        graphID: event.graphID || state?.graphID || "",
+        threadID: event.threadID || state?.threadID || "",
+      })
+      return
     }
+    for (const ready of orderedStreamEvents(event)) deliverServerEvent(ready)
+  }
+
+  function recordTransportCursor(event: ChatSocketEvent) {
     if (event.type === "sync.required") {
       // We missed events beyond the server's replay window. Drop resume state
       // so the next (re)connect starts clean; listeners rehydrate via REST.
@@ -666,12 +1075,39 @@ export function createChatSocketClient(
         }
       }
       flushPersist()
-    } else if (event.eventID && event.topic) {
-      // Server guarantees per-topic monotonic delivery; last write wins.
+      return
+    }
+    if (event.eventID && event.topic) {
+      // Event IDs are monotonic per topic. A stream frame can have the same
+      // canonical database ID on several topics; each cursor still owns it.
       lastEventIDs[event.topic] = event.eventID
       schedulePersist()
     }
+  }
+
+  function deliverServerEvent(event: ChatSocketEvent) {
+    if (event.type === "ready") {
+      // Server-confirmed session: reset backoff only once the server accepts
+      // us, so an accept-then-drop loop still backs off.
+      attempts = 0
+      setCapabilities(event.capabilities ?? [])
+    }
+    if (event.type === "command.ack" || event.type === "command.nack") {
+      settlePendingCommand(event)
+    }
+    if (event.type === "stream.start" && event.streamID) {
+      activeStreams.add(event.streamID)
+    }
     emitEvent(event)
+    if (
+      (event.type === "stream.done" ||
+        event.type === "stream.chat.done" ||
+        event.type === "stream.error") &&
+      event.streamID
+    ) {
+      activeStreams.delete(event.streamID)
+      parkBackgroundSocketIfIdle()
+    }
   }
 
   function reconnectNow() {
@@ -689,6 +1125,7 @@ export function createChatSocketClient(
     if (!started) return
     clearReconnectTimer()
     teardownSocket()
+    rejectPendingCommands(new ChatSocketUnavailableError("Chat went offline"))
     flushPersist()
     setStatus("degraded")
   }
@@ -696,16 +1133,30 @@ export function createChatSocketClient(
   function handleVisibilityChange() {
     if (typeof document === "undefined") return
     if (document.visibilityState === "hidden") {
-      flushPersist()
+      backgrounded = true
+      parkBackgroundSocketIfIdle()
       return
     }
-    if (status === "degraded") reconnectNow()
+    backgrounded = false
+    reconnectNow()
+  }
+
+  function handlePageHide() {
+    backgrounded = true
+    parkBackgroundSocketIfIdle()
+  }
+
+  function handlePageShow() {
+    backgrounded = false
+    if (!isBackgrounded()) reconnectNow()
   }
 
   function addLifecycleListeners() {
     if (typeof window !== "undefined") {
       window.addEventListener("online", handleOnline)
       window.addEventListener("offline", handleOffline)
+      window.addEventListener("pagehide", handlePageHide)
+      window.addEventListener("pageshow", handlePageShow)
     }
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", handleVisibilityChange)
@@ -716,6 +1167,8 @@ export function createChatSocketClient(
     if (typeof window !== "undefined") {
       window.removeEventListener("online", handleOnline)
       window.removeEventListener("offline", handleOffline)
+      window.removeEventListener("pagehide", handlePageHide)
+      window.removeEventListener("pageshow", handlePageShow)
     }
     if (typeof document !== "undefined") {
       document.removeEventListener("visibilitychange", handleVisibilityChange)
@@ -747,7 +1200,14 @@ export function createChatSocketClient(
       removeLifecycleListeners()
       clearReconnectTimer()
       teardownSocket()
+      rejectPendingCommands(
+        new ChatSocketUnavailableError("Chat socket closed")
+      )
+      for (const controller of turnEventFallbacks.values()) controller.abort()
+      turnEventFallbacks.clear()
       pendingSends.length = 0
+      activeStreams.clear()
+      backgrounded = false
       flushPersist()
       setStatus("idle")
     },
@@ -763,6 +1223,13 @@ export function createChatSocketClient(
       }
       return () => statusListeners.delete(listener)
     },
+    onCapabilities(listener) {
+      capabilityListeners.add(listener)
+      listener(negotiatedCapabilities)
+      return () => capabilityListeners.delete(listener)
+    },
+    capabilities: () => negotiatedCapabilities,
+    supports: (capability) => negotiatedCapabilities.includes(capability),
     onEvent(listener) {
       eventListeners.add(listener)
       return () => eventListeners.delete(listener)
@@ -789,6 +1256,25 @@ export function createChatSocketClient(
     },
     subscribedTopics: () => [...topics],
     lastEventID: (topic) => lastEventIDs[topic] ?? "",
+    async executeCommand(input) {
+      if (!negotiatedCapabilities.includes(CHAT_COMMAND_CAPABILITY)) {
+        throw new Error("This backend does not support chat commands.")
+      }
+      const command: ChatCommandRequest = {
+        ...input,
+        commandID: input.commandID || newChatCommandID(),
+      }
+      if (socket && socketOpen && socket.readyState === WS_OPEN) {
+        try {
+          return await commandOverSocket(command)
+        } catch (error) {
+          if (!(error instanceof ChatSocketUnavailableError) || !started) {
+            throw error
+          }
+        }
+      }
+      return commandOverREST(command)
+    },
     enqueue(topic, input) {
       return sendFrame({
         type: "enqueue",
@@ -835,6 +1321,9 @@ function createSimulatorChatSocketClient(
   let status: ChatSocketStatus = "idle"
   const topics = new Set<string>()
   const statusListeners = new Set<(status: ChatSocketStatus) => void>()
+  const capabilityListeners = new Set<
+    (capabilities: readonly string[]) => void
+  >()
   const eventListeners = new Set<(event: ChatSocketEvent) => void>()
   let sequence = 0
 
@@ -880,6 +1369,13 @@ function createSimulatorChatSocketClient(
       listener(status)
       return () => statusListeners.delete(listener)
     },
+    onCapabilities(listener) {
+      capabilityListeners.add(listener)
+      listener([])
+      return () => capabilityListeners.delete(listener)
+    },
+    capabilities: () => [],
+    supports: () => false,
     onEvent(listener) {
       eventListeners.add(listener)
       return () => eventListeners.delete(listener)
@@ -894,6 +1390,10 @@ function createSimulatorChatSocketClient(
     },
     subscribedTopics: () => [...topics],
     lastEventID: () => "",
+    executeCommand: () =>
+      Promise.reject(
+        new Error("Chat commands are unavailable in the simulator")
+      ),
     enqueue(topic, input) {
       emit({
         type: "message",
@@ -935,24 +1435,29 @@ const emptyChatQueueSummaryList: ChatQueueSummaryList = { items: [] }
 
 export function enqueueChatMessageREST(
   agentID: string,
-  input: EnqueueChatMessageInput
+  input: EnqueueChatMessageInput,
+  kgID: string
 ) {
   return fetchDittoAPIOrThrow(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`,
+    () => {
+      const path = `/api/v5/agents/${encodeURIComponent(
+        agentID || "main"
+      )}/chat/messages`
+      return `${path}?kg=${encodeURIComponent(kgID)}`
+    },
     ChatSocketEventSchema,
     { method: "POST", body: input }
   )
 }
 
 export async function listChatMessagesREST(
-  agentID: string
+  agentID: string,
+  kgID: string
 ): Promise<ChatHistory> {
-  const result = await fetchDittoAPI(
-    () =>
-      `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`,
-    ChatHistorySchema
-  )
+  const result = await fetchDittoAPI(() => {
+    const path = `/api/v5/agents/${encodeURIComponent(agentID || "main")}/chat/messages`
+    return `${path}?kg=${encodeURIComponent(kgID)}`
+  }, ChatHistorySchema)
   if (result.err) {
     handleChatReadError(`messages:${agentID || "main"}`, result.err)
     return emptyChatHistory
@@ -963,24 +1468,25 @@ export async function listChatMessagesREST(
 export function editQueuedChatMessageREST(
   agentID: string,
   messageID: string,
-  input: { content: string; metadata?: Record<string, unknown> }
+  input: { content: string; metadata?: Record<string, unknown> },
+  kgID: string
 ) {
   return fetchDittoAPIOrThrow(
     () =>
       `/api/v5/agents/${encodeURIComponent(
         agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}`,
+      )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
     { method: "PATCH", body: input }
   )
 }
 
-export function claimChatMessageREST(agentID: string) {
+export function claimChatMessageREST(agentID: string, kgID: string) {
   return fetchDittoAPIOrThrow(
     () =>
       `/api/v5/agents/${encodeURIComponent(
         agentID || "main"
-      )}/chat/messages/claim`,
+      )}/chat/messages/claim?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
     { method: "POST", body: {} }
   )
@@ -989,32 +1495,41 @@ export function claimChatMessageREST(agentID: string) {
 export function updateChatMessageStatusREST(
   agentID: string,
   messageID: string,
-  status: ChatMessageTerminalStatus
+  status: ChatMessageTerminalStatus,
+  kgID: string
 ) {
   return fetchDittoAPIOrThrow(
     () =>
       `/api/v5/agents/${encodeURIComponent(
         agentID || "main"
-      )}/chat/messages/${encodeURIComponent(messageID)}`,
+      )}/chat/messages/${encodeURIComponent(messageID)}?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
     { method: "PATCH", body: { status } }
   )
 }
 
-export function cancelChatMessageREST(agentID: string, messageID: string) {
-  return updateChatMessageStatusREST(agentID, messageID, "canceled")
+export function cancelChatMessageREST(
+  agentID: string,
+  messageID: string,
+  kgID: string
+) {
+  return updateChatMessageStatusREST(agentID, messageID, "canceled", kgID)
 }
 
 /**
  * REST fallback for the socket `steer` verb: interrupt the running turn and run
  * an already-queued message now. Used when the socket isn't open.
  */
-export function steerChatMessageREST(agentID: string, messageID: string) {
+export function steerChatMessageREST(
+  agentID: string,
+  messageID: string,
+  kgID: string
+) {
   return fetchDittoAPIOrThrow(
     () =>
       `/api/v5/agents/${encodeURIComponent(
         agentID || "main"
-      )}/chat/messages/steer`,
+      )}/chat/messages/steer?kg=${encodeURIComponent(kgID)}`,
     ChatSocketEventSchema,
     { method: "POST", body: { messageID } }
   )

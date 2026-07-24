@@ -318,6 +318,78 @@ describe("installScrollResetGuard", () => {
     guard.dispose()
   })
 
+  it("notifies onMemoryChange for user scrolls but not for reverted resets", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(0)
+    const onMemoryChange = vi.fn()
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      onMemoryChange,
+    })
+
+    state.scrollTop = 240
+    element.dispatchEvent(new Event("scroll"))
+    expect(onMemoryChange).toHaveBeenLastCalledWith(240)
+
+    onMemoryChange.mockClear()
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+
+    expect(state.scrollTop).toBe(240)
+    expect(onMemoryChange).not.toHaveBeenCalled()
+    guard.dispose()
+  })
+
+  it("notifies onMemoryChange with 0 after a settled intentional scroll to the top", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element, state } = createScrollElement(240)
+    const onMemoryChange = vi.fn()
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      userInputGraceMs: 100,
+      onMemoryChange,
+    })
+
+    element.dispatchEvent(new Event("scroll"))
+    element.dispatchEvent(new WheelEvent("wheel", { deltaY: -120 }))
+    state.scrollTop = 0
+    element.dispatchEvent(new Event("scroll"))
+    vi.advanceTimersByTime(101)
+
+    expect(onMemoryChange).toHaveBeenLastCalledWith(0)
+    guard.dispose()
+  })
+
+  it("notifies onMemoryChange for remember and reset calls", () => {
+    vi.useFakeTimers()
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {
+      setTimeout(() => callback(performance.now()), 0)
+      return 1
+    })
+    const { element } = createScrollElement(0)
+    const onMemoryChange = vi.fn()
+    const guard = installScrollResetGuard(element, {
+      restoreFrames: 1,
+      onMemoryChange,
+    })
+
+    guard.remember(320)
+    expect(onMemoryChange).toHaveBeenLastCalledWith(320)
+
+    guard.reset(0)
+    expect(onMemoryChange).toHaveBeenLastCalledWith(0)
+    expect(onMemoryChange).toHaveBeenCalledTimes(2)
+    guard.dispose()
+  })
+
   it("restores a silent reset when the tab resumes", () => {
     vi.useFakeTimers()
     vi.spyOn(window, "requestAnimationFrame").mockImplementation((callback) => {

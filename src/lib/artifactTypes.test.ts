@@ -9,6 +9,7 @@ import {
   artifactDisplayKind,
   artifactSourceKind,
   artifactViewerCapabilities,
+  isDocxArtifact,
   isHtmlWrappedArtifact,
 } from "./artifactTypes"
 
@@ -165,6 +166,67 @@ describe("artifactDisplayKind", () => {
       )
     ).toBe("external")
   })
+
+  it("routes first-class CSV artifacts to the CSV viewer", () => {
+    const csv = artifact("data", {
+      path: "data.csv",
+      artifactType: "attachment",
+      fileType: "csv",
+      contentType: "text/csv",
+    })
+
+    expect(artifactDisplayKind(csv)).toBe("csv")
+    expect(artifactSourceKind(csv)).toBe("csv")
+  })
+
+  it("routes DOCX by MIME, file type, or extension before external URLs", () => {
+    const variants = [
+      artifact("mime", {
+        contentType:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        fileType: "attachment",
+        path: "report.bin",
+      }),
+      artifact("type", {
+        contentType: "application/octet-stream",
+        fileType: "docx",
+        path: "report.bin",
+      }),
+      artifact("extension", {
+        contentType: "application/octet-stream",
+        fileType: "attachment",
+        path: "report.docx",
+        downloadURL: "https://example.com/report.docx",
+      }),
+    ]
+    for (const docx of variants) {
+      expect(isDocxArtifact(docx)).toBe(true)
+      expect(artifactDisplayKind(docx)).toBe("document")
+      expect(artifactSourceKind(docx)).toBe("document")
+    }
+  })
+
+  it("routes legacy .csv files stored as markdown to the CSV viewer", () => {
+    const legacyCsv = artifact("legacy", {
+      path: "exports/report.csv",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+    })
+
+    expect(artifactDisplayKind(legacyCsv)).toBe("csv")
+  })
+
+  it("routes artifacts-tool .csv.md wrapped files to the CSV viewer", () => {
+    const wrappedCsv = artifact("wrapped", {
+      path: "finance/omar_finances_snapshot.csv.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      contentType: "text/markdown",
+    })
+
+    expect(artifactDisplayKind(wrappedCsv)).toBe("csv")
+  })
 })
 
 describe("artifactCapabilities", () => {
@@ -192,6 +254,25 @@ describe("artifactCapabilities", () => {
     expect(markdown.canDownloadPdf).toBe(true)
     expect(pdf.canDownloadMarkdown).toBe(false)
     expect(pdf.canDownloadPdf).toBe(false)
+  })
+
+  it("enables editing, copying, and CSV download for CSV artifacts", () => {
+    const csv = artifactActionCapabilities(
+      artifact("data", {
+        path: "data.csv",
+        artifactType: "attachment",
+        fileType: "csv",
+        contentType: "text/csv",
+      })
+    )
+
+    expect(csv.canReadContent).toBe(true)
+    expect(csv.canEdit).toBe(true)
+    expect(csv.canCopy).toBe(true)
+    expect(csv.canDownloadCsv).toBe(true)
+    expect(csv.canDownloadMarkdown).toBe(false)
+    expect(csv.canDownloadPdf).toBe(false)
+    expect(csv.canPublish).toBe(false)
   })
 
   it("does not offer Markdown source downloads for first-class HTML", () => {
@@ -260,5 +341,23 @@ describe("artifactCapabilities", () => {
       artifactCapabilities(artifact("doc"), { truncated: true })
         .canUseArtifactAssistant
     ).toBe(false)
+  })
+
+  it("enables local DOCX reading, safe editing, and artifact assistant", () => {
+    const docx = artifact("word", {
+      path: "word.docx",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      editable: false,
+    })
+    const actions = artifactActionCapabilities(docx)
+    const viewer = artifactViewerCapabilities(docx)
+    expect(actions.canReadContent).toBe(true)
+    expect(actions.canEdit).toBe(true)
+    expect(actions.canCopy).toBe(false)
+    expect(viewer.canUseArtifactAssistant).toBe(true)
+    expect(viewer.shouldShowDocumentChrome).toBe(true)
   })
 })

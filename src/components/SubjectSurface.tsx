@@ -1,4 +1,12 @@
-import { type Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { useQuery } from "@tanstack/solid-query"
 import {
   ArrowLeft,
@@ -12,6 +20,7 @@ import {
 } from "lucide-solid"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"
+import ErrorState from "@/components/ui/ErrorState"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { patchSubject } from "@/api/kg"
 import { fetchSubjectWithMemories } from "@/api/getSubjectWithMemories"
@@ -165,9 +174,20 @@ const SubjectList: Component = () => {
   })
 
   // In "all" mode the initial top-subjects fetch gates the loader; in
-  // "ingesting" mode the (fast) status poll does.
+  // "ingesting" mode the (fast) status poll does. Use isPending (not
+  // isLoading) so an idle-pending query under PersistQueryClientProvider
+  // (persist-cache rehydrate / re-key) shows the loader instead of flashing
+  // the empty state.
   const isListLoading = () =>
-    isIngesting() ? atlas.isLoading() : topSubjects.isLoading()
+    isIngesting() ? atlas.isLoading() : topSubjects.isPending()
+
+  // Error gated on "nothing to show" so a failed background refetch
+  // (staleTime: 0 + refetchOnMount: "always") never blows away an
+  // already-rendered list.
+  const listError = () =>
+    !isIngesting() && topSubjects.subjects().length === 0
+      ? topSubjects.error()
+      : null
 
   return (
     <div class="flex h-full flex-col">
@@ -231,27 +251,33 @@ const SubjectList: Component = () => {
       </div>
 
       <div class="native-bottom-reachability-scroll flex-1 min-h-0 overflow-y-auto px-3 pb-3">
-        <Show
-          when={!isListLoading()}
-          fallback={
+        <Switch>
+          <Match when={listError()}>
+            {(msg) => (
+              <ErrorState
+                title="Couldn't load subjects"
+                message={msg()}
+                onRetry={() => topSubjects.refetch()}
+                class="py-6"
+              />
+            )}
+          </Match>
+          <Match when={isListLoading()}>
             <div class="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
               <Loader2 class="h-4 w-4 animate-spin" />
               Loading…
             </div>
-          }
-        >
-          <Show
-            when={filteredSubjects().length > 0}
-            fallback={
-              <div class="py-12 text-center text-sm text-muted-foreground">
-                {filterText().trim()
-                  ? "No subjects match your filter"
-                  : isIngesting()
-                    ? "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
-                    : "No subjects yet. Start chatting to build your knowledge graph."}
-              </div>
-            }
-          >
+          </Match>
+          <Match when={filteredSubjects().length === 0}>
+            <div class="py-12 text-center text-sm text-muted-foreground">
+              {filterText().trim()
+                ? "No subjects match your filter"
+                : isIngesting()
+                  ? "Nothing is ingesting right now — new subjects connect into your atlas after your next message."
+                  : "No subjects yet. Start chatting to build your knowledge graph."}
+            </div>
+          </Match>
+          <Match when={true}>
             <ul class="space-y-1" role="list">
               <For each={filteredSubjects()}>
                 {(subject) => {
@@ -330,8 +356,8 @@ const SubjectList: Component = () => {
                 </Button>
               </div>
             </Show>
-          </Show>
-        </Show>
+          </Match>
+        </Switch>
       </div>
     </div>
   )
@@ -425,7 +451,9 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
       props.subject.id,
     ],
     queryFn: async () => {
-      const res = await fetchSubjectWithMemories(props.subject.id, activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return []
+      const res = await fetchSubjectWithMemories(props.subject.id, kg)
       return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
         const headline = getMemoryHeadline(m)
         const description = m.description.trim()
@@ -438,7 +466,7 @@ const SubjectDetail: Component<{ subject: ActiveSubjectData }> = (props) => {
         }
       })
     },
-    enabled: !!user()?.uid && !!props.subject.id,
+    enabled: activeKgID() !== undefined && !!user()?.uid && !!props.subject.id,
     staleTime: FIVE_MINUTES_MS,
   }))
 

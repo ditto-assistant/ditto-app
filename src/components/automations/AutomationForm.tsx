@@ -18,6 +18,7 @@ import {
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { createStore } from "solid-js/store"
+import { toast } from "sonner-solid"
 import {
   type Automation,
   type AutomationTool,
@@ -28,6 +29,7 @@ import {
   synthesizeCodeModeScript,
   updateAutomation,
 } from "@/api/automations"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { Button } from "@/components/ui/button"
@@ -197,22 +199,12 @@ function initialState(a?: Automation): FormState {
   }
 }
 
-// One-step ("simple") workflow templates. Exported so the unified workflow
-// template gallery (workflowTemplates.ts) can present them alongside the
-// multi-step graph templates in a single place. `apply` is a portable subset of
-// the form state — its keys are all FormState keys, applied verbatim.
-export interface SimpleWorkflowTemplate {
+// Quick-start templates shown in create mode.
+interface Template {
   label: string
-  apply: {
-    name: string
-    description?: string
-    cronExpr?: string
-    executionMode?: "agentic" | "script"
-    goal?: string
-    script?: string
-  }
+  apply: Partial<FormState>
 }
-export const SIMPLE_WORKFLOW_TEMPLATES: SimpleWorkflowTemplate[] = [
+const TEMPLATES: Template[] = [
   {
     label: "Daily memory digest",
     apply: {
@@ -370,8 +362,11 @@ export const AutomationForm: Component<{
   initialSpec?: AutomationWriteSpec
   onDone: () => void
   // Called after a successful create (distinct from onDone, which also fires on
-  // cancel) so an embedding card can mark itself applied.
-  onCreated?: () => void
+  // cancel) so an embedding card can retain the persisted values.
+  onCreated?: (automation: Automation) => void
+  // Stable identity for an in-chat proposal. It must survive the Edit path so
+  // the approval card can find this same automation after navigation/reload.
+  idempotencyKey?: string
   // Fired when autosave first creates the draft row, so the surface can reflect
   // the new id into the URL and a refresh resumes this in-progress form.
   onDraftId?: (id: string) => void
@@ -379,20 +374,6 @@ export const AutomationForm: Component<{
   // no existing entity) sets this false so a Cancel/Dismiss doesn't strand a
   // status:'draft' row created on first edit.
   autosave?: boolean
-  // "Make it multi-step": promote this simple (agentic/script) workflow to the
-  // recipe graph canvas, carrying the current goal/script + schedule forward.
-  // Passed the current draft spec so the surface can seed the recipe. Only
-  // rendered when set and the mode isn't already a recipe.
-  onPromoteToGraph?: (current: AutomationWriteSpec) => void
-  // Workflow mode: this form IS the unified "workflow" editor (not the raw
-  // automation form). Hides the automation-native "recipe" mode/picker (a
-  // workflow reaches multiple steps only via "Add steps"), and relabels
-  // "automation" → "workflow" throughout. The in-chat create_automation card
-  // leaves this off to keep its original automation UX.
-  workflow?: boolean
-  // In workflow mode, open the step canvas for an existing multi-step workflow
-  // (an automation already wired to a recipe).
-  onEditSteps?: (recipeId: string) => void
 }> = (props) => {
   // An existing live automation is an "edit" (no autosave — don't mutate a live,
   // scheduled automation mid-edit). A draft passed in is being "resumed":
@@ -415,6 +396,27 @@ export const AutomationForm: Component<{
   const pending = () => create.isPending || update.isPending
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  // Active workspace state, for stamping the workspace binding at create time.
+  const graph = useActiveGraphState()
+  // The workspace this automation binds to (kgId is CREATE-ONLY; "" = main):
+  // - editing/resuming an existing row: its immutable, already-stored binding
+  // - a chat proposal: the workspace the proposal was made in (spec.kgId)
+  // - a fresh create: the active workspace
+  const boundKgId = () =>
+    props.automation
+      ? props.automation.kgId
+      : props.initialSpec?.kgId !== undefined
+        ? props.initialSpec.kgId
+        : graph().kgID
+  // Whether that binding is authoritative. Only the fresh-create path depends
+  // on the active-graph alias resolving — "" is the main-workspace sentinel, so
+  // creating (or autosaving the draft row) while a non-main alias is still
+  // loading would silently bind to the MAIN workspace. (See the tri-state note
+  // in useActiveGraph.ts; mirrors the SendMessage send gate.)
+  const bindingReady = () =>
+    !!props.automation || props.initialSpec?.kgId !== undefined || graph().ready
+  const recipeUnavailable = () =>
+    boundKgId() !== "" || (!bindingReady() && graph().alias !== "main")
   // Saved recipes, for scheduling one (execution_mode='recipe').
   const recipesList = useRecipesList()
   // Autosave is on unless a card embedding this form opts out.
@@ -439,11 +441,24 @@ export const AutomationForm: Component<{
   // Autosave whenever the form changes — for a new automation OR a resumed draft
   // (anything that isn't editing an already-live automation). defer skips the
   // initial run so an untouched blank form never creates an empty draft.
+  // Tracks bindingReady too: kgId is create-only, so the draft row must not be
+  // created until the workspace binding is known (a draft born during alias
+  // resolution would be permanently bound to the main workspace); once the
+  // binding resolves, the pending edit saves immediately. kgId on the follow-up
+  // draft PATCHes is ignored server-side — harmless.
   if (!editingActive() && autosaveEnabled()) {
     createEffect(
       on(
-        () => toSpec(f),
-        (spec) => draft.autosave(spec),
+        () => [toSpec(f), bindingReady()] as const,
+        ([spec, ready]) => {
+          if (!ready) return
+          if (spec.executionMode === "recipe" && boundKgId() !== "") return
+          draft.autosave({
+            ...spec,
+            kgId: boundKgId(),
+            idempotencyKey: props.idempotencyKey,
+          })
+        },
         { defer: true }
       )
     )
@@ -610,32 +625,62 @@ export const AutomationForm: Component<{
     }
     if (f.triggerType === "once" && !f.runAt) return "A run time is required."
     if (f.executionMode === "agentic" && !f.goal.trim())
-      return "A goal is required."
+      return "A goal is required for agentic automations."
     if (f.executionMode === "script" && !f.script.trim())
-      return "A script is required."
+      return "A script is required for script automations."
+    if (f.executionMode === "recipe" && recipeUnavailable())
+      return "Recipes can only be scheduled from your Main workspace."
     if (f.executionMode === "recipe" && !f.recipeId)
       return "Choose a recipe to schedule."
     return null
   })
 
+  const applyTemplate = (t: Template) => {
+    for (const [k, v] of Object.entries(t.apply)) {
+      set(k as keyof FormState, v as never)
+    }
+  }
+
   const save = async (e: Event) => {
     e.preventDefault()
     if (validationError()) return
+    // Workspace readiness guard (create-only — edit never re-binds): don't
+    // create while the active workspace is still resolving or unresolvable.
+    if (!editingActive() && !bindingReady()) {
+      if (graph().status === "loading") {
+        toast.info("Loading your workspace — try again in a moment.")
+      } else {
+        toast.error(
+          "That workspace isn't available right now. Switch workspaces and try again."
+        )
+      }
+      return
+    }
     try {
       if (editingActive()) {
+        // PATCH: no kgId — the binding is immutable after create.
         await update.mutateAsync({ id: props.automation!.id, spec: toSpec(f) })
       } else {
+        let created: Automation
         // New or resuming a draft: freeze autosave and get the draft row's id,
         // then promote that exact row draft→active so the draft becomes the
         // automation (no duplicate). Falls back to create if no draft exists yet.
         const id = await draft.stop()
-        const spec: AutomationWriteSpec = { ...toSpec(f), status: "active" }
         if (id) {
-          await update.mutateAsync({ id, spec })
+          // Promotion PATCH: the row keeps the kgId it was created with.
+          created = await update.mutateAsync({
+            id,
+            spec: { ...toSpec(f), status: "active" },
+          })
         } else {
-          await create.mutateAsync(spec)
+          created = await create.mutateAsync({
+            ...toSpec(f),
+            status: "active",
+            kgId: boundKgId(),
+            idempotencyKey: props.idempotencyKey,
+          })
         }
-        props.onCreated?.()
+        props.onCreated?.(created)
       }
       props.onDone()
     } catch {
@@ -664,18 +709,14 @@ export const AutomationForm: Component<{
 
       <h3 class="text-lg font-semibold">
         {editingActive()
-          ? props.workflow
-            ? "Edit workflow"
-            : "Edit automation"
+          ? "Edit automation"
           : resuming()
             ? "Resume draft"
-            : props.workflow
-              ? "New workflow"
-              : "New automation"}
+            : "New automation"}
       </h3>
 
       {/* Autosave notice: this is a draft that persists in the list to resume. */}
-      <Show when={!editingActive()}>
+      <Show when={!editingActive() && autosaveEnabled()}>
         <p class="text-xs text-muted-foreground">
           {resuming()
             ? "Resuming your saved draft."
@@ -690,9 +731,7 @@ export const AutomationForm: Component<{
         <div class="rounded-lg border border-primary/30 bg-primary/5 p-3">
           <div class="flex items-center gap-1.5 text-sm font-medium text-foreground">
             <Sparkles size={14} class="text-primary" />
-            {props.workflow
-              ? "Generate a workflow from a description"
-              : "Generate an automation from a description"}
+            Generate an automation from a description
           </div>
           <p class="mt-0.5 text-xs text-muted-foreground">
             Describe what should happen and when. Ditto drafts the schedule and
@@ -736,8 +775,25 @@ export const AutomationForm: Component<{
         </div>
       </Show>
 
-      {/* Templates are presented once, in the unified Workflows gallery above
-          this form (all one-step and multi-step templates in one place). */}
+      <Show when={!isEdit() && !props.initialSpec}>
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-xs text-muted-foreground">
+            Start from a template:
+          </span>
+          <For each={TEMPLATES}>
+            {(t) => (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => applyTemplate(t)}
+              >
+                {t.label}
+              </Button>
+            )}
+          </For>
+        </div>
+      </Show>
 
       <Section title="Basics">
         <Grid>
@@ -840,126 +896,110 @@ export const AutomationForm: Component<{
       </Section>
 
       <Section title="What it does">
-        {/* In workflow mode an existing multi-step workflow (recipe mode) shows an
-            "Edit steps" affordance instead of the raw recipe picker. */}
-        <Show
-          when={!(props.workflow && f.executionMode === "recipe")}
-          fallback={
-            <div class="flex items-center justify-between gap-3 rounded-md border border-border bg-muted/20 p-3">
-              <p class="text-sm text-muted-foreground">
-                This is a multi-step workflow. Its steps run on the schedule
-                below.
-              </p>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => props.onEditSteps?.(f.recipeId)}
+        <Field label="Mode">
+          {(id) => (
+            <select
+              id={id}
+              class={selectClass}
+              value={f.executionMode}
+              onChange={(e) =>
+                set(
+                  "executionMode",
+                  e.currentTarget.value as "agentic" | "script" | "recipe"
+                )
+              }
+            >
+              <option class={optionClass} value="agentic">
+                Agentic (natural-language goal)
+              </option>
+              <option class={optionClass} value="script">
+                Script (Code Mode)
+              </option>
+              <option
+                class={optionClass}
+                value="recipe"
+                disabled={recipeUnavailable()}
               >
-                Edit steps
-              </Button>
-            </div>
-          }
-        >
-          <Field label={props.workflow ? "How it works" : "Mode"}>
+                {recipeUnavailable()
+                  ? "Recipe (Main workspace only)"
+                  : "Recipe (saved multi-step flow)"}
+              </option>
+            </select>
+          )}
+        </Field>
+
+        <Show when={recipeUnavailable()}>
+          <p class="text-xs text-muted-foreground">
+            Saved recipes can only be scheduled from your Main workspace.
+          </p>
+        </Show>
+
+        {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
+        <p class="text-xs text-muted-foreground">
+          <Show when={f.executionMode === "agentic"}>
+            Describe the outcome; Ditto plans each run using the model. Switch
+            to Script for fixed, repeatable steps with no model cost.
+          </Show>
+          <Show when={f.executionMode === "script"}>
+            Runs a fixed JavaScript snippet that calls tools for the same result
+            every time, with no model cost.
+          </Show>
+          <Show when={f.executionMode === "recipe"}>
+            Runs one of your saved recipes on this schedule as an ordered
+            multi-step flow. The automation is just the trigger; the recipe owns
+            the steps.
+          </Show>
+        </p>
+
+        <Show when={f.executionMode === "recipe"}>
+          {/* isPending must be checked BEFORE reading recipesList.data: a
+              cold read here suspends the whole Settings surface. */}
+          <Field
+            label="Recipe"
+            hint="Manage recipes in Settings → Recipes. Only enabled recipes run."
+          >
             {(id) => (
-              <select
-                id={id}
-                class={selectClass}
-                value={f.executionMode}
-                onChange={(e) =>
-                  set(
-                    "executionMode",
-                    e.currentTarget.value as "agentic" | "script" | "recipe"
-                  )
+              <Show
+                when={
+                  !recipesList.isPending &&
+                  (recipesList.data?.recipes ?? []).length > 0
+                }
+                fallback={
+                  <Show
+                    when={recipesList.isPending}
+                    fallback={
+                      <p class="text-sm text-muted-foreground">
+                        No recipes yet — create one in Settings → Recipes first.
+                      </p>
+                    }
+                  >
+                    <p class="text-sm text-muted-foreground">
+                      Loading recipes…
+                    </p>
+                  </Show>
                 }
               >
-                <option class={optionClass} value="agentic">
-                  {props.workflow
-                    ? "Describe a goal (AI)"
-                    : "Agentic (natural-language goal)"}
-                </option>
-                <option class={optionClass} value="script">
-                  {props.workflow
-                    ? "Write code (Code Mode)"
-                    : "Script (Code Mode)"}
-                </option>
-                {/* "Recipe" mode is an internal detail in workflow mode — reached
-                    only via "Add steps", never chosen from this menu. */}
-                <Show when={!props.workflow}>
-                  <option class={optionClass} value="recipe">
-                    Recipe (saved multi-step flow)
+                <select
+                  id={id}
+                  class={selectClass}
+                  value={f.recipeId}
+                  onChange={(e) => set("recipeId", e.currentTarget.value)}
+                >
+                  <option class={optionClass} value="">
+                    Choose a recipe…
                   </option>
-                </Show>
-              </select>
+                  <For each={recipesList.data?.recipes ?? []}>
+                    {(r) => (
+                      <option class={optionClass} value={r.id}>
+                        {r.name} ({r.steps.length} step
+                        {r.steps.length === 1 ? "" : "s"})
+                      </option>
+                    )}
+                  </For>
+                </select>
+              </Show>
             )}
           </Field>
-
-          {/* One-line contrast; the full guide lives on the Code Mode docs page. */}
-          <p class="text-xs text-muted-foreground">
-            <Show when={f.executionMode === "agentic"}>
-              Describe the outcome; Ditto plans each run using the model. Switch
-              to code for fixed, repeatable steps with no model cost.
-            </Show>
-            <Show when={f.executionMode === "script"}>
-              Runs a fixed JavaScript snippet that calls tools for the same
-              result every time, with no model cost.
-            </Show>
-            <Show when={f.executionMode === "recipe"}>
-              Runs one of your saved multi-step flows on this schedule. The
-              schedule is just the trigger; the steps live in the flow.
-            </Show>
-          </p>
-
-          {/* Simple → multi-step: hand the current goal/script + schedule to the
-              step canvas. */}
-          <Show when={props.onPromoteToGraph && f.executionMode !== "recipe"}>
-            <button
-              type="button"
-              class="self-start text-sm font-medium text-primary hover:underline"
-              onClick={() => props.onPromoteToGraph?.(toSpec(f))}
-            >
-              + Add steps (turn this into a multi-step workflow)
-            </button>
-          </Show>
-
-          {/* Raw recipe picker: automation form only (in-chat card). */}
-          <Show when={!props.workflow && f.executionMode === "recipe"}>
-            <Field
-              label="Steps"
-              hint="Manage multi-step flows in Settings → Workflows. Only enabled flows run."
-            >
-              {(id) => (
-                <Show
-                  when={(recipesList.data?.recipes ?? []).length > 0}
-                  fallback={
-                    <p class="text-sm text-muted-foreground">
-                      No multi-step flows yet — build one from a workflow first.
-                    </p>
-                  }
-                >
-                  <select
-                    id={id}
-                    class={selectClass}
-                    value={f.recipeId}
-                    onChange={(e) => set("recipeId", e.currentTarget.value)}
-                  >
-                    <option class={optionClass} value="">
-                      Choose a recipe…
-                    </option>
-                    <For each={recipesList.data?.recipes ?? []}>
-                      {(r) => (
-                        <option class={optionClass} value={r.id}>
-                          {r.name} ({r.steps.length} step
-                          {r.steps.length === 1 ? "" : "s"})
-                        </option>
-                      )}
-                    </For>
-                  </select>
-                </Show>
-              )}
-            </Field>
-          </Show>
         </Show>
 
         <Show when={f.executionMode === "agentic"}>
@@ -1120,7 +1160,7 @@ export const AutomationForm: Component<{
         <Section title="Tools">
           <p class="text-xs text-muted-foreground">
             Use the same tools you have in chat: memory, web, Google Workspace,
-            MCP, and agent tasks.
+            MCP, and tasks.
           </p>
           <div class="flex flex-wrap gap-2">
             <label class="flex cursor-pointer items-center gap-1.5 text-sm">
@@ -1297,15 +1337,22 @@ export const AutomationForm: Component<{
         <p class="text-sm text-destructive">{validationError()}</p>
       </Show>
 
+      {/* Workspace binding note: creating inside a non-main workspace scopes
+          every run to it (binding is permanent — kgId is create-only). */}
+      <Show when={!editingActive() && boundKgId() !== ""}>
+        <p class="text-xs text-muted-foreground">
+          Runs in this workspace. Memory, artifacts, and tasks stay scoped to
+          it.
+        </p>
+      </Show>
+
       <div class="flex gap-2">
         <Button type="submit" disabled={pending() || !!validationError()}>
           {pending()
             ? "Saving…"
             : isEdit()
               ? "Save changes"
-              : props.workflow
-                ? "Create workflow"
-                : "Create automation"}
+              : "Create automation"}
         </Button>
         <Button type="button" variant="outline" onClick={props.onDone}>
           Cancel

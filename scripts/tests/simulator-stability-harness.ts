@@ -30,6 +30,25 @@ type StabilitySnapshot = {
   composerBlurEvents: number
 }
 
+type SettingsAppsToggleSnapshot = {
+  mainContentStable: boolean
+  settingsPanelStable: boolean
+  appsContentStable: boolean
+  settingsPanelRemovals: number
+  appsContentRemovals: number
+}
+
+type SettingsAppsLayoutSnapshot = {
+  chatFeedScrollTop: number
+  settingsScrollTop: number
+  settingsSurfaceTop: number
+  settingsSurfaceBottom: number
+  appsHeight: number
+  appsScrollHeight: number
+  codeModeConnected: boolean
+  githubConnected: boolean
+}
+
 declare global {
   interface Window {
     __dittoStabilityProbe?: {
@@ -40,10 +59,106 @@ declare global {
       restoreFocus: () => void
       snapshot: () => StabilitySnapshot
     }
+    __dittoSettingsAppsToggleProbe?: {
+      observer: MutationObserver
+      snapshot: () => SettingsAppsToggleSnapshot
+    }
   }
 }
 
 const { version: APP_VERSION } = await import("../../package.json")
+
+// ---------------------------------------------------------------------------
+// Vacuous-pass protection: a scenario must not "pass" while the app it drove
+// was actually broken. Two failure classes are tracked per page and asserted
+// after every scenario:
+//   1. pageerror — any uncaught exception in the page fails the scenario.
+//   2. requestfailed against a localhost origin — the simulator serves the app
+//      from localhost and mocks every Ditto API call in-page, so a failed
+//      localhost request means a fetch escaped the mock layer (missing
+//      fixture) and died against a dead local backend (ERR_CONNECTION_REFUSED).
+//      Third-party hosts are excluded to keep offline CI runs deterministic,
+//      and net::ERR_ABORTED is routine SPA noise (navigation + AbortController
+//      cancellations), not a missing mock.
+// Scenarios that intentionally run offline can opt out of the network check
+// with `allowLocalNetworkFailures: true`; page errors always fail.
+// ---------------------------------------------------------------------------
+
+type PageIssues = {
+  pageErrors: string[]
+  failedLocalRequests: string[]
+}
+
+const pageIssuesByPage = new Map<Page, PageIssues>()
+
+const isLocalRequestUrl = (rawUrl: string) => {
+  try {
+    const { hostname } = new URL(rawUrl)
+    return (
+      hostname === "localhost" ||
+      hostname === "127.0.0.1" ||
+      hostname === "::1" ||
+      hostname === "[::1]"
+    )
+  } catch {
+    return false
+  }
+}
+
+function trackPageIssues(page: Page) {
+  const issues: PageIssues = { pageErrors: [], failedLocalRequests: [] }
+  pageIssuesByPage.set(page, issues)
+  page.on("pageerror", (error) => {
+    console.error(`page error ${error.message}`)
+    issues.pageErrors.push(error.message)
+  })
+  page.on("requestfailed", (request) => {
+    const failure = request.failure()?.errorText ?? "unknown failure"
+    if (failure === "net::ERR_ABORTED") return
+    if (!isLocalRequestUrl(request.url())) return
+    const entry = `${failure} ${request.method()} ${request.url()}`
+    console.error(`request failed ${entry}`)
+    issues.failedLocalRequests.push(entry)
+  })
+}
+
+function resetPageIssues(page: Page) {
+  const issues = pageIssuesByPage.get(page)
+  if (!issues) return
+  issues.pageErrors = []
+  issues.failedLocalRequests = []
+}
+
+function describePageIssues(
+  page: Page,
+  options: { allowLocalNetworkFailures?: boolean }
+): string[] {
+  const issues = pageIssuesByPage.get(page)
+  if (!issues) return []
+  const problems: string[] = []
+  if (issues.pageErrors.length > 0) {
+    problems.push(
+      `${issues.pageErrors.length} unexpected page error(s): ${[
+        ...new Set(issues.pageErrors),
+      ]
+        .slice(0, 5)
+        .join(" | ")}`
+    )
+  }
+  if (
+    !options.allowLocalNetworkFailures &&
+    issues.failedLocalRequests.length > 0
+  ) {
+    problems.push(
+      `${issues.failedLocalRequests.length} failed local request(s) — missing simulator mock?: ${[
+        ...new Set(issues.failedLocalRequests),
+      ]
+        .slice(0, 5)
+        .join(" | ")}`
+    )
+  }
+  return problems
+}
 
 const SIMULATOR_URL = process.env.SIMULATOR_URL ?? "http://127.0.0.1:3001/"
 const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
@@ -52,7 +167,11 @@ const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
       alias: "main",
       kgID: "user_memories_simulator",
       isMain: true,
+      isCompanyMain: false,
       appID: "",
+      graphSlug: "",
+      mode: "personal",
+      role: "owner",
       canRead: true,
       canWrite: true,
     },
@@ -60,10 +179,17 @@ const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
       alias: "omniaura",
       kgID: "app_omniaura_simulator",
       isMain: false,
+      isCompanyMain: true,
       appID: "omniaura",
+      graphSlug: "",
+      mode: "company",
+      role: "owner",
       name: "Omni Aura graph",
       canRead: true,
       canWrite: true,
+      companyID: "sim-company",
+      companySlug: "omniaura",
+      companyName: "Omni Aura",
     },
   ],
 }
@@ -340,9 +466,262 @@ async function stabilitySnapshot(page: Page): Promise<StabilitySnapshot> {
   return page.evaluate(() => window.__dittoStabilityProbe!.snapshot())
 }
 
-async function openSettingsAdmin(page: Page) {
-  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("admin"))
-  await page.getByText("Feature flags").waitFor({
+async function installSettingsAppsToggleProbe(page: Page) {
+  await page.evaluate(() => {
+    window.__dittoSettingsAppsToggleProbe?.observer.disconnect()
+
+    const root = document.getElementById("root")
+    const mainContent = document.getElementById("main-content")
+    const settingsPanel = document.querySelector(".settings-surface-panel")
+    const appsContent = document.querySelector(".settings-apps-content")
+    if (!root || !mainContent || !settingsPanel || !appsContent) {
+      throw new Error("Settings Apps probe targets are not mounted")
+    }
+
+    let settingsPanelRemovals = 0
+    let appsContentRemovals = 0
+    const removedTarget = (node: Node, target: Element) =>
+      node === target ||
+      (node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).contains(target))
+
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.removedNodes) {
+          if (removedTarget(node, settingsPanel)) settingsPanelRemovals += 1
+          if (removedTarget(node, appsContent)) appsContentRemovals += 1
+        }
+      }
+    })
+    observer.observe(root, { childList: true, subtree: true })
+
+    window.__dittoSettingsAppsToggleProbe = {
+      observer,
+      snapshot: () => ({
+        mainContentStable:
+          document.getElementById("main-content") === mainContent,
+        settingsPanelStable:
+          document.querySelector(".settings-surface-panel") === settingsPanel,
+        appsContentStable:
+          document.querySelector(".settings-apps-content") === appsContent,
+        settingsPanelRemovals,
+        appsContentRemovals,
+      }),
+    }
+  })
+}
+
+async function settingsAppsToggleSnapshot(
+  page: Page
+): Promise<SettingsAppsToggleSnapshot> {
+  return page.evaluate(() => window.__dittoSettingsAppsToggleProbe!.snapshot())
+}
+
+async function settingsAppsLayoutSnapshot(
+  page: Page
+): Promise<SettingsAppsLayoutSnapshot> {
+  return page.evaluate(() => {
+    const chatFeed = document.querySelector(
+      ".chat-feed-container"
+    ) as HTMLElement | null
+    const settingsScroll = document.querySelector(
+      ".settings-surface-scroll"
+    ) as HTMLElement | null
+    const settingsSurface = document.querySelector(
+      ".settings-surface-content"
+    ) as HTMLElement | null
+    const appsContent = document.querySelector(
+      ".settings-apps-content"
+    ) as HTMLElement | null
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".settings-apps-content > [data-slot='card']"
+      )
+    )
+    const cardNamed = (name: string) =>
+      cards.find(
+        (card) =>
+          card
+            .querySelector("[data-slot='card-title']")
+            ?.textContent?.trim() === name
+      )
+
+    if (!chatFeed || !settingsScroll || !settingsSurface || !appsContent) {
+      throw new Error("Settings Apps layout probe targets are not mounted")
+    }
+
+    const settingsRect = settingsSurface.getBoundingClientRect()
+    return {
+      chatFeedScrollTop: chatFeed.scrollTop,
+      settingsScrollTop: settingsScroll.scrollTop,
+      settingsSurfaceTop: settingsRect.top,
+      settingsSurfaceBottom: settingsRect.bottom,
+      appsHeight: appsContent.getBoundingClientRect().height,
+      appsScrollHeight: appsContent.scrollHeight,
+      codeModeConnected: cardNamed("Code Mode")?.isConnected ?? false,
+      githubConnected: cardNamed("GitHub")?.isConnected ?? false,
+    }
+  })
+}
+
+function assertSettingsAppsLayoutStable(
+  before: SettingsAppsLayoutSnapshot,
+  after: SettingsAppsLayoutSnapshot,
+  phase: string
+) {
+  const geometryDelta = Math.max(
+    Math.abs(after.settingsSurfaceTop - before.settingsSurfaceTop),
+    Math.abs(after.settingsSurfaceBottom - before.settingsSurfaceBottom),
+    Math.abs(after.appsHeight - before.appsHeight),
+    Math.abs(after.appsScrollHeight - before.appsScrollHeight)
+  )
+  const settingsScrollDelta = Math.abs(
+    after.settingsScrollTop - before.settingsScrollTop
+  )
+  if (
+    after.chatFeedScrollTop !== 0 ||
+    geometryDelta > 2 ||
+    settingsScrollDelta > 2 ||
+    !after.codeModeConnected ||
+    !after.githubConnected
+  ) {
+    throw new Error(
+      `Settings Apps layout shifted after Google toggle ${phase}: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
+    )
+  }
+}
+
+async function runSettingsAppsGoogleToggleStability(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  )
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
+  await page.locator(".settings-apps-content").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const emptyCardCount = await page
+    .locator(".settings-apps-content > [data-slot='card']")
+    .evaluateAll(
+      (cards) => cards.filter((card) => !card.textContent?.trim()).length
+    )
+  if (emptyCardCount > 0) {
+    throw new Error(
+      `Settings Apps rendered ${emptyCardCount} empty top-level card(s)`
+    )
+  }
+
+  const gmailSwitch = page.locator('[role="group"][aria-label="Toggle Gmail"]')
+  const gmailToggle = gmailSwitch.locator('input[role="switch"]')
+  const gmailControl = gmailSwitch.locator('[id$="-control"]')
+  await gmailToggle.waitFor({ state: "attached", timeout: 30_000 })
+  if (await gmailToggle.isDisabled()) {
+    throw new Error("Gmail toggle is disabled in the connected simulator state")
+  }
+  if (await gmailToggle.isChecked()) {
+    throw new Error("Gmail toggle should start unchecked")
+  }
+
+  // Put the real Settings scroller at the Google controls while keeping the
+  // outer ChatFeed shell at zero. A switch click may focus Kobalte's visually
+  // hidden input, but that focus must never scroll the non-scrolling shell.
+  await page.evaluate(() => {
+    const settingsScroll = document.querySelector(
+      ".settings-surface-scroll"
+    ) as HTMLElement | null
+    const gmailControl = document.querySelector(
+      '[role="group"][aria-label="Toggle Gmail"] [id$="-control"]'
+    ) as HTMLElement | null
+    const chatFeed = document.querySelector(
+      ".chat-feed-container"
+    ) as HTMLElement | null
+    if (!settingsScroll || !gmailControl || !chatFeed) return
+
+    const scrollRect = settingsScroll.getBoundingClientRect()
+    const controlRect = gmailControl.getBoundingClientRect()
+    settingsScroll.scrollTop +=
+      controlRect.top - scrollRect.top - settingsScroll.clientHeight / 2
+    chatFeed.scrollTop = 0
+  })
+  await installSettingsAppsToggleProbe(page)
+  const beforeLayout = await settingsAppsLayoutSnapshot(page)
+
+  await gmailControl.click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          '[role="group"][aria-label="Toggle Gmail"] input[role="switch"]'
+        ) as HTMLInputElement | null
+      )?.checked === true,
+    undefined,
+    { timeout: 10_000 }
+  )
+  await page.getByText("1 active", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 10_000,
+  })
+  const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
+  assertSettingsAppsLayoutStable(beforeLayout, afterEnableLayout, "on")
+
+  await gmailControl.click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          '[role="group"][aria-label="Toggle Gmail"] input[role="switch"]'
+        ) as HTMLInputElement | null
+      )?.checked === false,
+    undefined,
+    { timeout: 10_000 }
+  )
+  const afterDisableLayout = await settingsAppsLayoutSnapshot(page)
+  assertSettingsAppsLayoutStable(afterEnableLayout, afterDisableLayout, "off")
+
+  const appsSnapshot = await settingsAppsToggleSnapshot(page)
+  const shellSnapshot = await stabilitySnapshot(page)
+  if (
+    !appsSnapshot.mainContentStable ||
+    !appsSnapshot.settingsPanelStable ||
+    !appsSnapshot.appsContentStable ||
+    appsSnapshot.settingsPanelRemovals > 0 ||
+    appsSnapshot.appsContentRemovals > 0
+  ) {
+    throw new Error(
+      `Settings Apps DOM was replaced during Google toggle: ${JSON.stringify(appsSnapshot)}`
+    )
+  }
+  if (shellSnapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${shellSnapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(shellSnapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(shellSnapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    ...appsSnapshot,
+    chatFeedScrollTop: afterDisableLayout.chatFeedScrollTop,
+    settingsScrollTop: afterDisableLayout.settingsScrollTop,
+    mainContentRemovals: shellSnapshot.mainContentRemovals,
+    gmailEnabledAfterSecondToggle: await gmailToggle.isChecked(),
+  }
+}
+
+// The scenario originally exercised Settings -> Admin feature-flag rollout
+// inputs; #2001 moved staff admin controls out of Settings entirely, so it now
+// targets the Developer tab's query-backed app-creation form — same invariant:
+// a background refetch of a query observed by the always-mounted Settings
+// shell must not reset scroll, steal focus, drop the input draft, or remount
+// #main-content.
+async function openSettingsDeveloper(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoSimulator!.openSettingsTab("developer")
+  )
+  await page.getByText("My apps").first().waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -352,26 +731,26 @@ async function openSettingsAdmin(page: Page) {
   })
 }
 
-async function runSettingsAdminStability(page: Page) {
-  await openSettingsAdmin(page)
+async function runSettingsDeveloperStability(page: Page) {
+  await openSettingsDeveloper(page)
 
   const panel = page.locator(".settings-surface-scroll")
-  const rolloutInput = panel.locator('input[type="number"]').nth(10)
-  await rolloutInput.waitFor({ state: "visible", timeout: 30_000 })
+  const keyNameInput = panel.locator("input[placeholder='New app name']")
+  await keyNameInput.waitFor({ state: "visible", timeout: 30_000 })
 
-  await rolloutInput.scrollIntoViewIfNeeded()
+  await keyNameInput.scrollIntoViewIfNeeded()
   await panel.evaluate((element) => {
     element.dispatchEvent(new Event("scroll", { bubbles: true }))
   })
-  await rolloutInput.fill("37")
-  await rolloutInput.focus()
+  await keyNameInput.fill("37")
+  await keyNameInput.focus()
   const beforeTop = await panel.evaluate((element) => element.scrollTop)
-  await page.evaluate(() => window.__dittoSimulator!.refetchAdminFeatureFlags())
+  await page.evaluate(() => window.__dittoSimulator!.refetchDeveloperApps())
   await page.waitForTimeout(900)
 
   const afterTop = await panel.evaluate((element) => element.scrollTop)
-  const value = await rolloutInput.inputValue()
-  const activeElementStable = await rolloutInput.evaluate(
+  const value = await keyNameInput.inputValue()
+  const activeElementStable = await keyNameInput.evaluate(
     (element) => document.activeElement === element
   )
   const snapshot = await stabilitySnapshot(page)
@@ -388,10 +767,10 @@ async function runSettingsAdminStability(page: Page) {
     )
   }
   if (!activeElementStable) {
-    throw new Error("focused feature flag input lost focus during refetch")
+    throw new Error("focused app name input lost focus during refetch")
   }
   if (value !== "37") {
-    throw new Error(`feature flag draft value changed to ${value}`)
+    throw new Error(`app name draft value changed to ${value}`)
   }
 
   return {
@@ -621,23 +1000,136 @@ async function runNewChatCompanyGraphRefreshLayoutStability(page: Page) {
   }
 }
 
+/**
+ * Mobile drawer + cold cache + Settings — the residual post-#2078 trigger
+ * found in iOS testing: ThreadDrawer's always-mounted MenuPanelContent lacked
+ * an inner Suspense, so a cold-cache Settings session suspending inside it
+ * reached the app-wide AppSkeleton boundary and remounted #main-content.
+ * Runs on a mobile-sized page (LayoutSelector mounts MobileLayout/ThreadDrawer
+ * below the 1280px widescreen breakpoint), clears the persisted query cache,
+ * hard-reloads so every query mounts cold, then drives: hamburger -> drawer ->
+ * Settings -> two settings tabs (via the drawer nav) -> back to chat, asserting
+ * #main-content is never removed.
+ */
+async function runMobileDrawerColdSettingsStability(page: Page) {
+  // Simulate a cold cache: wipe the persisted query cache, then hard-reload so
+  // every query mounts in status:"pending" with no data.
+  await clearPersistedQueryCache(page)
+  await page.goto(SIMULATOR_URL, { waitUntil: "commit", timeout: 20_000 })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+
+  const isMobileLayout = await page.evaluate(
+    () => !matchMedia("(min-width: 1280px)").matches
+  )
+  if (!isMobileLayout) {
+    throw new Error(
+      "expected mobile layout (viewport must be narrower than 1280px so ThreadDrawer mounts)"
+    )
+  }
+
+  // The tooltip trigger wrapper also exposes the "Open menu" name, so target
+  // the real button by its aria-label attribute.
+  const menuButton = page.locator("button[aria-label='Open menu']")
+  const drawer = page.locator("[data-thread-drawer-panel='true']")
+
+  // Open the drawer via the hamburger while everything is still cold.
+  await menuButton.waitFor({ state: "visible", timeout: 30_000 })
+  await menuButton.click()
+  await drawer.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(700)
+
+  // Open Settings from the drawer footer — cold Settings queries fire here and
+  // the drawer switches to the settings nav.
+  await drawer.getByRole("button", { name: "Settings" }).click()
+  const interfaceNavItem = drawer.getByRole("button", { name: "Interface" })
+  await interfaceNavItem.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(900)
+
+  // Navigate a first settings tab from the drawer (closes the drawer).
+  await interfaceNavItem.click()
+  await page.locator(".settings-surface-scroll").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+
+  // Reopen the drawer and navigate a second settings tab.
+  await menuButton.click()
+  const modelsNavItem = drawer.getByRole("button", { name: "Models" })
+  await modelsNavItem.waitFor({ state: "visible", timeout: 30_000 })
+  await modelsNavItem.click()
+  await page.locator(".settings-surface-scroll").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+
+  // Return to chat via the drawer's Back action.
+  await menuButton.click()
+  const backButton = drawer.getByRole("button", {
+    name: "Back to previous screen",
+  })
+  await backButton.waitFor({ state: "visible", timeout: 30_000 })
+  await backButton.click()
+  await page.getByPlaceholder("Message Ditto").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(900)
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+    isMobileLayout,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
-  fn: () => Promise<Record<string, unknown> | void>
+  fn: () => Promise<Record<string, unknown> | void>,
+  options: { allowLocalNetworkFailures?: boolean } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
+  resetPageIssues(page)
   try {
     await waitForSimulator(page)
     await installStabilityProbe(page)
     const metrics = (await fn()) ?? {}
+    const issues = describePageIssues(page, options)
+    if (issues.length > 0) {
+      throw new Error(issues.join("; "))
+    }
     return { id, pass: true, durationMs: Date.now() - started, metrics }
   } catch (error) {
+    // Surface any tracked issues alongside the scenario's own failure — a
+    // missing mock often *causes* the assertion failure, so both belong in
+    // the report.
+    const issues = describePageIssues(page, options)
+    const baseMessage = error instanceof Error ? error.message : String(error)
+    const issueSuffix =
+      issues.length > 0 && !issues.every((issue) => baseMessage.includes(issue))
+        ? `; ${issues.join("; ")}`
+        : ""
     return {
       id,
       pass: false,
       durationMs: Date.now() - started,
-      error: error instanceof Error ? error.message : String(error),
+      error: `${baseMessage}${issueSuffix}`,
     }
   }
 }
@@ -645,18 +1137,35 @@ async function runScenario(
 async function main() {
   const browser = await chromium.launch({ headless: true })
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
-  page.on("console", (message) => {
-    if (message.type() === "error") console.error(message.text())
+  // Dedicated mobile-sized page (below the 1280px widescreen breakpoint) so
+  // LayoutSelector mounts MobileLayout + ThreadDrawer from first paint —
+  // resizing the shared desktop page would itself swap layouts and remove
+  // #main-content, polluting the removal counter.
+  const mobilePage = await browser.newPage({
+    viewport: { width: 390, height: 844 },
   })
-  page.on("pageerror", (error) => console.error(`page error ${error.message}`))
+  for (const target of [page, mobilePage]) {
+    target.on("console", (message) => {
+      if (message.type() === "error") console.error(message.text())
+    })
+    trackPageIssues(target)
+  }
 
   const scenarios: Array<{
     id: string
+    page?: Page
+    // Opt-out for intentionally-offline scenarios only: skips the failed
+    // localhost-request assertion (page errors still fail the scenario).
+    allowLocalNetworkFailures?: boolean
     run: () => Promise<Record<string, unknown> | void>
   }> = [
     {
-      id: "settings-admin-refetch-preserves-shell-scroll-focus",
-      run: () => runSettingsAdminStability(page),
+      id: "settings-apps-google-toggle-keeps-panel-shell",
+      run: () => runSettingsAppsGoogleToggleStability(page),
+    },
+    {
+      id: "settings-developer-refetch-preserves-shell-scroll-focus",
+      run: () => runSettingsDeveloperStability(page),
     },
     {
       id: "composer-window-focus-does-not-double-refocus",
@@ -670,6 +1179,11 @@ async function main() {
       id: "new-chat-company-graph-refresh-keeps-home-layout",
       run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
     },
+    {
+      id: "mobile-drawer-cold-settings-keeps-main-content",
+      page: mobilePage,
+      run: () => runMobileDrawerColdSettingsStability(mobilePage),
+    },
   ].filter((scenario) => selected(scenario.id))
 
   if (scenarios.length === 0) {
@@ -680,10 +1194,15 @@ async function main() {
 
   const results: ScenarioResult[] = []
   for (const scenario of scenarios) {
-    results.push(await runScenario(page, scenario.id, scenario.run))
+    results.push(
+      await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
+        allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
+      })
+    )
   }
 
   await page.close().catch(() => undefined)
+  await mobilePage.close().catch(() => undefined)
   await browser.close()
 
   const passed = results.filter((result) => result.pass).length

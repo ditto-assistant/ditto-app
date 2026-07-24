@@ -7,6 +7,9 @@ import {
   AutomationToolsResponseSchema,
 } from "@/api/automations"
 
+/** Scheduled/settings recipe runs are intentionally Personal Main only. */
+export const PERSONAL_MAIN_RECIPE_KG_ID = ""
+
 // Schemas mirror pkg/services/recipes/types.go (camelCase JSON tags). Recipes
 // are ordered multi-step flows; each step is agentic (an LLM goal) or script
 // (Code Mode), with each step's output threaded into later steps.
@@ -235,6 +238,7 @@ export const RecipeRunSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
   userId: z.string(),
+  kgId: z.string().default(""),
   status: z.enum([
     "pending",
     "running",
@@ -404,10 +408,11 @@ export function deleteRecipe(
 export function runRecipeNow(
   userId: string,
   id: string,
+  kgId: string,
   inputs?: unknown
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
-    `${base(userId)}/${encodeURIComponent(id)}/run-now`,
+    `${base(userId)}/${encodeURIComponent(id)}/run-now?kg=${encodeURIComponent(kgId)}`,
     RecipeRunSchema,
     { method: "POST", body: inputs ? { inputs } : {} }
   )

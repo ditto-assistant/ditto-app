@@ -2,8 +2,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ARTIFACT_WORKSPACE_STATE_STORAGE_KEY,
   ARTIFACT_WORKSPACE_STATE_VERSION,
+  artifactWorkspaceGraphScope,
   artifactWorkspaceStateEquals,
   artifactWorkspaceStateKey,
+  canPersistArtifactWorkspaceState,
   defaultArtifactWorkspaceState,
   normalizeArtifactWorkspaceState,
   readArtifactWorkspaceStates,
@@ -23,11 +25,72 @@ describe("artifactWorkspaceState", () => {
     })
   })
 
-  it("keys state by user and agent, defaulting missing agent ids to main", () => {
-    expect(artifactWorkspaceStateKey("user-1", "agent-1")).toBe(
-      "user-1::agent-1"
+  it("keys state by user, knowledge graph, and agent", () => {
+    expect(artifactWorkspaceStateKey("user-1", "kg-shared", "agent-1")).toBe(
+      "user-1::kg-shared::agent-1"
     )
-    expect(artifactWorkspaceStateKey("user-1", null)).toBe("user-1::main")
+    expect(artifactWorkspaceStateKey("user-1", "", null)).toBe(
+      "user-1::main::main"
+    )
+  })
+
+  it("isolates selected artifacts across graph and account switches", () => {
+    const sharedKey = artifactWorkspaceStateKey(
+      "user-1",
+      "app_feedback-triager_owner",
+      null
+    )
+    const mainKey = artifactWorkspaceStateKey("user-1", "", null)
+    const otherAccountKey = artifactWorkspaceStateKey(
+      "user-2",
+      "app_feedback-triager_owner",
+      null
+    )
+
+    writeArtifactWorkspaceStates({
+      [sharedKey]: {
+        ...defaultArtifactWorkspaceState(),
+        selectedArtifactId: "shared-docx",
+        selectedArtifactAgentId: "job-shared",
+        workspaceScreen: "viewer",
+      },
+    })
+
+    const states = readArtifactWorkspaceStates()
+    expect(states[sharedKey]?.selectedArtifactId).toBe("shared-docx")
+    expect(states[mainKey]).toBeUndefined()
+    expect(states[otherAccountKey]).toBeUndefined()
+  })
+
+  it("does not alias a loading non-main graph to main before resolution", () => {
+    const loadingGraph = {
+      alias: "omniaura/feedback-triager-51e1d2",
+      kgID: "",
+      ready: false,
+    }
+    const resolvedGraph = {
+      ...loadingGraph,
+      kgID: "app_feedback-triager-51e1d2_owner",
+      ready: true,
+    }
+    const loadingKey = artifactWorkspaceStateKey(
+      "user-1",
+      artifactWorkspaceGraphScope(loadingGraph),
+      null
+    )
+    const resolvedKey = artifactWorkspaceStateKey(
+      "user-1",
+      artifactWorkspaceGraphScope(resolvedGraph),
+      null
+    )
+
+    expect(loadingKey).toBe(
+      "user-1::unresolved:omniaura%2Ffeedback-triager-51e1d2::main"
+    )
+    expect(loadingKey).not.toBe(artifactWorkspaceStateKey("user-1", "", null))
+    expect(canPersistArtifactWorkspaceState(loadingGraph)).toBe(false)
+    expect(resolvedKey).toBe("user-1::app_feedback-triager-51e1d2_owner::main")
+    expect(canPersistArtifactWorkspaceState(resolvedGraph)).toBe(true)
   })
 
   it("round-trips versioned workspace state", () => {

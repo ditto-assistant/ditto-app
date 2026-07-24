@@ -1,10 +1,19 @@
 import { ArchiveRestore, LoaderCircle, Search, Trash2 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { toast } from "sonner-solid"
 import type { Session } from "@/api/sessions"
 import { SessionListSchema } from "@/api/sessions"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
@@ -30,10 +39,13 @@ const ArchivedTabContent: Component = () => {
     queryKey: () => ["sessions", "archived", activeKgID()],
     url: (userId) =>
       `/api/v3/users/${userId}/sessions?status=archived&limit=100` +
-      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID())}` : ""),
+      (activeKgID() ? `&kg=${encodeURIComponent(activeKgID()!)}` : ""),
     schema: SessionListSchema,
+    enabled: () => activeKgID() !== undefined,
     staleTime: 60 * 1000,
-    fallback: { items: [] as Session[], nextCursor: "" },
+    // No `fallback` here: it would resolve failures as an empty list and mask
+    // errors (isError would never fire). The archivedSessions memo guards
+    // isPending before reading .data, so no suspense risk.
   })
 
   const archivedSessions = createMemo(() => {
@@ -112,9 +124,19 @@ const ArchivedTabContent: Component = () => {
             />
           </div>
 
-          <Show
-            when={filteredSessions().length > 0}
-            fallback={
+          <Switch>
+            {/* Error state — gated on "nothing to show" so a failed background
+                refetch keeps the last-known list on screen. */}
+            <Match
+              when={archivedQuery.isError && archivedSessions().length === 0}
+            >
+              <ErrorState
+                title="Couldn't load archived agents"
+                message="Something went wrong fetching your archived agents. Check your connection and try again."
+                onRetry={() => archivedQuery.refetch()}
+              />
+            </Match>
+            <Match when={filteredSessions().length === 0}>
               <div class="rounded-md border border-dashed border-border px-4 py-8 text-center">
                 <p class="text-sm text-muted-foreground">
                   <Show when={search().trim()} fallback="No archived agents">
@@ -122,48 +144,50 @@ const ArchivedTabContent: Component = () => {
                   </Show>
                 </p>
               </div>
-            }
-          >
-            <div class="divide-y divide-border rounded-md border bg-background">
-              <For each={filteredSessions()}>
-                {(session) => (
-                  <div class="flex items-center gap-3 px-3 py-2.5">
-                    <div class="min-w-0 flex-1">
-                      <div class="truncate text-sm font-medium text-foreground">
-                        {session.title || "Untitled Agent"}
+            </Match>
+            <Match when={true}>
+              <div class="divide-y divide-border rounded-md border bg-background">
+                <For each={filteredSessions()}>
+                  {(session) => (
+                    <div class="flex items-center gap-3 px-3 py-2.5">
+                      <div class="min-w-0 flex-1">
+                        <div class="truncate text-sm font-medium text-foreground">
+                          {session.title || "Untitled Agent"}
+                        </div>
+                        <div class="text-xs text-muted-foreground">
+                          Archived agent - updated{" "}
+                          {formatDate(session.updatedAt)}
+                        </div>
                       </div>
-                      <div class="text-xs text-muted-foreground">
-                        Archived agent - updated {formatDate(session.updatedAt)}
-                      </div>
+                      <Show when={isWritable()}>
+                        <div class="flex shrink-0 items-center gap-1">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleUnarchive(session)}
+                            aria-label={`Unarchive ${session.title || "agent"}`}
+                          >
+                            <ArchiveRestore class="h-4 w-4" />
+                            Unarchive
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            class="text-destructive hover:text-destructive"
+                            onClick={() => handleDeleteForever(session)}
+                            aria-label={`Delete ${session.title || "agent"} forever`}
+                          >
+                            <Trash2 class="h-4 w-4" />
+                            Delete forever
+                          </Button>
+                        </div>
+                      </Show>
                     </div>
-                    <Show when={isWritable()}>
-                      <div class="flex shrink-0 items-center gap-1">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleUnarchive(session)}
-                          aria-label={`Unarchive ${session.title || "agent"}`}
-                        >
-                          <ArchiveRestore class="h-4 w-4" />
-                          Unarchive
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          class="text-destructive hover:text-destructive"
-                          onClick={() => handleDeleteForever(session)}
-                          aria-label={`Delete ${session.title || "agent"} forever`}
-                        >
-                          <Trash2 class="h-4 w-4" />
-                          Delete forever
-                        </Button>
-                      </div>
-                    </Show>
-                  </div>
-                )}
-              </For>
-            </div>
-          </Show>
+                  )}
+                </For>
+              </div>
+            </Match>
+          </Switch>
         </CardContent>
       </Card>
     </div>

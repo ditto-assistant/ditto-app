@@ -30,11 +30,16 @@ export function useSubjectViewer() {
   }
 
   const viewSubjectById = async (subjectId: string) => {
+    const kg = activeKgID()
+    if (kg === undefined) {
+      toast.error("Wait for the workspace to finish loading.")
+      return
+    }
     setLoadingId(subjectId)
     try {
       const result = await getSubjectById({
         subjectId,
-        kg: activeKgID(),
+        kg,
       })
       if ("err" in result) {
         toast.error(`Failed to load subject: ${getErrorMessage(result.err)}`)

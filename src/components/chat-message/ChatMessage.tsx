@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Mic, Pencil } from "lucide-solid"
+import { Bot, ChevronDown, ChevronRight, Mic, Pencil } from "lucide-solid"
 import {
   type Accessor,
   createMemo,
@@ -55,6 +55,12 @@ interface ChatMessageProps {
    * streaming its assistant response.
    */
   isLatestMessagePair?: boolean
+  /**
+   * True when this "user" row was not typed by the user: a finalized
+   * one-sided pair saved by an agent (MCP save_memory, passport import…).
+   * Renders the provenance banner variant and suppresses Edit.
+   */
+  isAgentSaved?: boolean
   menuProps: {
     id: string
   }
@@ -79,6 +85,14 @@ interface ChatMessageProps {
    * of the viewer's own avatar.
    */
   senderTag?: SenderIdentity | null
+  /** Author identity from the conversations feed; absent preserves legacy behavior. */
+  authorUID?: string
+  /** Signed-in actor used only to suppress peer edit/delete affordances. */
+  actorUID?: string
+  /** Concrete active graph ID captured for delete/edit operations. */
+  kgID?: string
+  /** Explicit owner/admin capability for the graph's owning company. */
+  canModerate?: boolean
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -104,7 +118,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const onDelete = () => {
     triggerHaptic(HapticPattern.Light)
     if (props.isOptimistic) return
-    confirmMemoryDeletion(props.menuProps.id)
+    confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
   }
 
   // Shared with the copy action below — collects the plain text for this
@@ -133,6 +147,16 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         props.inputParts.every((part) => part.type === "text"))
   )
 
+  // Legacy rows have no authorUID and retain their historical controls. New
+  // shared rows are mutable only by their author; the backend remains the
+  // authority and may additionally permit company managers.
+  const isAuthorOrLegacy = createMemo(
+    () => !props.authorUID || props.authorUID === props.actorUID
+  )
+  const canDelete = createMemo(
+    () => isAuthorOrLegacy() || props.canModerate === true
+  )
+
   // Edit is only offered on the single latest plain-text user pair (see
   // isLatestMessagePair doc comment above) and never on an in-flight message.
   // Attachment-only/mixed messages stay immutable because deleting and
@@ -142,7 +166,9 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       props.isUser &&
       !!props.isLatestMessagePair &&
       !props.isOptimistic &&
-      hasOnlyEditableText()
+      !props.isAgentSaved &&
+      hasOnlyEditableText() &&
+      isAuthorOrLegacy()
   )
 
   // Enter a transactional composer state. The original pair remains untouched
@@ -150,7 +176,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const onEdit = () => {
     if (!canEdit()) return
     const text = getMessageText()
-    compose.beginMessageEdit(props.menuProps.id, text)
+    if (props.kgID !== undefined) {
+      compose.beginMessageEdit(props.menuProps.id, text, props.kgID)
+    } else {
+      compose.beginMessageEdit(props.menuProps.id, text)
+    }
     compose.focusMainInput()
   }
 
@@ -171,6 +201,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const isAgentMemory = () => props.isUser && !!props.isAgentSaved
+  // "mcp" is the save_memory default when the client sent no name; anything
+  // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
+  const agentMemorySourceLabel = () =>
+    props.source && props.source !== "mcp" ? props.source : "an agent"
   const isAndroidExplicitContentHidden = () =>
     isNativePlatform() &&
     getPlatformInfo().isAndroid &&
@@ -219,10 +254,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       props.isUser
                         ? "bg-secondary text-secondary-foreground rounded-tl-2xl rounded-tr-2xl rounded-bl-2xl rounded-br-sm"
                         : "bg-card text-card-foreground rounded-tl-2xl rounded-tr-2xl rounded-br-2xl rounded-bl-sm",
+                      isAgentMemory() &&
+                        "bg-muted/40 border border-sky-200 dark:border-sky-900 text-foreground",
                       props.isOptimistic &&
                         "border border-dashed border-opacity-20"
                     )}
                   >
+                    <Show when={isAgentMemory()}>
+                      <div
+                        class="flex items-center gap-2 px-3 pt-2.5 sm:px-4 -mb-1"
+                        data-testid="agent-memory-banner"
+                      >
+                        <Bot
+                          size={14}
+                          class="shrink-0 text-sky-600 dark:text-sky-400"
+                        />
+                        <span class="text-xs font-medium text-sky-600 dark:text-sky-400">
+                          Saved to memory by {agentMemorySourceLabel()}
+                        </span>
+                      </div>
+                    </Show>
                     <CardContent class="p-3 sm:p-4 relative">
                       {/* Message content with markdown rendering */}
                       <div
@@ -483,6 +534,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               <MessageActions
                 isUser={props.isUser}
                 pairID={props.menuProps.id}
+                kgID={props.kgID}
                 hideActions={props.hideActions}
                 isOptimistic={props.isOptimistic}
                 initialFeedbackType={props.feedbackType}
@@ -506,6 +558,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   return false
                 }}
                 onDelete={onDelete}
+                canDelete={canDelete()}
                 canEdit={canEdit()}
                 onEdit={onEdit}
               />

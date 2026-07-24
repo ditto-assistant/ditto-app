@@ -33,6 +33,8 @@ interface DocScreenSpec {
   desc: string
   /** ?snapshot= state understood by src/simulator/snapshotController.ts. */
   snapshot: string
+  /** Additional query state used by the documented screen. */
+  query?: Record<string, string>
   viewport: { width: number; height: number }
   settleMs?: number
   /** Extra interaction after snapshot-ready (e.g. open the threads drawer). */
@@ -92,6 +94,29 @@ const screens: DocScreenSpec[] = [
     desc: "The Settings surface on the Account tab: profile, linked accounts, and display options.",
     snapshot: "settings:general",
     viewport: DESKTOP,
+  },
+  {
+    name: "settings-import",
+    title: "Ditto import settings",
+    desc: "The Import settings tab with the source picker, destination memory, and universal paste workflow.",
+    snapshot: "settings:import",
+    viewport: DESKTOP,
+  },
+  {
+    name: "settings-import-chatgpt",
+    title: "Import a ChatGPT export into Ditto",
+    desc: "The Import settings tab with ChatGPT selected, showing the data export ZIP instructions and upload area.",
+    snapshot: "settings:import",
+    viewport: DESKTOP,
+    query: { source: "chatgpt" },
+    prepare: async (page) => {
+      const source = page.locator('[aria-label="Passport source vendor"]')
+      await source.locator('option[value="chatgpt"]').waitFor({
+        state: "attached",
+      })
+      await source.selectOption("chatgpt")
+      await page.waitForTimeout(250)
+    },
   },
   {
     name: "settings-models",
@@ -180,10 +205,13 @@ async function waitForServer() {
 
 async function capture(page: Page, spec: DocScreenSpec): Promise<string> {
   await page.clock.install({ time: FIXED_TIME })
-  await page.goto(
-    `${BASE_URL}/?snapshot=${encodeURIComponent(spec.snapshot)}&snapshotTheme=light`,
-    { waitUntil: "domcontentloaded" }
-  )
+  const url = new URL(BASE_URL)
+  url.searchParams.set("snapshot", spec.snapshot)
+  url.searchParams.set("snapshotTheme", "light")
+  for (const [key, value] of Object.entries(spec.query ?? {})) {
+    url.searchParams.set(key, value)
+  }
+  await page.goto(url.toString(), { waitUntil: "domcontentloaded" })
   await page.waitForFunction(
     () => document.documentElement.dataset.snapshotReady === "true",
     undefined,

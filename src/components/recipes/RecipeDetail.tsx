@@ -1,6 +1,11 @@
 import { ArrowLeft, ChevronRight, Pencil, Play, Trash2 } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import type { InputParam, Recipe, StepCondition } from "@/api/recipes"
+import {
+  type InputParam,
+  PERSONAL_MAIN_RECIPE_KG_ID,
+  type Recipe,
+  type StepCondition,
+} from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import {
   useDeleteRecipe,
@@ -86,7 +91,11 @@ export const RecipeDetail: Component<{
   }
 
   const startRun = (inputs?: Record<string, unknown>) => {
-    runNow.mutate({ id: props.recipe.id, inputs })
+    runNow.mutate({
+      id: props.recipe.id,
+      kgId: PERSONAL_MAIN_RECIPE_KG_ID,
+      inputs,
+    })
     setShowInputs(false)
   }
 
@@ -122,6 +131,7 @@ export const RecipeDetail: Component<{
           <div class="flex shrink-0 gap-1">
             <Button
               size="sm"
+              title="Run in Personal Main"
               onClick={() =>
                 inputParams().length > 0 ? setShowInputs((v) => !v) : startRun()
               }
@@ -153,6 +163,10 @@ export const RecipeDetail: Component<{
             </Button>
           </div>
         </div>
+        <p class="text-xs text-muted-foreground">
+          Scheduled and Settings runs execute in Personal Main. To run this
+          recipe in a company workspace, ask Ditto from that workspace.
+        </p>
 
         {/* Run-now inputs form (only when the recipe declares a signature) */}
         <Show when={showInputs()}>
@@ -213,6 +227,9 @@ export const RecipeDetail: Component<{
         {/* Run history */}
         <section>
           <h4 class="mb-1 text-sm font-medium">Run history</h4>
+          {/* isPending must be checked BEFORE reading runs.data: a cold or
+              re-keyed query suspends on the .data read and blanks the whole
+              Settings surface to its LazyShow skeleton (scroll reset). */}
           <Show
             when={runsList().length > 0}
             fallback={

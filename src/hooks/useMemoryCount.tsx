@@ -35,13 +35,14 @@ export function useMemoryCount(): MemoryCountData {
 
   const query = useDittoQuery({
     // Function-form key so a graph switch re-keys (and refetches) the count.
-    queryKey: () => memoryCountBaseQueryKey(activeKgID()),
+    queryKey: () => memoryCountBaseQueryKey(activeKgID() ?? "__unresolved__"),
     url: (userId) => {
       const kg = activeKgID()
       const suffix = kg && kg !== "main" ? `?kg=${encodeURIComponent(kg)}` : ""
       return `/api/v2/users/${userId}/conversation-count${suffix}`
     },
     schema: ConversationCountResponseSchema,
+    enabled: () => activeKgID() !== undefined,
     staleTime: 5 * 1000, // 5 seconds (persisted to IndexedDB)
     refetchOnWindowFocus: false, // Don't refetch if data is cached
     refetchOnMount: true, // Always refetch on mount to avoid stale IndexedDB data

@@ -83,7 +83,11 @@ vi.mock("@/components/threads/ThreadSidebarContent", () => ({
 // GraphSwitcher pulls in useAccessibleKnowledgeGraphs (useDittoQuery); stub it so
 // the menu panel renders without a QueryClient/Auth provider.
 vi.mock("@/components/GraphSwitcher", () => ({
-  default: () => <div>Graph switcher</div>,
+  default: (props: { onBeforeOpen?: () => void }) => (
+    <button type="button" onClick={props.onBeforeOpen}>
+      Graph switcher
+    </button>
+  ),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
@@ -92,6 +96,13 @@ vi.mock("@/hooks/useAgentJobs", () => ({
     hasAnyJobs: () => false,
     isLoading: () => false,
   }),
+}))
+
+vi.mock("@/hooks/useNotifications", () => ({
+  useNotifications: () => ({
+    fileNotificationsUnreadCount: () => 0,
+  }),
+  markAllFileNotificationsRead: () => {},
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -187,5 +198,22 @@ describe("MenuPanelContent settings navigation", () => {
     expect(mocks.setRightSidebarOpen).toHaveBeenCalledWith(false)
     expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
     expect(mocks.onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("closes only the transient mobile menu before opening the graph switcher", () => {
+    mocks.mainSurface = "chat"
+    const { unmount } = render(() => (
+      <MenuPanelContent onClose={mocks.onClose} />
+    ))
+
+    fireEvent.click(screen.getByRole("button", { name: "Graph switcher" }))
+    expect(mocks.onClose).toHaveBeenCalledOnce()
+
+    unmount()
+    vi.clearAllMocks()
+    render(() => <MenuPanelContent onClose={mocks.onClose} persistent />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Graph switcher" }))
+    expect(mocks.onClose).not.toHaveBeenCalled()
   })
 })

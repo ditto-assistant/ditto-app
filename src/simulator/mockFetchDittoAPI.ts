@@ -36,6 +36,7 @@ import {
   simulatorAgentWorkflowById,
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
+import { getSimulatorGoogleStatus } from "./mockGoogleState"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -79,6 +80,11 @@ type SimulatorArtifactShare = {
   visibility: string
   publicUrl: string
   username: string
+  handle?: string
+  ownerType?: "user" | "company"
+  ownerId?: string
+  ownerName?: string
+  kgId?: string
   title: string
   contentType: string
   createdAt: string
@@ -226,6 +232,40 @@ let simulatorArtifacts = [
       metadata: { source: "simulator", kind: "image" },
     }
   ),
+  // A DittoCode app project (mirrors real runner output: .md-wrapped files
+  // sharing metadata.projectDir), so the Files → Projects grid and the
+  // open-project flow are exercisable in the simulator.
+  ...[
+    [
+      "index.html",
+      "<!doctype html><html><body><h1>Sim Chat Agent</h1></body></html>",
+    ],
+    ["app.js", "console.log('sim chat agent')"],
+    ["server.py", "print('sim chat agent')"],
+    ["requirements.txt", "flask"],
+    ["start.sh", "python server.py"],
+    ["README.md", "# Sim Chat Agent"],
+  ].map(([file, content]) =>
+    makeArtifact(
+      `sim-project-${file.replace(/[^a-z0-9]+/gi, "-")}`,
+      file === "README.md"
+        ? `sim-chat-agent/${file}`
+        : `sim-chat-agent/${file}.md`,
+      `sim-chat-agent/${file}`,
+      content,
+      {
+        metadata: {
+          source: "simulator",
+          project: "Sim Chat Agent",
+          projectDescription: "Simulator seed for the Projects grid",
+          projectDir: "sim-chat-agent",
+          projectType: "app",
+          entrypoint: "index.html",
+          serviceUrl: "https://sim-chat-agent.example.test",
+        },
+      }
+    )
+  ),
 ]
 
 let simulatorArtifactShares = new Map<string, SimulatorArtifactShare>()
@@ -259,6 +299,20 @@ let simulatorBookmarks = [
     user_message: "Drive scope decision",
     assistant_message:
       "Collect launch-partner evidence first: selected-file workflows, retention controls, deletion behavior, and the exact product moments where folder-wide search becomes necessary.",
+  },
+]
+
+let simulatorGraphPublic = false
+let simulatorGraphShareCounter = 2
+let simulatorGraphShares = [
+  {
+    id: "sim-guest-share-1",
+    subjectType: "user",
+    subjectId: "sim-external-guest",
+    role: "viewer",
+    subjectEmail: "maya@example.com",
+    subjectUsername: "maya",
+    subjectName: "Maya Rivera",
   },
 ]
 
@@ -298,6 +352,7 @@ const simulatorFeatureFlagSeedKeys = [
   "company_graph_transfers",
   "ditto_code",
   "memory_insights",
+  "multi_harness",
 ]
 
 let simulatorFeatureFlags: SimulatorFeatureFlag[] =
@@ -632,6 +687,13 @@ const simulatorKeyStorageProviders = [
     keyType: "bearer",
     docsUrl: "https://www.firecrawl.dev/app/api-keys",
   },
+  {
+    id: "cursor",
+    displayName: "Cursor",
+    category: "llm",
+    keyType: "bearer",
+    docsUrl: "https://cursor.com/settings",
+  },
 ]
 
 const simulatorKeyStorage = [
@@ -641,6 +703,16 @@ const simulatorKeyStorage = [
     enabled: true,
     keyHint: "sk-or-...demo",
     keyType: "bearer",
+  },
+  // Connected Anthropic key so the Claude Code harness (#1962) is selectable
+  // on the approval card / settings in the simulator; Codex + Cursor stay
+  // unconnected to exercise the disabled state.
+  {
+    configured: true,
+    provider: "claude",
+    enabled: true,
+    keyHint: "sk-ant-...demo",
+    keyType: "x-api-key",
   },
 ]
 
@@ -873,6 +945,20 @@ const simulatorMainModel = {
   maxReasoningLevel: 3,
   zeroDataRetentionSupported: true,
 }
+
+const simulatorPassportVendors = [
+  { id: "paste", label: "Paste into any LLM" },
+  { id: "chatgpt", label: "ChatGPT export (.zip)" },
+  { id: "claude", label: "Claude export (.zip)" },
+  { id: "gemini", label: "Gemini (Google Takeout)" },
+  { id: "perplexity", label: "Perplexity (threads .json)" },
+  { id: "ditto", label: "Ditto passport" },
+  { id: "obsidian", label: "Obsidian vault (folder)" },
+  { id: "joplin", label: "Joplin (.jex or folder)" },
+  { id: "markdown", label: "Markdown / notes (.zip)" },
+  { id: "google_keep", label: "Google Keep (Google Takeout)" },
+  { id: "apple_notes", label: "Apple Notes (folder)" },
+]
 
 const requestPathFor = (url: string | ((userId: string) => string)) => {
   const rawURL = typeof url === "function" ? url(SIMULATOR_USER_ID) : url
@@ -1205,6 +1291,39 @@ const simulatorScopedInsightReport = {
   createdAt: simulatorTimestamp,
 }
 
+const simulatorStoreApps = [
+  {
+    appId: "sim-research-assistant",
+    name: "Research Assistant",
+    tagline: "Keep research organized across projects.",
+    description: "A simulator app with an isolated research workspace.",
+    iconUrl: "",
+    approvedAt: simulatorTimestamp,
+  },
+  {
+    appId: "sim-project-planner",
+    name: "Project Planner",
+    tagline: "Turn project context into clear next steps.",
+    description: "A simulator app with an isolated planning workspace.",
+    iconUrl: "",
+    approvedAt: simulatorTimestamp,
+  },
+]
+
+type SimulatorCrossAppGrant = {
+  id: number
+  granteeAppID: string
+  granterAppID: string
+  allowAll: boolean
+  scope: string
+  status: string
+  grantedAt: string
+  revokedAt: string | null
+}
+
+let simulatorCrossAppGrantCounter = 0
+let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1242,6 +1361,22 @@ const handleSimulatorRequest = (
     /\/api\/v5\/agents\/chat\/queue-summary(?:\?|$)/.test(path)
   ) {
     return { handled: true, status: 200, body: { items: [] } }
+  }
+  if (
+    method === "GET" &&
+    /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { suggestions: [] } }
+  }
+  if (
+    method === "GET" &&
+    /\/api\/v2\/users\/[^/?]+\/automation-by-key\/[^/?]+(?:\?|$)/.test(path)
+  ) {
+    return {
+      handled: true,
+      status: 404,
+      body: { error: "automation not found" },
+    }
   }
   if (
     method === "POST" &&
@@ -1344,6 +1479,33 @@ const handleSimulatorRequest = (
       return { handled: true, status: 204 }
     }
     return { handled: true, status: 200, body: { prompt: "" } }
+  }
+
+  // --- Notifications (useNotifications red Files badge) ---
+  // The shell reads the unread count on every render (MenuPanelContent), so
+  // without these mocks each scenario makes an unmocked local request and the
+  // stability harness fails. unread-count is matched before the bare list path.
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/notifications/unread-count")
+  ) {
+    return { handled: true, status: 200, body: { count: 0 } }
+  }
+  if (method === "POST" && path.startsWith("/api/v5/notifications/read-all")) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  const notificationReadMatch = path.match(
+    /\/api\/v5\/notifications\/([^/?]+)\/read(?:\?|$)/
+  )
+  if (method === "POST" && notificationReadMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: { id: decodeURIComponent(notificationReadMatch[1]), read: true },
+    }
+  }
+  if (method === "GET" && path.startsWith("/api/v5/notifications")) {
+    return { handled: true, status: 200, body: { items: [] } }
   }
 
   // --- Agent tasks (jobs + workflows) success scenario ---
@@ -1900,7 +2062,11 @@ const handleSimulatorRequest = (
             alias: "main",
             kgID: "user_memories_simulator",
             isMain: true,
+            isCompanyMain: false,
             appID: "",
+            graphSlug: "",
+            mode: "personal",
+            role: "owner",
             canRead: true,
             canWrite: true,
           },
@@ -1908,14 +2074,107 @@ const handleSimulatorRequest = (
             alias: "omniaura",
             kgID: "app_omniaura_simulator",
             isMain: false,
+            isCompanyMain: true,
             appID: "omniaura",
+            graphSlug: "",
+            mode: "company",
+            role: "owner",
             name: "Omni Aura graph",
             canRead: true,
             canWrite: true,
+            companyID: "sim-company",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
           },
         ],
       },
     }
+  }
+
+  if (method === "GET" && path === "/api/v5/passport/vendors") {
+    return {
+      handled: true,
+      status: 200,
+      body: simulatorPassportVendors,
+    }
+  }
+
+  // Group sharing fixture: a company-owned group with one external guest. This
+  // keeps Settings -> Groups testable without Firebase or a staging backend.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/sharing-settings/.test(path)) {
+    if (method === "PATCH") {
+      const body = (options.body ?? {}) as {
+        publicSubscriptionsEnabled?: boolean
+      }
+      simulatorGraphPublic = body.publicSubscriptionsEnabled === true
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        userId: SIMULATOR_USER_ID,
+        publicSubscriptionsEnabled: simulatorGraphPublic,
+        title: "Omni Aura graph",
+        description: "",
+        createdAt: simulatorTimestamp,
+        updatedAt: simulatorTimestamp,
+      },
+    }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/(friend-shares|subscribers)/.test(path)) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/shared-with-me/.test(path)) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/kg\/subscriptions/.test(path)
+  ) {
+    return { handled: true, status: 200, body: [] }
+  }
+  if (path === "/api/v5/graphs/omniaura/shares") {
+    if (method === "GET") {
+      return {
+        handled: true,
+        status: 200,
+        body: { shares: simulatorGraphShares },
+      }
+    }
+    if (method === "POST") {
+      const body = (options.body ?? {}) as {
+        userUid?: string
+        userEmail?: string
+        userUsername?: string
+        role?: string
+      }
+      const existing = body.userUid
+        ? simulatorGraphShares.find((share) => share.subjectId === body.userUid)
+        : undefined
+      const next = {
+        id: existing?.id ?? `sim-guest-share-${simulatorGraphShareCounter++}`,
+        subjectType: "user",
+        subjectId: body.userUid ?? `sim-guest-${simulatorGraphShareCounter}`,
+        role: body.role ?? "viewer",
+        subjectEmail: body.userEmail ?? existing?.subjectEmail ?? "",
+        subjectUsername: body.userUsername ?? existing?.subjectUsername ?? "",
+        subjectName: existing?.subjectName ?? "Simulator guest",
+      }
+      simulatorGraphShares = [
+        ...simulatorGraphShares.filter((share) => share.id !== next.id),
+        next,
+      ]
+      return { handled: true, status: 200, body: next }
+    }
+  }
+  const graphShareDelete = path.match(
+    /^\/api\/v5\/graphs\/omniaura\/shares\/([^/?]+)$/
+  )
+  if (method === "DELETE" && graphShareDelete) {
+    simulatorGraphShares = simulatorGraphShares.filter(
+      (share) => share.id !== decodeURIComponent(graphShareDelete[1] ?? "")
+    )
+    return { handled: true, status: 204 }
   }
 
   // Companies + member roster — the chat feed's sender-tag resolver (group-chat
@@ -1927,16 +2186,137 @@ const handleSimulatorRequest = (
     return { handled: true, status: 200, body: { members: [] } }
   }
   if (method === "GET" && path === "/api/v5/companies") {
-    return { handled: true, status: 200, body: { companies: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        companies: [
+          {
+            id: "sim-company",
+            slug: "omniaura",
+            name: "Omni Aura",
+            description: "",
+            createdAt: simulatorTimestamp,
+            kind: "company",
+            mainKgID: "app_omniaura_simulator",
+            role: "owner",
+          },
+        ],
+      },
+    }
+  }
+  if (method === "GET" && path === "/api/v5/companies/sim-company/graphs") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        graphs: [
+          {
+            appID: "omniaura",
+            kgID: "app_omniaura_simulator",
+            name: "Omni Aura graph",
+            kind: "graph",
+            role: "owner",
+            slug: "",
+            path: "",
+            isMain: true,
+          },
+        ],
+      },
+    }
   }
 
-  // App Store surfaces — the simulator has no apps/invites, so these render
-  // their empty states. The publish-request 404 = "never submitted".
+  if (method === "GET" && path === "/api/v5/graphs") {
+    return { handled: true, status: 200, body: { graphs: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/graph-transfers/incoming") {
+    return { handled: true, status: 200, body: { transfers: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/entitlements") {
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        tier: 3,
+        entitlements: [
+          { resource: "dedicated_graph", limit: 10, used: 1 },
+          { resource: "company", limit: 1, used: 1 },
+          { resource: "app", limit: 10, used: 0 },
+        ],
+      },
+    }
+  }
+
+  // App Store surfaces. Two approved apps keep the cross-app workspace picker
+  // testable without depending on seeded backend data.
   if (method === "GET" && path === "/api/v5/apps") {
-    return { handled: true, status: 200, body: { apps: [] } }
+    return { handled: true, status: 200, body: { apps: simulatorStoreApps } }
   }
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: [], pending: [], apps: [] },
+    }
+  }
+  if (
+    method === "POST" &&
+    /^\/api\/v5\/app-grants\/(?:approve|decline|revoke)$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "GET" && path === "/api/v5/cross-app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: simulatorCrossAppGrants },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+      scope?: string
+    }
+    const existing = simulatorCrossAppGrants.find(
+      (entry) =>
+        entry.status === "active" &&
+        entry.granteeAppID === body.granteeAppID &&
+        entry.granterAppID === (body.granterAppID ?? "")
+    )
+    if (existing) {
+      return { handled: true, status: 200, body: { grant: existing } }
+    }
+
+    const grant = {
+      id: ++simulatorCrossAppGrantCounter,
+      granteeAppID: body.granteeAppID ?? "",
+      granterAppID: body.granterAppID ?? "",
+      allowAll: !body.granterAppID,
+      scope: body.scope ?? "memories:read:app",
+      status: "active",
+      grantedAt: simulatorTimestamp,
+      revokedAt: null,
+    }
+    simulatorCrossAppGrants = [grant, ...simulatorCrossAppGrants]
+    return { handled: true, status: 200, body: { grant } }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants/revoke") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+    }
+    simulatorCrossAppGrants = simulatorCrossAppGrants.map((entry) =>
+      entry.status === "active" &&
+      entry.granteeAppID === body.granteeAppID &&
+      entry.granterAppID === (body.granterAppID ?? "")
+        ? { ...entry, status: "revoked", revokedAt: simulatorTimestamp }
+        : entry
+    )
+    return { handled: true, status: 200, body: { ok: true } }
   }
   if (method === "GET" && path === "/api/v5/features") {
     return {
@@ -2057,8 +2437,11 @@ const handleSimulatorRequest = (
   if (method === "POST" && /^\/api\/v5\/admin\/apps\/[^/]+\/icon$/.test(path)) {
     return { handled: true, status: 200, body: { iconURL: "" } }
   }
-  // Bare apps list/create (least specific — checked last).
-  if (path === "/api/v5/admin/apps") {
+  // Bare apps list/create (least specific — checked last). The Developer tab's
+  // useApps hook always lists with `?company=<id>` (AppsListResponseSchema), so
+  // match the query-string variant too; the simulator account owns no apps for
+  // any company, which renders the "Create your first app" empty state.
+  if (path === "/api/v5/admin/apps" || path.startsWith("/api/v5/admin/apps?")) {
     if (method === "GET") {
       return { handled: true, status: 200, body: { apps: [] } }
     }
@@ -2449,19 +2832,14 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v4\/users\/[^/]+\/google\/status/.test(path)) {
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/google\/status$/.test(path)
+  ) {
     return {
       handled: true,
       status: 200,
-      body: {
-        isConnected: false,
-        gmailEnabled: false,
-        calendarEnabled: false,
-        docsEnabled: false,
-        sheetsEnabled: false,
-        gcpProjectId: null,
-        accounts: [],
-      },
+      body: getSimulatorGoogleStatus(),
     }
   }
 
@@ -2844,7 +3222,10 @@ const handleSimulatorRequest = (
 
   if (/^\/api\/v4\/users\/[^/]+\/friends(?:\?|$)/.test(path)) {
     if (method === "POST") {
-      const body = (options.body ?? {}) as { username?: string; email?: string }
+      const body = (options.body ?? {}) as {
+        username?: string
+        email?: string
+      }
       const username = (body.username ?? "").trim().toLowerCase()
       const email = (body.email ?? "").trim().toLowerCase()
       const target = simulatorFriendDirectory.find((user) =>
@@ -2853,7 +3234,11 @@ const handleSimulatorRequest = (
           : user.email.toLowerCase() === email
       )
       if (!target && !email) {
-        return { handled: true, status: 400, body: { error: "user not found" } }
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "user not found" },
+        }
       }
       const counterpart = target ? toSimulatorFriendUser(target) : null
       if (
@@ -2917,7 +3302,11 @@ const handleSimulatorRequest = (
         (user) => user.username.toLowerCase() === username
       )
       if (!target) {
-        return { handled: true, status: 400, body: { error: "user not found" } }
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "user not found" },
+        }
       }
       const grant: SimulatorShareAccessGrant = {
         id: `sim-share-access-${++simulatorShareAccessIdCounter}`,
@@ -2955,6 +3344,62 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { bookmarks: simulatorBookmarks },
+    }
+  }
+
+  // Aggregated projects grid (mirrors backend ListProjects: one row per
+  // metadata.projectDir for THIS agent, backend field name is serviceURL).
+  const projectsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/projects(?:\?|$)/
+  )
+  if (projectsMatch && method === "GET") {
+    const projectsAgentId = decodeURIComponent(projectsMatch[1])
+    const byDir = new Map<
+      string,
+      {
+        projectDir: string
+        name: string
+        description: string
+        projectType: string
+        entrypoint: string
+        serviceURL: string
+        repos: string[]
+        fileCount: number
+        hasBackend: boolean
+        createdAt: string
+        updatedAt: string
+      }
+    >()
+    for (const artifact of simulatorArtifacts) {
+      if (artifact.agentId !== projectsAgentId) continue
+      const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+      const dir = typeof meta.projectDir === "string" ? meta.projectDir : ""
+      if (!dir) continue
+      const entry = byDir.get(dir) ?? {
+        projectDir: dir,
+        name: typeof meta.project === "string" ? meta.project : dir,
+        description:
+          typeof meta.projectDescription === "string"
+            ? meta.projectDescription
+            : "",
+        projectType:
+          typeof meta.projectType === "string" ? meta.projectType : "app",
+        entrypoint:
+          typeof meta.entrypoint === "string" ? meta.entrypoint : "index.html",
+        serviceURL: typeof meta.serviceUrl === "string" ? meta.serviceUrl : "",
+        repos: [],
+        fileCount: 0,
+        hasBackend: false,
+        createdAt: artifact.createdAt,
+        updatedAt: artifact.updatedAt,
+      }
+      entry.fileCount += 1
+      byDir.set(dir, entry)
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: { projects: [...byDir.values()].filter((p) => p.fileCount >= 2) },
     }
   }
 
@@ -3018,11 +3463,16 @@ const handleSimulatorRequest = (
     const fileType = params.get("fileType") ?? ""
     const contentType = params.get("contentType") ?? ""
     const exactPath = params.get("path") ?? ""
+    const projectDir = params.get("projectDir") ?? ""
     const filteredArtifacts = simulatorArtifacts.filter((artifact) => {
       if (artifactType && artifact.artifactType !== artifactType) return false
       if (fileType && artifact.fileType !== fileType) return false
       if (contentType && artifact.contentType !== contentType) return false
       if (exactPath && artifact.path !== exactPath) return false
+      if (projectDir) {
+        const meta = (artifact.metadata ?? {}) as Record<string, unknown>
+        if (meta.projectDir !== projectDir) return false
+      }
       return true
     })
     const pageStart = (page - 1) * pageSize

@@ -3,10 +3,12 @@ import { Clock, StopCircle, Trash2 } from "lucide-solid"
 import type { AgentJob } from "@/api/agentJobs"
 import { cn } from "@/lib/utils"
 import { StatusBadge } from "./StatusBadge"
+import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobCardProps {
   job: AgentJob
   selected?: boolean
+  canMutate: boolean
   onClick: () => void
   onDelete: (jobId: string) => Promise<void>
   onCancel: (jobId: string) => Promise<void>
@@ -68,13 +70,12 @@ export function AgentJobCard(props: AgentJobCardProps) {
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
   const isLive = () => props.job.status === "running"
+  const pipelineLabel = () =>
+    props.job.executionKind === "docx"
+      ? "DOCX Studio"
+      : harnessLabel(props.job.harness)
 
-  const handleAction = async (
-    e: MouseEvent,
-    action: (id: string) => Promise<void>
-  ) => {
-    e.stopPropagation()
-    e.preventDefault()
+  const handleAction = async (action: (id: string) => Promise<void>) => {
     if (acting()) return
     setActing(true)
     try {
@@ -86,59 +87,63 @@ export function AgentJobCard(props: AgentJobCardProps) {
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={props.onClick}
-      onKeyDown={(e) => e.key === "Enter" && props.onClick()}
       class={cn(
-        "group w-full cursor-pointer rounded-xl border border-white/[0.08] p-4 text-left transition-colors",
+        "group relative w-full rounded-xl border border-border/60 transition-colors",
         props.selected
-          ? "bg-white/[0.04] ring-1 ring-primary/50"
-          : "hover:bg-white/[0.03]"
+          ? "bg-primary/5 ring-1 ring-primary/50"
+          : "hover:bg-muted/30"
       )}
     >
-      <div class="flex items-center justify-between gap-2">
-        <StatusBadge status={props.job.status} />
-        <div class="flex items-center gap-1.5">
+      <button
+        type="button"
+        onClick={props.onClick}
+        class="w-full rounded-xl p-4 pr-28 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <StatusBadge status={props.job.status} />
           <Show when={isLive()}>
             <TimeRemaining
               startISO={props.job.startedAt ?? props.job.createdAt}
               timeoutSeconds={props.job.timeoutSeconds}
             />
           </Show>
-          <Show when={isRunning()}>
-            <button
-              type="button"
-              onClick={(e) => handleAction(e, props.onCancel)}
-              disabled={acting()}
-              class="flex h-6 w-6 items-center justify-center rounded-md text-amber-400 opacity-0 transition-all hover:bg-amber-400/15 group-hover:opacity-100"
-              title="Stop"
-            >
-              <StopCircle class="h-3.5 w-3.5" />
-            </button>
-          </Show>
-          <button
-            type="button"
-            onClick={(e) => handleAction(e, props.onDelete)}
-            disabled={acting()}
-            class="flex h-6 w-6 items-center justify-center rounded-md text-red-400 opacity-0 transition-all hover:bg-red-400/15 group-hover:opacity-100"
-            title="Delete"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-          </button>
           <span class="text-[11px] text-muted-foreground">
             {relativeTime(props.job.createdAt)}
           </span>
         </div>
-      </div>
-      <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-        {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
-      </p>
-      <div class="mt-2 flex items-center gap-2">
-        <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-          Ditto Code
-        </span>
-      </div>
+        <p class="mt-2 text-[13px] leading-snug text-foreground/85">
+          {props.job.title?.trim() || truncatePrompt(props.job.prompt)}
+        </p>
+        <div class="mt-2 flex items-center gap-2">
+          <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            {pipelineLabel()}
+          </span>
+        </div>
+      </button>
+      <Show when={props.canMutate}>
+        <div class="absolute right-2 top-2 flex items-center gap-1">
+          <Show when={isRunning()}>
+            <button
+              type="button"
+              onClick={() => handleAction(props.onCancel)}
+              disabled={acting()}
+              class="flex h-11 w-11 items-center justify-center rounded-lg text-amber-500 opacity-70 transition-colors hover:bg-amber-500/15 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+              aria-label="Stop task"
+            >
+              <StopCircle class="h-4 w-4" />
+            </button>
+          </Show>
+          <button
+            type="button"
+            onClick={() => handleAction(props.onDelete)}
+            disabled={acting()}
+            class="flex h-11 w-11 items-center justify-center rounded-lg text-destructive opacity-70 transition-colors hover:bg-destructive/10 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+            aria-label="Delete task"
+          >
+            <Trash2 class="h-4 w-4" />
+          </button>
+        </div>
+      </Show>
     </div>
   )
 }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import type {
   AgentArtifact,
   AgentArtifactReadResult,
@@ -8,24 +8,327 @@ import type {
   HippiusStorageObjectRead,
 } from "@/api/hippiusStorage"
 import {
+  artifactAssistantApplyMessage,
+  artifactAssistantApplyResolution,
+  artifactAssistantComposerDisabled,
+  artifactForStableViewerMount,
   artifactPathExistsForAgent,
+  artifactProjectActionAvailability,
+  artifactRenameControlVisible,
   buildArtifactTree,
   canBeginHippiusPublish,
+  classifyArtifactEditPlanRecovery,
   deployableArtifactProjectTarget,
   editableElementToMarkdown,
   groupArtifactsByProject,
+  handleArtifactSaveShortcut,
   hippiusBucketItemsForRender,
   hippiusBucketViewerRead,
   loadedQueryDataOrNull,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
   organizeHippiusBucketItemsByPrefix,
+  reconcileArtifactEditorRead,
+  resolvedArtifactReadKG,
+  runArtifactAssistantSubmission,
+  selectProjectEntrypoint,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
   shouldShowHippiusObjectOpenAction,
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+
+describe("artifact assistant immutable submission scope", () => {
+  it("does not submit A's uploaded attachment after an A→B→A scope cycle", async () => {
+    const captured = {
+      artifactID: "artifact-a",
+      accountVersion: 1,
+      graph: "graph-a",
+    }
+    let active = captured
+    let resolveUpload!: (attachments: string[]) => void
+    const upload = vi.fn(
+      () =>
+        new Promise<string[]>((resolve) => {
+          resolveUpload = resolve
+        })
+    )
+    const submit = vi.fn(async () => undefined)
+
+    const result = runArtifactAssistantSubmission({
+      captureContext: () => captured,
+      upload,
+      contextStillActive: (context) =>
+        context.accountVersion === active.accountVersion &&
+        context.graph === active.graph,
+      submit,
+    })
+
+    active = { ...captured, graph: "graph-b", accountVersion: 2 }
+    active = { ...captured, accountVersion: 3 }
+    resolveUpload(["attachment-from-a"])
+
+    await expect(result).resolves.toBe("stale")
+    expect(upload).toHaveBeenCalledWith(captured)
+    expect(submit).not.toHaveBeenCalled()
+  })
+
+  it("submits uploaded attachments with the exact captured context", async () => {
+    const captured = {
+      artifactID: "artifact-a",
+      accountVersion: 4,
+      graph: "graph-a",
+    }
+    const submit = vi.fn(async () => undefined)
+
+    await expect(
+      runArtifactAssistantSubmission({
+        captureContext: () => captured,
+        upload: async (context) => [`attachment-for-${context.artifactID}`],
+        contextStillActive: (context) => context === captured,
+        submit,
+      })
+    ).resolves.toBe("submitted")
+
+    expect(submit).toHaveBeenCalledWith(captured, ["attachment-for-artifact-a"])
+  })
+})
+
+describe("artifact assistant revision outcomes", () => {
+  it("fails a retried plan closed when it no longer matches the submitted revision", () => {
+    expect(
+      classifyArtifactEditPlanRecovery(
+        [
+          '{"ok":false,"error":{"code":"revision_conflict","message":"expected revision 11 but current revision is 12"}}',
+          '{"ok":true,"type":"artifact.edit_plan","baseRevision":12}',
+        ],
+        11,
+        12
+      )
+    ).toBe("unsafe-stale")
+  })
+
+  it("distinguishes a bounded recovered conflict from a clean proposal", () => {
+    expect(
+      classifyArtifactEditPlanRecovery(
+        ['{"error":{"code":"revision_conflict"}}'],
+        12,
+        12
+      )
+    ).toBe("recovered")
+    expect(classifyArtifactEditPlanRecovery([], 12, 12)).toBe("clean")
+  })
+
+  it("reports success only with authoritative old and new revisions", () => {
+    expect(
+      artifactAssistantApplyMessage(
+        {
+          status: "applied",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          previousRevision: 12,
+          revision: 13,
+        },
+        false
+      )
+    ).toContain("revision 12 → 13")
+    expect(
+      artifactAssistantApplyMessage(
+        {
+          status: "conflict",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          revision: 12,
+        },
+        false
+      )
+    ).not.toContain("Applied")
+  })
+
+  it("keeps the proposal recoverable when the authoritative save conflicts", () => {
+    expect(
+      artifactAssistantApplyResolution(
+        {
+          status: "conflict",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          revision: 12,
+        },
+        false
+      )
+    ).toMatchObject({ clearPending: false })
+    expect(
+      artifactAssistantApplyResolution(
+        {
+          status: "applied",
+          artifactId: "artifact-1",
+          kgID: "app_company_owner",
+          previousRevision: 12,
+          revision: 13,
+        },
+        false
+      )
+    ).toMatchObject({ clearPending: true })
+  })
+})
+
+describe("artifact project workspace gate", () => {
+  it("never turns an unresolved workspace into a Personal Main read", () => {
+    expect(() => resolvedArtifactReadKG(undefined)).toThrow(
+      "Wait for the active workspace to load"
+    )
+    expect(resolvedArtifactReadKG("")).toBe("")
+    expect(resolvedArtifactReadKG("app_company_owner")).toBe(
+      "app_company_owner"
+    )
+  })
+
+  it("disables publish and take-offline for an unresolved alias", () => {
+    expect(
+      artifactProjectActionAvailability({ ready: false, canWrite: false })
+    ).toEqual({
+      newDocument: false,
+      rename: false,
+      delete: false,
+      publish: false,
+      takeOffline: false,
+      localEditor: false,
+      fileAssistant: false,
+    })
+  })
+
+  it("keeps every mutation surface disabled for viewers and enabled for editors", () => {
+    const viewer = artifactProjectActionAvailability({
+      ready: true,
+      canWrite: false,
+    })
+    const editor = artifactProjectActionAvailability({
+      ready: true,
+      canWrite: true,
+    })
+
+    expect(Object.values(viewer)).toEqual(Array(7).fill(false))
+    expect(artifactRenameControlVisible(viewer)).toBe(false)
+    expect(artifactAssistantComposerDisabled(viewer, false)).toBe(true)
+
+    expect(Object.values(editor)).toEqual(Array(7).fill(true))
+    expect(artifactRenameControlVisible(editor)).toBe(true)
+    expect(artifactAssistantComposerDisabled(editor, false)).toBe(false)
+    expect(artifactAssistantComposerDisabled(editor, true)).toBe(true)
+  })
+})
+
+describe("artifact save keyboard shortcut", () => {
+  it.each([
+    { metaKey: true, ctrlKey: false },
+    { metaKey: false, ctrlKey: true },
+  ])("dispatches one scoped save after synchronizing the draft", (modifier) => {
+    const calls: string[] = []
+    const preventDefault = vi.fn()
+    const handled = handleArtifactSaveShortcut(
+      {
+        key: "s",
+        altKey: false,
+        preventDefault,
+        ...modifier,
+      },
+      () => {
+        calls.push("sync")
+      },
+      () => {
+        calls.push("save")
+      }
+    )
+
+    expect(handled).toBe(true)
+    expect(preventDefault).toHaveBeenCalledOnce()
+    expect(calls).toEqual(["sync", "save"])
+  })
+
+  it("does not intercept an unrelated or Alt-modified key", () => {
+    const save = vi.fn()
+    const sync = vi.fn()
+    expect(
+      handleArtifactSaveShortcut(
+        {
+          key: "s",
+          metaKey: true,
+          ctrlKey: false,
+          altKey: true,
+          preventDefault: vi.fn(),
+        },
+        sync,
+        save
+      )
+    ).toBe(false)
+    expect(sync).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+  })
+})
+
+describe("artifact editor revision reconciliation", () => {
+  it("advances the base revision when the server acknowledges this draft", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "v2",
+        nextSourceSignature: "v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toEqual({
+      hasLocalDraftChanges: true,
+      preserveLocalDraft: false,
+      baseRevision: 2,
+    })
+  })
+
+  it("keeps the original CAS revision when an external save arrives during a dirty edit", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "my-v2",
+        nextSourceSignature: "agent-v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toEqual({
+      hasLocalDraftChanges: true,
+      preserveLocalDraft: true,
+      baseRevision: 1,
+    })
+  })
+
+  it("adopts a newer external revision safely while clean", () => {
+    expect(
+      reconcileArtifactEditorRead({
+        artifactChanged: false,
+        draftSourceSignature: "v1",
+        currentDraftSignature: "v1",
+        nextSourceSignature: "editor-v2",
+        currentBaseRevision: 1,
+        nextRevision: 2,
+      })
+    ).toMatchObject({ preserveLocalDraft: false, baseRevision: 2 })
+  })
+})
+
+describe("artifactForStableViewerMount", () => {
+  it("keeps the mount stable while passing live same-id DOCX revisions", () => {
+    const mounted = artifact("docx-1", {
+      path: "docs/report.docx",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      revision: 1,
+    })
+    const live = { ...mounted, revision: 2 }
+    expect(artifactForStableViewerMount(mounted, live)).toBe(live)
+  })
+})
 
 const artifact = (
   id: string,
@@ -536,6 +839,46 @@ describe("deployableArtifactProjectTarget", () => {
     })
 
     expect(deployableArtifactProjectTarget(codeFile)).toBeNull()
+  })
+})
+
+describe("selectProjectEntrypoint", () => {
+  it("matches a nested configured entrypoint by its normalized basename after path drift", () => {
+    const driftedEntrypoint = artifact("drifted-entrypoint", {
+      path: "apps/moved/deep/main.tsx.md",
+    })
+
+    expect(
+      selectProjectEntrypoint(
+        [
+          artifact("unrelated", { path: "apps/index.html.md" }),
+          driftedEntrypoint,
+        ],
+        "src/client/main.tsx"
+      )
+    ).toBe(driftedEntrypoint)
+  })
+
+  it("falls back to a wrapped index.html when the configured entrypoint is absent", () => {
+    const fallback = artifact("fallback", {
+      path: "moved/index.html.md",
+    })
+
+    expect(
+      selectProjectEntrypoint(
+        [artifact("readme", { path: "moved/README.md" }), fallback],
+        "src/missing.ts"
+      )
+    ).toBe(fallback)
+  })
+
+  it("returns null when no configured or default entrypoint exists", () => {
+    expect(
+      selectProjectEntrypoint(
+        [artifact("readme", { path: "moved/README.md" })],
+        "src/missing.ts"
+      )
+    ).toBeNull()
   })
 })
 

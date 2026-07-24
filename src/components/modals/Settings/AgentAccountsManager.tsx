@@ -7,7 +7,15 @@ import {
   Search,
   Trash2,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  Switch as MatchSwitch,
+  Show,
+} from "solid-js"
 import { AgentAccount, AgentStatus } from "@/api/agentAccounts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -18,6 +26,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import {
   Popover,
@@ -83,7 +92,9 @@ function useSessionOptions() {
   }
 }
 
-const ReadableThreadsPicker: Component<{
+// Exported for tests (see AgentAccountsManager.test.tsx); rendered only by
+// AgentRow below.
+export const ReadableThreadsPicker: Component<{
   agent: AgentAccount
   sessions: SessionOption[]
   disabled: boolean
@@ -95,7 +106,7 @@ const ReadableThreadsPicker: Component<{
   const [filter, setFilter] = createSignal("")
 
   const selectedIds = createMemo<string[]>(() => {
-    if (threadsQuery.isPending) return []
+    if (threadsQuery.isPending || threadsQuery.isError) return []
     return threadsQuery.data?.threadIds ?? []
   })
 
@@ -121,6 +132,12 @@ const ReadableThreadsPicker: Component<{
   })
 
   const toggleThread = (threadId: string) => {
+    // Never build a payload from a pending or errored (empty) selection — the
+    // mutation is replace-all, so it would silently replace the agent's real
+    // allow-list server-side (e.g. picking C while [A, B] is still loading
+    // would grant only [C]). Requires query SUCCESS, defense in depth on top
+    // of the pending/error UI below not rendering the options.
+    if (!threadsQuery.isSuccess) return
     const next = new Set(selectedSet())
     if (next.has(threadId)) {
       next.delete(threadId)
@@ -131,6 +148,7 @@ const ReadableThreadsPicker: Component<{
   }
 
   const clearAll = () => {
+    if (!threadsQuery.isSuccess) return
     if (selectedIds().length === 0) return
     setThreads.mutate({ id: props.agent.id, threadIds: [] })
   }
@@ -141,6 +159,8 @@ const ReadableThreadsPicker: Component<{
   // thread; otherwise restricted to the N selected. (The backend keeps read_scope
   // in lockstep with this list.)
   const summary = createMemo(() => {
+    if (threadsQuery.isError) return "Unavailable"
+    if (threadsQuery.isPending) return "Loading..."
     const count = selectedIds().length
     if (count === 0) return "All threads"
     return `${count} thread${count === 1 ? "" : "s"}`
@@ -187,43 +207,73 @@ const ReadableThreadsPicker: Component<{
               />
             </div>
           </div>
-          <div
-            role="listbox"
-            aria-multiselectable="true"
-            aria-label="Readable threads"
-            class="max-h-64 overflow-y-auto p-1"
+          {/* Options are only clickable once the allow-list query SUCCEEDS —
+              a selection derived from a pending/errored query reads as [],
+              and the mutation is replace-all. */}
+          <MatchSwitch
+            fallback={
+              <div
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="Readable threads"
+                class="max-h-64 overflow-y-auto p-1"
+              >
+                <Show
+                  when={filteredSessions().length > 0}
+                  fallback={
+                    <p class="px-2 py-6 text-center text-xs text-muted-foreground">
+                      No threads found.
+                    </p>
+                  }
+                >
+                  <For each={filteredSessions()}>
+                    {(session) => {
+                      const checked = () => selectedSet().has(session.id)
+                      return (
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={checked()}
+                          class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+                          onClick={() => toggleThread(session.id)}
+                        >
+                          <span class="truncate">
+                            {session.title || "Untitled thread"}
+                          </span>
+                          <Show when={checked()}>
+                            <Check class="h-4 w-4 shrink-0 text-primary" />
+                          </Show>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </Show>
+              </div>
+            }
           >
-            <Show
-              when={filteredSessions().length > 0}
-              fallback={
-                <p class="px-2 py-6 text-center text-xs text-muted-foreground">
-                  No threads found.
+            <Match when={threadsQuery.isError}>
+              <div class="flex flex-col items-center gap-2 px-2 py-6 text-center">
+                <p class="text-xs text-muted-foreground">
+                  Couldn&apos;t load this agent&apos;s thread grants.
                 </p>
-              }
-            >
-              <For each={filteredSessions()}>
-                {(session) => {
-                  const checked = () => selectedSet().has(session.id)
-                  return (
-                    <button
-                      type="button"
-                      role="option"
-                      aria-selected={checked()}
-                      class="flex w-full items-center justify-between gap-2 rounded-md px-2 py-2 text-left text-sm hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
-                      onClick={() => toggleThread(session.id)}
-                    >
-                      <span class="truncate">
-                        {session.title || "Untitled thread"}
-                      </span>
-                      <Show when={checked()}>
-                        <Check class="h-4 w-4 shrink-0 text-primary" />
-                      </Show>
-                    </button>
-                  )
-                }}
-              </For>
-            </Show>
-          </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  class="h-7"
+                  onClick={() => threadsQuery.refetch()}
+                >
+                  Retry
+                </Button>
+              </div>
+            </Match>
+            <Match when={threadsQuery.isPending}>
+              <div aria-label="Loading thread grants" class="space-y-1 p-2">
+                <Skeleton class="h-8 w-full" />
+                <Skeleton class="h-8 w-full" />
+                <Skeleton class="h-8 w-full" />
+              </div>
+            </Match>
+          </MatchSwitch>
           <div class="border-t px-3 py-2 text-[11px] leading-4 text-muted-foreground">
             Selecting threads restricts this agent to reading only those. Clear
             all to allow reading every thread.
@@ -389,36 +439,42 @@ const AgentAccountsManager: Component = () => {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <Show
-          when={!agentsQuery.isLoading}
+        <MatchSwitch
           fallback={
-            <div class="space-y-3">
-              <Skeleton class="h-24 w-full" />
-              <Skeleton class="h-24 w-full" />
-            </div>
-          }
-        >
-          <Show
-            when={agents().length > 0}
-            fallback={
-              <div class="rounded-lg border border-dashed p-6 text-center">
-                <Bot class="mx-auto h-6 w-6 text-muted-foreground" />
-                <p class="mt-2 text-sm font-medium text-foreground">
-                  No agents yet
-                </p>
-                <p class="mt-1 text-xs text-muted-foreground">
-                  Connect an agent below to give it access to your memory.
-                </p>
-              </div>
-            }
-          >
             <div class="space-y-3">
               <For each={agents()}>
                 {(agent) => <AgentRow agent={agent} sessions={sessions()} />}
               </For>
             </div>
-          </Show>
-        </Show>
+          }
+        >
+          {/* Gate the error branch on "nothing to show" so a failed
+              background refetch doesn't blow away an already-rendered list. */}
+          <Match when={agentsQuery.isError && agents().length === 0}>
+            <ErrorState
+              title="Couldn't load agents"
+              message="Something went wrong fetching your agents. Check your connection and try again."
+              onRetry={() => agentsQuery.refetch()}
+            />
+          </Match>
+          <Match when={agentsQuery.isPending}>
+            <div class="space-y-3">
+              <Skeleton class="h-24 w-full" />
+              <Skeleton class="h-24 w-full" />
+            </div>
+          </Match>
+          <Match when={agents().length === 0}>
+            <div class="rounded-lg border border-dashed p-6 text-center">
+              <Bot class="mx-auto h-6 w-6 text-muted-foreground" />
+              <p class="mt-2 text-sm font-medium text-foreground">
+                No agents yet
+              </p>
+              <p class="mt-1 text-xs text-muted-foreground">
+                Connect an agent below to give it access to your memory.
+              </p>
+            </div>
+          </Match>
+        </MatchSwitch>
       </CardContent>
     </Card>
   )

@@ -20,6 +20,11 @@ const mocks = vi.hoisted(() => ({
     mocks.settingsTab = tab
   }),
   navigate: vi.fn(),
+  isNative: false,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.isNative,
 }))
 
 vi.mock("lucide-solid", () => {
@@ -179,7 +184,7 @@ vi.mock("@/components/modals/Settings/AdminTabContent", () => ({
 }))
 
 vi.mock("@/components/modals/Settings/KnowledgeGraphsTabContent", () => ({
-  default: () => <div>Graphs settings content</div>,
+  default: () => <div>Groups settings content</div>,
 }))
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
@@ -211,7 +216,9 @@ vi.mock("@/simulator/useSimulatorGate", () => ({
 describe("SettingsSurfaceContent", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    sessionStorage.clear()
     mocks.settingsTab = "general"
+    mocks.isNative = false
   })
 
   it("uses the external settings menu instead of rendering mobile tab buttons", () => {
@@ -232,14 +239,14 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.getByText("Archived settings content")).toBeInTheDocument()
   })
 
-  // Regression for audit E1: the graphs tab must have its own <Match> in the
+  // Regression for audit E1: the groups tab must have its own <Match> in the
   // render Switch, otherwise it silently falls through to Account content and
   // the entire KG-sharing UI is unreachable.
-  it("renders the Graphs tab content when the graphs tab is active", () => {
-    mocks.settingsTab = "graphs"
+  it("renders the Groups tab content when the groups tab is active", () => {
+    mocks.settingsTab = "groups"
     render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
 
-    expect(screen.getByText("Graphs settings content")).toBeInTheDocument()
+    expect(screen.getByText("Groups settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
@@ -271,6 +278,15 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
 
+  it("does not render Dev settings content from a native deep link", () => {
+    mocks.settingsTab = "dev"
+    mocks.isNative = true
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    expect(screen.queryByText("Dev settings content")).toBeNull()
+    expect(screen.getByText("Account settings content")).toBeInTheDocument()
+  })
+
   it("exposes desktop settings navigation as a keyboardable tablist", () => {
     render(() => <SettingsSurfaceContent />)
 
@@ -294,6 +310,40 @@ describe("SettingsSurfaceContent", () => {
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(preferencesTab).toHaveAttribute("tabindex", "-1")
+  })
+
+  // After a WKWebView memory-pressure reload the last tab is restored from
+  // localStorage but the panel used to reopen at scrollTop 0 — the persisted
+  // per-tab position must be handed back to the root scroll guard on mount.
+  it("restores the persisted scroll position for the active tab on mount", () => {
+    sessionStorage.setItem("settings:scrollTop:general", "240")
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const rootGuardIndex = mocks.installScrollResetGuard.mock.calls.findIndex(
+      ([element]) =>
+        (element as HTMLElement).classList.contains("settings-surface-scroll")
+    )
+    expect(rootGuardIndex).toBeGreaterThanOrEqual(0)
+    const rootGuard =
+      mocks.installScrollResetGuard.mock.results[rootGuardIndex].value
+    expect(rootGuard.remember).toHaveBeenCalledWith(240)
+  })
+
+  it("persists guard-reported scroll positions per tab in sessionStorage", () => {
+    mocks.settingsTab = "apps"
+    render(() => <SettingsSurfaceContent showDesktopSidebar={false} />)
+
+    const rootGuardCall = mocks.installScrollResetGuard.mock.calls.find(
+      ([element]) =>
+        (element as HTMLElement).classList.contains("settings-surface-scroll")
+    ) as unknown as [HTMLElement, { onMemoryChange?: (top: number) => void }]
+    expect(rootGuardCall[1]?.onMemoryChange).toBeTypeOf("function")
+
+    rootGuardCall[1].onMemoryChange!(512)
+    // Writes are throttled; pagehide flushes them synchronously.
+    window.dispatchEvent(new Event("pagehide"))
+
+    expect(sessionStorage.getItem("settings:scrollTop:apps")).toBe("512")
   })
 
   it("guards nested scroll regions rendered by the active settings tab", () => {

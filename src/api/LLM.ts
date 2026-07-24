@@ -30,6 +30,30 @@ const ANDROID_APPROVED_STREAM_CHUNK_RUNES = 30
 const ANDROID_APPROVED_STREAM_CHUNK_MS = 150
 const ANDROID_STREAMING_MODERATION_OBFUSCATED_V1 = "obfuscated-v1"
 
+export interface PromptRequestContext {
+  deviceID: string
+  appVersion: string
+  platform: string
+  androidStreamingModeration: string
+  timezoneOffset: number
+}
+
+export function getPromptRequestContext(
+  nativeEventSourceFetch = getNativeEventSourceFetch()
+): PromptRequestContext {
+  const platform = getPlatformString()
+  return {
+    deviceID: getDeviceID(),
+    appVersion: APP_VERSION,
+    platform,
+    androidStreamingModeration:
+      platform === "android" && !!nativeEventSourceFetch
+        ? ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        : "",
+    timezoneOffset: getUserTimezoneOffset(),
+  }
+}
+
 export interface PromptV2Content {
   type: PromptContentType
   content: string
@@ -61,11 +85,48 @@ export interface TokenUsage {
   billed: boolean
   costAvailable: boolean
   byok?: boolean
+  execution?: ExecutionProvenance
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number
     historyTokens: number
   }
+}
+
+export interface ExecutionProvenance {
+  requestID?: string
+  requestedModel: string
+  finalModel?: string
+  finalProvider?: string
+  receiptID?: string
+  receiptCost?: number
+  totalAttempts: number
+  attempts: ExecutionAttempt[]
+}
+
+export interface ExecutionAttempt {
+  ordinal: number
+  routeKind: string
+  requestedModel: string
+  canonicalModel: string
+  providerModel?: string
+  provider: string
+  apiSurface?: string
+  reasoningEffort?: string
+  toolCapable?: boolean
+  toolUsed?: boolean
+  startedAt?: string
+  endedAt?: string
+  durationMs?: number
+  outcome: string
+  errorCategory?: string
+  errorCode?: string
+  errorStatus?: number
+  errorSummary?: string
+  fallbackReason?: string
+  preFirstToken?: boolean
+  finalBilled?: boolean
+  byok?: boolean
 }
 
 export interface ToolCallInfo {
@@ -405,6 +466,9 @@ export async function prompt(opts: {
   kgID?: string
   // Source tags the memory pair origin (e.g. "artifact_edit").
   source?: string
+  // When true the backend skips automatic long-term memory retrieval for this
+  // message. Explicit memory tools remain available to the model.
+  skipMemories?: boolean
   // When provided, the backend persists this instead of the raw input.
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
@@ -423,6 +487,43 @@ export async function prompt(opts: {
       })
       const text = "I prepared a structured edit plan for this file."
       opts.textCallback?.(text)
+      return text
+    }
+
+    if (inputText.toLowerCase().includes("usage footer race")) {
+      const pairId = `sim-usage-footer-${Date.now()}`
+      const text =
+        "Hey Nick — good to hear from you again. Want another story tonight?"
+      const usage: TokenUsage = {
+        pairID: pairId,
+        model: "simulator/usage-footer-race",
+        agentTurns: 1,
+        inputTokens: 17,
+        outputTokens: 14,
+        costCredits: 23,
+        billed: true,
+        costAvailable: true,
+      }
+
+      // End the first chunk at "goo", emit terminal usage, then complete the
+      // word with the late "d..." delta. This deterministically exercises the
+      // same ordering race as Android's delayed moderation-safe reveal queue.
+      opts.textCallback?.(text.slice(0, 14))
+      opts.onUsage?.(usage)
+      await new Promise((resolve) => setTimeout(resolve, 90))
+      opts.textCallback?.(text.slice(14))
+
+      const memory = addSimulatorConversation(
+        opts.sessionId,
+        opts.input,
+        text,
+        pairId
+      )
+      memory.output = [
+        { type: "text", content: text },
+        { type: "token_usage", content: JSON.stringify(usage) },
+      ]
+      opts.onPairID?.(memory.id)
       return text
     }
 
@@ -458,8 +559,6 @@ export async function prompt(opts: {
     return text
   }
 
-  const timezoneOffset = getUserTimezoneOffset()
-
   // Use array for efficient string building instead of concatenation
   const responseChunks: string[] = []
   const tok = await getToken()
@@ -467,9 +566,11 @@ export async function prompt(opts: {
   if (!tok.ok) throw new Error("Unable to get token")
 
   const nativeEventSourceFetch = getNativeEventSourceFetch()
-  const platform = getPlatformString()
+  const requestContext = getPromptRequestContext(nativeEventSourceFetch)
+  const { platform, timezoneOffset } = requestContext
   const useAndroidObfuscatedStreaming =
-    platform === "android" && !!nativeEventSourceFetch
+    requestContext.androidStreamingModeration ===
+    ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
   const approvedTextDisplay = createApprovedTextDisplayPacer({
     enabled:
       platform === "android" &&
@@ -501,6 +602,9 @@ export async function prompt(opts: {
     if (opts.source) {
       body.source = opts.source
     }
+    if (opts.skipMemories) {
+      body.skipMemories = true
+    }
     if (opts.inputSummary) {
       body.inputSummary = opts.inputSummary
     }
@@ -511,14 +615,14 @@ export async function prompt(opts: {
     const headers: Record<string, string> = {
       "Content-Type": "application/json",
       Authorization: `Bearer ${tok.ok.token}`,
-      "X-Device-ID": getDeviceID(),
-      "X-App-Version": APP_VERSION,
+      "X-Device-ID": requestContext.deviceID,
+      "X-App-Version": requestContext.appVersion,
       "X-Platform": platform,
       "X-Email": tok.ok.email ?? "",
     }
     if (useAndroidObfuscatedStreaming) {
       headers["X-Ditto-Android-Streaming-Moderation"] =
-        ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
+        requestContext.androidStreamingModeration
     }
     await fetchEventSource(routes.promptV2, {
       method: "POST",

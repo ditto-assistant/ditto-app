@@ -3,7 +3,6 @@ import { toast } from "sonner-solid"
 import {
   applyAutomationAction,
   type Automation,
-  AutomationListResponseSchema,
   AutomationRunDetailSchema,
   AutomationRunsResponseSchema,
   AutomationToolsResponseSchema,
@@ -11,6 +10,7 @@ import {
   createAutomation,
   deleteAutomation,
   getAutomationByKey,
+  listAutomations,
   pauseAutomation,
   rejectAutomationAction,
   resumeAutomation,
@@ -18,6 +18,7 @@ import {
   updateAutomation,
 } from "@/api/automations"
 import { track } from "@/lib/analytics"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -33,16 +34,35 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
   return r.ok as T
 }
 
-/** List the authenticated user's automations. */
+/**
+ * List automations for the active workspace. Main uses the historical endpoint
+ * without a `?kg=` parameter; a non-main workspace is scoped to its resolved
+ * kg_id across all creators (read-gated server-side). An unresolved non-main
+ * alias must never fall back to the main endpoint, so the query stays disabled
+ * behind a distinct pending key until resolution completes. Mutations
+ * invalidate the ["automations"] prefix, covering every workspace variant.
+ */
 export function useAutomationsList() {
-  return useDittoQuery({
-    queryKey: ["automations"],
-    url: (userId) => `/api/v2/users/${userId}/automations`,
-    schema: AutomationListResponseSchema,
-    // Serve cached data instantly on (re)navigation; refresh in the background.
-    staleTime: 15_000,
-    refetchInterval: 30_000,
-    refetchOnWindowFocus: false,
+  const activeGraph = useActiveGraphState()
+  const { user } = useAuth()
+  return useQuery(() => {
+    // Capture one reactive snapshot for both the cache key and request. Reading
+    // activeGraph again inside queryFn would let an alias switch during auth
+    // token resolution cache workspace B's rows under workspace A's key.
+    const graph = activeGraph()
+    const userId = user()?.uid
+    const kgID = graph.kgID
+    const scopeKey = graph.ready ? kgID : `pending:${graph.alias}`
+    return {
+      queryKey: ["automations", scopeKey, userId],
+      queryFn: async () =>
+        unwrap(await listAutomations(userId as string, kgID)),
+      enabled: graph.ready && !!userId,
+      // Serve cached data instantly on (re)navigation; refresh in the background.
+      staleTime: 15_000,
+      refetchInterval: 30_000,
+      refetchOnWindowFocus: false,
+    }
   })
 }
 
@@ -104,7 +124,8 @@ export function useAutomationRunDetail(runId: () => string | undefined) {
  * automation already created under `key` (the tool-call id stamped on Apply), or
  * null when it hasn't been applied yet. Enabled only when a key is present and
  * the card isn't already terminal, so an unapplied card fires exactly one lookup
- * on mount. Cached generously — this only needs to resolve once; no polling.
+ * on mount. Treat cached misses as immediately stale so returning to the chat
+ * always verifies whether Apply succeeded since the previous lookup.
  */
 export function useAutomationByKey(
   key: () => string | undefined,
@@ -118,7 +139,7 @@ export function useAutomationByKey(
       queryKey: ["automation-by-key", k ?? "", uid],
       queryFn: () => getAutomationByKey(uid as string, k as string),
       enabled: !!uid && !!k && (enabled ? enabled() : true),
-      staleTime: 5 * 60_000,
+      staleTime: 0,
       refetchOnWindowFocus: false,
       retry: false,
     }
@@ -131,8 +152,16 @@ export function useCreateAutomation() {
   return useMutation<Automation, Error, AutomationWriteSpec>(() => ({
     mutationFn: async (spec) =>
       unwrap(await createAutomation(user()!.uid, spec)),
-    onSuccess: (a) => {
+    onSuccess: (a, spec) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      if (spec.idempotencyKey) {
+        // Replace a cached pre-create null immediately. Without this, returning
+        // to chat can resurrect Apply until the by-key query refetches.
+        queryClient.setQueryData(
+          ["automation-by-key", spec.idempotencyKey, user()!.uid],
+          a
+        )
+      }
       track("automations", { action: "create", context: a.id })
       toast.success("Automation created")
     },
@@ -152,6 +181,7 @@ export function useUpdateAutomation() {
       unwrap(await updateAutomation(user()!.uid, id, spec)),
     onSuccess: (_a, vars) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "update", context: vars.id })
       toast.success("Automation updated")
     },
@@ -166,6 +196,7 @@ export function useDeleteAutomation() {
     mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "delete", context: id })
       toast.success("Automation deleted")
     },
@@ -176,25 +207,40 @@ export function useDeleteAutomation() {
 export function useSetAutomationEnabled() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
-  return useMutation<Automation, Error, { id: string; enabled: boolean }>(
-    () => ({
-      mutationFn: async ({ id, enabled }) =>
-        unwrap(
-          await (enabled
-            ? resumeAutomation(user()!.uid, id)
-            : pauseAutomation(user()!.uid, id))
-        ),
-      onSuccess: (_a, vars) => {
-        queryClient.invalidateQueries({ queryKey: ["automations"] })
-        track("automations", {
-          action: vars.enabled ? "resume" : "pause",
-          context: vars.id,
-        })
-        toast.success(vars.enabled ? "Automation resumed" : "Automation paused")
-      },
-      onError: (e) => toast.error(e.message || "Failed to update automation"),
-    })
-  )
+  return useMutation<
+    Automation,
+    Error,
+    { id: string; enabled: boolean; idempotencyKey?: string }
+  >(() => ({
+    mutationFn: async ({ id, enabled }) =>
+      unwrap(
+        await (enabled
+          ? resumeAutomation(user()!.uid, id)
+          : pauseAutomation(user()!.uid, id))
+      ),
+    onSuccess: (a, vars) => {
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      if (vars.idempotencyKey) {
+        queryClient.setQueryData(
+          ["automation-by-key", vars.idempotencyKey, user()!.uid],
+          a
+        )
+      }
+      track("automations", {
+        action: vars.enabled ? "resume" : "pause",
+        context: vars.id,
+      })
+      toast.success(
+        vars.enabled
+          ? "Automation resumed"
+          : vars.idempotencyKey
+            ? "Automation cancelled"
+            : "Automation paused"
+      )
+    },
+    onError: (e) => toast.error(e.message || "Failed to update automation"),
+  }))
 }
 
 export function useRunAutomationNow() {

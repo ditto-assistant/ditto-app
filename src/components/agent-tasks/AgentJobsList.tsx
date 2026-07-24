@@ -19,6 +19,14 @@ import {
 } from "@/hooks/useAgentJobs"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  rememberSelectedAgentTask,
+  requestedAgentTask,
+  selectedAgentTaskForScope,
+  shouldAutoSelectAgentTask,
+} from "@/hooks/useAgentTaskNavigation"
 import { withScrollPreservationSync } from "@/lib/scroll-preservation"
 import {
   useAgentWorkflowActions,
@@ -33,6 +41,8 @@ import { AgentWorkflowCard } from "./AgentWorkflowCard"
 import { AgentWorkflowDetail } from "./AgentWorkflowDetail"
 
 export function AgentJobsList() {
+  const { user } = useAuth()
+  const activeGraph = useActiveGraphState()
   const query = useAgentJobsList()
   const workflowsQuery = useAgentWorkflowsList()
   const [selectedJobId, setSelectedJobId] = createSignal<string | undefined>()
@@ -56,13 +66,38 @@ export function AgentJobsList() {
 
   const selectJob = (id: string) => {
     withScrollPreservationSync(() => setSelectedJobId(id))
+    if (!activeGraph().ready) return
+    rememberSelectedAgentTask(user()?.uid ?? "", activeGraph().kgID, id)
     scrollSidebarToTop()
   }
 
   const deselectJob = () => {
     withScrollPreservationSync(() => setSelectedJobId(undefined))
+    if (activeGraph().ready) {
+      rememberSelectedAgentTask(user()?.uid ?? "", activeGraph().kgID)
+    }
     scrollSidebarToTop()
   }
+
+  // Exact-task navigation is scoped by authenticated account + canonical KG.
+  // This consumes approval-card requests immediately (before the list refetch)
+  // and restores only the selection saved for the current scope on reload.
+  createEffect(
+    on(
+      () => [user()?.uid ?? "", activeGraph(), requestedAgentTask()] as const,
+      ([uid, graph]) => {
+        if (!uid || !graph.ready) {
+          setSelectedWorkflowId(undefined)
+          setSelectedJobId(undefined)
+          return
+        }
+        const kgID = graph.kgID
+        const jobId = selectedAgentTaskForScope(uid, kgID)
+        setSelectedWorkflowId(undefined)
+        setSelectedJobId(jobId)
+      }
+    )
+  )
 
   const selectWorkflow = (id: string) => {
     withScrollPreservationSync(() => setSelectedWorkflowId(id))
@@ -94,6 +129,9 @@ export function AgentJobsList() {
           : undefined,
       (workflows) => {
         if (!workflows) return
+        const uid = user()?.uid ?? ""
+        const graph = activeGraph()
+        if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
         const running = workflows.find(
           (w) =>
             w.status === "running" ||
@@ -134,6 +172,9 @@ export function AgentJobsList() {
         ] as const,
       ([jobs]) => {
         if (!jobs) return
+        const uid = user()?.uid ?? ""
+        const graph = activeGraph()
+        if (!shouldAutoSelectAgentTask(uid, graph.kgID, graph.ready)) return
         // Re-runs when workflows change too, so a job newly absorbed into a
         // workflow is excluded from standalone auto-selection.
         const exclude = workflowJobIds()
@@ -191,6 +232,53 @@ export function AgentJobsList() {
     return (query.data?.jobs ?? []).filter((j) => !exclude.has(j.id))
   }
 
+  const canMutateJob = (job: AgentJob | undefined) => {
+    const graph = activeGraph()
+    return !!job && graph.ready && graph.canWrite && job.kgId === graph.kgID
+  }
+  const canMutateWorkflow = (workflow: AgentWorkflow | undefined) => {
+    const graph = activeGraph()
+    return (
+      !!workflow &&
+      graph.ready &&
+      graph.canWrite &&
+      workflow.kgId === graph.kgID
+    )
+  }
+
+  const findJob = (jobId: string): AgentJob | undefined =>
+    (!query.isLoading && !query.isPending && query.status === "success"
+      ? query.data?.jobs
+      : undefined
+    )?.find((job) => job.id === jobId) ??
+    (selectedJobId() === jobId ? selectedJob() : undefined)
+
+  const findWorkflow = (workflowId: string): AgentWorkflow | undefined =>
+    (!workflowsQuery.isLoading &&
+    !workflowsQuery.isPending &&
+    workflowsQuery.status === "success"
+      ? workflowsQuery.data?.workflows
+      : undefined
+    )?.find((workflow) => workflow.id === workflowId) ??
+    (selectedWorkflowId() === workflowId ? selectedWorkflow() : undefined)
+
+  const guardedApproveJob = async (jobId: string) => {
+    if (!canMutateJob(findJob(jobId))) return
+    await approveJob(jobId)
+  }
+  const guardedCancelJob = async (jobId: string) => {
+    if (!canMutateJob(findJob(jobId))) return
+    await cancelJob(jobId)
+  }
+  const guardedApproveWorkflow = async (workflowId: string) => {
+    if (!canMutateWorkflow(findWorkflow(workflowId))) return
+    await approveWorkflow(workflowId)
+  }
+  const guardedCancelWorkflow = async (workflowId: string) => {
+    if (!canMutateWorkflow(findWorkflow(workflowId))) return
+    await cancelWorkflow(workflowId)
+  }
+
   // Deletion is irreversible, so gate it behind the app-wide confirmation
   // dialog — a misclick on the hover trash icon would otherwise nuke the task
   // instantly. The promise resolves once the dialog is SHOWN (not decided):
@@ -199,6 +287,8 @@ export function AgentJobsList() {
   // caller's acting state. The actual delete (and closing the detail view)
   // happens inside onConfirm.
   const handleDelete = async (jobId: string): Promise<void> => {
+    const job = findJob(jobId)
+    if (!canMutateJob(job)) return
     const prompt =
       (!query.isLoading && !query.isPending && query.status === "success"
         ? query.data?.jobs
@@ -206,7 +296,7 @@ export function AgentJobsList() {
       )?.find((j) => j.id === jobId)?.prompt ??
       (selectedJobId() === jobId ? selectedJob()?.prompt : "")
     showConfirmationDialog({
-      title: "Delete agent task?",
+      title: "Delete task?",
       content: (
         <div>
           <div>
@@ -229,6 +319,9 @@ export function AgentJobsList() {
       variant: "destructive",
       onConfirm: () => {
         void (async () => {
+          // Authorization may have changed while the confirmation dialog was
+          // open. Recheck the immutable job scope against fresh graph access.
+          if (!canMutateJob(findJob(jobId))) return
           try {
             await deleteJob(jobId)
             // Close the detail view if the deleted job was open in it.
@@ -263,11 +356,13 @@ export function AgentJobsList() {
             jobsQuery={query}
             workflowsQuery={workflowsQuery}
             standaloneJobs={standaloneJobs()}
+            canMutateJob={canMutateJob}
+            canMutateWorkflow={canMutateWorkflow}
             onSelectJob={selectJob}
             onSelectWorkflow={selectWorkflow}
             onDeleteJob={handleDelete}
-            onCancelJob={cancelJob}
-            onCancelWorkflow={cancelWorkflow}
+            onCancelJob={guardedCancelJob}
+            onCancelWorkflow={guardedCancelWorkflow}
             selectedJobId={selectedJobId()}
             selectedWorkflowId={selectedWorkflowId()}
           />
@@ -278,18 +373,20 @@ export function AgentJobsList() {
           fallback={
             <AgentJobDetail
               job={selectedJob()!}
+              canMutate={canMutateJob(selectedJob())}
               onBack={deselectJob}
-              onApprove={approveJob}
+              onApprove={guardedApproveJob}
               onDelete={handleDelete}
-              onCancel={cancelJob}
+              onCancel={guardedCancelJob}
             />
           }
         >
           <AgentWorkflowDetail
             workflow={selectedWorkflow()!}
+            canMutate={canMutateWorkflow(selectedWorkflow())}
             onBack={deselectWorkflow}
-            onApprove={approveWorkflow}
-            onCancel={cancelWorkflow}
+            onApprove={guardedApproveWorkflow}
+            onCancel={guardedCancelWorkflow}
             onSelectJob={openJobFromWorkflow}
           />
         </Show>
@@ -302,6 +399,8 @@ function CombinedListView(props: {
   jobsQuery: ReturnType<typeof useAgentJobsList>
   workflowsQuery: ReturnType<typeof useAgentWorkflowsList>
   standaloneJobs: AgentJob[]
+  canMutateJob: (job: AgentJob) => boolean
+  canMutateWorkflow: (workflow: AgentWorkflow) => boolean
   onSelectJob: (id: string) => void
   onSelectWorkflow: (id: string) => void
   onDeleteJob: (jobId: string) => Promise<void>
@@ -351,10 +450,8 @@ function CombinedListView(props: {
 
   return (
     <div class="flex flex-col gap-3 p-4">
-      {/* New Agent Task CTA — visible in every layout that mounts the list.
-          Phrased "Agent Task" specifically to disambiguate from the chat
-          "Agent" concept (threads / persistent companions) elsewhere in the
-          UI; this button starts a single-shot job or multi-agent workflow.
+      {/* New Task CTA — visible in every layout that mounts the list.
+          This button starts a single-shot job or multi-agent workflow.
           Hidden on read-only graphs (you can browse the owner's runs, not
           start new ones there). */}
       <Show when={isWritable()}>
@@ -364,7 +461,7 @@ function CombinedListView(props: {
           class="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/40 bg-primary/10 px-3 py-2.5 text-sm font-medium text-primary transition-colors hover:bg-primary/20"
         >
           <Plus class="h-4 w-4" />
-          New Agent Task
+          New Task
         </button>
       </Show>
 
@@ -384,6 +481,9 @@ function CombinedListView(props: {
                 {(workflowId) => (
                   <AgentWorkflowCard
                     workflow={workflowsById().get(workflowId)!}
+                    canMutate={props.canMutateWorkflow(
+                      workflowsById().get(workflowId)!
+                    )}
                     selected={props.selectedWorkflowId === workflowId}
                     onClick={() => props.onSelectWorkflow(workflowId)}
                     onCancel={props.onCancelWorkflow}
@@ -402,6 +502,7 @@ function CombinedListView(props: {
                 {(jobId) => (
                   <AgentJobCard
                     job={jobsById().get(jobId)!}
+                    canMutate={props.canMutateJob(jobsById().get(jobId)!)}
                     selected={props.selectedJobId === jobId}
                     onClick={() => props.onSelectJob(jobId)}
                     onDelete={props.onDeleteJob}
@@ -415,7 +516,7 @@ function CombinedListView(props: {
       >
         <Match when={listError()}>
           <ErrorState
-            title="Couldn't load agent tasks"
+            title="Couldn't load tasks"
             message="Something went wrong fetching your tasks. Check your connection and try again."
             onRetry={retry}
           />
@@ -436,20 +537,18 @@ function CombinedListView(props: {
         <Match when={bothEmpty()}>
           <div class="flex flex-col items-center justify-center gap-3 py-12 text-center">
             <Terminal class="h-8 w-8 text-muted-foreground/50" />
-            <p class="text-sm text-muted-foreground">No agent tasks yet</p>
+            <p class="text-sm text-muted-foreground">No tasks yet</p>
             <Show
               when={isWritable()}
               fallback={
                 <p class="max-w-xs text-[12px] text-muted-foreground/70">
-                  This graph has no agent tasks to show.
+                  This workspace has no tasks to show.
                 </p>
               }
             >
               <p class="max-w-xs text-[12px] text-muted-foreground/70">
                 Click{" "}
-                <span class="font-medium text-foreground">
-                  + New Agent Task
-                </span>{" "}
+                <span class="font-medium text-foreground">+ New Task</span>{" "}
                 above, or ask Ditto in chat to run a coding, research, or
                 multi-agent task.
               </p>

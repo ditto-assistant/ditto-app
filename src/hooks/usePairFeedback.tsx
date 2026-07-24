@@ -18,6 +18,8 @@ export type FeedbackFlagReason =
 
 interface UsePairFeedbackOptions {
   pairId: string
+  /** Immutable KG of the source message. Undefined legacy scope fails closed. */
+  kgID?: string
   /** Initial feedback type from the conversations endpoint */
   initialFeedbackType?: FeedbackType
   /** Initial feedback comment from the conversations endpoint */
@@ -53,6 +55,13 @@ export function usePairFeedback(
 ): UsePairFeedbackResult {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const sourceKG = (): string | null => {
+    if (options.kgID === undefined) {
+      toast.error("This message's workspace could not be verified")
+      return null
+    }
+    return options.kgID
+  }
 
   // Initialize confirmed type from conversation data (no GET request needed)
   const [confirmedType, setConfirmedType] = createSignal<FeedbackType | null>(
@@ -76,12 +85,15 @@ export function usePairFeedback(
     mutationFn: async ({
       type,
       comment,
+      kgId,
     }: {
       type: FeedbackType
       comment?: string
+      kgId: string
     }) => {
       const result = await submitPairFeedback({
         pairId: options.pairId,
+        kgId,
         feedbackType: type,
         comment,
       })
@@ -94,8 +106,8 @@ export function usePairFeedback(
 
   // Mutation to delete feedback
   const deleteMutation = useMutation(() => ({
-    mutationFn: async () => {
-      const result = await deletePairFeedback({ pairId: options.pairId })
+    mutationFn: async (kgId: string) => {
+      const result = await deletePairFeedback({ pairId: options.pairId, kgId })
       if (result.err || !result.ok) {
         throw result.err ?? new Error("Failed to remove feedback")
       }
@@ -112,6 +124,9 @@ export function usePairFeedback(
       return false
     }
 
+    const kgID = sourceKG()
+    if (kgID === null) return false
+
     // Set optimistic state
     batch(() => {
       setOptimisticType(type)
@@ -119,7 +134,11 @@ export function usePairFeedback(
     })
 
     try {
-      const response = await submitMutation.mutateAsync({ type, comment })
+      const response = await submitMutation.mutateAsync({
+        type,
+        comment,
+        kgId: kgID,
+      })
       // On success, confirm the state
       batch(() => {
         setConfirmedType(type)
@@ -150,9 +169,15 @@ export function usePairFeedback(
   const addComment = async (comment: string): Promise<boolean> => {
     const currentType = confirmedType()
     if (!currentType || !user()?.uid) return false
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     try {
-      await submitMutation.mutateAsync({ type: currentType, comment })
+      await submitMutation.mutateAsync({
+        type: currentType,
+        comment,
+        kgId: kgID,
+      })
       invalidateConversations()
       track("feedback", { action: "update", context: "comment" })
       return true
@@ -171,6 +196,8 @@ export function usePairFeedback(
       toast.error("Please sign in to submit feedback")
       return false
     }
+    const kgID = sourceKG()
+    if (kgID === null) return false
 
     const previousType = confirmedType()
     const normalizedDetails = details?.trim()
@@ -187,6 +214,7 @@ export function usePairFeedback(
       await submitMutation.mutateAsync({
         type: "dislike",
         comment: reportComment,
+        kgId: kgID,
       })
       batch(() => {
         setConfirmedType("dislike")
@@ -208,6 +236,8 @@ export function usePairFeedback(
 
   const removeFeedback = async (): Promise<void> => {
     if (!user()?.uid) return
+    const kgID = sourceKG()
+    if (kgID === null) return
 
     const previousType = confirmedType()
 
@@ -218,7 +248,7 @@ export function usePairFeedback(
     })
 
     try {
-      await deleteMutation.mutateAsync()
+      await deleteMutation.mutateAsync(kgID)
       // On success, confirm the state
       batch(() => {
         setConfirmedType(null)

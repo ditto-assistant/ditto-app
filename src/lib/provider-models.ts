@@ -15,7 +15,7 @@ export function providerModelToLLMModel(
     displayName,
     description:
       model.description?.trim() ||
-      `${label} model available through your ${label} API key.`,
+      `${label} model available through Ditto billing or your own ${label} API key.`,
     version: label,
     provider,
     modelFamily: provider,

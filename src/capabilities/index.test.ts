@@ -73,6 +73,33 @@ describe("searchCapabilities", () => {
     // "memory" matches several capabilities; cap to 3.
     expect(searchCapabilities("memory", 3).length).toBeLessThanOrEqual(3)
   })
+
+  it("surfaces BYOK routing and billing explanations", () => {
+    const markupResults = searchCapabilities("is there a BYOK markup").map(
+      (capability) => capability.id
+    )
+    expect(markupResults).toContain("code.byok")
+    expect(markupResults).toContain("about.pricing")
+
+    const chargedResults = searchCapabilities(
+      "why did Ditto charge tokens with my provider key enabled"
+    )
+    expect(chargedResults.map((capability) => capability.id)).toContain(
+      "settings.usage"
+    )
+
+    const visibleFeatureResults = chargedResults.filter(
+      (capability) => capability.kind !== "settings-tab"
+    )
+    expect(visibleFeatureResults.map((capability) => capability.id)).toEqual(
+      expect.arrayContaining(["about.pricing", "code.byok"])
+    )
+    for (const capability of visibleFeatureResults.filter((result) =>
+      ["about.pricing", "code.byok"].includes(result.id)
+    )) {
+      expect(capability.deepLink).toBe("/settings/usage")
+    }
+  })
 })
 
 describe("getCapability / grouping", () => {

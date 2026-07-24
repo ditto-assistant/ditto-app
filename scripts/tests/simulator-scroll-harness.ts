@@ -693,6 +693,62 @@ async function main() {
         },
       },
       {
+        id: "usage-footer-late-delta-order",
+        run: async () => {
+          const expectedResponse =
+            "Hey Nick — good to hear from you again. Want another story tonight?"
+          await sendMessage(page, "usage footer race")
+
+          const latestPair = page.locator(".message-pair").last()
+          const usageFooter = latestPair.locator(
+            'button[title="Token usage and billing for this message"]'
+          )
+          await usageFooter.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(500)
+
+          const rendered = await latestPair.evaluate((pair, expected) => {
+            const messageParts = pair.querySelector<HTMLElement>(
+              ".chat-text-agent > .mb-2.space-y-2"
+            )
+            const children = Array.from(messageParts?.children ?? [])
+            return {
+              footerCount: pair.querySelectorAll(
+                'button[title="Token usage and billing for this message"]'
+              ).length,
+              footerIsLast:
+                children.length > 0 &&
+                !!children
+                  .at(-1)
+                  ?.querySelector(
+                    'button[title="Token usage and billing for this message"]'
+                  ),
+              continuousTextBlock: children.some(
+                (child) => child.textContent?.trim() === expected
+              ),
+              parts: children.map((child) => child.textContent?.trim() ?? ""),
+            }
+          }, expectedResponse)
+
+          if (rendered.footerCount !== 1) {
+            throw new Error(
+              `expected one usage footer, got ${rendered.footerCount}`
+            )
+          }
+          if (!rendered.footerIsLast) {
+            throw new Error(
+              `usage footer was not last: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+          if (!rendered.continuousTextBlock) {
+            throw new Error(
+              `response split across rendered parts: ${JSON.stringify(rendered.parts)}`
+            )
+          }
+
+          return rendered
+        },
+      },
+      {
         id: "stream-invalidate-while-reading",
         run: async () => {
           await sendMessage(page, `stream-invalidate ${viewport.id}`)
@@ -1009,6 +1065,30 @@ async function main() {
             fractionFromTop: reading.fractionFromTop,
             wasAtBottom: reading.wasAtBottom,
           }
+        },
+      },
+      {
+        id: "automation-proposal-card-visible",
+        run: async () => {
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-automation-proposal")
+          })
+          const message = page.locator(
+            '[data-message-id="sim-automation-proposal-memory"]'
+          )
+          await message.waitFor({ state: "attached", timeout: 45_000 })
+          await message
+            .getByRole("button", { name: /^Apply$/i })
+            .waitFor({ state: "visible", timeout: 45_000 })
+          const activityToggle = message.getByRole("button", {
+            name: /Worked/i,
+          })
+          if ((await activityToggle.getAttribute("aria-expanded")) !== "true") {
+            throw new Error(
+              "automation proposal rendered inside a collapsed activity group"
+            )
+          }
+          return { cardVisible: true, activityExpanded: true }
         },
       },
       {

@@ -1,11 +1,13 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
-import { hasErrorStatus } from "@/types/errors"
+import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
 
 export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
+  kgId: z.string().optional(),
   userId: z.string().optional().default(""),
   agentId: z.string(),
   path: z.string(),
@@ -28,9 +30,14 @@ export const AgentArtifactSchema = z.object({
   // The DittoCode run (agent job) that produced this artifact, when applicable.
   jobID: z.string().optional(),
   revision: z.number(),
+  previousRevision: z.number().optional(),
   editable: z.boolean(),
   sizeBytes: z.number(),
   totalLines: z.number(),
+  // Who created the artifact — surfaced in the viewer for shared/company docs so
+  // a member sees who added it. Backend-populated; optional for older responses.
+  createdByUid: z.string().optional(),
+  createdByName: z.string().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })
@@ -91,6 +98,10 @@ export interface CreateAgentArtifactInput {
   title?: string
   artifactType?: string
   content?: string
+  fileType?: string
+  contentType?: string
+  originalFilename?: string
+  contentBase64?: string
   conversationId?: string
   userMessage?: string
   assistantMessage?: string
@@ -107,6 +118,15 @@ export interface UpdateAgentArtifactContentInput {
   silent?: boolean
   // The active knowledge graph ("" = main). Writes must be scoped like reads
   // so a shared/subscribed graph resolves to the OWNER's artifact rows.
+  kg?: string
+}
+
+export interface UpdateAgentArtifactBinaryInput {
+  agentId: string
+  artifactId: string
+  contentBase64: string
+  baseRevision: number
+  title?: string
   kg?: string
 }
 
@@ -263,6 +283,46 @@ export function readAgentArtifact(
   )
 }
 
+export const agentArtifactContentPath = (
+  agentId: string,
+  artifactId: string,
+  kg?: string
+) => `${artifactPath(agentId, artifactId)}/content${kgQuery(kg)}`
+
+/** Authenticated binary body used by native artifact viewers and downloads. */
+export async function fetchAgentArtifactContent(
+  agentId: string,
+  artifactId: string,
+  options: { kg?: string; signal?: AbortSignal } = {}
+) {
+  const response = await fetchWithDittoHeaders(
+    () => agentArtifactContentPath(agentId, artifactId, options.kg),
+    {
+      method: "GET",
+      cache: "no-store",
+      signal: options.signal,
+      headers: { Accept: "application/octet-stream" },
+    }
+  )
+  if (response.ok) return response
+  let detail = ""
+  try {
+    const body = (await response.json()) as {
+      detail?: string
+      error?: string
+      message?: string
+      title?: string
+    }
+    detail = body.detail || body.message || body.error || body.title || ""
+  } catch {
+    // Keep status-based copy when the server sends an empty or non-JSON body.
+  }
+  throw new DittoHTTPError(
+    response.status,
+    detail ? `HTTP ${response.status}: ${detail}` : `HTTP ${response.status}`
+  )
+}
+
 export async function readAgentArtifactDetail(
   agentId: string,
   artifactId: string,
@@ -295,6 +355,12 @@ export function createAgentArtifact(input: CreateAgentArtifactInput) {
         title: input.title ?? "",
         artifactType: input.artifactType ?? "",
         content: input.content ?? "",
+        fileType: input.fileType ?? "",
+        contentType: input.contentType ?? "",
+        originalFilename: input.originalFilename ?? "",
+        ...(input.contentBase64 !== undefined
+          ? { contentBase64: input.contentBase64 }
+          : {}),
         conversationId: input.conversationId ?? "",
         userMessage: input.userMessage ?? "",
         assistantMessage: input.assistantMessage ?? "",
@@ -320,6 +386,29 @@ export function updateAgentArtifactContent(
         ...(input.baseRevision !== undefined
           ? { baseRevision: input.baseRevision }
           : {}),
+      },
+    }
+  )
+}
+
+/**
+ * Replace a binary artifact without coercing its bytes through UTF-8. The
+ * backend validates the OOXML package again and applies optimistic revision
+ * control before replacing storage.
+ */
+export function updateAgentArtifactBinary(
+  input: UpdateAgentArtifactBinaryInput
+) {
+  return fetchDittoAPIOrThrow(
+    () =>
+      `${artifactPath(input.agentId, input.artifactId)}${kgQuery(input.kg)}`,
+    AgentArtifactSchema,
+    {
+      method: "PATCH",
+      body: {
+        contentBase64: input.contentBase64,
+        baseRevision: input.baseRevision,
+        title: input.title ?? "",
       },
     }
   )
@@ -351,6 +440,34 @@ export function deleteAgentArtifact(
   return fetchDittoAPIOrThrow(
     () => `${artifactPath(agentId, artifactId)}${kgQuery(kg)}`,
     z.void(),
+    {
+      method: "DELETE",
+    }
+  )
+}
+
+export const DeleteAgentProjectResponseSchema = z.object({
+  deleted: z.number().optional().default(0),
+})
+
+export const agentProjectDeletePath = (
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) => `${projectsPath(agentId)}/${encodeURIComponent(projectDir)}${kgQuery(kg)}`
+
+// deleteAgentProject removes an entire DittoCode project in one request, keyed
+// on its durable projectDir (not a path prefix) so it works even when a file's
+// path has drifted off its projectDir (foldermerge orphan case). Fast — the
+// backend soft-deletes every file in a single query.
+export function deleteAgentProject(
+  agentId: string,
+  projectDir: string,
+  kg?: string
+) {
+  return fetchDittoAPIOrThrow(
+    () => agentProjectDeletePath(agentId, projectDir, kg),
+    DeleteAgentProjectResponseSchema,
     {
       method: "DELETE",
     }

@@ -117,10 +117,27 @@ vi.mock("@/lib/platform", () => ({
 }))
 
 vi.mock("@/lib/revenueCatPurchases", () => ({
+  isRevenueCatOwnershipConflict: (error: unknown) => {
+    const candidate = error as {
+      code?: string
+      payload?: { code?: string }
+      userInfo?: { errorCode?: string | number }
+    }
+    return (
+      candidate?.code === "7" ||
+      String(candidate?.userInfo?.errorCode ?? "") === "7" ||
+      candidate?.payload?.code === "revenuecat_ownership_conflict"
+    )
+  },
   isRevenueCatPurchaseCancelled: mocks.isRevenueCatPurchaseCancelled,
   loadRevenueCatCreditProducts: vi.fn(),
   purchaseRevenueCatCreditProduct: mocks.purchaseRevenueCatCreditProduct,
+  REVENUECAT_OWNERSHIP_CONFLICT_MESSAGE:
+    "This Apple purchase is linked to another Ditto account. Sign in to the original Ditto account or contact support.",
   revenueCatPurchaseErrorSummary: mocks.revenueCatPurchaseErrorSummary,
+  REVENUECAT_TRANSACTION_PENDING_CODE: "revenuecat_transaction_pending",
+  REVENUECAT_VERIFICATION_UNAVAILABLE_CODE:
+    "revenuecat_ownership_verification_unavailable",
 }))
 
 describe("CreditTopUpCard", () => {
@@ -274,7 +291,12 @@ describe("CreditTopUpCard", () => {
     })
     mocks.refreshRevenueCatCreditPurchase
       .mockRejectedValueOnce(
-        new Error("HTTP 409: RevenueCat transaction was not found")
+        Object.assign(
+          new Error("HTTP 409: RevenueCat transaction was not found"),
+          {
+            payload: { code: "revenuecat_transaction_pending" },
+          }
+        )
       )
       .mockResolvedValueOnce({
         alreadyProcessed: false,
@@ -335,6 +357,39 @@ describe("CreditTopUpCard", () => {
     expect(mocks.toast.info).toHaveBeenCalledWith(
       "Purchase received. Confirming credits."
     )
+    expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
+  })
+
+  it("does not retry a completed purchase owned by another Ditto account", async () => {
+    vi.useFakeTimers()
+    mocks.isNative = true
+    mocks.isNativeIOS = true
+    mocks.purchaseRevenueCatCreditProduct.mockResolvedValue({
+      productIdentifier: "ditto_credits_10",
+      purchaseDate: "2026-07-06T12:00:00Z",
+      purchaseToken: null,
+      transactionIdentifier: "txn_1",
+    })
+    mocks.refreshRevenueCatCreditPurchase.mockRejectedValue(
+      Object.assign(new Error("HTTP 409: receipt belongs to another account"), {
+        payload: { code: "revenuecat_ownership_conflict" },
+      })
+    )
+
+    render(() => <CreditTopUpCard />)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /Purchase with Apple/i })
+    )
+    await flushPromises()
+
+    expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledOnce()
+    expect(mocks.toast.error).toHaveBeenCalledWith(
+      "Apple completed the purchase, but this receipt is linked to another Ditto account. No Ditto credits were added. Sign in to the original Ditto account or contact support."
+    )
+
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(mocks.refreshRevenueCatCreditPurchase).toHaveBeenCalledOnce()
     expect(mocks.userQuery.refetch).not.toHaveBeenCalled()
   })
 

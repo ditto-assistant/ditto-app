@@ -218,6 +218,7 @@ describe("API functions", () => {
 
       await submitPairFeedback({
         pairId: "pair-xyz-789",
+        kgId: "app_company%graph_owner",
         feedbackType: "like",
       })
 
@@ -225,7 +226,7 @@ describe("API functions", () => {
       const [urlBuilder] = mockFetchDittoAPI.mock.calls[0]
       expect(typeof urlBuilder).toBe("function")
       expect(urlBuilder("user123")).toBe(
-        "/api/v4/users/user123/pairs/pair-xyz-789/feedback"
+        "/api/v4/users/user123/pairs/pair-xyz-789/feedback?kg=app_company%25graph_owner"
       )
     })
 
@@ -340,10 +341,10 @@ describe("API functions", () => {
 
       const [urlBuilder] = mockFetchDittoAPI.mock.calls[0]
       expect(urlBuilder("alice")).toBe(
-        "/api/v4/users/alice/pairs/pair-abc/feedback"
+        "/api/v4/users/alice/pairs/pair-abc/feedback?kg="
       )
       expect(urlBuilder("bob")).toBe(
-        "/api/v4/users/bob/pairs/pair-abc/feedback"
+        "/api/v4/users/bob/pairs/pair-abc/feedback?kg="
       )
     })
 
@@ -357,7 +358,7 @@ describe("API functions", () => {
 
       const [urlBuilder] = mockFetchDittoAPI.mock.calls[0]
       expect(urlBuilder("u1")).toBe(
-        "/api/v4/users/u1/pairs/pair-with-special/chars/feedback"
+        "/api/v4/users/u1/pairs/pair-with-special/chars/feedback?kg="
       )
     })
   })
@@ -384,7 +385,7 @@ describe("API functions", () => {
       const [urlBuilder] = mockFetchDittoAPI.mock.calls[0]
       expect(typeof urlBuilder).toBe("function")
       expect(urlBuilder("user999")).toBe(
-        "/api/v4/users/user999/pairs/pair-del-456/feedback"
+        "/api/v4/users/user999/pairs/pair-del-456/feedback?kg="
       )
     })
 
@@ -429,10 +430,10 @@ describe("API functions", () => {
 
       const [urlBuilder] = mockFetchDittoAPI.mock.calls[0]
       expect(urlBuilder("alice")).toBe(
-        "/api/v4/users/alice/pairs/pair-xyz/feedback"
+        "/api/v4/users/alice/pairs/pair-xyz/feedback?kg="
       )
       expect(urlBuilder("bob")).toBe(
-        "/api/v4/users/bob/pairs/pair-xyz/feedback"
+        "/api/v4/users/bob/pairs/pair-xyz/feedback?kg="
       )
     })
 

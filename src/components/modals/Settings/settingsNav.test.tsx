@@ -1,5 +1,17 @@
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { settingsNavItems, settingsNavTitleForTab } from "./settingsNav"
+
+const mocks = vi.hoisted(() => ({
+  isNative: false,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.isNative,
+}))
+
+beforeEach(() => {
+  mocks.isNative = false
+})
 
 describe("settingsNavTitleForTab", () => {
   it("keeps the account page title explicit", () => {
@@ -12,6 +24,7 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("models")).toBe("Models")
     expect(settingsNavTitleForTab("usage")).toBe("Usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
+    expect(settingsNavTitleForTab("groups")).toBe("Dittos")
     expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
   })
 })
@@ -33,5 +46,14 @@ describe("settingsNavItems", () => {
     expect(ids).toContain("developer")
     expect(ids).toContain("storage")
     expect(ids).toContain("dev")
+  })
+
+  it("hides the Dev tab in native apps", () => {
+    mocks.isNative = true
+
+    const ids = settingsNavItems().map((item) => item.id)
+
+    expect(ids).not.toContain("dev")
+    expect(ids).toContain("developer")
   })
 })

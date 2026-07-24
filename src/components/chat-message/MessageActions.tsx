@@ -36,6 +36,8 @@ import FeedbackFlagDialog from "./FeedbackFlagDialog"
 interface MessageActionsProps {
   isUser: boolean
   pairID: string
+  /** Immutable canonical KG of the rendered source pair. */
+  kgID?: string
   hideActions: {
     delete?: boolean
     feedback?: boolean
@@ -47,6 +49,8 @@ interface MessageActionsProps {
   initialFeedbackComment?: string
   onCopy: () => Promise<boolean>
   onDelete: () => void
+  /** Whether the signed-in actor may delete this pair. */
+  canDelete?: boolean
   /**
    * Only true for the latest user pair in the active thread — restricts the
    * Edit action so users can't edit older turns out of order.
@@ -67,6 +71,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
 
   // Show toast with option to add comment after feedback is submitted
   const showFeedbackToast = (type: FeedbackType) => {
+    const sourceKgID = props.kgID
     const isLike = type === "like"
     let toastId: string | number | undefined
     toastId = toast.success(
@@ -82,7 +87,8 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             if (toastId !== undefined) {
               toast.dismiss(toastId)
             }
-            openFeedbackCommentDialog(props.pairID, type)
+            if (sourceKgID === undefined) return
+            openFeedbackCommentDialog(props.pairID, type, sourceKgID)
           },
         },
       }
@@ -92,6 +98,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
   // Use feedback hook with initial data from conversations endpoint
   const feedback = usePairFeedback({
     pairId: props.pairID,
+    kgID: props.kgID,
     initialFeedbackType: props.initialFeedbackType,
     initialFeedbackComment: props.initialFeedbackComment,
     onFeedbackSubmitted: showFeedbackToast,
@@ -326,7 +333,13 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
               <span>{isBookmarked() ? "Remove bookmark" : "Bookmark"}</span>
             </DropdownMenuItem>
 
-            <Show when={!props.hideActions.delete && isWritable()}>
+            <Show
+              when={
+                !props.hideActions.delete &&
+                props.canDelete !== false &&
+                isWritable()
+              }
+            >
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 variant="destructive"

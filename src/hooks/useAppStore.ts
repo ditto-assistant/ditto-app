@@ -1,16 +1,13 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { Accessor } from "solid-js"
 import { toast } from "sonner-solid"
-import { z } from "zod"
 import {
   acceptAppInvite,
   acceptGraphTransfer,
   acceptTryout,
   AppInvitesResponseSchema,
-  type AppResponse,
   AppsListResponseSchema,
   cancelGraphTransfer,
-  type CompanyGraph,
   CompanyGraphsListSchema,
   CompanySearchResultsSchema,
   createApp,
@@ -18,21 +15,16 @@ import {
   createGraphTransfer,
   declineGraphTransfer,
   deleteApp,
-  type GraphKey,
   GraphKeysListSchema,
-  type GraphKeyThread,
   GraphKeyThreadsListSchema,
-  type GraphShare,
   GraphSharesListSchema,
   GraphsListResponseSchema,
-  type IncomingGraphTransfer,
   IncomingGraphTransfersSchema,
   mintGraphKey,
   MyAppInvitesResponseSchema,
   promoteGraphToApp,
   provisionCompanyGraph,
   type PublishRequestInput,
-  PublishRequestSchema,
   putTryoutLink,
   renameGraphSlug,
   revokeGraphKey,
@@ -41,7 +33,6 @@ import {
   shareGraph,
   StoreAppsResponseSchema,
   submitPublishRequest,
-  TryoutLinkSchema,
   updateApp,
   updateGraphKeyTools,
   uploadAppIcon,
@@ -79,7 +70,6 @@ export function useApps(companyId: Accessor<string>) {
     schema: AppsListResponseSchema,
     enabled: () => companyId().length > 0,
     staleTime: 30 * 1000,
-    fallback: { apps: [] as AppResponse[] },
   })
 }
 
@@ -113,7 +103,6 @@ export function useGraphs() {
     url: "/api/v5/graphs",
     schema: GraphsListResponseSchema,
     staleTime: 30 * 1000,
-    fallback: { graphs: [] as AppResponse[] },
   })
 }
 
@@ -124,14 +113,25 @@ export function useCreateDedicatedGraph() {
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (
-      input: string | { name: string; parentAppID?: string; companyId?: string }
+      input:
+        | string
+        | {
+            name: string
+            parentAppID?: string
+            parentGroupId?: string
+            companyId?: string
+          }
     ) => {
       if (!user()?.uid) throw new Error("User not authenticated")
       const name = typeof input === "string" ? input : input.name
       const opts =
         typeof input === "string"
           ? undefined
-          : { parentAppID: input.parentAppID, companyId: input.companyId }
+          : {
+              parentAppID: input.parentAppID,
+              parentGroupId: input.parentGroupId,
+              companyId: input.companyId,
+            }
       const result = await createDedicatedGraph(name, opts)
       if (result.err) throw result.err
       return result.ok
@@ -149,9 +149,9 @@ export function useCreateDedicatedGraph() {
           queryKey: ["companyGraphs", companyId],
         })
       }
-      toast.success("Graph created")
+      toast.success("Ditto created")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+    onError: (e: Error) => toast.error(e.message || "Failed to create group"),
   }))
 }
 
@@ -162,7 +162,6 @@ export function useCompanyGraphs(companyId: Accessor<string>) {
     url: () => `/api/v5/companies/${encodeURIComponent(companyId())}/graphs`,
     schema: CompanyGraphsListSchema,
     enabled: () => companyId().length > 0,
-    fallback: { graphs: [] as CompanyGraph[] },
     staleTime: 15 * 1000,
   })
 }
@@ -182,20 +181,23 @@ export function useProvisionCompanyGraph() {
       queryClient.invalidateQueries({ queryKey: ["companies"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs", companyId] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
-      toast.success("Company graph created")
+      toast.success("Company workspace created")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create graph"),
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to create workspace"),
   }))
 }
 
 // A graph's resource_acl shares (company/user/agent grants), for the sharing UI.
 export function useGraphShares(appId: Accessor<string>) {
+  // Function-form key + url so the query tracks the accessor: the access
+  // managers stay mounted across graph switches, and a statically captured
+  // appId would keep showing graph A's ACL while mutations act on graph B.
   return useDittoQuery({
-    queryKey: ["graphShares", appId()],
-    url: `/api/v5/graphs/${encodeURIComponent(appId())}/shares`,
+    queryKey: () => ["graphShares", appId()],
+    url: () => `/api/v5/graphs/${encodeURIComponent(appId())}/shares`,
     schema: GraphSharesListSchema,
     enabled: () => appId().length > 0,
-    fallback: { shares: [] as GraphShare[] },
     staleTime: 15 * 1000,
   })
 }
@@ -206,8 +208,10 @@ export function useShareGraph(appId: Accessor<string>) {
   return useMutation(() => ({
     mutationFn: async (input: {
       companyId?: string
+      groupId?: string
       userUid?: string
       userEmail?: string
+      userUsername?: string
       role: string
     }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -254,9 +258,10 @@ export function usePromoteGraph() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       // A company-owned graph can also be promoted by a company manager.
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Graph promoted to an app")
+      toast.success("Workspace promoted to an app")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to promote graph"),
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to promote workspace"),
   }))
 }
 
@@ -286,12 +291,13 @@ export function useMintGraphKey() {
 
 // The live keys scoped to one dedicated graph (for the manage/edit UI).
 export function useGraphKeys(appId: Accessor<string>) {
+  // Function-form key + url keep the query in sync if the accessor changes
+  // while the list stays mounted (same static-capture bug as useGraphShares).
   return useDittoQuery({
-    queryKey: ["graphKeys", appId()],
-    url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
+    queryKey: () => ["graphKeys", appId()],
+    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys`,
     schema: GraphKeysListSchema,
     staleTime: 15 * 1000,
-    fallback: { keys: [] as GraphKey[] },
   })
 }
 
@@ -338,12 +344,14 @@ export function useGraphKeyThreads(
   appId: Accessor<string>,
   keyId: Accessor<number>
 ) {
+  // Function-form key + url keep the query in sync if either accessor changes
+  // while the editor stays mounted (same static-capture bug as useGraphShares).
   return useDittoQuery({
-    queryKey: ["graphKeyThreads", appId(), keyId()],
-    url: `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys/${keyId()}/threads`,
+    queryKey: () => ["graphKeyThreads", appId(), keyId()],
+    url: () =>
+      `/api/v5/admin/apps/${encodeURIComponent(appId())}/graph-keys/${keyId()}/threads`,
     schema: GraphKeyThreadsListSchema,
     enabled: () => appId().length > 0 && keyId() > 0,
-    fallback: { threads: [] as GraphKeyThread[] },
     staleTime: 15 * 1000,
   })
 }
@@ -396,9 +404,10 @@ export function useRenameGraphSlug() {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Graph renamed")
+      toast.success("Workspace renamed")
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to rename graph"),
+    onError: (e: Error) =>
+      toast.error(e.message || "Failed to rename workspace"),
   }))
 }
 
@@ -481,7 +490,6 @@ export function useIncomingGraphTransfers() {
     url: "/api/v5/graph-transfers/incoming",
     schema: IncomingGraphTransfersSchema,
     staleTime: 30 * 1000,
-    fallback: { transfers: [] as IncomingGraphTransfer[] },
   })
 }
 
@@ -503,7 +511,7 @@ export function useAcceptGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Graph transferred to you")
+      toast.success("Workspace transferred to you")
     },
     onError: (e: Error) => toast.error(e.message || "Accept failed"),
   }))
@@ -600,32 +608,11 @@ export function useDeleteApp() {
 // falls back to a sentinel "none" status so the form can render its empty
 // state.
 //
-// IMPORTANT: this hook must stay mounted per app row (inside the row's
-// `<Show when={expandedAppId() === app.appID}>`) where appId is always truthy.
-// The function-form queryKey includes appId() so per-app caches don't collide;
-// if hoisted above the <Show>, two apps would share one cache entry and bleed
-// publish-request data across each other. No `enabled` gate is used: a disabled
-// query is pending+idle and an isLoading-guarded read of it would still suspend.
-export function usePublishRequest(appId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["appPublishRequest", appId()],
-    url: () =>
-      `/api/v5/admin/apps/${encodeURIComponent(appId())}/publish-request`,
-    schema: PublishRequestSchema,
-    staleTime: 30 * 1000,
-    fallback: {
-      appId: "",
-      name: "",
-      tagline: "",
-      description: "",
-      iconUrl: "",
-      status: "none",
-      reviewNotes: "",
-      requestedAt: "",
-      reviewedAt: null,
-    },
-  })
-}
+// NOTE: the read query for publish requests lives in AdminTabContent
+// (usePublishRequestStrict): it distinguishes a real fetch error from the
+// expected 404/none case instead of masking failures with a fallback. Do not
+// reintroduce a fallback-based variant here — a failed GET must not look like
+// "no publish request yet" to write controls.
 
 // The dev's outstanding TestFlight invites for a specific app.
 //
@@ -640,34 +627,10 @@ export function useAppInvites(appId: Accessor<string>) {
   })
 }
 
-// The app's single tryout link. 404 (never created) falls back to a sentinel
-// "no link yet" shape (empty token, disabled) so the dev tab can render its
-// create/enable affordance without an error state.
-//
-// IMPORTANT: like usePublishRequest/useAppInvites, this must stay mounted per
-// app row so the appId()-scoped queryKey isolates per-app caches. No `enabled`
-// gate (a disabled query is pending+idle and an isLoading-guarded read of it
-// would still suspend).
-export function useTryoutLink(appId: Accessor<string>) {
-  return useDittoQuery({
-    queryKey: () => ["appTryoutLink", appId()],
-    url: () => `/api/v5/admin/apps/${encodeURIComponent(appId())}/tryout-link`,
-    schema: z.object({ tryoutLink: TryoutLinkSchema }),
-    staleTime: 30 * 1000,
-    fallback: {
-      tryoutLink: {
-        appID: "",
-        token: "",
-        acceptURL: "",
-        enabled: false,
-        requestedScopes: [] as string[],
-        scopesLocked: false,
-        createdAt: "",
-        rotatedAt: null,
-      },
-    },
-  })
-}
+// NOTE: the tryout-link read query lives in AdminTabContent
+// (useTryoutLinkStrict): only a true 404/empty maps to the "no link yet"
+// sentinel; real fetch errors surface as isError so write controls stay
+// disabled. Do not reintroduce a fallback-based variant here.
 
 // Create / update the app's tryout link (enable/disable, set pre-requested
 // scopes, rotate the token). Replaces the retired per-user createAppInvite path.

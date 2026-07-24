@@ -8,6 +8,20 @@ const mockCreateCloseHandler = vi.fn(() => mockCloseHandler)
 const mockWithScrollPreservationSync = vi.fn(
   (action: () => void, _options?: { durationMs?: number }) => action()
 )
+const mockActiveGraph = vi.hoisted(() => ({
+  state: {
+    alias: "main",
+    kgID: "",
+    status: "main" as "main" | "resolved" | "loading" | "missing",
+    label: "Main memory",
+    canWrite: true,
+    ready: true,
+  },
+}))
+const mockAgentTaskScope = vi.hoisted(() => ({
+  invalidate: vi.fn(),
+  request: vi.fn(),
+}))
 
 vi.mock("lucide-solid", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
@@ -17,6 +31,7 @@ vi.mock("lucide-solid", () => {
     Layers: Icon,
     Loader2: Icon,
     Terminal: Icon,
+    AlertTriangle: Icon,
   }
 })
 
@@ -80,10 +95,28 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => false,
 }))
 
-// Graph-aware workflows read the active graph via useActiveGraphKgID (a
-// useDittoQuery hook); mock it so the modal renders without QueryClient/Auth.
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphState: () => () => mockActiveGraph.state,
+  writableActiveGraphTarget: (graph: typeof mockActiveGraph.state) =>
+    graph.ready && graph.canWrite
+      ? { alias: graph.alias, kgID: graph.kgID, label: graph.label }
+      : null,
+  activeGraphTargetMatches: (
+    target: { alias: string; kgID: string },
+    graph: typeof mockActiveGraph.state
+  ) =>
+    graph.ready &&
+    graph.canWrite &&
+    target.alias === graph.alias &&
+    target.kgID === graph.kgID,
+}))
+
+vi.mock("@/hooks/useAgentJobs", () => ({
+  invalidateAgentJobScope: mockAgentTaskScope.invalidate,
+}))
+
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({
+  requestAgentTask: mockAgentTaskScope.request,
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -111,13 +144,30 @@ vi.mock("@/lib/scroll-preservation", () => ({
   ) => mockWithScrollPreservationSync(action, options),
 }))
 
-import { NewAgentModal } from "@/components/agent-tasks/NewAgentModal"
+import { createAgentJob } from "@/api/agentJobs"
+import { createAgentWorkflow } from "@/api/agentWorkflows"
+import {
+  NewAgentModal,
+  SingleAgentTab,
+  WorkflowTab,
+} from "@/components/agent-tasks/NewAgentModal"
 
 describe("NewAgentModal", () => {
   beforeEach(() => {
     mockCloseHandler.mockClear()
     mockCreateCloseHandler.mockClear()
     mockWithScrollPreservationSync.mockClear()
+    mockAgentTaskScope.invalidate.mockReset()
+    mockAgentTaskScope.request.mockReset()
+    vi.mocked(createAgentJob).mockReset()
+    Object.assign(mockActiveGraph.state, {
+      alias: "main",
+      kgID: "",
+      status: "main",
+      label: "Main memory",
+      canWrite: true,
+      ready: true,
+    })
   })
 
   it("preserves chat scroll when Cancel dismisses the modal", () => {
@@ -142,5 +192,195 @@ describe("NewAgentModal", () => {
       { durationMs: 1800 }
     )
     expect(mockCloseHandler).toHaveBeenCalledOnce()
+  })
+
+  it("blocks task dispatch while a non-main workspace is unresolved", () => {
+    Object.assign(mockActiveGraph.state, {
+      alias: "slow-space",
+      kgID: "",
+      status: "loading",
+      label: "Loading workspace…",
+      canWrite: false,
+      ready: false,
+    })
+    render(() => <SingleAgentTab close={vi.fn()} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests" },
+    })
+
+    expect(screen.getByRole("button", { name: "Run task" })).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Loading workspace details"
+    )
+    expect(createAgentJob).not.toHaveBeenCalled()
+  })
+
+  it("keeps a task response correlated to the captured workspace", async () => {
+    Object.assign(mockActiveGraph.state, {
+      alias: "space-a",
+      kgID: "app_a_owner",
+      status: "resolved",
+      label: "Space A",
+      canWrite: true,
+      ready: true,
+    })
+    let resolveJob!: (value: { id: string }) => void
+    vi.mocked(createAgentJob).mockImplementation(
+      () => new Promise((resolve) => (resolveJob = resolve)) as never
+    )
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Run tests" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    expect(createAgentJob).toHaveBeenCalledWith(
+      "user-123",
+      expect.objectContaining({ kgID: "app_a_owner" })
+    )
+    Object.assign(mockActiveGraph.state, {
+      alias: "space-b",
+      kgID: "app_b_owner",
+      label: "Space B",
+    })
+    resolveJob({ id: "job-1" })
+
+    await vi.waitFor(() =>
+      expect(screen.getByText(/task belongs to Space A/i)).toBeInTheDocument()
+    )
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
+      "user-123",
+      "app_a_owner",
+      "job-1"
+    )
+    expect(mockAgentTaskScope.request).not.toHaveBeenCalled()
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it("keeps the explicit personal-main sentinel through dispatch", async () => {
+    vi.mocked(createAgentJob).mockResolvedValue({ id: "job-main-1" } as never)
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Build my personal dashboard" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(createAgentJob).toHaveBeenCalledWith(
+      "user-123",
+      expect.objectContaining({ kgID: "" })
+    )
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
+      "user-123",
+      "",
+      "job-main-1"
+    )
+    expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
+      jobId: "job-main-1",
+      userId: "user-123",
+      kgID: "",
+    })
+  })
+
+  it("keeps the captured company scope through dispatch", async () => {
+    Object.assign(mockActiveGraph.state, {
+      alias: "acme",
+      kgID: "app_acme_company-owner",
+      status: "resolved",
+      label: "Acme",
+      canWrite: true,
+      ready: true,
+    })
+    vi.mocked(createAgentJob).mockResolvedValue({
+      id: "job-company-1",
+    } as never)
+    const close = vi.fn()
+    render(() => <SingleAgentTab close={close} userId="user-123" />)
+    fireEvent.input(screen.getByPlaceholderText(/Describe what you want/), {
+      target: { value: "Build the company dashboard" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }))
+
+    await vi.waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(createAgentJob).toHaveBeenCalledWith(
+      "user-123",
+      expect.objectContaining({ kgID: "app_acme_company-owner" })
+    )
+    expect(mockAgentTaskScope.invalidate).toHaveBeenCalledWith(
+      "user-123",
+      "app_acme_company-owner",
+      "job-company-1"
+    )
+    expect(mockAgentTaskScope.request).toHaveBeenCalledWith({
+      jobId: "job-company-1",
+      userId: "user-123",
+      kgID: "app_acme_company-owner",
+    })
+  })
+
+  it("blocks workflow planning in a read-only workspace", () => {
+    Object.assign(mockActiveGraph.state, {
+      alias: "shared",
+      kgID: "app_shared_owner",
+      status: "resolved",
+      label: "Shared",
+      canWrite: false,
+      ready: true,
+    })
+    render(() => <WorkflowTab close={vi.fn()} userId="user-123" />)
+    fireEvent.input(
+      screen.getByPlaceholderText(/Describe the multi-part work/),
+      { target: { value: "Audit everything" } }
+    )
+
+    expect(screen.getByRole("button", { name: "Plan workflow" })).toBeDisabled()
+    expect(screen.getByRole("status")).toHaveTextContent("Shared is read-only")
+    expect(createAgentWorkflow).not.toHaveBeenCalled()
+  })
+
+  it("keeps a planned workflow locked to its captured workspace", async () => {
+    Object.assign(mockActiveGraph.state, {
+      alias: "space-a",
+      kgID: "app_a_owner",
+      status: "resolved",
+      label: "Space A",
+      canWrite: true,
+      ready: true,
+    })
+    let resolveWorkflow!: (value: unknown) => void
+    vi.mocked(createAgentWorkflow).mockImplementation(
+      () =>
+        new Promise<Awaited<ReturnType<typeof createAgentWorkflow>>>(
+          (resolve) => (resolveWorkflow = resolve as (value: unknown) => void)
+        )
+    )
+    render(() => <WorkflowTab close={vi.fn()} userId="user-123" />)
+    fireEvent.input(
+      screen.getByPlaceholderText(/Describe the multi-part work/),
+      { target: { value: "Audit everything" } }
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Plan workflow" }))
+    expect(createAgentWorkflow).toHaveBeenCalledWith(
+      "user-123",
+      expect.objectContaining({ kgID: "app_a_owner" })
+    )
+    Object.assign(mockActiveGraph.state, {
+      alias: "space-b",
+      kgID: "app_b_owner",
+      label: "Space B",
+    })
+    resolveWorkflow({
+      ok: {
+        id: "workflow-1",
+        goal: "Audit everything",
+        estimatedMillicents: 0,
+        plan: { subTasks: [] },
+      },
+    })
+
+    expect(await screen.findByText("Planned for Space A")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Approve & run" })).toBeDisabled()
   })
 })

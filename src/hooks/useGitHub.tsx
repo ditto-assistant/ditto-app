@@ -17,8 +17,12 @@ import {
 } from "@/api/github"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  createGitHubCallbackTargetMessage,
   getGitHubRedirectUri,
-  GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE,
+  GITHUB_CALLBACK_CHANNEL_NAME,
+  type GitHubCallbackMessage,
+  isGitHubCallbackReadyMessage,
+  parseGitHubCallbackMessage,
   parseGitHubOAuthCallbackURL,
 } from "@/lib/githubOAuth"
 
@@ -61,12 +65,18 @@ export function useGitHubOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [isConnecting, setIsConnecting] = createSignal(false)
+  const [isDisconnecting, setIsDisconnecting] = createSignal(false)
+  const [isInstalling, setIsInstalling] = createSignal(false)
   let cleanupNativeFlow: (() => Promise<void>) | undefined
+  let cleanupWebFlow: (() => void) | undefined
+  let cleanupAppInstallFlow: (() => void) | undefined
 
   onCleanup(() => {
     if (cleanupNativeFlow) {
       void cleanupNativeFlow()
     }
+    cleanupWebFlow?.()
+    cleanupAppInstallFlow?.()
   })
 
   const invalidateGitHubQueries = (uid: string) => {
@@ -76,6 +86,27 @@ export function useGitHubOAuth() {
     queryClient.invalidateQueries({
       queryKey: ["github-repos", uid],
     })
+  }
+
+  const subscribeToCallbackChannel = (
+    handleCallback: (callback: GitHubCallbackMessage) => void
+  ) => {
+    if (typeof BroadcastChannel === "undefined") return () => {}
+
+    try {
+      const channel = new BroadcastChannel(GITHUB_CALLBACK_CHANNEL_NAME)
+      const handleMessage = (event: MessageEvent) => {
+        const callback = parseGitHubCallbackMessage(event.data)
+        if (callback) handleCallback(callback)
+      }
+      channel.addEventListener("message", handleMessage)
+      return () => {
+        channel.removeEventListener("message", handleMessage)
+        channel.close()
+      }
+    } catch {
+      return () => {}
+    }
   }
 
   const removeNativeListener = async (
@@ -202,6 +233,7 @@ export function useGitHubOAuth() {
 
   const connectWeb = async (uid: string) => {
     const redirectUri = getGitHubRedirectUri(false, window.location.origin)
+    const callbackOrigin = new URL(redirectUri).origin
     const { url, state } = await getGitHubAuthURL(uid, redirectUri)
 
     const width = 600
@@ -220,49 +252,175 @@ export function useGitHubOAuth() {
       return
     }
 
-    const handleMessage = async (event: MessageEvent) => {
-      if (event.origin !== window.location.origin) return
-      if (event.data?.type !== GITHUB_OAUTH_CALLBACK_MESSAGE_TYPE) return
+    let isSettled = false
+    let pollTimer: ReturnType<typeof setInterval> | undefined
+    let closeCallbackChannel = () => {}
 
-      window.removeEventListener("message", handleMessage)
-      popup.close()
+    const cleanup = () => {
+      if (pollTimer) clearInterval(pollTimer)
+      window.removeEventListener("message", handleWindowMessage)
+      closeCallbackChannel()
+      if (cleanupWebFlow === cleanup) cleanupWebFlow = undefined
+    }
 
-      const { code, error, state: callbackState } = event.data
-      if (error) {
-        toast.error(`GitHub sign-in failed: ${error}`)
-        setIsConnecting(false)
-        return
-      }
-
-      if (callbackState !== state) {
-        toast.error("GitHub sign-in failed: invalid OAuth state")
-        setIsConnecting(false)
-        return
-      }
-
-      if (code) {
-        try {
-          await exchangeGitHubCode(uid, code, state, redirectUri)
-          invalidateGitHubQueries(uid)
-          toast.success("GitHub connected!")
-        } catch (err) {
-          toast.error(
-            err instanceof Error ? err.message : "Failed to connect GitHub"
-          )
-        }
-      }
+    const finish = () => {
+      cleanup()
       setIsConnecting(false)
     }
 
-    window.addEventListener("message", handleMessage)
-
-    const pollTimer = setInterval(() => {
-      if (popup.closed) {
-        clearInterval(pollTimer)
-        window.removeEventListener("message", handleMessage)
-        setIsConnecting(false)
+    const handleCallback = async (callback: GitHubCallbackMessage) => {
+      if (isSettled || callback.installationId || callback.setupAction) {
+        return
       }
+
+      isSettled = true
+      popup.close()
+
+      if (callback.error) {
+        toast.error(`GitHub sign-in failed: ${callback.error}`)
+        finish()
+        return
+      }
+
+      if (callback.state !== state) {
+        toast.error("GitHub sign-in failed: invalid OAuth state")
+        finish()
+        return
+      }
+
+      if (!callback.code) {
+        toast.error("GitHub sign-in failed: missing authorization code")
+        finish()
+        return
+      }
+
+      try {
+        await exchangeGitHubCode(uid, callback.code, state, redirectUri)
+        invalidateGitHubQueries(uid)
+        toast.success("GitHub connected!")
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to connect GitHub"
+        )
+      }
+      finish()
+    }
+
+    const handleWindowMessage = (event: MessageEvent) => {
+      if (event.origin !== callbackOrigin || event.source !== popup) return
+      if (isGitHubCallbackReadyMessage(event.data)) {
+        popup.postMessage(createGitHubCallbackTargetMessage(), callbackOrigin)
+        return
+      }
+      const callback = parseGitHubCallbackMessage(event.data)
+      if (callback) void handleCallback(callback)
+    }
+
+    window.addEventListener("message", handleWindowMessage)
+    closeCallbackChannel = subscribeToCallbackChannel((callback) => {
+      void handleCallback(callback)
+    })
+    pollTimer = setInterval(() => {
+      if (!popup.closed || isSettled) return
+      isSettled = true
+      toast.error("GitHub sign-in was canceled.")
+      finish()
     }, 500)
+    cleanupWebFlow = cleanup
+  }
+
+  const prepareAppInstallation = () => {
+    if (isInstalling()) return
+
+    const uid = user()?.uid
+    if (!uid) {
+      toast.error("Please sign in first")
+      return
+    }
+
+    cleanupAppInstallFlow?.()
+    setIsInstalling(true)
+
+    let isSettled = false
+    let isChecking = false
+    let closeCallbackChannel = () => {}
+
+    const cleanup = () => {
+      window.removeEventListener("focus", handleWindowFocus)
+      closeCallbackChannel()
+      if (cleanupAppInstallFlow === cleanup) {
+        cleanupAppInstallFlow = undefined
+      }
+    }
+
+    const finish = () => {
+      cleanup()
+      setIsInstalling(false)
+    }
+
+    const confirmInstallation = () => {
+      if (isSettled) return
+      isSettled = true
+      invalidateGitHubQueries(uid)
+      toast.success("GitHub App installed!")
+      finish()
+    }
+
+    const checkInstallation = async () => {
+      if (isSettled || isChecking) return
+      isChecking = true
+
+      try {
+        const status = await getGitHubStatus(uid)
+        queryClient.setQueryData(["github-status", uid], status)
+        if (status.connection?.installationId) {
+          confirmInstallation()
+        } else {
+          isSettled = true
+          toast.error("GitHub App installation was not completed.")
+          finish()
+        }
+      } catch (err) {
+        isSettled = true
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : "Failed to check GitHub App installation"
+        )
+        finish()
+      } finally {
+        isChecking = false
+      }
+    }
+
+    const handleCallback = (callback: GitHubCallbackMessage) => {
+      if (isSettled) return
+
+      if (callback.error) {
+        isSettled = true
+        toast.error(`GitHub App installation failed: ${callback.error}`)
+        finish()
+        return
+      }
+
+      if (!callback.installationId && !callback.setupAction) return
+
+      if (callback.installationId) {
+        confirmInstallation()
+        return
+      }
+
+      void checkInstallation()
+    }
+
+    const handleWindowFocus = () => {
+      if (document.visibilityState === "hidden") return
+      void checkInstallation()
+    }
+
+    window.addEventListener("focus", handleWindowFocus)
+    closeCallbackChannel = subscribeToCallbackChannel(handleCallback)
+    cleanupAppInstallFlow = cleanup
   }
 
   const connect = async () => {
@@ -285,6 +443,7 @@ export function useGitHubOAuth() {
       if (cleanupNativeFlow) {
         await cleanupNativeFlow()
       }
+      cleanupWebFlow?.()
       toast.error(
         err instanceof Error ? err.message : "Failed to start GitHub sign-in"
       )
@@ -293,8 +452,10 @@ export function useGitHubOAuth() {
   }
 
   const disconnect = async () => {
+    if (isDisconnecting()) return
     const uid = user()?.uid
     if (!uid) return
+    setIsDisconnecting(true)
     try {
       await disconnectGitHub(uid)
       invalidateGitHubQueries(uid)
@@ -303,8 +464,17 @@ export function useGitHubOAuth() {
       toast.error(
         err instanceof Error ? err.message : "Failed to disconnect GitHub"
       )
+    } finally {
+      setIsDisconnecting(false)
     }
   }
 
-  return { connect, disconnect, isConnecting }
+  return {
+    connect,
+    disconnect,
+    prepareAppInstallation,
+    isConnecting,
+    isDisconnecting,
+    isInstalling,
+  }
 }

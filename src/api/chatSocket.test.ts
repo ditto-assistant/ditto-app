@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
+  CHAT_COMMAND_CAPABILITY,
   CHAT_SOCKET_SUBPROTOCOL,
   type ChatSocketEvent,
   chatSocketRoutesAvailable,
@@ -8,6 +9,7 @@ import {
   type ChatSocketTicket,
   type ChatWebSocketLike,
   createChatSocketClient,
+  enqueueChatMessageREST,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -21,6 +23,12 @@ import {
 const mocks = vi.hoisted(() => ({
   fetchDittoAPI: vi.fn(),
   fetchDittoAPIOrThrow: vi.fn(),
+  fetchEventSource: vi.fn(),
+  getToken: vi.fn(),
+}))
+
+vi.mock("@/api/auth", () => ({
+  getToken: (...args: unknown[]) => mocks.getToken(...args),
 }))
 
 vi.mock("@/firebaseConfig", () => ({
@@ -31,6 +39,14 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPI: (...args: unknown[]) => mocks.fetchDittoAPI(...args),
   fetchDittoAPIOrThrow: (...args: unknown[]) =>
     mocks.fetchDittoAPIOrThrow(...args),
+}))
+
+vi.mock("@/lib/fetch-event-source", () => ({
+  fetchEventSource: (...args: unknown[]) => mocks.fetchEventSource(...args),
+}))
+
+vi.mock("@/lib/nativeStreamingFetch", () => ({
+  getNativeEventSourceFetch: () => undefined,
 }))
 
 class MockWebSocket implements ChatWebSocketLike {
@@ -106,20 +122,35 @@ function setNavigatorOnline(value: boolean) {
   })
 }
 
+function setDocumentVisibility(value: DocumentVisibilityState) {
+  Object.defineProperty(document, "visibilityState", {
+    configurable: true,
+    value,
+  })
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   localStorage.clear()
   mocks.fetchDittoAPI.mockReset()
   mocks.fetchDittoAPIOrThrow.mockReset()
+  mocks.fetchEventSource.mockReset()
+  mocks.getToken.mockReset()
+  mocks.getToken.mockResolvedValue({
+    ok: { token: "token", userID: "u1", email: "u1@example.com" },
+  })
+  mocks.fetchEventSource.mockResolvedValue(undefined)
   mocks.fetchDittoAPIOrThrow.mockResolvedValue({
     ticket: "rest-ticket",
     expiresAt: "",
   })
+  setDocumentVisibility("visible")
 })
 
 afterEach(() => {
   vi.useRealTimers()
   setNavigatorOnline(true)
+  setDocumentVisibility("visible")
 })
 
 describe("topics", () => {
@@ -260,6 +291,261 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("negotiates capabilities and resolves commands by commandID", async () => {
+    const { client, sockets } = makeClient()
+    const capabilityUpdates: (readonly string[])[] = []
+    client.onCapabilities((capabilities) =>
+      capabilityUpdates.push([...capabilities])
+    )
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      protocolVersion: 2,
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+
+    expect(client.supports(CHAT_COMMAND_CAPABILITY)).toBe(true)
+    const pending = client.executeCommand({
+      name: "turn.cancel",
+      target: { threadID: "main" },
+      payload: { turnID: "turn-1" },
+    })
+    const frame = sockets[0].sentFrames().at(-1)!
+    expect(frame).toEqual(
+      expect.objectContaining({
+        type: "command",
+        name: "turn.cancel",
+        target: { threadID: "main" },
+        payload: { turnID: "turn-1" },
+      })
+    )
+    expect(frame.commandID).toEqual(expect.any(String))
+
+    sockets[0].serverEvent({
+      type: "command.ack",
+      commandID: frame.commandID,
+      turnID: "turn-1",
+      data: {},
+    })
+    await expect(pending).resolves.toEqual(
+      expect.objectContaining({
+        type: "command.ack",
+        commandID: frame.commandID,
+      })
+    )
+    expect(capabilityUpdates).toEqual([[], [CHAT_COMMAND_CAPABILITY]])
+    client.close()
+  })
+
+  it("rejects a correlated command.nack without retrying it", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "ready",
+      capabilities: [CHAT_COMMAND_CAPABILITY],
+    })
+
+    const pending = client.executeCommand({
+      name: "turn.cancel",
+      target: { threadID: "main" },
+      payload: { turnID: "missing" },
+    })
+    const commandID = sockets[0].sentFrames().at(-1)!.commandID
+    sockets[0].serverEvent({
+      type: "command.nack",
+      commandID,
+      code: "invalid_turn",
+      error: "Turn is missing",
+      retryable: false,
+    })
+
+    await expect(pending).rejects.toMatchObject({
+      code: "invalid_turn",
+      retryable: false,
+      message: "Turn is missing",
+    })
+    client.close()
+  })
+
+  it("uses REST commands when ticket negotiation succeeds but WS is unavailable", async () => {
+    const mintTicket = vi.fn(
+      async (): Promise<ChatSocketTicket> => ({
+        ticket: "capability-ticket",
+        expiresAt: "",
+        protocolVersion: 2,
+        capabilities: [CHAT_COMMAND_CAPABILITY],
+      })
+    )
+    const { client } = makeClient({ mintTicket })
+    const events: ChatSocketEvent[] = []
+    client.onEvent((event) => events.push(event))
+    mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      type: "command.ack",
+      commandID: "rest-command",
+      data: {
+        turnID: "turn-1",
+        messageID: "turn-1",
+        revision: 2,
+        message: {
+          type: "message",
+          id: "turn-1",
+          messageID: "turn-1",
+          agentID: "main",
+          role: "user",
+          status: "canceled",
+          content: "hello",
+        },
+        messages: [
+          {
+            type: "message",
+            id: "turn-1",
+            messageID: "turn-1",
+            agentID: "main",
+            role: "user",
+            status: "canceled",
+            content: "hello",
+          },
+          {
+            type: "message",
+            id: "turn-2",
+            messageID: "turn-2",
+            agentID: "main",
+            role: "user",
+            status: "queued",
+            content: "next",
+          },
+        ],
+      },
+    })
+    client.connect()
+    await flush()
+
+    expect(client.supports(CHAT_COMMAND_CAPABILITY)).toBe(true)
+    await client.executeCommand({
+      commandID: "rest-command",
+      name: "turn.cancel",
+      target: { threadID: "main" },
+      payload: { turnID: "turn-1" },
+    })
+
+    expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledWith(
+      "/api/v5/agents/chat/commands",
+      expect.anything(),
+      expect.objectContaining({
+        method: "POST",
+        body: expect.objectContaining({ commandID: "rest-command" }),
+      })
+    )
+    expect(events).toEqual([
+      expect.objectContaining({ type: "message", status: "canceled" }),
+      expect.objectContaining({ type: "message", status: "queued" }),
+    ])
+    client.close()
+  })
+
+  it("feeds REST-command SSE fallback frames through the socket event pipeline", async () => {
+    const mintTicket = vi.fn(
+      async (): Promise<ChatSocketTicket> => ({
+        ticket: "capability-ticket",
+        expiresAt: "",
+        capabilities: [CHAT_COMMAND_CAPABILITY],
+      })
+    )
+    const { client } = makeClient({ mintTicket })
+    const events: ChatSocketEvent[] = []
+    client.onEvent((event) => events.push(event))
+    mocks.fetchDittoAPIOrThrow.mockResolvedValueOnce({
+      type: "command.ack",
+      commandID: "submit-rest",
+      data: {
+        turnID: "turn-rest",
+        messageID: "turn-rest",
+        disposition: "starting",
+        revision: 1,
+        message: {
+          type: "message",
+          id: "turn-rest",
+          messageID: "turn-rest",
+          clientMessageID: "client-rest",
+          agentID: "main",
+          role: "user",
+          status: "queued",
+          content: "hello",
+        },
+      },
+    })
+    mocks.fetchEventSource.mockImplementationOnce(
+      async (
+        _url: string,
+        init: {
+          onopen?: (response: Response) => Promise<void>
+          onmessage?: (message: { event: string; data: string }) => void
+        }
+      ) => {
+        await init.onopen?.(
+          new Response(null, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream" },
+          })
+        )
+        for (const frame of [
+          {
+            type: "stream.start",
+            streamID: "stream-rest",
+            threadID: "main",
+            messageID: "turn-rest",
+            seq: 1,
+            content: "hello",
+          },
+          {
+            type: "chat.content",
+            streamID: "stream-rest",
+            threadID: "main",
+            messageID: "turn-rest",
+            seq: 2,
+            content: "response",
+          },
+          {
+            type: "stream.done",
+            streamID: "stream-rest",
+            threadID: "main",
+            messageID: "turn-rest",
+            seq: 3,
+          },
+        ]) {
+          init.onmessage?.({ event: frame.type, data: JSON.stringify(frame) })
+        }
+      }
+    )
+    client.connect()
+    await flush()
+
+    await client.executeCommand({
+      commandID: "submit-rest",
+      name: "turn.submit",
+      target: { threadID: "main" },
+      payload: { clientMessageID: "client-rest", content: "hello" },
+    })
+    await vi.waitFor(() => {
+      expect(mocks.fetchEventSource).toHaveBeenCalled()
+    })
+
+    expect(events.map((event) => event.type)).toEqual([
+      "message",
+      "stream.start",
+      "chat.content",
+      "stream.done",
+    ])
+    expect(mocks.fetchEventSource.mock.calls[0]?.[0]).toContain(
+      "/api/v5/agents/chat/turns/turn-rest/events"
+    )
+    client.close()
+  })
+
   it("records per-topic last event IDs and persists them", async () => {
     const { client, sockets } = makeClient()
     const events: ChatSocketEvent[] = []
@@ -292,6 +578,135 @@ describe("createChatSocketClient", () => {
       "message",
       "stream.content",
     ])
+    client.close()
+  })
+
+  it("dedupes fan-out copies and fills sequence gaps through resume", async () => {
+    const { client, sockets } = makeClient()
+    const events: ChatSocketEvent[] = []
+    client.onEvent((event) => events.push(event))
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    const frame = (seq: number, content: string, topic: string) => ({
+      type: seq === 1 ? "stream.start" : "chat.content",
+      topic,
+      eventID: String(100 + seq),
+      streamID: "stream-1",
+      graphID: "app_graph_owner",
+      threadID: "main",
+      messageID: "turn-1",
+      seq,
+      content,
+    })
+    sockets[0].serverEvent(frame(1, "question", threadTopic("u1", "main")))
+    sockets[0].serverEvent(frame(1, "question", "userstream:u1"))
+    expect(client.lastEventID(threadTopic("u1", "main"))).toBe("101")
+    expect(client.lastEventID("userstream:u1")).toBe("101")
+    sockets[0].serverEvent(frame(3, "three", "userstream:u1"))
+
+    expect(events.map((event) => event.seq)).toEqual([1])
+    expect(sockets[0].sentFrames().at(-1)).toEqual({
+      type: "resume",
+      graphID: "app_graph_owner",
+      threadID: "main",
+      streamID: "stream-1",
+      lastSeq: 1,
+    })
+
+    sockets[0].serverEvent(frame(2, "two", threadTopic("u1", "main")))
+    sockets[0].serverEvent(frame(2, "two", "userstream:u1"))
+    expect(events.map((event) => [event.seq, event.content])).toEqual([
+      [1, "question"],
+      [2, "two"],
+      [3, "three"],
+    ])
+    sockets[0].serverEvent({
+      type: "pair.created",
+      streamID: "stream-1",
+      graphID: "app_graph_owner",
+      threadID: "main",
+      messageID: "turn-1",
+      seq: 4,
+      id: "pair-1",
+    })
+    sockets[0].serverEvent({
+      type: "stream.done",
+      streamID: "stream-1",
+      graphID: "app_graph_owner",
+      threadID: "main",
+      messageID: "turn-1",
+      seq: 5,
+    })
+    expect(events.map((event) => event.type)).toEqual([
+      "stream.start",
+      "chat.content",
+      "chat.content",
+      "pair.created",
+      "stream.done",
+    ])
+    client.close()
+  })
+
+  it("resumes active stream sequences after reconnect", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "stream.start",
+      streamID: "stream-resume",
+      graphID: "app_background_owner",
+      threadID: "agent-b",
+      seq: 1,
+    })
+    sockets[0].serverClose()
+
+    await vi.advanceTimersByTimeAsync(1000)
+    await flush()
+    sockets[1].open()
+
+    expect(sockets[1].sentFrames()).toContainEqual({
+      type: "resume",
+      resumes: [
+        {
+          graphID: "app_background_owner",
+          threadID: "agent-b",
+          streamID: "stream-resume",
+          lastSeq: 1,
+        },
+      ],
+    })
+    client.close()
+  })
+
+  it("restores graph scope on a resume miss", async () => {
+    const { client, sockets } = makeClient()
+    const events: ChatSocketEvent[] = []
+    client.onEvent((event) => events.push(event))
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "stream.start",
+      streamID: "stream-miss",
+      graphID: "app_company_owner",
+      threadID: "main",
+      seq: 1,
+    })
+
+    sockets[0].serverEvent({
+      type: "resume.miss",
+      streamID: "stream-miss",
+      threadID: "main",
+    })
+
+    expect(events.at(-1)).toMatchObject({
+      type: "resume.miss",
+      graphID: "app_company_owner",
+      threadID: "main",
+    })
     client.close()
   })
 
@@ -438,6 +853,72 @@ describe("createChatSocketClient", () => {
     client.close()
   })
 
+  it("parks an idle socket in the background and resumes with replay state", async () => {
+    const { client, sockets, mintTicket } = makeClient({
+      replayActiveStreams: true,
+    })
+    client.subscribe(userTopic("u1"))
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({
+      type: "message",
+      topic: userTopic("u1"),
+      eventID: "21",
+    })
+
+    setDocumentVisibility("hidden")
+    document.dispatchEvent(new Event("visibilitychange"))
+
+    expect(sockets[0].readyState).toBe(3)
+    expect(client.status()).toBe("degraded")
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(mintTicket).toHaveBeenCalledTimes(1)
+
+    setDocumentVisibility("visible")
+    document.dispatchEvent(new Event("visibilitychange"))
+    await flush()
+
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+    expect(sockets[1].url).toContain("sinceEventID=21")
+    expect(sockets[1].url).toContain("replayActive=true")
+    client.close()
+  })
+
+  it("keeps an active stream connected until its terminal frame", async () => {
+    const { client, sockets } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+    sockets[0].serverEvent({ type: "stream.start", streamID: "stream-1" })
+
+    setDocumentVisibility("hidden")
+    document.dispatchEvent(new Event("visibilitychange"))
+    expect(sockets[0].readyState).toBe(1)
+    expect(client.status()).toBe("open")
+
+    sockets[0].serverEvent({ type: "stream.done", streamID: "stream-1" })
+    expect(sockets[0].readyState).toBe(3)
+    expect(client.status()).toBe("degraded")
+    client.close()
+  })
+
+  it("parks and resumes across pagehide and pageshow", async () => {
+    const { client, sockets, mintTicket } = makeClient()
+    client.connect()
+    await flush()
+    sockets[0].open()
+
+    window.dispatchEvent(new Event("pagehide"))
+    expect(sockets[0].readyState).toBe(3)
+
+    window.dispatchEvent(new Event("pageshow"))
+    await flush()
+    expect(mintTicket).toHaveBeenCalledTimes(2)
+    expect(sockets).toHaveLength(2)
+    client.close()
+  })
+
   it("retries transient mint failures with backoff", async () => {
     const { client, sockets, mintTicket } = makeClient()
     mintTicket.mockRejectedValueOnce(new Error("network down"))
@@ -517,6 +998,35 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
+  it("sends the canonical kg on non-main queue writes", () => {
+    enqueueChatMessageREST(
+      "thread-1",
+      {
+        clientMessageID: "client-1",
+        content: "follow up",
+      },
+      "app_company_owner"
+    )
+
+    const endpoint = mocks.fetchDittoAPIOrThrow.mock
+      .calls[0]?.[0] as () => string
+    expect(endpoint()).toBe(
+      "/api/v5/agents/thread-1/chat/messages?kg=app_company_owner"
+    )
+  })
+
+  it("marks personal main as an explicit authoritative queue target", () => {
+    enqueueChatMessageREST(
+      "thread-1",
+      { clientMessageID: "client-main", content: "follow up" },
+      ""
+    )
+
+    const endpoint = mocks.fetchDittoAPIOrThrow.mock
+      .calls[0]?.[0] as () => string
+    expect(endpoint()).toBe("/api/v5/agents/thread-1/chat/messages?kg=")
+  })
+
   it("returns queue summaries from the REST endpoint", async () => {
     mocks.fetchDittoAPI.mockResolvedValue({
       ok: {

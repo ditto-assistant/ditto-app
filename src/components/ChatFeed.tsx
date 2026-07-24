@@ -27,6 +27,7 @@ import {
   Terminal,
 } from "lucide-solid"
 import type { Memory } from "@/api/memories"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
@@ -46,8 +47,10 @@ import {
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
+import ErrorState from "@/components/ui/ErrorState"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
+import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import {
   generateStarterPrompts,
@@ -55,9 +58,13 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useAccessibleKnowledgeGraphs,
+  useSelectedKgWritable,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { useUser } from "@/hooks/useUser"
 import {
@@ -167,6 +174,33 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
+  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const companies = useCompanies()
+  // Moderation is an explicit company capability, not a synonym for canWrite.
+  // The accessible graph identifies its owning company; the company list gives
+  // the caller's role in that company. Cached query keys make these shared with
+  // the existing sender-attribution reads rather than additional requests.
+  const canModerateActiveGraph = createMemo(() => {
+    if (
+      accessibleGraphs.isLoading ||
+      accessibleGraphs.isPending ||
+      accessibleGraphs.status !== "success" ||
+      companies.isLoading ||
+      companies.isPending ||
+      companies.status !== "success"
+    ) {
+      return false
+    }
+    const graph = (
+      (accessibleGraphs.data?.knowledgeGraphs ??
+        []) as AccessibleKnowledgeGraph[]
+    ).find((candidate) => candidate.kgID === activeKgID())
+    if (!graph?.companyID) return false
+    const company = (companies.data?.companies ?? []).find(
+      (candidate) => candidate.id === graph.companyID
+    )
+    return company?.role === "owner" || company?.role === "admin"
+  })
   const liveMode = useLiveMode()
   // Guard the .data read: reading userQuery.data while the query is pending
   // suspends the nearest boundary (the app-wide AppSkeleton), and optional
@@ -324,6 +358,14 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
   const prefersReducedMotion = useReducedMotion()
 
+  const isComposerFocused = () => {
+    const activeElement = document.activeElement
+    return (
+      activeElement instanceof HTMLElement &&
+      !!activeElement.closest(".composer-message-box-row")
+    )
+  }
+
   function scrollPendingMessageIntoView(
     pendingId: string,
     behavior?: ScrollBehavior
@@ -385,7 +427,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         if (pendingId && !prevPendingId) {
           // Leave the New Chat surface when user sends a message.
           setMainSurface("chat")
-          scrollPendingMessageIntoView(pendingId, "smooth")
+          // Keep the caret and viewport steady while the user types/queues a
+          // follow-up. The sticky composer is already visible; forcing the new
+          // prompt to the top at the same time makes focus appear to jump and
+          // fights the textarea's own keyboard visibility adjustment.
+          if (!isComposerFocused()) {
+            scrollPendingMessageIntoView(
+              pendingId,
+              pendingId.startsWith("remote-") ? "auto" : undefined
+            )
+          }
         }
       }
     )
@@ -551,7 +602,12 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Match>
 
         <Match when={showSettings()}>
-          <SettingsSurface />
+          {/* Belt-and-suspenders boundary matching the sibling surfaces:
+              LazyShow provides the inner Settings boundary, but nothing else
+              stands between SettingsSurface and the app-wide AppSkeleton. */}
+          <Suspense fallback={<SettingsSkeleton />}>
+            <SettingsSurface />
+          </Suspense>
         </Match>
 
         <Match when={showAgentTasks()}>
@@ -600,6 +656,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   <NewChat />
                 </Match>
 
+                {/* Failed cold load: no rendered messages to fall back on, so
+                    surface a retryable error instead of an empty state. Gated
+                    on !hasContent() so a failed BACKGROUND refetch never
+                    clears an already-rendered message list. */}
+                <Match when={conversationHistory.isError() && !hasContent()}>
+                  <ErrorState
+                    class="flex-1"
+                    title="Couldn't load this conversation"
+                    message="Something went wrong while loading your messages. Check your connection and try again."
+                    onRetry={() => void conversationHistory.refetch()}
+                  />
+                </Match>
+
                 <Match when={!hasContent() && activeThreadId()}>
                   <ThreadEmptyState />
                 </Match>
@@ -625,6 +694,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                     streamingAssistant={streamingAssistant()}
                     userAvatarSrc={userAvatarSrc()}
                     resolveSender={resolveSenderTag()}
+                    actorUID={authUser()?.uid}
+                    kgID={activeKgID()}
+                    canModerate={canModerateActiveGraph()}
                     isStreaming={!!streamingAssistant()}
                     isSummarizing={liveMode.isSummarizing()}
                   />
@@ -1122,7 +1194,7 @@ const OnboardingEmptyState: Component = () => {
             <span class="onboarding-passport-title">Bring your memory in</span>
             <span class="onboarding-passport-sub">
               Drop your ChatGPT export and Ditto will index everything it knows
-              about you, making it searchable in your graph.
+              about you and make it searchable in your workspace.
             </span>
           </div>
         </button>
@@ -1278,6 +1350,9 @@ interface MessagesListProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  actorUID?: string
+  kgID?: string
+  canModerate?: boolean
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -1295,6 +1370,10 @@ const MessagesList: Component<MessagesListProps> = (props) => {
   let lastStreamScrollIntentAt = 0
   const prefersReducedMotion = useReducedMotion()
   const PROGRAMMATIC_TOP_RESET_GRACE_MS = 120
+  // The backend intentionally paces queued turns by one second. Keep the
+  // streaming spacer alive across that handoff so it does not begin collapsing
+  // just before the next turn expands it again.
+  const STREAM_END_COLLAPSE_GRACE_MS = 1400
 
   const getStreamScrollContainer = () =>
     (containerRef?.closest(DEFAULT_CHAT_SCROLL_SELECTOR) ??
@@ -1505,7 +1584,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
               disposeStreamScrollResetGuard()
               streamGuardResetTimer = undefined
             }, 1000)
-          }, 600)
+          }, STREAM_END_COLLAPSE_GRACE_MS)
         }
       }
     )
@@ -1546,6 +1625,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         resolveSender={props.resolveSender}
+        actorUID={props.actorUID}
+        kgID={props.kgID}
+        canModerate={props.canModerate}
         latestMessageId={latestMessageId()}
       />
       <Show when={props.isSummarizing}>
@@ -1600,6 +1682,9 @@ interface ServerMessagesProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  actorUID?: string
+  kgID?: string
+  canModerate?: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1615,6 +1700,9 @@ interface MessageRowProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  actorUID?: string
+  kgID?: string
+  canModerate?: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1631,6 +1719,15 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   // the in-flight request from the feed).
   const isLatestEditablePair = createMemo(
     () => props.message.id === props.latestMessageId && !isPending()
+  )
+
+  // An agent-saved memory (e.g. MCP save_memory from claude-code/cursor, or a
+  // passport import) — the user never typed it, so the bubble gets provenance
+  // decoration instead of masquerading as a sent message. Backend-computed
+  // (v2 conversations `agentSaved`) with a local-heuristic fallback; see
+  // isAgentSavedMemoryPair.
+  const isAgentSavedMemory = createMemo(
+    () => !isPending() && isAgentSavedMemoryPair(props.message)
   )
 
   // Group-chat attribution for the USER half of this pair: non-null only on a
@@ -1705,8 +1802,14 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           inputParts={props.message.input}
           timestamp={props.message.timestamp}
           isUser={true}
+          source={props.message.source}
+          isAgentSaved={isAgentSavedMemory()}
           userAvatarSrc={props.userAvatarSrc}
           senderTag={senderTag()}
+          authorUID={props.message.authorUID}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
           isLatestMessagePair={isLatestEditablePair()}
           menuProps={{
             id: props.message.id,
@@ -1733,6 +1836,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               source={props.message.source}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
+              authorUID={props.message.authorUID}
+              actorUID={props.actorUID}
+              kgID={props.kgID}
+              canModerate={props.canModerate}
               menuProps={{
                 id: props.message.id,
               }}
@@ -1751,6 +1858,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={false}
           isOptimistic={true}
           imagePartial={props.streamingAssistant!.generatedImagePartial}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
           menuProps={{
             id: props.message.id,
           }}
@@ -1795,6 +1905,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           streamingAssistant={props.streamingAssistant}
           userAvatarSrc={props.userAvatarSrc}
           resolveSender={props.resolveSender}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
           latestMessageId={props.latestMessageId}
         />
       )}

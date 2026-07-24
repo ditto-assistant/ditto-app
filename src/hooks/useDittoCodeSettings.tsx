@@ -23,6 +23,7 @@ export function useDittoCodeSettings() {
       return {
         model: "",
         customInstructions: "",
+        harness: "",
       }
     }
 
@@ -30,6 +31,7 @@ export function useDittoCodeSettings() {
     return {
       model: dittoCode?.model ?? "",
       customInstructions: dittoCode?.customInstructions ?? "",
+      harness: dittoCode?.harness ?? "",
     }
   })
 
@@ -40,6 +42,7 @@ export function useDittoCodeSettings() {
         dittoCode: {
           model: next.model ?? "",
           customInstructions: next.customInstructions ?? "",
+          harness: next.harness ?? "",
         },
       })
     },
@@ -79,6 +82,9 @@ export function useDittoCodeSettings() {
     },
     get customInstructions() {
       return settings().customInstructions
+    },
+    get harness() {
+      return settings().harness ?? ""
     },
     save: (next: Partial<DittoCodePreferences>) =>
       mutation.mutate({ ...settings(), ...next }),

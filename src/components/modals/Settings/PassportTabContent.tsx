@@ -20,7 +20,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import GraphSwitcher from "@/components/GraphSwitcher"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import type { ActiveGraphTarget } from "@/hooks/useActiveGraph"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { track } from "@/lib/analytics"
 import { formatBytes } from "./passport/formatters"
 
@@ -92,29 +93,48 @@ export default function PassportTabContent() {
   )
 }
 
-function ExportPassportCard() {
+export function ExportPassportCard() {
   const [estimate, setEstimate] = createSignal<PassportExportEstimate | null>(
     null
   )
   const [loadingEstimate, setLoadingEstimate] = createSignal(true)
   const [exporting, setExporting] = createSignal(false)
+  const [estimateTarget, setEstimateTarget] =
+    createSignal<ActiveGraphTarget | null>(null)
+  const [exportTarget, setExportTarget] =
+    createSignal<ActiveGraphTarget | null>(null)
   const [exportStatus, setExportStatus] = createSignal("")
   const [exportError, setExportError] = createSignal<string | null>(null)
 
-  // The passport covers the active ?graph= selection (the GraphSwitcher below
-  // lets the user change it). v5 passport resolves ?kg as a FULL kg_id, not the
-  // ?graph= alias — so the API calls use the full kgID from useActiveGraphKgID
-  // ("" / omitted = main KG).
-  const activeKgID = useActiveGraphKgID()
+  // The passport API needs the full kgID. Keep the active target tri-state so a
+  // loading or stale non-main alias can never collapse to the main-memory "".
+  const activeGraph = useActiveGraphState()
+  const exportBlockedReason = () => {
+    const graph = activeGraph()
+    if (graph.status === "loading") {
+      return "Loading workspace details. Export stays disabled until the source is confirmed."
+    }
+    if (graph.status === "missing") {
+      return "This workspace is unavailable or you no longer have access. Choose another workspace before exporting."
+    }
+    return null
+  }
 
   createEffect(() => {
-    // Read the active graph kgID synchronously so this effect re-runs (and the
-    // estimate refetches) whenever the user switches graphs.
-    const kg = activeKgID()
+    // Read the full state synchronously so slow responses from the previous
+    // workspace are cancelled when the alias changes.
+    const graph = activeGraph()
     let cancelled = false
+    setEstimateTarget(null)
+    if (!graph.ready) {
+      setEstimate(null)
+      setExportError(null)
+      setLoadingEstimate(false)
+      return
+    }
     void (async () => {
       setLoadingEstimate(true)
-      const result = await getPassportExportEstimate(kg)
+      const result = await getPassportExportEstimate(graph.kgID)
       if (cancelled) return
       if (result.err || !result.ok) {
         setEstimate(null)
@@ -123,6 +143,11 @@ function ExportPassportCard() {
         )
       } else {
         setEstimate(result.ok)
+        setEstimateTarget({
+          alias: graph.alias,
+          kgID: graph.kgID,
+          label: graph.label,
+        })
         setExportError(null)
       }
       setLoadingEstimate(false)
@@ -133,8 +158,30 @@ function ExportPassportCard() {
   })
 
   const handleExport = async () => {
+    const graph = activeGraph()
+    if (!graph.ready) {
+      toast.error(
+        exportBlockedReason() ?? "Choose an available workspace first."
+      )
+      return
+    }
+    const estimatedFor = estimateTarget()
+    if (
+      !estimatedFor ||
+      estimatedFor.alias !== graph.alias ||
+      estimatedFor.kgID !== graph.kgID
+    ) {
+      toast.error("Workspace changed. Wait for the export estimate to refresh.")
+      return
+    }
+    const target = {
+      alias: graph.alias,
+      kgID: graph.kgID,
+      label: graph.label,
+    }
     const est = estimate()
     setExporting(true)
+    setExportTarget(target)
     setExportError(null)
     const fail = (msg: string) => {
       setExportError(msg)
@@ -144,7 +191,7 @@ function ExportPassportCard() {
       // The backend runs the build + sign + upload as an observable job. Start
       // it, poll its state, then download the finished artifact.
       setExportStatus("Starting export…")
-      const started = await startPassportExport(activeKgID())
+      const started = await startPassportExport(target.kgID)
       if (started.err) return fail(started.err.message)
 
       setExportStatus("Building your signed passport…")
@@ -176,6 +223,7 @@ function ExportPassportCard() {
     } finally {
       setExporting(false)
       setExportStatus("")
+      setExportTarget(null)
     }
   }
 
@@ -193,8 +241,40 @@ function ExportPassportCard() {
         </p>
         <div class="flex flex-wrap items-center gap-2">
           <span class="text-xs text-muted-foreground">Exporting from</span>
-          <GraphSwitcher />
+          <Show
+            when={!exporting()}
+            fallback={
+              <span class="rounded-md border border-border bg-background px-2.5 py-2 text-sm font-medium text-foreground">
+                {exportTarget()?.label ?? "Selected workspace"}
+              </span>
+            }
+          >
+            <GraphSwitcher />
+          </Show>
         </div>
+        <Show when={exportTarget()}>
+          {(target) => (
+            <p class="text-xs text-muted-foreground" role="status">
+              This export remains scoped to {target().label}, even if you switch
+              workspaces elsewhere.
+            </p>
+          )}
+        </Show>
+        <Show when={exportBlockedReason()}>
+          {(reason) => (
+            <p
+              class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+              role="status"
+              aria-live="polite"
+            >
+              <AlertTriangle
+                class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              {reason()}
+            </p>
+          )}
+        </Show>
         <Show
           when={!loadingEstimate()}
           fallback={<Skeleton class="h-16 w-full" />}
@@ -233,7 +313,7 @@ function ExportPassportCard() {
         <div class="flex justify-end">
           <Button
             size="sm"
-            disabled={!estimate() || exporting()}
+            disabled={!activeGraph().ready || !estimate() || exporting()}
             onClick={handleExport}
           >
             <Show

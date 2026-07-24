@@ -29,19 +29,26 @@ import {
   sendAgentJobMessage,
 } from "@/api/agentJobs"
 import { useAuth } from "@/hooks/useAuth"
-import { useAgentJobEvents } from "@/hooks/useAgentJobs"
+import { useAgentJobArtifacts, useAgentJobEvents } from "@/hooks/useAgentJobs"
 import { cn } from "@/lib/utils"
-import { rightSidebarOpen, setRightPaneTab } from "@/hooks/useArtifactViewer"
+import {
+  rightSidebarOpen,
+  setRightPaneTab,
+  useArtifactViewer,
+} from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
 import { CollapsibleSection } from "./CollapsibleSection"
 import { AgentEventLog } from "./AgentEventLog"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobQAPanel } from "./JobQAPanel"
+import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobDetailProps {
   job: AgentJob
+  canMutate: boolean
   onBack: () => void
   onApprove: (jobId: string) => Promise<void>
   /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
@@ -125,12 +132,15 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     "Task"
   const isRunning = () =>
     props.job.status === "running" || props.job.status === "pending"
+  const isDocx = () => props.job.executionKind === "docx"
+  const pipelineLabel = () =>
+    isDocx() ? "DOCX Studio" : harnessLabel(props.job.harness)
   // Live controls (message/pause) need an actually-running agent.
   const isLive = () => props.job.status === "running"
   // The agent can only receive a steer/ask message once it has booted and
   // started producing events (its OpenHands event store exists). Before that,
   // firstEventAt is null and a message would be lost — so gate the input on it.
-  const agentReady = () => isLive() && !!props.job.firstEventAt
+  const agentReady = () => isLive() && !isDocx() && !!props.job.firstEventAt
   const startISO = () => props.job.startedAt ?? props.job.createdAt
   const isAwaitingApproval = () => props.job.status === "awaiting_approval"
   // A run's files are uploaded when it ends (success, failure, or timeout-backup
@@ -142,7 +152,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   const handlePauseResume = async () => {
     const uid = user()?.uid
-    if (!uid || acting()) return
+    if (!props.canMutate || !uid || acting()) return
     setActing(true)
     const next = !paused()
     try {
@@ -159,7 +169,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const handleSend = async () => {
     const uid = user()?.uid
     const text = message().trim()
-    if (!uid || !text || sending() || !agentReady()) return
+    if (!props.canMutate || !uid || !text || sending() || !agentReady()) return
     setSending(true)
     try {
       await sendAgentJobMessage(
@@ -177,7 +187,48 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     }
   }
 
-  const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+  const eventsQuery = useAgentJobEvents(
+    () => props.job.id,
+    () => props.job.kgId,
+    isRunning
+  )
+  const docxArtifacts = useAgentJobArtifacts(
+    () => props.job.id,
+    () => isDocx() && props.job.status === "completed"
+  )
+  const completedDocx = () =>
+    docxArtifacts.isPending
+      ? undefined
+      : findDocxJobArtifact(docxArtifacts.data?.artifacts ?? [])
+  const { viewArtifact } = useArtifactViewer()
+
+  const openCompletedDocx = () => {
+    const artifact = completedDocx()
+    if (!artifact) return
+    queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+    viewArtifact(artifact.id, artifact.agentId)
+    if (typeof document === "undefined") return
+    const filesInCenter = document.querySelector('[data-main-surface="files"]')
+    if (filesInCenter) {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-files-tab", { detail: { tab: "files" } })
+      )
+    } else {
+      setRightPaneTab("files")
+    }
+    window.setTimeout(() => {
+      window.dispatchEvent(
+        new CustomEvent("ditto:set-artifact-filter", {
+          detail: {
+            filter: "markdown",
+            expandFolder: artifact.path.startsWith("reports/")
+              ? "reports"
+              : undefined,
+          },
+        })
+      )
+    }, 100)
+  }
 
   createEffect(
     on(
@@ -197,7 +248,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   )
 
   const handleApprove = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onApprove(props.job.id)
@@ -212,7 +263,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   const handleCancel = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onCancel(props.job.id)
@@ -222,7 +273,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   const handleDelete = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       // Opens the confirmation dialog and returns; the parent deletes and
@@ -237,25 +288,29 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   return (
     <div class="flex flex-col gap-4 p-4">
       {/* Header */}
-      <div class="flex items-center gap-3">
+      <div
+        data-testid="task-detail-header"
+        class="flex flex-wrap items-start gap-3"
+      >
         <button
           type="button"
           onClick={props.onBack}
-          class="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          aria-label="Back to tasks"
+          class="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <ArrowLeft class="h-4 w-4" />
         </button>
-        <div class="flex flex-1 items-center gap-2">
+        <div class="flex min-h-11 min-w-0 flex-[1_1_180px] flex-wrap items-center gap-2">
           <StatusBadge status={props.job.status} />
           <span class="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
-            Ditto Code
+            {pipelineLabel()}
           </span>
           <Show when={isLive()}>
             <TimeRemaining
               startISO={startISO()}
               timeoutSeconds={props.job.timeoutSeconds}
             />
-            <Show when={paused()}>
+            <Show when={!isDocx() && paused()}>
               <span class="rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-400">
                 Paused
               </span>
@@ -273,27 +328,30 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             </span>
           </Show>
         </div>
-        <div class="flex items-center gap-1.5">
+        <div
+          data-testid="task-detail-actions"
+          class="ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 max-sm:ml-0 max-sm:w-full max-sm:justify-start"
+        >
           {/* Durable, refresh-proof approve for a job stuck awaiting approval —
               the same gate the inline chat card offers, but server-backed so it
               survives reload / a lost chat card. */}
-          <Show when={isAwaitingApproval()}>
+          <Show when={props.canMutate && isAwaitingApproval()}>
             <button
               type="button"
               onClick={handleApprove}
               disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-2.5 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-green-400/30 bg-green-400/10 px-3 text-[11px] font-medium text-green-400 transition-colors hover:bg-green-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Check class="h-3.5 w-3.5" />
               Approve &amp; run
             </button>
           </Show>
-          <Show when={isLive()}>
+          <Show when={props.canMutate && isLive() && !isDocx()}>
             <button
               type="button"
               onClick={handlePauseResume}
               disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-2.5 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-sky-400/30 bg-sky-400/10 px-3 text-[11px] font-medium text-sky-400 transition-colors hover:bg-sky-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <Show when={paused()} fallback={<Pause class="h-3.5 w-3.5" />}>
                 <Play class="h-3.5 w-3.5" />
@@ -301,26 +359,28 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               {paused() ? "Resume" : "Pause"}
             </button>
           </Show>
-          <Show when={isRunning() || isAwaitingApproval()}>
+          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
             <button
               type="button"
               onClick={handleCancel}
               disabled={acting()}
-              class="flex h-8 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-2.5 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 disabled:opacity-50"
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-amber-400/30 bg-amber-400/10 px-3 text-[11px] font-medium text-amber-400 transition-colors hover:bg-amber-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
               <StopCircle class="h-3.5 w-3.5" />
               {isAwaitingApproval() ? "Cancel" : "Stop"}
             </button>
           </Show>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={acting()}
-            class="flex h-8 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-2.5 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 disabled:opacity-50"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-            Delete
-          </button>
+          <Show when={props.canMutate}>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={acting()}
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+              Delete
+            </button>
+          </Show>
         </div>
       </div>
 
@@ -329,7 +389,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       <button
         type="button"
         onClick={() => setShowTask(true)}
-        class="flex items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-muted/50"
+        class="flex min-h-11 items-center gap-2 self-start rounded-lg border border-border bg-muted/30 px-3 py-2 text-left text-[12px] transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         title="View full task"
       >
         <FileText class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -341,7 +401,23 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </button>
 
       {/* View in Files */}
-      <Show when={props.job.status === "completed"}>
+      <Show when={props.job.status === "completed" && isDocx()}>
+        <button
+          type="button"
+          onClick={openCompletedDocx}
+          disabled={docxArtifacts.isPending || !completedDocx()}
+          aria-busy={docxArtifacts.isPending}
+          class="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-3 text-[13px] font-medium text-primary transition-colors hover:bg-primary/20 disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <FileText class="h-4 w-4" />
+          {docxArtifacts.isPending
+            ? "Finding document…"
+            : completedDocx()
+              ? "Open document"
+              : "Document unavailable"}
+        </button>
+      </Show>
+      <Show when={props.job.status === "completed" && !isDocx()}>
         <button
           type="button"
           onClick={() => {
@@ -395,6 +471,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
         jobCreatedAt={props.job.createdAt}
         cloudRunStatus={props.job.cloudRunStatus}
         firstEventAt={props.job.firstEventAt}
+        executionKind={props.job.executionKind}
       />
 
       {/* Error */}
@@ -457,7 +534,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </Show>
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
-      <Show when={isLive()}>
+      <Show when={props.canMutate && isLive() && !isDocx()}>
         <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
           <div class="mx-auto flex max-w-3xl items-center gap-1.5">
             <button

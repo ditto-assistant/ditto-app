@@ -12,6 +12,8 @@ const MEMORY_UPDATED = "memoryUpdated" as const
 export interface MemoryUpdatedEventDetail {
   memoryId?: string
   action?: "deleted" | "created" | "updated"
+  /** Exact graph containing the memory; "" is the personal-main sentinel. */
+  kgID?: string
 }
 
 // Type-safe event names

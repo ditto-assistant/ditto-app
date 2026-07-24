@@ -26,6 +26,7 @@ const NOISE_FLOOR = 0.06
 const VISUAL_GAIN = 2.4
 
 interface InlineVoiceRecorderProps {
+  audioAttachmentDisabledReason?: string
   onAttachAudio: (file: File) => void
   onTranscribe: (text: string) => void
   onCancel: () => void
@@ -235,6 +236,7 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                     variant="ghost"
                     class="h-11 rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-[1.03] hover:ring-primary hover:shadow-md transition-all px-3 gap-2"
                     onClick={handleAttach}
+                    disabled={!!props.audioAttachmentDisabledReason}
                     aria-label="Attach audio recording"
                     onPointerDown={() => triggerHaptic(HapticPattern.Light)}
                   >
@@ -242,7 +244,9 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
                     <span class="text-sm font-medium">Audio</span>
                   </Button>
                 </TooltipTrigger>
-                <TooltipContent>Attach audio</TooltipContent>
+                <TooltipContent>
+                  {props.audioAttachmentDisabledReason || "Attach audio"}
+                </TooltipContent>
               </Tooltip>
 
               {/* Convert to text */}

@@ -15,6 +15,9 @@ export const RecipeRunProposalSchema = z.object({
   status: z.string(),
   recipeId: z.string(),
   recipeName: z.string(),
+  // Empty string is an explicit Personal Main scope. Missing legacy scope must
+  // remain distinguishable and fail closed rather than silently becoming Main.
+  kgId: z.string().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   context: z.unknown().optional(),
 })
@@ -52,10 +55,16 @@ export const RecipeRunProposalCard: Component<{
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
 
   const onRun = async () => {
+    if (props.proposal.kgId === undefined) {
+      setState("error")
+      setErrorMsg("This legacy proposal has no verified workspace.")
+      return
+    }
     setState("running")
     try {
       await runNow.mutateAsync({
         id: props.proposal.recipeId,
+        kgId: props.proposal.kgId,
         inputs: props.proposal.context,
       })
       setState("started")

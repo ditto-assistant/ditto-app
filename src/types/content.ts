@@ -30,8 +30,10 @@ export type AudioMimeType =
 export type PromptContentType =
   | "text"
   | "text/markdown"
+  | "text/csv"
   | "image"
   | "application/pdf"
+  | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   | AudioMimeType
 
 /**

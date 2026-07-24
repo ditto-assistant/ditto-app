@@ -8,6 +8,7 @@ const mockOpenNewThread = vi.fn()
 const mockSetEditingSession = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockUpdateThread = vi.fn()
+const mockRefetchThreads = vi.fn()
 const mockTrack = vi.fn()
 
 const threadState = {
@@ -22,9 +23,11 @@ const threadState = {
   isPending: false,
   isLoading: false,
   isFetching: false,
+  isError: false,
   streamingAssistant: false,
   streamingSessionId: null as string | null,
   mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
+  writable: true,
 }
 
 vi.mock("lucide-solid", () => {
@@ -32,6 +35,7 @@ vi.mock("lucide-solid", () => {
     <svg {...props} />
   )
   return {
+    AlertCircle: Icon,
     Archive: Icon,
     Bot: Icon,
     Home: Icon,
@@ -117,6 +121,9 @@ vi.mock("@/hooks/useThreads", () => ({
     isPending: () => threadState.isPending,
     isLoading: () => threadState.isLoading,
     isFetching: () => threadState.isFetching,
+    isFetchingNextPage: () => false,
+    isError: () => threadState.isError,
+    refetchThreads: mockRefetchThreads,
     updateThread: mockUpdateThread,
   }),
 }))
@@ -130,7 +137,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 // The write-gate reads useSelectedKgWritable (a useDittoQuery hook); mock it so
 // the sidebar renders without a QueryClient/Auth provider (writable by default).
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useSelectedKgWritable: () => () => true,
+  useSelectedKgWritable: () => () => threadState.writable,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ kgID: "", ready: true }),
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -167,15 +178,18 @@ describe("ThreadSidebarContent", () => {
     threadState.isPending = false
     threadState.isLoading = false
     threadState.isFetching = false
+    threadState.isError = false
     threadState.streamingAssistant = false
     threadState.streamingSessionId = null
     threadState.mainSurface = "chat"
+    threadState.writable = true
     mockCreateOpenHandler.mockClear()
     mockOpenNewThread.mockClear()
     mockSetEditingSession.mockClear()
     mockSetActiveThreadId.mockClear()
     mockUpdateThread.mockReset()
     mockUpdateThread.mockResolvedValue(undefined)
+    mockRefetchThreads.mockClear()
     mockTrack.mockClear()
     vi.mocked(toast.success).mockClear()
     vi.mocked(toast.error).mockClear()
@@ -191,6 +205,35 @@ describe("ThreadSidebarContent", () => {
     expect(
       screen.getByRole("button", { name: "New Agent" })
     ).toBeInTheDocument()
+  })
+
+  it("shows a retryable error state when the fetch fails with nothing to show", () => {
+    threadState.isError = true
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("Couldn't load agents")).toBeInTheDocument()
+    expect(screen.queryByText("No agents yet")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }))
+    expect(mockRefetchThreads).toHaveBeenCalledTimes(1)
+  })
+
+  it("keeps the rendered agent list when a background refetch fails", () => {
+    threadState.isError = true
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("Work")).toBeInTheDocument()
+    expect(screen.queryByText("Couldn't load agents")).not.toBeInTheDocument()
   })
 
   it("uses the compact header action instead of cramped empty-state copy", () => {
@@ -232,6 +275,46 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("hides every new-agent affordance for viewers while preserving agents", () => {
+    threadState.writable = false
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    const expanded = renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(
+      screen.queryByRole("button", { name: "New agent" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+
+    expanded.unmount()
+    renderSidebar(() => (
+      <ThreadSidebarContent compact={true} persistent={true} />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "New agent" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("hides the empty-state new-agent button for viewers", () => {
+    threadState.writable = false
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("No agents yet")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "New Agent" })
+    ).not.toBeInTheDocument()
   })
 
   it("replaces edit and delete with pin and archive actions", async () => {
