@@ -34,6 +34,7 @@ export type ActiveGraphStatus = "main" | "resolved" | "loading" | "missing"
 export interface ActiveGraphState {
   alias: string
   kgID: string
+  threadOwnerUID?: string
   status: ActiveGraphStatus
   /** Stable, user-facing workspace name for persistent context UI. */
   label: string
@@ -171,6 +172,7 @@ export function useActiveGraphState(): Accessor<ActiveGraphState> {
     return {
       alias: requestedAlias,
       kgID: match.kgID,
+      threadOwnerUID: match.threadOwnerUID,
       status: "resolved",
       label: match.name?.trim() || match.alias,
       canWrite: match.canWrite,

@@ -140,6 +140,20 @@ describe("activeThreadChatTopicForGraph", () => {
       threadTopic(OWNER, "external:minos-public-knowledge-graph-1-0-0-791e2647")
     )
   })
+
+  it("uses the authoritative storage principal for a company thread", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        {
+          kgID: `app_ditto_${OWNER}`,
+          threadOwnerUID: "graph_storage_company-ditto",
+          ready: true,
+        },
+        SELF,
+        "1784742179358"
+      )
+    ).toBe(threadTopic("graph_storage_company-ditto", "1784742179358"))
+  })
 })
 
 describe("promptStatusIsStreaming", () => {

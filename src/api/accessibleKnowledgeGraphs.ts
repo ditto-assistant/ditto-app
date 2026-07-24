@@ -7,6 +7,9 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 export const AccessibleKnowledgeGraphSchema = z.object({
   alias: z.string(),
   kgID: z.string(),
+  // Authoritative chat_threads.user_id namespace. Company Dittos use a stable
+  // graph_storage_* principal rather than the historical uid embedded in kgID.
+  threadOwnerUID: z.string().optional(),
   isMain: z.boolean().optional().default(false),
   isCompanyMain: z.boolean().optional().default(false),
   appID: z.string().optional().default(""),
