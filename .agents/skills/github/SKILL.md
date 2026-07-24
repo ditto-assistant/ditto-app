@@ -1,12 +1,11 @@
 ---
 name: github
-description: GitHub issues, PRs, descriptions, and team routing for the Ditto Assistant org. Use when creating/working on issues, drafting PR descriptions, assigning reviewers, or anything that touches gh CLI.
-argument-hint: "[action] [args]"
+description: Manage Ditto GitHub issues, branches, single and stacked pull requests, descriptions, reviews, team routing, repo discovery, and non-interactive gh and gh-stack CLI workflows. Use for creating, committing, navigating, rebasing, syncing, submitting, or repairing GitHub PR stacks, especially with multi-repo-temp-clone.
 ---
 
 # GitHub (Ditto Assistant)
 
-Unified skill for issue management, PR descriptions, and team routing across the `ditto-assistant` GitHub org.
+Unified skill for issue management, PR publication, stacked branches, descriptions, and team routing across the `ditto-assistant` GitHub org.
 
 **User Input**: $ARGUMENTS
 
@@ -20,6 +19,7 @@ Unified skill for issue management, PR descriptions, and team routing across the
 | Issue number, URL, "work on", or empty (on non-PR branch) | **Work on Issue** |
 | "pr description", "pr body", or empty on a branch with an open PR | **PR Description** |
 | "review", "review this PR", PR URL | **Review PR** (see [`code-review`](../code-review) if available) |
+| "commit", "submit", "stack", "dependent PRs", branch creation or repair | **Branches and PR Stacks** |
 
 If ambiguous, default to **PR Description** when on a branch with an open PR, else **Create Issue**.
 
@@ -162,9 +162,111 @@ Implement incrementally, run tests/lint frequently, fix errors as you go.
 ### Completion
 
 After implementation:
-1. `git status` and show diff stat
-2. Offer to commit via the [`graphite`](../graphite/SKILL.md) skill — do NOT duplicate that workflow here
-3. **Never auto-commit** — wait for user confirmation
+1. `git status` and show diff stat.
+2. Use **Branches and PR Stacks** below when the request includes delivery or publication. Otherwise wait for the user's commit instruction.
+3. Never merge unless the user separately authorizes it.
+
+---
+
+## Branches and PR Stacks
+
+Use `gh stack` as Ditto's default branch and PR workflow. A one-branch change is still a stack. For multi-repo work, use [`multi-repo-temp-clone`](../multi-repo-temp-clone/SKILL.md); each repository has its own stack, and related PRs must cross-link their dependency and merge order.
+
+GitHub Stacked PRs is currently a private preview. Exit code `9` means the repository is not enabled; report the blocker instead of silently publishing ordinary PRs.
+
+### Prerequisites
+
+```bash
+gh auth status
+gh extension list | grep -F 'gh stack'
+git config rerere.enabled true
+git config remote.pushDefault origin
+```
+
+Install a missing extension with `gh extension install github/gh-stack`.
+
+### Non-interactive rules
+
+- Always pass branch names to `init`, `add`, and `checkout`.
+- Always use `gh stack submit --auto`; add `--open` only for requested review-ready publication.
+- Always use `gh stack view --json`; the default opens a TUI.
+- Stage only task-owned files. Never use `git add -A` in a shared or pre-existing checkout.
+- Put foundational changes below dependent consumers.
+- Pass `--remote origin` when multiple remotes exist.
+- Treat commits, pushed heads, checks and reviews, merge state, deployment, and live runtime as separate evidence.
+- Do not merge unless the user separately authorizes it. The extension does not merge stacks.
+
+### Create and commit
+
+```bash
+git fetch origin
+git switch main
+git pull --ff-only origin main
+gh stack init task/short-description
+git add path/to/file1 path/to/file2
+git diff --cached --stat
+git commit -m "feat: describe the change"
+```
+
+Use `gh stack add task/dependent-layer` only when a new concern is independently reviewable. Use imperative commit subjects; semantic prefixes are optional.
+
+### Inspect and navigate
+
+```bash
+gh stack view --json
+gh stack up
+gh stack down
+gh stack top
+gh stack bottom
+gh stack checkout task/branch-name
+```
+
+When a lower layer needs changes, commit there and run `gh stack rebase --upstack`.
+
+### Publish and sync
+
+Fetch and inspect remote state before writing, then:
+
+```bash
+gh stack submit --auto --remote origin
+gh stack view --json
+```
+
+New PRs are drafts by default. Add `--open` only for ready-for-review publication. Use `gh pr edit` after submission to set the concise Ditto body described below, then verify exact heads and checks.
+
+Use `gh stack push --remote origin` to update branches without creating PRs. Use `gh stack sync --remote origin` for routine synchronization; add `--prune` only when merged local branches should be deleted.
+
+### Conflict recovery
+
+Exit code `3` means rebase conflict. Resolve only reported files, stage them, and run `gh stack rebase --continue`; use `gh stack rebase --abort` when resolution is unsafe or unclear.
+
+If local and remote stack definitions diverge, inspect both. `sync` may abort without mutation. `gh stack unstack --local` removes only local tracking; plain `unstack` also changes the GitHub Stack object.
+
+### Restacking and stack maintenance
+
+Use cascading rebase for routine maintenance when `main` or a lower branch moves:
+
+```bash
+gh stack rebase --remote origin     # trunk through stack top
+gh stack rebase --upstack          # current branch through stack top
+gh stack rebase --no-trunk         # realign only inter-branch ancestry
+```
+
+Resolve reported conflicts, stage only resolved files, and continue with `gh stack rebase --continue`. Use `--abort` when abandoning a resolution.
+
+`gh stack modify` is GitHub's interactive TUI for dropping, folding, inserting, reordering, or renaming layers. It stages the structural plan and applies it with `Ctrl+S`. Agents must not invoke this interactive command. Hand it to the user, or—with explicit authorization and an exact recorded branch order—rebuild local tracking using `gh stack unstack --local` and `gh stack init --base <trunk> <branches...>`. Run `gh stack submit --auto` afterward to update PR bases and the GitHub Stack object.
+
+For backend stacks containing Goose migrations, rebase onto current `origin/main` before renumbering. Every branch-new `YYYYMMDDHHMMSS_*.sql` version must be unique and strictly above main's newest migration version or an already-migrated database can silently skip it. Rename on the owning branch with `git mv`, preserve relative order, rebase descendants once, then run:
+
+```bash
+./scripts/migrate-check.sh
+go build ./...
+go test ./pkg/database/migrations/...
+```
+
+Prefer a repository-provided deterministic stack renumber script when available. It must fail closed on a dirty tree, unproven branch ownership, or a stack not rebased onto current `origin/main`; it must never edit migration bodies or bypass commit hooks.
+
+Exit codes: `2` not in a stack; `3` conflict; `4` API failure; `5` invalid arguments; `6` ambiguous branch; `7` rebase active; `8` stack lock; `9` Stacked PRs unavailable.
 
 ---
 
@@ -176,7 +278,7 @@ After implementation:
 gh pr view --json number,title,state,headRefName,baseRefName
 ```
 
-If no PR exists, offer to create one via the [`graphite`](../graphite/SKILL.md) skill (`gt submit`).
+If no PR exists and publication is in scope, use **Branches and PR Stacks** above.
 
 ### Analyze Commits and Changes
 
