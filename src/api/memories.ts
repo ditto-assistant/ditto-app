@@ -132,8 +132,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       reasoningTokens: z.number().optional(),
       embeddingCharacters: z.number().optional(),
       costCredits: z.number(),
+      coveredCostCredits: z.number().optional(),
       billed: z.boolean(),
       costAvailable: z.boolean(),
+      coveredByDitto: z.boolean().optional(),
       byok: z.boolean().optional(),
       execution: z
         .object({

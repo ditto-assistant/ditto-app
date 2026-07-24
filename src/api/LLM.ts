@@ -82,8 +82,10 @@ export interface TokenUsage {
   reasoningTokens?: number
   embeddingCharacters?: number
   costCredits: number
+  coveredCostCredits?: number
   billed: boolean
   costAvailable: boolean
+  coveredByDitto?: boolean
   byok?: boolean
   execution?: ExecutionProvenance
   estimatedInputBreakdown?: {

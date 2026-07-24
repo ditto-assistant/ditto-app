@@ -84,6 +84,26 @@ describe("TokenUsageDisplay", () => {
     expect(screen.queryByText("$0.00")).toBeNull()
   })
 
+  it("shows the waived cost when Ditto covers a feedback turn", () => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          billed: false,
+          costCredits: 0,
+          coveredByDitto: true,
+          coveredCostCredits: 8_300_000,
+        }}
+      />
+    ))
+    expect(screen.getByRole("button").textContent).toContain(
+      "$0.0083 covered by Ditto"
+    )
+    fireEvent.click(screen.getByRole("button"))
+    expect(screen.getByText("Would have cost")).toBeTruthy()
+    expect(screen.getByText("$0 · Covered by Ditto")).toBeTruthy()
+  })
+
   it("omits the steps note for single-call messages", () => {
     render(() => <TokenUsageDisplay usage={{ ...baseUsage, agentTurns: 1 }} />)
     expect(screen.getByRole("button").textContent).not.toContain("steps")
