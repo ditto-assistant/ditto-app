@@ -85,6 +85,10 @@ import {
   FeedbackApprovalCard,
   parseFeedbackApprovalProposal,
 } from "./FeedbackApprovalCard"
+import {
+  ArtifactDeleteApprovalCard,
+  parseArtifactDeleteProposal,
+} from "./ArtifactDeleteApprovalCard"
 import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
@@ -403,6 +407,7 @@ const ACTIVITY_PART_TYPES = new Set([
 ])
 
 const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
+  "artifact_delete_proposal",
   "automation_proposal",
   "capability_walkthrough",
   "feedback_proposal",
@@ -1091,6 +1096,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 idempotencyKey={part.toolCallResponse?.id}
               />
             )
+          }
+        }
+
+        // Must stay ahead of the generic `artifacts` tool-result rendering
+        // below — a delete proposal is an approval card, not an artifact
+        // summary.
+        if (interactiveOutput?.kind === "artifact_delete_proposal") {
+          const proposal = parseArtifactDeleteProposal(interactiveOutput)
+          if (proposal) {
+            return <ArtifactDeleteApprovalCard proposal={proposal} />
           }
         }
 

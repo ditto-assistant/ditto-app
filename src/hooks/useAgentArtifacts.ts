@@ -16,6 +16,7 @@ import {
   type ListAgentArtifactsOptions,
   listAgentArtifactsPage,
   listAgentProjectsPage,
+  readAgentArtifact,
   readAgentArtifactDetail,
   renameAgentArtifact,
   type RenameAgentArtifactInput,
@@ -542,6 +543,59 @@ export function useAgentProjects(
         (options.enabled?.() ?? true) &&
         (!isAllAgents || allAgentIds.length > 0),
       staleTime: 30 * 1000,
+    }
+  })
+}
+
+/**
+ * Cheap existence probe for an artifact: reads a single line and maps a
+ * not-found response to `false` instead of an error. Used by
+ * ArtifactDeleteApprovalCard to self-heal to its terminal state on chat reload
+ * — the card can't tell "already deleted" from "not yet deleted" without it.
+ * Any other failure (offline, 5xx) surfaces as a query error so the caller can
+ * keep showing the pending state rather than claiming the artifact is gone.
+ */
+export function useAgentArtifactExists(
+  agentId: Accessor<string>,
+  artifactId: Accessor<string | null>,
+  enabled: Accessor<boolean>,
+  kg: Accessor<string | undefined> = () => undefined
+) {
+  const { user: authUser } = useAuth()
+  const activeKgID = useActiveGraphKgID()
+
+  return useQuery<boolean, Error>(() => {
+    const normalized = normalizedAgentId(agentId())
+    const currentArtifactId = artifactId()
+    const userId = authUser()?.uid
+    const scopedKg = kg() ?? activeKgID()
+
+    return {
+      queryKey: [
+        ...agentArtifactKeys.detail(normalized, currentArtifactId),
+        userId ?? "",
+        scopedKg ?? "",
+        "exists",
+      ],
+      queryFn: async () => {
+        if (!currentArtifactId) throw new Error("Missing artifact id")
+        try {
+          await readAgentArtifact(normalized, currentArtifactId, {
+            kg: scopedKg,
+            startLine: 1,
+            endLine: 1,
+            maxLines: 1,
+          })
+          return true
+        } catch (error) {
+          if (hasErrorStatus(error, 404)) return false
+          throw error
+        }
+      },
+      enabled:
+        !!userId && scopedKg !== undefined && enabled() && !!currentArtifactId,
+      staleTime: 0,
+      retry: false,
     }
   })
 }
