@@ -867,7 +867,7 @@ function validateGraphNode(
       if (!c || !c.recipeId?.trim())
         return {
           nodeKey: id,
-          message: `${name}: a sub-recipe needs a recipe id to call.`,
+          message: `${name}: a sub-workflow needs a workflow to call.`,
         }
       if (ownRecipeId && c.recipeId.trim() === ownRecipeId)
         return {
@@ -903,8 +903,8 @@ function nodeSummary(s: StepForm): string {
       return s.control?.subGoal || "Runs a sub-goal over each item"
     case "subrecipe":
       return s.control?.recipeId
-        ? `Calls recipe ${s.control.recipeId}`
-        : "Calls another recipe"
+        ? `Calls workflow ${s.control.recipeId}`
+        : "Calls another workflow"
     default:
       return ""
   }
@@ -2389,7 +2389,7 @@ const StepInspector: Component<{
                   Fan out (run a sub-goal over a list, in parallel)
                 </option>
                 <option class={optionClass} value="subrecipe">
-                  Sub-recipe (call another recipe)
+                  Sub-workflow (call another workflow)
                 </option>
               </select>
             )}

@@ -123,7 +123,7 @@ const KIND_LABEL: Record<NodeKind, string> = {
   script: "Code",
   router: "Route",
   fanout: "Fan out",
-  subrecipe: "Sub-recipe",
+  subrecipe: "Sub-workflow",
 }
 const KIND_ICON: Record<
   NodeKind,
