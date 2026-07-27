@@ -2,6 +2,7 @@ import { ArrowLeft, Check, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { ProposedAction } from "@/api/automations"
 import { Button } from "@/components/ui/button"
+import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
 import Spinner from "@/components/ui/Spinner"
 import {
   useAutomationRunDetail,
@@ -27,6 +28,18 @@ export const AutomationRunDetail: Component<{
   const run = () => (detail.isPending ? undefined : detail.data?.run)
   const events = () => (detail.isPending ? [] : (detail.data?.events ?? []))
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+  // A scheduled multi-step workflow's trigger run does no work itself: it
+  // dispatches a workflow run and records "Dispatched recipe run <id>". Showing
+  // that string was a dead end — the steps, output and cost all live on the
+  // dispatched run — so pull its id off the event and render the real thing.
+  const dispatchedRunId = createMemo<string | null>(() => {
+    const e = events().find((x) => x.eventType === "recipe_dispatched")
+    if (!e) return null
+    const id = (e.payload as { recipe_run_id?: string } | undefined)
+      ?.recipe_run_id
+    return id ?? null
+  })
+
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
   )
@@ -49,7 +62,7 @@ export const AutomationRunDetail: Component<{
         class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
         onClick={props.onBack}
       >
-        <ArrowLeft size={14} /> Back to automation
+        <ArrowLeft size={14} /> Back to workflow
       </button>
 
       <Show
@@ -148,13 +161,27 @@ export const AutomationRunDetail: Component<{
           </section>
         </Show>
 
-        {/* Output */}
-        <Show when={run()!.output}>
+        {/* A scheduled multi-step workflow does its work in a separate run: this
+            one only fired the trigger, and its raw output is the internal
+            "Dispatched recipe run <id>" line. Render the run that actually did
+            the work instead, so the steps, cost, and parked actions are here
+            rather than at the end of an id the user cannot follow. */}
+        <Show
+          when={dispatchedRunId()}
+          fallback={
+            <Show when={run()!.output}>
+              <section>
+                <h4 class="mb-1 text-sm font-medium">Output</h4>
+                <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
+                  {run()!.output}
+                </pre>
+              </section>
+            </Show>
+          }
+        >
           <section>
-            <h4 class="mb-1 text-sm font-medium">Output</h4>
-            <pre class="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
-              {run()!.output}
-            </pre>
+            <h4 class="mb-1 text-sm font-medium">Workflow run</h4>
+            <RecipeRunDetail runId={dispatchedRunId()!} />
           </section>
         </Show>
 

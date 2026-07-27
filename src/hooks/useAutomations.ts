@@ -163,9 +163,9 @@ export function useCreateAutomation() {
         )
       }
       track("automations", { action: "create", context: a.id })
-      toast.success("Automation created")
+      toast.success("Workflow scheduled")
     },
-    onError: (e) => toast.error(e.message || "Failed to create automation"),
+    onError: (e) => toast.error(e.message || "Failed to schedule workflow"),
   }))
 }
 
@@ -183,9 +183,9 @@ export function useUpdateAutomation() {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "update", context: vars.id })
-      toast.success("Automation updated")
+      toast.success("Schedule updated")
     },
-    onError: (e) => toast.error(e.message || "Failed to update automation"),
+    onError: (e) => toast.error(e.message || "Failed to update schedule"),
   }))
 }
 
@@ -198,9 +198,9 @@ export function useDeleteAutomation() {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "delete", context: id })
-      toast.success("Automation deleted")
+      toast.success("Schedule removed")
     },
-    onError: (e) => toast.error(e.message || "Failed to delete automation"),
+    onError: (e) => toast.error(e.message || "Failed to remove schedule"),
   }))
 }
 
@@ -233,13 +233,13 @@ export function useSetAutomationEnabled() {
       })
       toast.success(
         vars.enabled
-          ? "Automation resumed"
+          ? "Workflow resumed"
           : vars.idempotencyKey
-            ? "Automation cancelled"
-            : "Automation paused"
+            ? "Workflow cancelled"
+            : "Workflow paused"
       )
     },
-    onError: (e) => toast.error(e.message || "Failed to update automation"),
+    onError: (e) => toast.error(e.message || "Failed to update schedule"),
   }))
 }
 

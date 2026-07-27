@@ -65,7 +65,7 @@ export const RecipeRunProposalCard: Component<{
       await runNow.mutateAsync({
         id: props.proposal.recipeId,
         kgId: props.proposal.kgId,
-        context: props.proposal.context,
+        inputs: props.proposal.context,
       })
       setState("started")
     } catch (e) {
@@ -107,7 +107,7 @@ export const RecipeRunProposalCard: Component<{
                 <span class="flex items-center gap-1 text-sm text-muted-foreground">
                   <Check size={14} />
                   {state() === "started"
-                    ? "Run started — see it in Settings → Recipes"
+                    ? "Run started — see it in Settings → Workflows"
                     : "Dismissed"}
                 </span>
               }

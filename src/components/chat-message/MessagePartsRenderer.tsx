@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   Terminal,
   Volume2,
+  Waypoints,
   Wrench,
 } from "lucide-solid"
 import {
@@ -166,6 +167,48 @@ const TOOL_META: Record<
     icon: Megaphone,
     activeLabel: "Drafting team feedback...",
     doneLabel: "Feedback draft ready",
+  },
+  // Workflow tools. Without these the generic renderer treats a built-in as an
+  // MCP tool and shows formatToolName() with a plug icon — which surfaced the
+  // retired vocabulary verbatim ("List Automations") and mislabelled the tool's
+  // origin. The schedule reader keeps its wire name for chat history; only the
+  // label the user reads is Workflows vocabulary.
+  create_workflow: {
+    icon: Waypoints,
+    activeLabel: "Designing a workflow...",
+    doneLabel: "Workflow ready to review",
+  },
+  list_workflows: {
+    icon: Waypoints,
+    activeLabel: "Checking your workflows...",
+    doneLabel: "Checked your workflows",
+  },
+  get_workflow: {
+    icon: Waypoints,
+    activeLabel: "Reading the workflow...",
+    doneLabel: "Read the workflow",
+  },
+  update_workflow: {
+    icon: Waypoints,
+    activeLabel: "Revising the workflow...",
+    doneLabel: "Workflow changes ready to review",
+  },
+  run_workflow: {
+    icon: Play,
+    activeLabel: "Preparing to run a workflow...",
+    doneLabel: "Workflow ready to run",
+  },
+  list_schedules: {
+    icon: Waypoints,
+    activeLabel: "Checking workflow schedules...",
+    doneLabel: "Checked workflow schedules",
+  },
+  // Retired tool name; kept so historical tool calls in a thread still render
+  // with Workflows vocabulary instead of falling through to "List Automations".
+  list_automations: {
+    icon: Waypoints,
+    activeLabel: "Checking workflow schedules...",
+    doneLabel: "Checked workflow schedules",
   },
   set_theme: settingsToolMeta("Theme"),
   set_main_model: settingsToolMeta("Model"),
@@ -414,6 +457,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "job_approval_proposal",
   "recipe_proposal",
   "recipe_run_proposal",
+  "recipe_update_proposal",
   "settings_proposal",
   "workflow_approval_proposal",
 ])
@@ -1075,7 +1119,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (interactiveOutput?.kind === "recipe_proposal") {
+        // Create and update proposals render through the same card; it switches
+        // to a PATCH on Apply when the proposal names an existing workflow.
+        if (
+          interactiveOutput?.kind === "recipe_proposal" ||
+          interactiveOutput?.kind === "recipe_update_proposal"
+        ) {
           const proposal = parseRecipeApprovalProposal(interactiveOutput)
           if (proposal) {
             return (

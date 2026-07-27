@@ -10,6 +10,7 @@ import {
   type RecipeRun,
   RecipeRunSchema,
   RecipeRunsResponseSchema,
+  RecipeSchema,
   type RecipeWriteSpec,
   rejectRecipeAction,
   runRecipeNow,
@@ -24,6 +25,7 @@ const RUNNING_RUN_STATUSES = new Set([
   "pending",
   "running",
   "awaiting_approval",
+  "awaiting_child",
 ])
 
 /** unwrap throws the Result error so mutations surface it via onError. */
@@ -76,6 +78,18 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
   })
 }
 
+/** A single recipe with its steps + edges + input schema (the detail view). */
+export function useRecipe(recipeId: () => string | undefined) {
+  return useDittoQuery({
+    queryKey: () => ["recipe", recipeId() ?? ""],
+    url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}`,
+    schema: RecipeSchema,
+    enabled: () => !!recipeId(),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+  })
+}
+
 /** A single run with its step runs and parked actions. */
 export function useRecipeRunDetail(runId: () => string | undefined) {
   return useDittoQuery({
@@ -124,10 +138,13 @@ export function useCreateRecipe() {
     mutationFn: async (spec) => unwrap(await createRecipe(user()!.uid, spec)),
     onSuccess: (r) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      // useRecipe keys on ["recipe", id, userId]; ["recipes"] does NOT prefix-
+      // match it, so the detail view keeps stale steps/edges without this.
+      queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create", context: r.id })
-      toast.success("Recipe created")
+      toast.success("Workflow created")
     },
-    onError: (e) => toast.error(e.message || "Failed to create recipe"),
+    onError: (e) => toast.error(e.message || "Failed to create workflow"),
   }))
 }
 
@@ -140,10 +157,13 @@ export function useUpdateRecipe() {
         unwrap(await updateRecipe(user()!.uid, id, spec)),
       onSuccess: (_r, vars) => {
         queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        // The detail query is keyed ["recipe", id, userId] — not a prefix of
+        // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
+        queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
         track("recipes", { action: "update", context: vars.id })
-        toast.success("Recipe updated")
+        toast.success("Workflow updated")
       },
-      onError: (e) => toast.error(e.message || "Failed to update recipe"),
+      onError: (e) => toast.error(e.message || "Failed to update workflow"),
     })
   )
 }
@@ -156,9 +176,9 @@ export function useDeleteRecipe() {
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", { action: "delete", context: id })
-      toast.success("Recipe deleted")
+      toast.success("Workflow deleted")
     },
-    onError: (e) => toast.error(e.message || "Failed to delete recipe"),
+    onError: (e) => toast.error(e.message || "Failed to delete workflow"),
   }))
 }
 
@@ -168,10 +188,10 @@ export function useRunRecipeNow() {
   return useMutation<
     RecipeRun,
     Error,
-    { id: string; kgId: string; context?: unknown }
+    { id: string; kgId: string; inputs?: unknown }
   >(() => ({
-    mutationFn: async ({ id, kgId, context }) =>
-      unwrap(await runRecipeNow(user()!.uid, id, kgId, context)),
+    mutationFn: async ({ id, kgId, inputs }) =>
+      unwrap(await runRecipeNow(user()!.uid, id, kgId, inputs)),
     onSuccess: (_r, vars) => {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
@@ -197,8 +217,10 @@ export function useResolveRecipeAction() {
           : rejectRecipeAction(user()!.uid, actionId))
       ),
     onSuccess: (_r, vars) => {
-      if (vars.runId)
+      if (vars.runId) {
         queryClient.invalidateQueries({ queryKey: ["recipe-run", vars.runId] })
+        queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.runId] })
+      }
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",

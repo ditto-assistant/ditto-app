@@ -161,6 +161,361 @@ const saveAndRemember = (opts: {
 }
 
 export const RECIPE_TEMPLATES: RecipeTemplate[] = [
+  // ── Workflows (graph-shaped: branch, loop, parallel, fan-out) ─────────────
+  // These showcase the full workflow engine — typed inputs, a router that
+  // branches and rejoins, a bounded self-revision loop, parallel gathering, and
+  // fan-out over a list. They use only always-available tools; edit the goals to
+  // your context. Open the Flow canvas to see the shape.
+  {
+    category: "Workflows",
+    label: "Research with depth routing",
+    description:
+      "Give it a topic and a depth — a router branches to a quick summary or a deep dive, then both rejoin to save. Shows typed inputs + a branching router.",
+    spec: {
+      name: "Research with depth routing",
+      description: "Branch on depth: a quick summary vs a deep dive",
+      inputSchema: [
+        {
+          name: "topic",
+          type: "string",
+          required: true,
+          description: "What to research",
+        },
+        {
+          name: "depth",
+          type: "string",
+          required: false,
+          default: "quick",
+          description: '"quick" or "deep"',
+        },
+      ],
+      steps: [
+        {
+          key: "gather",
+          name: "Gather & read sources",
+          kind: "script",
+          script:
+            'const q = context.inputs.topic\nconst results = tools.search_web({ queries: [q, q + " overview", q + " latest"] })\nconst urls = []\nfor (const r of (Array.isArray(results) ? results : [])) { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nconst pages = urls.length ? tools.read_links({ urls: urls.slice(0, 8) }) : []\nreturn { pages: pages, count: urls.length }',
+          outputKey: "gathered",
+        },
+        { key: "route", name: "How deep?", kind: "router" },
+        {
+          key: "deep",
+          name: "Deep dive",
+          kind: "agentic",
+          goal: "Write a thorough, well-structured deep dive on the requested topic (inputs.topic) from the fetched sources (gathered.pages): background, current state, key players, trade-offs, and what to watch next. Cite links.",
+          // Distinct output keys: the two branches are mutually exclusive, but a
+          // shared output key still trips the concurrent-write guard. Save reads
+          // whichever branch ran.
+          outputKey: "deepBrief",
+        },
+        {
+          key: "quick",
+          name: "Quick summary",
+          kind: "agentic",
+          goal: "Write a tight 5-bullet summary of the requested topic (inputs.topic) from the fetched sources (gathered.pages), most important first, each with a link.",
+          outputKey: "quickBrief",
+        },
+        {
+          key: "save",
+          name: "Save the brief",
+          kind: "script",
+          script:
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\nconst brief = context.deepBrief || context.quickBrief\ntools.save_artifact({ path: "research/" + stamp + ".md", title: "Research brief", content: brief })\nreturn "saved " + stamp',
+          inputMapping: { deepBrief: "deepBrief", quickBrief: "quickBrief" },
+        },
+      ],
+      edges: [
+        { from: "gather", to: "route", kind: "seq" },
+        {
+          from: "route",
+          to: "deep",
+          kind: "branch",
+          guard: {
+            key: "inputs.depth",
+            op: "equals",
+            value: "deep",
+            otherwise: "skip",
+          },
+        },
+        {
+          from: "route",
+          to: "quick",
+          kind: "branch",
+          guard: {
+            key: "inputs.depth",
+            op: "not_equals",
+            value: "deep",
+            otherwise: "skip",
+          },
+        },
+        { from: "deep", to: "save", kind: "seq" },
+        { from: "quick", to: "save", kind: "seq" },
+      ],
+    },
+  },
+  {
+    category: "Workflows",
+    label: "Write, critique & refine (bounded loop)",
+    description:
+      "Drafts on your topic, critiques itself, and loops back to revise until it passes — capped at 3 passes so it can't run away. Shows a bounded loop.",
+    spec: {
+      name: "Write, critique & refine",
+      description: "A self-revising draft with a bounded loop",
+      inputSchema: [
+        {
+          name: "topic",
+          type: "string",
+          required: true,
+          description: "What to write about",
+        },
+      ],
+      steps: [
+        {
+          key: "draft",
+          name: "Draft",
+          kind: "agentic",
+          goal: "Write a clear, engaging ~250-word piece on the requested topic (inputs.topic). If prior feedback exists (context.feedback), revise the piece to address every point.",
+          outputKey: "draft",
+        },
+        {
+          key: "review",
+          name: "Critique",
+          kind: "agentic",
+          goal: "Critique the draft (context.draft) for clarity, accuracy, and engagement. If it is genuinely strong, reply with exactly the word APPROVED. Otherwise list 2–3 concrete, specific fixes.",
+          outputKey: "feedback",
+        },
+        {
+          key: "publish",
+          name: "Publish",
+          kind: "script",
+          script:
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "writing/" + stamp + ".md", title: "Draft", content: context.draft })\nreturn "published " + stamp',
+          inputMapping: { draft: "draft" },
+        },
+      ],
+      // The loop lives on the critique step: while the feedback isn't APPROVED it
+      // loops back to redraft (capped at 3 passes), otherwise it falls through to
+      // publish. Loops are back-edges off any step — a router can't hold one.
+      edges: [
+        { from: "draft", to: "review", kind: "seq" },
+        {
+          from: "review",
+          to: "draft",
+          kind: "loop_back",
+          maxIterations: 3,
+          guard: {
+            key: "feedback",
+            op: "not_contains",
+            value: "APPROVED",
+            otherwise: "skip",
+          },
+        },
+        { from: "review", to: "publish", kind: "seq" },
+      ],
+    },
+  },
+  {
+    category: "Workflows",
+    label: "Fan-out research digest",
+    description:
+      "Give it a list of subtopics — it researches each one in parallel, then weaves the findings into one digest. Shows fan-out (map a sub-goal over a list).",
+    spec: {
+      name: "Fan-out research digest",
+      description: "Research each subtopic in parallel, then combine",
+      inputSchema: [
+        {
+          name: "subtopics",
+          type: "array",
+          required: true,
+          description: 'e.g. ["vector search","rerankers","evals"]',
+        },
+      ],
+      steps: [
+        {
+          key: "seed",
+          name: "Read the list",
+          kind: "script",
+          script:
+            "const list = context.inputs && Array.isArray(context.inputs.subtopics) ? context.inputs.subtopics : []\nreturn list",
+          outputKey: "items",
+        },
+        {
+          key: "fan",
+          name: "Research each subtopic",
+          kind: "fanout",
+          control: {
+            sourceKey: "items",
+            subGoal:
+              "Research this subtopic and summarize its 3 most important, current takeaways as bullets, each with a link.",
+            maxItems: 12,
+            concurrency: 4,
+          },
+          outputKey: "findings",
+        },
+        {
+          key: "weave",
+          name: "Weave the digest",
+          kind: "agentic",
+          goal: "Combine the per-subtopic findings (context.findings) into one coherent digest: a short intro, then a section per subtopic. Keep every link.",
+          outputKey: "digest",
+        },
+        {
+          key: "save",
+          name: "Save the digest",
+          kind: "script",
+          script:
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "digests/fanout-" + stamp + ".md", title: "Research digest", content: context.digest })\nreturn "saved " + stamp',
+          inputMapping: { digest: "digest" },
+        },
+      ],
+    },
+  },
+  {
+    // The workflow form of what used to be a separate "agent workflow": decompose
+    // a goal into independent parts, run a Ditto Code agent on each in parallel,
+    // then merge. Doing it here rather than in a bespoke orchestrator makes the
+    // decomposition inspectable and editable before it runs, and re-runnable
+    // after. The wait:true is load-bearing — without it the merge step would
+    // receive job ids instead of results.
+    category: "Engineering",
+    label: "Parallel agents on one goal",
+    description:
+      "Splits a goal across several Ditto Code agents running at once, waits for all of them, then merges their results. Use for a multi-angle audit or for building separate parts of something at the same time.",
+    spec: {
+      name: "Parallel agents on one goal",
+      description: "Fan a goal out to several Ditto Code agents, then merge",
+      inputSchema: [
+        {
+          name: "goal",
+          type: "string",
+          required: true,
+          description: "What the agents should accomplish together",
+        },
+        {
+          name: "repo_url",
+          type: "string",
+          required: false,
+          description:
+            "Optional repo to clone, e.g. https://github.com/owner/repo",
+        },
+        {
+          name: "angles",
+          type: "array",
+          required: true,
+          description:
+            'One self-contained assignment per agent, e.g. ["security review","performance review","test coverage"]',
+        },
+      ],
+      steps: [
+        {
+          key: "plan",
+          name: "Build one assignment per agent",
+          kind: "script",
+          // Each worker sees only its own prompt, so the goal is inlined into
+          // every assignment rather than referenced.
+          script:
+            'const inputs = context.inputs || {}\nconst angles = Array.isArray(inputs.angles) ? inputs.angles : []\nconst goal = inputs.goal || ""\nconst repo = inputs.repo_url || ""\nreturn angles.map((angle) => ({\n  angle,\n  prompt: "Overall goal: " + goal + "\\n\\nYour assignment: " + angle + "\\n\\nWork only on your assignment. Report findings and any changes you made.",\n  repo_url: repo,\n}))',
+          outputKey: "assignments",
+        },
+        {
+          key: "agents",
+          name: "Run an agent per assignment",
+          kind: "fanout",
+          control: {
+            sourceKey: "assignments",
+            subGoal:
+              "Run a Ditto Code agent for this assignment and return its output. Call tools.execute_agent_job({ prompt: item.prompt, repo_url: item.repo_url, wait: true }) and return the result.",
+            maxItems: 8,
+            concurrency: 4,
+          },
+          outputKey: "results",
+        },
+        {
+          key: "merge",
+          name: "Merge the results",
+          kind: "agentic",
+          goal: "Combine the per-agent results (context.results) into one report: a short summary of what was done overall, then a section per assignment with its findings. Call out any contradictions between agents explicitly.",
+          outputKey: "report",
+        },
+        {
+          key: "save",
+          name: "Save the report",
+          kind: "script",
+          script:
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "reports/parallel-agents-" + stamp + ".md", title: "Parallel agent report", content: context.report })\nreturn "saved " + stamp',
+          inputMapping: { report: "report" },
+        },
+      ],
+    },
+  },
+  {
+    category: "Workflows",
+    label: "Parallel two-source brief",
+    description:
+      "Pulls from the web and your memories at the same time, then merges both into one brief. Shows parallel branches that fork and rejoin.",
+    spec: {
+      name: "Parallel two-source brief",
+      description: "Gather web + memory in parallel, then synthesize",
+      inputSchema: [
+        {
+          name: "topic",
+          type: "string",
+          required: true,
+          description: "What to brief on",
+        },
+      ],
+      steps: [
+        {
+          key: "plan",
+          name: "Start",
+          kind: "script",
+          script:
+            'return { topic: (context.inputs && context.inputs.topic) || "" }',
+          outputKey: "plan",
+        },
+        {
+          key: "web",
+          name: "Search the web",
+          kind: "script",
+          script:
+            'const q = context.plan.topic\nconst results = tools.search_web({ queries: [q, q + " latest"] })\nconst urls = []\nfor (const r of (Array.isArray(results) ? results : [])) { if (r && r.url && urls.indexOf(r.url) === -1) urls.push(r.url) }\nreturn urls.length ? tools.read_links({ urls: urls.slice(0, 6) }) : []',
+          outputKey: "web",
+        },
+        {
+          key: "mem",
+          name: "Recall memories",
+          kind: "script",
+          script:
+            'const q = context.plan.topic\nreturn tools.search_memories({ queries: [q, q + " notes"] })',
+          outputKey: "mem",
+        },
+        {
+          key: "brief",
+          name: "Synthesize the brief",
+          kind: "agentic",
+          goal: "Write a concise brief on the topic, combining fresh web sources (web) with my own notes (mem). Call out where they agree or conflict, and keep links.",
+          outputKey: "brief",
+        },
+        {
+          key: "save",
+          name: "Save & remember",
+          kind: "script",
+          script:
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "briefs/" + stamp + ".md", title: "Brief", content: context.brief })\ntools.save_memory({ content: context.brief, source_context: "parallel brief" })\nreturn "saved " + stamp',
+          inputMapping: { brief: "brief" },
+        },
+      ],
+      edges: [
+        { from: "plan", to: "web", kind: "parallel" },
+        { from: "plan", to: "mem", kind: "parallel" },
+        { from: "web", to: "brief", kind: "seq" },
+        { from: "mem", to: "brief", kind: "seq" },
+        { from: "brief", to: "save", kind: "seq" },
+      ],
+    },
+  },
+
   // ── Engineering ──────────────────────────────────────────────────────────
   {
     category: "Engineering",
@@ -965,6 +1320,7 @@ return "Saved top " + top.length + " of " + scored.length + " links"`,
 // "GitHub" only ever appears when the user has the GitHub MCP connected — its
 // templates are built dynamically by buildGithubTemplates from the live catalog.
 export const RECIPE_TEMPLATE_CATEGORIES = [
+  "Workflows",
   "Engineering",
   "GitHub",
   "Product",

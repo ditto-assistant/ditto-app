@@ -46,9 +46,10 @@ const requestSettings = () => {
 const returnFromSettings = () => setMainSurface(settingsReturnSurface())
 const returnFromFiles = () => setMainSurface(filesReturnSurface())
 const requestAgentTasks = () => setMainSurface("agent-tasks")
-// Automations lives as a Settings tab; opening it selects that tab.
+// Workflows (formerly Automations + Recipes) lives as a Settings tab; opening it
+// selects that tab.
 const requestAutomations = () => {
-  setSettingsSurfaceTab("automations")
+  setSettingsSurfaceTab("workflows")
   requestSettings()
 }
 const requestMemories = () => setMainSurface("memories")
@@ -89,8 +90,7 @@ export type SettingsSurfaceTab =
   | "usage"
   | "apps"
   | "agents"
-  | "automations"
-  | "recipes"
+  | "workflows"
   | "code-mode"
   | "archived"
   | "ditto-code"
@@ -118,8 +118,7 @@ export const normalizeSettingsSurfaceTab = (
     case "usage":
     case "apps":
     case "agents":
-    case "automations":
-    case "recipes":
+    case "workflows":
     case "code-mode":
     case "archived":
     case "ditto-code":
@@ -136,6 +135,12 @@ export const normalizeSettingsSurfaceTab = (
     case "about":
     case "danger":
       return value
+    // Automations and Recipes were consolidated into a single "Workflows" tab
+    // (a workflow is a one-time or scheduled unit of work). Redirect any lingering
+    // deep-link/stored value (incl. the in-chat Apply cards' /settings/... links).
+    case "automations":
+    case "recipes":
+      return "workflows"
     // The Graphs settings tab was renamed to Groups. Keep old deep links and
     // stored tab values working while canonicalizing them to the new URL.
     case "graphs":

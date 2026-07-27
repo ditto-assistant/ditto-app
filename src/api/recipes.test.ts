@@ -21,7 +21,7 @@ describe("runRecipeNow", () => {
     )
     expect(mockFetchDittoAPI.mock.calls[0][2]).toEqual({
       method: "POST",
-      body: { context: { topic: "launch" } },
+      body: { inputs: { topic: "launch" } },
     })
   })
 
