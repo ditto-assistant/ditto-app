@@ -991,7 +991,7 @@
     {
       "id": "agent.code-jobs",
       "title": "Run code tasks (Ditto Code)",
-      "summary": "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo.",
+      "summary": "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo. Ask for a one-off and it runs once, for you to approve; ask for something repeatable or scheduled and Ditto puts the same coding agent inside a workflow instead, so it can re-run, run on a timer, or fan out across several agents at once.",
       "category": "code",
       "kind": "agent-tool",
       "deepLink": "/settings/ditto-code",
@@ -999,13 +999,15 @@
         "refactor this folder",
         "build me a web app",
         "add tests to my repo",
-        "can you write and run code"
+        "can you write and run code",
+        "run this code task every week"
       ],
       "howTo": [
         "Ask in chat (e.g. 'refactor this folder') or open Tasks",
         "Describe the task; optionally pick a GitHub repo to work in",
         "Ditto returns an approval card with the plan and an estimated cost",
-        "Click Approve to start it, then watch live progress in Tasks"
+        "Click Approve to start it, then watch live progress in Tasks",
+        "For work that should repeat, run on a schedule, or split across several agents, ask for it as a workflow — the coding agent becomes one step of it"
       ],
       "keywords": [
         "coding",
@@ -1013,7 +1015,8 @@
         "refactor",
         "build app",
         "tests",
-        "github"
+        "github",
+        "one-off"
       ],
       "requires": [],
       "platforms": [
@@ -1098,12 +1101,16 @@
         "branch depending on the result",
         "retry that step until it succeeds",
         "add a step to my morning digest",
-        "change that workflow to post to Slack instead"
+        "change that workflow to post to Slack instead",
+        "run my weekly report on Mondays instead",
+        "stop running that automatically"
       ],
       "howTo": [
         "Describe the whole flow in chat — Ditto proposes a workflow card to Apply",
         "Branchy flows show as a diagram on the card; click Edit to adjust before applying",
         "Ask for a change in chat and Ditto revises it — before applying, or later on a saved one — and shows the updated flow to approve",
+        "Say when it should run (or stop running) in the same breath — the schedule is part of the workflow, not a separate thing to manage",
+        "Steps can run real code via Ditto Code, including several coding agents in parallel that merge into one report",
         "Or open Settings → Workflows and build/edit steps by hand (templates included)",
         "Run it now or on a schedule — the schedule is a field on the workflow",
         "Each run shows per-step status, cost, outputs, and any skipped steps"
@@ -1161,7 +1168,7 @@
     {
       "id": "agent.workflows",
       "title": "Run a team of agents in parallel",
-      "summary": "For bigger one-off jobs Ditto can dispatch several agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface, not a saved multi-step workflow (see 'Build multi-step workflows' for that).",
+      "summary": "For bigger one-off jobs Ditto can dispatch several Ditto Code agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface: it runs once, now. The same parallel coding agents can instead be one step of a saved workflow when the work should be re-runnable or scheduled (see 'Build multi-step workflows'); the agents are identical, only what orchestrates them differs.",
       "category": "code",
       "kind": "agent-tool",
       "exampleQueries": [
