@@ -27,6 +27,8 @@ vi.mock("@/hooks/useAutomations", () => ({
     isPending: false,
     mutateAsync: mocks.createAutomation,
   }),
+  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
 
 vi.mock("@/components/recipes/RecipeForm", () => ({

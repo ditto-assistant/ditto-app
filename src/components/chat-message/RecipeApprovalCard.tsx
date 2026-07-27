@@ -36,7 +36,12 @@ import {
   useRecipeByKey,
   useUpdateRecipe,
 } from "@/hooks/useRecipes"
-import { useCreateAutomation } from "@/hooks/useAutomations"
+import {
+  useCreateAutomation,
+  useDeleteAutomation,
+  useUpdateAutomation,
+} from "@/hooks/useAutomations"
+import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
 import type { AutomationWriteSpec } from "@/api/automations"
 
 /**
@@ -135,6 +140,13 @@ export const RecipeApprovalProposalSchema = z.object({
   schedule: ProposalScheduleSchema.nullable().optional(),
   // Present only on an update proposal: the saved workflow being replaced.
   recipeId: z.string().nullable().optional(),
+  // What the edit does to the workflow's schedule: "" leaves it exactly as it
+  // is, "set" applies `schedule`, "clear" makes it run on demand. Only an update
+  // carries this — on create, `schedule` alone says whether it is scheduled.
+  scheduleAction: z.enum(["", "set", "clear"]).nullish(),
+  // The row currently backing the schedule, so Apply knows whether to create,
+  // update, or delete it rather than guessing.
+  automationId: z.string().nullable().optional(),
   // The tool-call id of an earlier proposal this one revises. Set when the user
   // asked for a change before applying, so the thread keeps ONE live Apply
   // button instead of stacking cards that each create a separate workflow.
@@ -196,6 +208,8 @@ export const RecipeApprovalCard: Component<{
   const mutation = useCreateRecipe()
   const updateMutation = useUpdateRecipe()
   const createAutomation = useCreateAutomation()
+  const updateAutomation = useUpdateAutomation()
+  const deleteAutomation = useDeleteAutomation()
   // An update proposal replaces a workflow that already exists; a create
   // proposal makes a new one. Everything else about the card is identical.
   const targetRecipeId = () => props.proposal.recipeId?.trim() || ""
@@ -289,28 +303,80 @@ export const RecipeApprovalCard: Component<{
         : await mutation.mutateAsync(
             key ? { ...body, idempotencyKey: key } : body
           )
-      // A scheduled workflow is the steps plus the row that triggers them. The
-      // workflow exists now, so a failure here would strand it as a manual one —
-      // report that precisely rather than a generic create failure, since
-      // re-applying would otherwise look like the whole thing failed.
-      const s = schedule()
-      if (s) {
-        try {
-          await createAutomation.mutateAsync(scheduleSpec(created.id, s))
-        } catch (e) {
-          setState("error")
-          setErrorMsg(
-            `Workflow created, but the schedule could not be set: ${
-              e instanceof Error ? e.message : "unknown error"
-            }. Add it in Settings → Workflows.`
-          )
-          return
-        }
+      // The schedule is one property of the workflow, but it is stored as a
+      // separate row, so Apply reconciles it here. The steps are already saved,
+      // so a failure now would leave the workflow running on the wrong
+      // cadence — report that precisely rather than as a blanket failure, since
+      // otherwise it reads as if nothing was saved at all.
+      try {
+        await reconcileSchedule(created.id)
+      } catch (e) {
+        setState("error")
+        const detail = e instanceof Error ? e.message : "unknown error"
+        setErrorMsg(
+          isUpdate()
+            ? `Steps updated, but the schedule could not be changed: ${detail}. Adjust it in Settings → Workflows.`
+            : `Workflow created, but the schedule could not be set: ${detail}. Add it in Settings → Workflows.`
+        )
+        return
       }
       setState("applied")
     } catch (e) {
       setState("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to create workflow")
+      setErrorMsg(
+        e instanceof Error
+          ? e.message
+          : isUpdate()
+            ? "Failed to update workflow"
+            : "Failed to create workflow"
+      )
+    }
+  }
+
+  // scheduleLine states when the workflow will run AFTER this card is applied —
+  // including when an edit leaves the schedule untouched, which the user should
+  // still see rather than having to remember.
+  const scheduleLine = () => {
+    const s = schedule()
+    if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear") {
+      return "Will run only when you start it"
+    }
+    if (!s) return "Runs when you start it"
+    const summary = s.summary ?? "Runs on a schedule"
+    return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
+      ? `${summary} (unchanged)`
+      : summary
+  }
+
+  // reconcileSchedule brings the workflow's trigger row in line with what the
+  // proposal asked for. On a CREATE the proposed schedule is the whole story. On
+  // an UPDATE the action decides: "" leaves the existing schedule alone (so an
+  // unrelated edit can never silently unschedule a daily workflow), "set"
+  // points it at the new cadence, "clear" removes it. planWorkflowSave is the
+  // same helper the Workflows editor uses, so both paths agree on whether that
+  // means create, update, or delete.
+  const reconcileSchedule = async (recipeId: string) => {
+    const action = props.proposal.scheduleAction ?? ""
+    if (isUpdate() && action === "") return
+    const s = schedule()
+    const wantsSchedule = isUpdate() ? action === "set" && !!s : !!s
+    const automationId = props.proposal.automationId?.trim() || ""
+    const plan = planWorkflowSave({ recipeId, automationId }, wantsSchedule)
+    switch (plan.automation) {
+      case "create":
+        if (s) await createAutomation.mutateAsync(scheduleSpec(recipeId, s))
+        break
+      case "update":
+        if (s) {
+          await updateAutomation.mutateAsync({
+            id: automationId,
+            spec: scheduleSpec(recipeId, s),
+          })
+        }
+        break
+      case "delete":
+        await deleteAutomation.mutateAsync(automationId)
+        break
     }
   }
 
@@ -339,9 +405,7 @@ export const RecipeApprovalCard: Component<{
             <p class="mt-1 text-xs text-muted-foreground">
               {steps().length} step{steps().length === 1 ? "" : "s"}
               {" · "}
-              {schedule()
-                ? (schedule()!.summary ?? "Runs on a schedule")
-                : "Runs when you start it"}
+              {scheduleLine()}
             </p>
 
             {/* Declared inputs are the workflow's callable signature — show them

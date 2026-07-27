@@ -91,3 +91,59 @@ describe("recipe update proposals", () => {
     ).toBeNull()
   })
 })
+
+describe("scheduling as a workflow property", () => {
+  const scheduled = {
+    kind: "recipe_update_proposal" as const,
+    status: "awaiting_confirmation",
+    spec: baseSpec,
+    recipeId: "wf-123",
+    automationId: "auto-9",
+  }
+
+  it("keeps the existing schedule when an edit does not mention it", () => {
+    // The safety property: editing steps must never silently unschedule a
+    // workflow that runs every morning.
+    const parsed = parseRecipeApprovalProposal({
+      ...scheduled,
+      scheduleAction: "",
+      schedule: { runMode: "cron", cronExpr: "0 9 * * *", summary: "Runs 9am" },
+    })
+    expect(parsed!.scheduleAction ?? "").toBe("")
+    // The backend still reports the current schedule so the card can say so.
+    expect(parsed!.schedule?.summary).toBe("Runs 9am")
+    expect(parsed!.automationId).toBe("auto-9")
+  })
+
+  it("carries a schedule change", () => {
+    const parsed = parseRecipeApprovalProposal({
+      ...scheduled,
+      scheduleAction: "set",
+      schedule: { runMode: "cron", cronExpr: "0 7 * * 1", summary: "Runs Mon" },
+    })
+    expect(parsed!.scheduleAction).toBe("set")
+    expect(parsed!.schedule?.cronExpr).toBe("0 7 * * 1")
+  })
+
+  it("carries an unschedule with no schedule attached", () => {
+    const parsed = parseRecipeApprovalProposal({
+      ...scheduled,
+      scheduleAction: "clear",
+    })
+    expect(parsed!.scheduleAction).toBe("clear")
+    expect(parsed!.schedule ?? null).toBeNull()
+    // The backing row still has to be identifiable so Apply can delete it.
+    expect(parsed!.automationId).toBe("auto-9")
+  })
+
+  it("parses a create proposal that carries no schedule fields", () => {
+    const parsed = parseRecipeApprovalProposal({
+      kind: "recipe_proposal",
+      status: "awaiting_confirmation",
+      spec: baseSpec,
+    })
+    expect(parsed).not.toBeNull()
+    expect(parsed!.scheduleAction ?? "").toBe("")
+    expect(parsed!.automationId ?? "").toBe("")
+  })
+})

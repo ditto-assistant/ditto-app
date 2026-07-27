@@ -49,6 +49,8 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useSetAutomationEnabled: () => ({
     isPending: false,
     mutateAsync: vi.fn(),
