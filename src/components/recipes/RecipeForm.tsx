@@ -67,6 +67,7 @@ import {
   priceLabel,
 } from "@/components/model-preferences/ModelPicker"
 import type { LLMModel } from "@/api/services"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { preserveScrollAcross } from "@/lib/preserveScroll"
 import {
@@ -1065,6 +1066,12 @@ export const RecipeForm: Component<{
   const editingActive = () => !!props.recipe && props.recipe.status === "active"
   const resuming = () => !!props.recipe && props.recipe.status === "draft"
   const isEdit = editingActive
+  // Below Tailwind's `sm` breakpoint the step/edge inspectors render as modal
+  // bottom sheets over a scrim; from `sm` up they are static side panels. Only
+  // the sheet form is really a dialog, so the roles and the Escape handler are
+  // applied conditionally — calling a static side panel aria-modal would lie to
+  // a screen reader.
+  const isSheet = useMediaQuery("(max-width: 639px)")
   const [f, set] = createStore<FormState>(
     props.recipe
       ? recipeToForm(props.recipe)
@@ -2127,7 +2134,24 @@ export const RecipeForm: Component<{
                 aria-hidden="true"
                 onClick={() => setSelectedKey(null)}
               />
-              <div class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none">
+              <div
+                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
+                role={isSheet() ? "dialog" : undefined}
+                aria-modal={isSheet() ? "true" : undefined}
+                aria-label={`Step settings: ${sel.name || "Untitled step"}`}
+                tabIndex={-1}
+                ref={(el) => {
+                  // Move focus into the sheet so a keyboard user isn't left
+                  // behind it on the canvas, and Escape has somewhere to land.
+                  if (isSheet()) queueMicrotask(() => el.focus())
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation()
+                    setSelectedKey(null)
+                  }
+                }}
+              >
                 {/* Grabber (mobile affordance). */}
                 <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
                   <span class="h-1 w-9 rounded-full bg-border" />
@@ -2178,7 +2202,24 @@ export const RecipeForm: Component<{
                 aria-hidden="true"
                 onClick={() => setSelectedEdgeKey(null)}
               />
-              <div class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none">
+              <div
+                class="fixed inset-x-0 bottom-0 z-40 max-h-[85vh] overflow-y-auto rounded-t-2xl bg-card shadow-2xl sm:static sm:max-h-none sm:overflow-visible sm:rounded-none sm:bg-transparent sm:shadow-none"
+                role={isSheet() ? "dialog" : undefined}
+                aria-modal={isSheet() ? "true" : undefined}
+                aria-label={`Connection settings: ${stepLabelByKey(
+                  edge.from
+                )} to ${stepLabelByKey(edge.to)}`}
+                tabIndex={-1}
+                ref={(el) => {
+                  if (isSheet()) queueMicrotask(() => el.focus())
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation()
+                    setSelectedEdgeKey(null)
+                  }
+                }}
+              >
                 <div class="sticky top-0 flex justify-center bg-card py-2 sm:hidden">
                   <span class="h-1 w-9 rounded-full bg-border" />
                 </div>
