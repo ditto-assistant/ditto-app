@@ -28,7 +28,9 @@ import {
  */
 export const RecipeRunDetail: Component<{
   runId: string
-  onBack: () => void
+  // Omitted when this is embedded inside another run's detail (a scheduled
+  // workflow's trigger run), which supplies its own back affordance.
+  onBack?: () => void
 }> = (props) => {
   const detail = useRecipeRunDetail(() => props.runId)
   // Guard the key accessor: reading detail.data while the run is still pending
@@ -90,13 +92,15 @@ export const RecipeRunDetail: Component<{
 
   return (
     <div class="flex flex-col gap-4">
-      <button
-        type="button"
-        class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        onClick={props.onBack}
-      >
-        <ArrowLeft size={14} /> Back to workflow
-      </button>
+      <Show when={props.onBack}>
+        <button
+          type="button"
+          class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          onClick={() => props.onBack?.()}
+        >
+          <ArrowLeft size={14} /> Back to workflow
+        </button>
+      </Show>
 
       <Show
         when={run()}

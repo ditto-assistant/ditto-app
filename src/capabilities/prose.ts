@@ -206,7 +206,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     exampleQueries: [
       "what tools can my scripts call",
       "code mode documentation",
-      "how do I write an automation script",
+      "how do I write a workflow script",
     ],
     howTo: [
       "Open Settings → Code Mode to browse the tool reference",
@@ -504,9 +504,9 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "agent.automations",
-    title: "Schedule automations",
+    title: "Run a workflow on a schedule",
     summary:
-      "Ask Ditto to run something on a schedule — a daily digest, a weekly report, a topic watch — and it drafts a scheduled automation you approve with one click. Runs happen unattended; destructive actions park for your approval.",
+      "A workflow can run when you start it or on a schedule — a daily digest, a weekly report, a topic watch. Ask in chat and Ditto drafts the whole thing, schedule included, for you to approve with one click. Runs happen unattended; destructive actions park for your approval.",
     category: "code",
     kind: "agent-tool",
     deepLink: "/settings/workflows",
@@ -518,8 +518,8 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
-      "Ditto returns a workflow proposal card — review the schedule and job",
-      "Click Apply to create it; manage runs on Settings → Workflows",
+      "Ditto returns one workflow card with the steps AND the schedule on it",
+      "Click Apply to create and schedule it in one go; manage runs on Settings → Workflows",
       "Scripts run free per-run; agentic runs use a model you can pin and budget",
     ],
     keywords: [

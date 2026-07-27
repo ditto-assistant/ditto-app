@@ -142,9 +142,9 @@ export function useCreateRecipe() {
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create", context: r.id })
-      toast.success("Recipe created")
+      toast.success("Workflow created")
     },
-    onError: (e) => toast.error(e.message || "Failed to create recipe"),
+    onError: (e) => toast.error(e.message || "Failed to create workflow"),
   }))
 }
 
@@ -161,9 +161,9 @@ export function useUpdateRecipe() {
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
         track("recipes", { action: "update", context: vars.id })
-        toast.success("Recipe updated")
+        toast.success("Workflow updated")
       },
-      onError: (e) => toast.error(e.message || "Failed to update recipe"),
+      onError: (e) => toast.error(e.message || "Failed to update workflow"),
     })
   )
 }
@@ -176,9 +176,9 @@ export function useDeleteRecipe() {
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", { action: "delete", context: id })
-      toast.success("Recipe deleted")
+      toast.success("Workflow deleted")
     },
-    onError: (e) => toast.error(e.message || "Failed to delete recipe"),
+    onError: (e) => toast.error(e.message || "Failed to delete workflow"),
   }))
 }
 

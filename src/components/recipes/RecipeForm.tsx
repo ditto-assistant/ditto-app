@@ -2979,8 +2979,8 @@ const SubrecipeControlFields: Component<{
   return (
     <div class="flex flex-col gap-2 rounded-md border border-border bg-muted/20 p-2">
       <Field
-        label="Recipe id to call"
-        hint="The child recipe's id (same owner)."
+        label="Workflow to call"
+        hint="The id of another of your workflows (same owner)."
       >
         {(id) => (
           <input

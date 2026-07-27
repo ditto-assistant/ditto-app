@@ -224,7 +224,7 @@ export const AutomationApprovalCard: Component<{
     } catch (e) {
       setState("error")
       setErrorMsg(
-        e instanceof Error ? e.message : "Failed to create automation"
+        e instanceof Error ? e.message : "Failed to schedule workflow"
       )
     }
   }
@@ -243,9 +243,7 @@ export const AutomationApprovalCard: Component<{
       setPersistedAutomation(cancelled)
       setState(null)
     } catch (e) {
-      setErrorMsg(
-        e instanceof Error ? e.message : "Failed to cancel automation"
-      )
+      setErrorMsg(e instanceof Error ? e.message : "Failed to cancel workflow")
       // Keep the entity applied so the user can retry cancellation.
       setState(null)
     }
@@ -388,7 +386,7 @@ export const AutomationApprovalCard: Component<{
                       when={state() === "cancelling"}
                       fallback={
                         <>
-                          <X size={14} /> Cancel automation
+                          <X size={14} /> Cancel workflow
                         </>
                       }
                     >
@@ -397,17 +395,17 @@ export const AutomationApprovalCard: Component<{
                   </Button>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    Automation created
+                    Workflow scheduled
                   </span>
                 </Match>
                 <Match when={state() === "applied"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} /> Automation created
+                    <Check size={14} /> Workflow scheduled
                   </span>
                 </Match>
                 <Match when={state() === "cancelled"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} /> Automation cancelled
+                    <Check size={14} /> Workflow cancelled
                   </span>
                 </Match>
                 <Match when={state() === "dismissed"}>

@@ -140,7 +140,7 @@ export const AutomationDetail: Component<{
           class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
           onClick={props.onBack}
         >
-          <ArrowLeft size={14} /> Back to automations
+          <ArrowLeft size={14} /> Back to workflows
         </button>
 
         <div class="flex items-start justify-between gap-3">
@@ -163,7 +163,7 @@ export const AutomationDetail: Component<{
                 size="sm"
                 variant="ghost"
                 title="Edit"
-                aria-label="Edit automation"
+                aria-label="Edit workflow"
                 onClick={() => setEditing(true)}
               >
                 <Pencil size={15} />
@@ -183,7 +183,7 @@ export const AutomationDetail: Component<{
                   variant="ghost"
                   title={a().enabled ? "Pause" : "Resume"}
                   aria-label={
-                    a().enabled ? "Pause automation" : "Resume automation"
+                    a().enabled ? "Pause workflow" : "Resume workflow"
                   }
                   onClick={() =>
                     setEnabled.mutate({ id: a().id, enabled: !a().enabled })
@@ -198,7 +198,7 @@ export const AutomationDetail: Component<{
                 size="sm"
                 variant="ghost"
                 title="Delete"
-                aria-label="Delete automation"
+                aria-label="Delete workflow"
                 onClick={() => {
                   if (confirm(`Delete automation "${a().name}"?`)) {
                     del.mutate(a().id)

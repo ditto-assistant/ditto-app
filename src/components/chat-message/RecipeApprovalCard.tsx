@@ -25,6 +25,8 @@ import {
   specToCanvas,
 } from "@/components/recipes/specCanvas"
 import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
+import { useCreateAutomation } from "@/hooks/useAutomations"
+import type { AutomationWriteSpec } from "@/api/automations"
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -99,10 +101,25 @@ export const RecipeWriteSpecSchema = z.object({
     .transform((v) => v ?? []),
 })
 
+/**
+ * A workflow runs manually or on a schedule, and the model proposes both halves
+ * on one card. When this is present, Apply creates the workflow AND the schedule
+ * row that triggers it — the same reconciliation the Workflows editor performs,
+ * so an in-chat scheduled workflow is indistinguishable from a hand-built one.
+ */
+const ProposalScheduleSchema = z.object({
+  runMode: z.enum(["cron", "once"]),
+  cronExpr: z.string().optional(),
+  runAt: z.string().optional(),
+  timezone: z.string().optional(),
+  summary: z.string().optional(),
+})
+
 export const RecipeApprovalProposalSchema = z.object({
   kind: z.literal("recipe_proposal"),
   status: z.string(),
   spec: RecipeWriteSpecSchema,
+  schedule: ProposalScheduleSchema.nullable().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   implications: z.array(z.string()).nullable().optional(),
 })
@@ -135,6 +152,7 @@ export const RecipeApprovalCard: Component<{
   idempotencyKey?: string
 }> = (props) => {
   const mutation = useCreateRecipe()
+  const createAutomation = useCreateAutomation()
   // The proposal seed is inert on reload (the backend never persists an applied
   // status), so treat it as one input and derive the real state below.
   const seededApplied = () =>
@@ -176,13 +194,51 @@ export const RecipeApprovalCard: Component<{
   // proposal stays a numbered list, which reads better and costs less.
   const isGraph = createMemo(() => isGraphSpec(spec() as RecipeWriteSpec))
   const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
+  const schedule = () => props.proposal.schedule
+
+  // Mirrors WorkflowEditor.scheduleSpec: the schedule row is an automation in
+  // "recipe" execution mode pointing at the workflow it triggers.
+  const scheduleSpec = (
+    recipeId: string,
+    s: NonNullable<ReturnType<typeof schedule>>
+  ): AutomationWriteSpec => ({
+    name: spec().name,
+    executionMode: "recipe",
+    recipeId,
+    goal: "",
+    script: "",
+    triggerType: s.runMode,
+    cronExpr: s.runMode === "cron" ? (s.cronExpr ?? "") : "",
+    runAt: s.runMode === "once" && s.runAt ? s.runAt : null,
+    timezone: s.timezone || "UTC",
+  })
 
   const onApply = async () => {
     setState("applying")
     try {
       const key = props.idempotencyKey
       const body = spec() as RecipeWriteSpec
-      await mutation.mutateAsync(key ? { ...body, idempotencyKey: key } : body)
+      const created = await mutation.mutateAsync(
+        key ? { ...body, idempotencyKey: key } : body
+      )
+      // A scheduled workflow is the steps plus the row that triggers them. The
+      // workflow exists now, so a failure here would strand it as a manual one —
+      // report that precisely rather than a generic create failure, since
+      // re-applying would otherwise look like the whole thing failed.
+      const s = schedule()
+      if (s) {
+        try {
+          await createAutomation.mutateAsync(scheduleSpec(created.id, s))
+        } catch (e) {
+          setState("error")
+          setErrorMsg(
+            `Workflow created, but the schedule could not be set: ${
+              e instanceof Error ? e.message : "unknown error"
+            }. Add it in Settings → Workflows.`
+          )
+          return
+        }
+      }
       setState("applied")
     } catch (e) {
       setState("error")
@@ -214,6 +270,10 @@ export const RecipeApprovalCard: Component<{
             </Show>
             <p class="mt-1 text-xs text-muted-foreground">
               {steps().length} step{steps().length === 1 ? "" : "s"}
+              {" · "}
+              {schedule()
+                ? (schedule()!.summary ?? "Runs on a schedule")
+                : "Runs when you start it"}
             </p>
 
             {/* Declared inputs are the workflow's callable signature — show them
@@ -332,7 +392,11 @@ export const RecipeApprovalCard: Component<{
                 >
                   <Show
                     when={state() === "applying"}
-                    fallback={<>Create workflow</>}
+                    fallback={
+                      <>
+                        {schedule() ? "Create and schedule" : "Create workflow"}
+                      </>
+                    }
                   >
                     <Loader2 size={14} class="animate-spin" /> Creating…
                   </Show>

@@ -749,7 +749,7 @@ export const RecipeCanvas: Component<{
           ref={(el) => (canvasRef = el)}
           class="relative mx-auto"
           role="list"
-          aria-label="Recipe steps"
+          aria-label="Workflow steps"
           style={{
             width: `${model().width}px`,
             height: `${model().height}px`,

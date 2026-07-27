@@ -134,7 +134,9 @@ describe("AutomationApprovalCard self-heal", () => {
     )
     expect(screen.getByRole("button", { name: /^apply$/i })).toBeTruthy()
     expect(
-      screen.queryByRole("button", { name: /create automation/i })
+      screen.queryByRole("button", {
+        name: /create workflow|schedule workflow/i,
+      })
     ).toBeNull()
   })
 
@@ -145,9 +147,9 @@ describe("AutomationApprovalCard self-heal", () => {
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
-    expect(screen.getByText(/automation created/i)).toBeTruthy()
+    expect(screen.getByText(/workflow scheduled/i)).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: /cancel automation/i })
+      screen.getByRole("button", { name: /cancel workflow/i })
     ).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
   })
@@ -159,7 +161,7 @@ describe("AutomationApprovalCard self-heal", () => {
         <AutomationApprovalCard proposal={proposal} idempotencyKey="call-1" />
       ))
     )
-    expect(screen.getByText(/automation cancelled/i)).toBeTruthy()
+    expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
   })
 
@@ -179,7 +181,7 @@ describe("AutomationApprovalCard self-heal", () => {
       idempotencyKey: "call-1",
     })
     expect(
-      screen.getByRole("button", { name: /cancel automation/i })
+      screen.getByRole("button", { name: /cancel workflow/i })
     ).toBeTruthy()
   })
 
@@ -254,7 +256,7 @@ describe("AutomationApprovalCard self-heal", () => {
       await screen.findByText("Weekly on Mon at 2:30 PM (America/Chicago)")
     ).toBeTruthy()
     expect(
-      screen.getByRole("button", { name: /cancel automation/i })
+      screen.getByRole("button", { name: /cancel workflow/i })
     ).toBeTruthy()
   })
 
@@ -269,7 +271,7 @@ describe("AutomationApprovalCard self-heal", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /cancel automation/i }))
+    fireEvent.click(screen.getByRole("button", { name: /cancel workflow/i }))
     await waitFor(() =>
       expect(mocks.setEnabledMutateAsync).toHaveBeenCalledWith({
         id: "a1",
@@ -277,7 +279,7 @@ describe("AutomationApprovalCard self-heal", () => {
         idempotencyKey: "call-1",
       })
     )
-    expect(screen.getByText(/automation cancelled/i)).toBeTruthy()
+    expect(screen.getByText(/workflow cancelled/i)).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^apply$/i })).toBeNull()
   })
 })

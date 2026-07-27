@@ -37,9 +37,9 @@ export const CodeModeDocsSurface: Component = () => {
             <p class="text-sm text-muted-foreground">
               Code Mode calls your Ditto tools directly in JavaScript for fast,
               deterministic execution without per-call model costs. It powers
-              script steps in automations and recipes, and it&apos;s also how
-              the chat agent scales to many connected tools: discovering what it
-              needs and calling them in one script instead of being handed every
+              script steps in workflows, and it&apos;s also how the chat agent
+              scales to many connected tools: discovering what it needs and
+              calling them in one script instead of being handed every
               tool&apos;s schema. This page documents the runtime and lists
               every tool available to you with its exact call signature.
             </p>
