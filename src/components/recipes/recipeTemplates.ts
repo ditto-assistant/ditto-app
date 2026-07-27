@@ -372,6 +372,84 @@ export const RECIPE_TEMPLATES: RecipeTemplate[] = [
     },
   },
   {
+    // The workflow form of what used to be a separate "agent workflow": decompose
+    // a goal into independent parts, run a Ditto Code agent on each in parallel,
+    // then merge. Doing it here rather than in a bespoke orchestrator makes the
+    // decomposition inspectable and editable before it runs, and re-runnable
+    // after. The wait:true is load-bearing — without it the merge step would
+    // receive job ids instead of results.
+    category: "Engineering",
+    label: "Parallel agents on one goal",
+    description:
+      "Splits a goal across several Ditto Code agents running at once, waits for all of them, then merges their results. Use for a multi-angle audit or for building separate parts of something at the same time.",
+    spec: {
+      name: "Parallel agents on one goal",
+      description: "Fan a goal out to several Ditto Code agents, then merge",
+      inputSchema: [
+        {
+          name: "goal",
+          type: "string",
+          required: true,
+          description: "What the agents should accomplish together",
+        },
+        {
+          name: "repo_url",
+          type: "string",
+          required: false,
+          description:
+            "Optional repo to clone, e.g. https://github.com/owner/repo",
+        },
+        {
+          name: "angles",
+          type: "array",
+          required: true,
+          description:
+            'One self-contained assignment per agent, e.g. ["security review","performance review","test coverage"]',
+        },
+      ],
+      steps: [
+        {
+          key: "plan",
+          name: "Build one assignment per agent",
+          kind: "script",
+          // Each worker sees only its own prompt, so the goal is inlined into
+          // every assignment rather than referenced.
+          script:
+            'const inputs = context.inputs || {}\nconst angles = Array.isArray(inputs.angles) ? inputs.angles : []\nconst goal = inputs.goal || ""\nconst repo = inputs.repo_url || ""\nreturn angles.map((angle) => ({\n  angle,\n  prompt: "Overall goal: " + goal + "\\n\\nYour assignment: " + angle + "\\n\\nWork only on your assignment. Report findings and any changes you made.",\n  repo_url: repo,\n}))',
+          outputKey: "assignments",
+        },
+        {
+          key: "agents",
+          name: "Run an agent per assignment",
+          kind: "fanout",
+          control: {
+            sourceKey: "assignments",
+            subGoal:
+              "Run a Ditto Code agent for this assignment and return its output. Call tools.execute_agent_job({ prompt: item.prompt, repo_url: item.repo_url, wait: true }) and return the result.",
+            maxItems: 8,
+            concurrency: 4,
+          },
+          outputKey: "results",
+        },
+        {
+          key: "merge",
+          name: "Merge the results",
+          kind: "agentic",
+          goal: "Combine the per-agent results (context.results) into one report: a short summary of what was done overall, then a section per assignment with its findings. Call out any contradictions between agents explicitly.",
+          outputKey: "report",
+        },
+        {
+          key: "save",
+          name: "Save the report",
+          kind: "script",
+          script:
+            'const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")\ntools.save_artifact({ path: "reports/parallel-agents-" + stamp + ".md", title: "Parallel agent report", content: context.report })\nreturn "saved " + stamp',
+          inputMapping: { report: "report" },
+        },
+      ],
+    },
+  },
+  {
     category: "Workflows",
     label: "Parallel two-source brief",
     description:
