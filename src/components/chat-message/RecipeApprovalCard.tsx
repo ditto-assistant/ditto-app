@@ -6,7 +6,14 @@ import {
   Workflow,
   X,
 } from "lucide-solid"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import { z } from "zod"
 import {
   EDGE_KINDS,
@@ -24,7 +31,11 @@ import {
   nodeSummary,
   specToCanvas,
 } from "@/components/recipes/specCanvas"
-import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
+import {
+  useCreateRecipe,
+  useRecipeByKey,
+  useUpdateRecipe,
+} from "@/hooks/useRecipes"
 import { useCreateAutomation } from "@/hooks/useAutomations"
 import type { AutomationWriteSpec } from "@/api/automations"
 
@@ -116,10 +127,18 @@ const ProposalScheduleSchema = z.object({
 })
 
 export const RecipeApprovalProposalSchema = z.object({
-  kind: z.literal("recipe_proposal"),
+  // "recipe_update_proposal" is the same card editing a workflow that already
+  // exists: identical spec, but Apply PATCHes the recipeId instead of creating.
+  kind: z.enum(["recipe_proposal", "recipe_update_proposal"]),
   status: z.string(),
   spec: RecipeWriteSpecSchema,
   schedule: ProposalScheduleSchema.nullable().optional(),
+  // Present only on an update proposal: the saved workflow being replaced.
+  recipeId: z.string().nullable().optional(),
+  // The tool-call id of an earlier proposal this one revises. Set when the user
+  // asked for a change before applying, so the thread keeps ONE live Apply
+  // button instead of stacking cards that each create a separate workflow.
+  supersedes: z.string().nullable().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   implications: z.array(z.string()).nullable().optional(),
 })
@@ -133,6 +152,29 @@ export function parseRecipeApprovalProposal(
 ): RecipeApprovalProposal | null {
   const result = RecipeApprovalProposalSchema.safeParse(value)
   return result.success ? result.data : null
+}
+
+// Superseded proposals: when the user asks for a change before applying, the
+// model re-proposes and names the earlier card via `supersedes`. That card must
+// stop offering Apply, or the thread ends up with two buttons that each create a
+// separate workflow.
+//
+// The two cards live in different messages, so this is a module-level registry
+// rather than component state. Tool-call ids are globally unique, so an entry
+// can never collide with another thread's card and nothing needs clearing on
+// thread switch — an id that was superseded stays superseded.
+const [supersededIds, setSupersededIds] = createSignal<ReadonlySet<string>>(
+  new Set()
+)
+
+function markSuperseded(id: string) {
+  if (supersededIds().has(id)) return
+  setSupersededIds((prev) => new Set<string>(prev).add(id))
+}
+
+/** Exposed for tests: forget every recorded supersede. */
+export function __resetSupersededProposals() {
+  setSupersededIds(new Set<string>())
 }
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
@@ -152,7 +194,22 @@ export const RecipeApprovalCard: Component<{
   idempotencyKey?: string
 }> = (props) => {
   const mutation = useCreateRecipe()
+  const updateMutation = useUpdateRecipe()
   const createAutomation = useCreateAutomation()
+  // An update proposal replaces a workflow that already exists; a create
+  // proposal makes a new one. Everything else about the card is identical.
+  const targetRecipeId = () => props.proposal.recipeId?.trim() || ""
+  const isUpdate = () => targetRecipeId() !== ""
+  // Register this card's supersede claim as soon as it renders, so the earlier
+  // card it replaces drops its Apply button.
+  createEffect(() => {
+    const prior = props.proposal.supersedes?.trim()
+    if (prior) markSuperseded(prior)
+  })
+  const isSuperseded = () => {
+    const own = props.idempotencyKey
+    return !!own && supersededIds().has(own)
+  }
   // The proposal seed is inert on reload (the backend never persists an applied
   // status), so treat it as one input and derive the real state below.
   const seededApplied = () =>
@@ -170,16 +227,22 @@ export const RecipeApprovalCard: Component<{
   // by-key lookup returns it and we render terminal instead of a fresh Apply
   // button. Gated so the fetch fires only when actually needed.
   const healEnabled = () =>
-    !!props.idempotencyKey && !seededApplied() && override() === null
+    !!props.idempotencyKey &&
+    !isUpdate() &&
+    !seededApplied() &&
+    override() === null
   const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
 
   const state = createMemo<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
+    "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
   >(() => {
     const o = override()
     if (o) return o
     if (seededApplied()) return "applied"
     if (!healed.isPending && healed.data) return "applied"
+    // Only a still-pending card can be superseded: one the user already applied
+    // stays "applied", because the workflow it created really does exist.
+    if (isSuperseded()) return "superseded"
     return "pending"
   })
   const setState = setOverride
@@ -218,9 +281,14 @@ export const RecipeApprovalCard: Component<{
     try {
       const key = props.idempotencyKey
       const body = spec() as RecipeWriteSpec
-      const created = await mutation.mutateAsync(
-        key ? { ...body, idempotencyKey: key } : body
-      )
+      // An edit replaces a workflow that already exists, so there is nothing to
+      // make idempotent by key — the PATCH is idempotent by target. A repeat
+      // Apply just writes the same spec again.
+      const created = isUpdate()
+        ? await updateMutation.mutateAsync({ id: targetRecipeId(), spec: body })
+        : await mutation.mutateAsync(
+            key ? { ...body, idempotencyKey: key } : body
+          )
       // A scheduled workflow is the steps plus the row that triggers them. The
       // workflow exists now, so a failure here would strand it as a manual one —
       // report that precisely rather than a generic create failure, since
@@ -377,11 +445,21 @@ export const RecipeApprovalCard: Component<{
 
             <div class="mt-3 flex gap-2" aria-live="polite">
               <Show
-                when={state() !== "applied" && state() !== "cancelled"}
+                when={
+                  state() !== "applied" &&
+                  state() !== "cancelled" &&
+                  state() !== "superseded"
+                }
                 fallback={
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    {state() === "applied" ? "Workflow created" : "Dismissed"}
+                    {state() === "applied"
+                      ? isUpdate()
+                        ? "Workflow updated"
+                        : "Workflow created"
+                      : state() === "superseded"
+                        ? "Replaced by a newer version below"
+                        : "Dismissed"}
                   </span>
                 }
               >
@@ -394,11 +472,16 @@ export const RecipeApprovalCard: Component<{
                     when={state() === "applying"}
                     fallback={
                       <>
-                        {schedule() ? "Create and schedule" : "Create workflow"}
+                        {isUpdate()
+                          ? "Update workflow"
+                          : schedule()
+                            ? "Create and schedule"
+                            : "Create workflow"}
                       </>
                     }
                   >
-                    <Loader2 size={14} class="animate-spin" /> Creating…
+                    <Loader2 size={14} class="animate-spin" />{" "}
+                    {isUpdate() ? "Updating…" : "Creating…"}
                   </Show>
                 </Button>
                 <Button

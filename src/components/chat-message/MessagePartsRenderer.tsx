@@ -183,6 +183,16 @@ const TOOL_META: Record<
     activeLabel: "Checking your workflows...",
     doneLabel: "Checked your workflows",
   },
+  get_workflow: {
+    icon: Waypoints,
+    activeLabel: "Reading the workflow...",
+    doneLabel: "Read the workflow",
+  },
+  update_workflow: {
+    icon: Waypoints,
+    activeLabel: "Revising the workflow...",
+    doneLabel: "Workflow changes ready to review",
+  },
   run_workflow: {
     icon: Play,
     activeLabel: "Preparing to run a workflow...",
@@ -447,6 +457,7 @@ const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
   "job_approval_proposal",
   "recipe_proposal",
   "recipe_run_proposal",
+  "recipe_update_proposal",
   "settings_proposal",
   "workflow_approval_proposal",
 ])
@@ -1108,7 +1119,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           }
         }
 
-        if (interactiveOutput?.kind === "recipe_proposal") {
+        // Create and update proposals render through the same card; it switches
+        // to a PATCH on Apply when the proposal names an existing workflow.
+        if (
+          interactiveOutput?.kind === "recipe_proposal" ||
+          interactiveOutput?.kind === "recipe_update_proposal"
+        ) {
           const proposal = parseRecipeApprovalProposal(interactiveOutput)
           if (proposal) {
             return (

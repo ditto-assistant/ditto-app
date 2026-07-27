@@ -546,10 +546,13 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "design a multi-step workflow for me",
       "branch depending on the result",
       "retry that step until it succeeds",
+      "add a step to my morning digest",
+      "change that workflow to post to Slack instead",
     ],
     howTo: [
       "Describe the whole flow in chat — Ditto proposes a workflow card to Apply",
       "Branchy flows show as a diagram on the card; click Edit to adjust before applying",
+      "Ask for a change in chat and Ditto revises it — before applying, or later on a saved one — and shows the updated flow to approve",
       "Or open Settings → Workflows and build/edit steps by hand (templates included)",
       "Run it now or on a schedule — the schedule is a field on the workflow",
       "Each run shows per-step status, cost, outputs, and any skipped steps",

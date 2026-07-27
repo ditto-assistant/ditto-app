@@ -57,6 +57,7 @@ vi.mock("@/hooks/useAutomations", () => ({
 
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
