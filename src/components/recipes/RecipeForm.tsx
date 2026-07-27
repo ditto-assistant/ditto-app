@@ -1734,8 +1734,8 @@ export const RecipeForm: Component<{
           role="alert"
           class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          Couldn't save your draft. Your recent changes aren't stored yet —
-          check your connection; they'll save on the next successful change.
+          Couldn't save your draft. Your recent changes aren't stored yet. Check
+          your connection; they'll save on the next successful change.
         </div>
       </Show>
 
@@ -2016,7 +2016,7 @@ export const RecipeForm: Component<{
             <Show when={projectedRunCost().agentic > 0}>
               <span
                 class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-                title="Estimated model spend per run — script steps are free; agentic steps are projected from their model."
+                title="Estimated model spend per run. Script steps are free; agentic steps are projected from their model."
               >
                 {projectedRunCost().unknown ? "≥ " : "~"}
                 <span class="font-medium text-foreground">

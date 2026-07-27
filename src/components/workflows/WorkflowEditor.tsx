@@ -487,7 +487,7 @@ export const WorkflowEditor: Component<{
       {/* Draft autosave notice + failure warning (create only). */}
       <Show when={!isEdit()}>
         <p class="text-xs text-muted-foreground">
-          Your progress autosaves as a draft — leave anytime and pick it back up
+          Your progress autosaves as a draft. Leave anytime and pick it back up
           from the list.
         </p>
       </Show>
@@ -496,8 +496,8 @@ export const WorkflowEditor: Component<{
           role="alert"
           class="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          Couldn't save your draft. Your recent changes aren't stored yet —
-          check your connection; they'll save on the next successful change.
+          Couldn't save your draft. Your recent changes aren't stored yet. Check
+          your connection; they'll save on the next successful change.
         </div>
       </Show>
 
