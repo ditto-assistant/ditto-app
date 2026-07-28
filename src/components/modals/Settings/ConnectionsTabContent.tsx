@@ -41,8 +41,6 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "./passport/formatters"
 
-const BEEPER_DEFAULT_BASE_URL = "http://localhost:23373"
-
 export default function ConnectionsTabContent() {
   const { showConfirmationDialog } = useConfirmationDialog()
 
@@ -456,16 +454,11 @@ const ConnectForm: Component<{
   // app_password (Bluesky)
   const [handle, setHandle] = createSignal("")
   const [appPassword, setAppPassword] = createSignal("")
-  // token (Beeper)
-  const [baseUrl, setBaseUrl] = createSignal(BEEPER_DEFAULT_BASE_URL)
-  const [token, setToken] = createSignal("")
 
   const canSubmit = (): boolean => {
     switch (props.connector.authKind) {
       case "app_password":
         return handle().trim() !== "" && appPassword().trim() !== ""
-      case "token":
-        return baseUrl().trim() !== "" && token().trim() !== ""
       default:
         return false
     }
@@ -475,8 +468,6 @@ const ConnectForm: Component<{
     switch (props.connector.authKind) {
       case "app_password":
         return { handle: handle().trim(), appPassword: appPassword().trim() }
-      case "token":
-        return { baseUrl: baseUrl().trim(), token: token().trim() }
       default:
         return null
     }
@@ -520,32 +511,6 @@ const ConnectForm: Component<{
           </Field>
           <HelperLink href="https://bsky.app/settings/app-passwords">
             Create an app password at bsky.app/settings/app-passwords
-          </HelperLink>
-        </Match>
-
-        <Match when={props.connector.authKind === "token"}>
-          <Field label="Base URL">
-            <Input
-              value={baseUrl()}
-              onInput={(e) => setBaseUrl(e.currentTarget.value)}
-              placeholder={BEEPER_DEFAULT_BASE_URL}
-              autocapitalize="none"
-              disabled={submitting()}
-            />
-          </Field>
-          <Field label="Access token">
-            <Input
-              type="password"
-              value={token()}
-              onInput={(e) => setToken(e.currentTarget.value)}
-              placeholder="Paste your Beeper desktop API token"
-              autocomplete="off"
-              disabled={submitting()}
-            />
-          </Field>
-          <HelperLink href="https://developers.beeper.com/desktop-api">
-            Generate a token from the Beeper desktop API
-            (developers.beeper.com/desktop-api)
           </HelperLink>
         </Match>
       </Switch>

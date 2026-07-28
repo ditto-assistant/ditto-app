@@ -1938,7 +1938,7 @@
     {
       "id": "settings.connections",
       "title": "Connections",
-      "summary": "Connect your own chat apps (Bluesky, Beeper, Telegram, Slack, WhatsApp, Google Messages, Discord) so Ditto can read them. Each connected app becomes its own agent with its own memory graph you can search alongside Ditto. Read-only: Ditto never sends messages.",
+      "summary": "Connect your own chat apps (Bluesky, Telegram, Slack, WhatsApp, Google Messages, Discord) so Ditto can read them. Each connected app becomes its own agent with its own memory graph you can search alongside Ditto. Read-only: Ditto never sends messages.",
       "category": "integrations",
       "kind": "settings-tab",
       "deepLink": "/settings/connections",
@@ -1959,7 +1959,6 @@
         "connect",
         "chat apps",
         "bluesky",
-        "beeper",
         "telegram",
         "whatsapp",
         "slack",

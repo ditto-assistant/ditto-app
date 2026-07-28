@@ -5,7 +5,7 @@ import { Result } from "@/types/common"
 // How a connector authenticates. Drives which credential form the Connections
 // tab renders for a given provider.
 //   app_password → handle + app password (e.g. Bluesky)
-//   token        → base URL + token (e.g. Beeper desktop API; Discord)
+//   token        → a bearer/user token (e.g. Discord)
 //   phone        → phone number (Telegram; scaffolded server-side)
 //   oauth        → server-driven redirect flow (Slack; no inline form)
 //   qr           → scan a QR to link a device (WhatsApp, Google Messages)
@@ -111,16 +111,11 @@ export interface BlueskyCredentials {
   handle: string
   appPassword: string
 }
-export interface BeeperCredentials {
-  baseUrl: string
-  token: string
-}
 export interface TelegramCredentials {
   phone: string
 }
 export type ConnectorCredentials =
   | BlueskyCredentials
-  | BeeperCredentials
   | TelegramCredentials
   | Record<string, string>
 

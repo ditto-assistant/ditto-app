@@ -281,7 +281,6 @@ export const settingsNavItems = (): SettingsNavItem[] => [
       "connect",
       "chat apps",
       "bluesky",
-      "beeper",
       "telegram",
       "whatsapp",
       "slack",

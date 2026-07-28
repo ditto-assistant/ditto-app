@@ -1,6 +1,5 @@
 import { MessageCircle } from "lucide-solid"
 import { Component, type JSX, Show, splitProps } from "solid-js"
-import beeperSvg from "./brand-icons/beeper.svg?raw"
 import blueskySvg from "./brand-icons/bluesky.svg?raw"
 import discordSvg from "./brand-icons/discord.svg?raw"
 import messengerSvg from "./brand-icons/messenger.svg?raw"
@@ -18,7 +17,6 @@ import { cn } from "@/lib/utils"
 const BRAND_SVGS: Record<string, string> = {
   bluesky: blueskySvg,
   bsky: blueskySvg,
-  beeper: beeperSvg,
   telegram: telegramSvg,
   whatsapp: whatsappSvg,
   slack: slackSvg,
