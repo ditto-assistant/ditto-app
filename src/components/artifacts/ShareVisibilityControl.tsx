@@ -142,7 +142,7 @@ function ShareAccessDialog(props: {
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="sm:max-w-md">
+      <DialogContent class="min-w-0 overflow-hidden sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Share with people and Dittos</DialogTitle>
           <DialogDescription>
@@ -166,15 +166,18 @@ function ShareAccessDialog(props: {
             </p>
           </Match>
           <Match when={friends().length > 0}>
-            <ul class="max-h-56 space-y-1 overflow-y-auto" aria-label="Friends">
+            <ul
+              class="min-w-0 max-h-56 space-y-1 overflow-y-auto"
+              aria-label="Friends"
+            >
               <For each={friends()}>
                 {(friendship) => {
                   const counterpart = () => friendshipCounterpart(friendship)
                   return (
                     <Show when={counterpart()}>
                       {(user) => (
-                        <li>
-                          <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50">
+                        <li class="min-w-0">
+                          <label class="flex min-w-0 min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50">
                             <input
                               type="checkbox"
                               class="h-4 w-4 accent-primary"
@@ -208,11 +211,14 @@ function ShareAccessDialog(props: {
             <p class="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <Network class="h-3.5 w-3.5" /> Dittos
             </p>
-            <ul class="max-h-40 space-y-1 overflow-y-auto" aria-label="Dittos">
+            <ul
+              class="min-w-0 max-h-40 space-y-1 overflow-y-auto"
+              aria-label="Dittos"
+            >
               <For each={groups()}>
                 {(group) => (
-                  <li>
-                    <label class="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50">
+                  <li class="min-w-0">
+                    <label class="flex min-w-0 min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted/50">
                       <input
                         type="checkbox"
                         class="h-4 w-4 accent-primary"
@@ -220,7 +226,10 @@ function ShareAccessDialog(props: {
                         disabled={accessBusy()}
                         onChange={() => toggleGroup(group.appID, group.kgID)}
                       />
-                      <span class="min-w-0 flex-1 truncate">
+                      <span
+                        class="min-w-0 flex-1 truncate"
+                        title={`${group.name || group.alias} @${group.alias}`}
+                      >
                         {group.name || group.alias}
                         <span class="ml-1 text-muted-foreground">
                           @{group.alias}
@@ -234,7 +243,7 @@ function ShareAccessDialog(props: {
           </div>
         </Show>
         <Show when={props.publicUrl}>
-          <div class="flex items-center gap-2">
+          <div class="flex min-w-0 items-center gap-2">
             <input
               readOnly
               value={props.publicUrl}
