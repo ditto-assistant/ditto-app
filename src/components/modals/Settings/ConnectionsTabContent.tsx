@@ -22,6 +22,7 @@ import {
 } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  Challenge,
   Connection,
   Connector,
   ConnectorCredentials,
@@ -40,6 +41,13 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { formatRelative } from "./passport/formatters"
+
+// One round of the connect flow: advance to a challenge, finish, or fail
+// (retryable). Returned by handleConnect so ConnectForm can drive the loop.
+type ConnectStep =
+  | { kind: "challenge"; challenge: Challenge }
+  | { kind: "done" }
+  | { kind: "error" }
 
 export default function ConnectionsTabContent() {
   const { showConfirmationDialog } = useConfirmationDialog()
@@ -86,24 +94,28 @@ export default function ConnectionsTabContent() {
     })
   }
 
+  // Drives one round of the (possibly interactive) connect flow. Returns the
+  // next challenge to present, "done" when the connection is live, or "error"
+  // (toast already shown) so the form can let the user retry the same step.
   const handleConnect = async (
     provider: string,
     creds: ConnectorCredentials
-  ) => {
+  ): Promise<ConnectStep> => {
     track("connectors", { action: "connect_started", provider })
     const result = await connectProvider(provider, creds)
-    if (result.err || !result.ok) {
-      const msg = result.err?.message ?? "Unknown error"
-      toast.error(`Couldn't connect ${provider}: ${msg}`)
-      return false
+    if (result.err) {
+      toast.error(`Couldn't connect ${provider}: ${result.err.message}`)
+      return { kind: "error" }
     }
+    if (result.ok.challenge) {
+      return { kind: "challenge", challenge: result.ok.challenge }
+    }
+    const conn = result.ok.connection
     track("connectors", { action: "connect_succeeded", provider })
-    toast.success(
-      `Connected ${result.ok.displayName || result.ok.name || provider}.`
-    )
+    toast.success(`Connected ${conn?.displayName || conn?.name || provider}.`)
     setOpenForm(null)
     void refetchConnections()
-    return true
+    return { kind: "done" }
   }
 
   const handleSync = async (conn: Connection) => {
@@ -297,7 +309,10 @@ const ConnectorCard: Component<{
   formOpen: boolean
   syncing: boolean
   onToggleForm: () => void
-  onConnect: (provider: string, creds: ConnectorCredentials) => Promise<boolean>
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials
+  ) => Promise<ConnectStep>
   onSync: (conn: Connection) => void
   onDisconnect: (conn: Connection) => void
 }> = (props) => {
@@ -442,32 +457,49 @@ const ConnectorCard: Component<{
   )
 }
 
-// Inline credential form, shaped by the connector's authKind. Returns the
-// matching credential object to onConnect.
+// Inline credential form, shaped by the connector's authKind. Drives the
+// (possibly interactive) connect flow: it starts with the provider's initial
+// input (handle+password / phone), then follows any AuthChallenge rounds (e.g.
+// Telegram's login code, then 2FA password) until connected.
 const ConnectForm: Component<{
   connector: Connector
   onCancel: () => void
-  onConnect: (provider: string, creds: ConnectorCredentials) => Promise<boolean>
+  onConnect: (
+    provider: string,
+    creds: ConnectorCredentials
+  ) => Promise<ConnectStep>
 }> = (props) => {
   const [submitting, setSubmitting] = createSignal(false)
 
-  // app_password (Bluesky)
-  const [handle, setHandle] = createSignal("")
+  // Initial inputs.
+  const [handle, setHandle] = createSignal("") // app_password (Bluesky)
   const [appPassword, setAppPassword] = createSignal("")
+  const [phone, setPhone] = createSignal("") // phone (Telegram)
+
+  // Active interactive challenge (code / 2FA password) + its answer.
+  const [challenge, setChallenge] = createSignal<Challenge | null>(null)
+  const [answer, setAnswer] = createSignal("")
 
   const canSubmit = (): boolean => {
+    if (challenge()) return answer().trim() !== ""
     switch (props.connector.authKind) {
       case "app_password":
         return handle().trim() !== "" && appPassword().trim() !== ""
+      case "phone":
+        return phone().trim() !== ""
       default:
         return false
     }
   }
 
   const buildCreds = (): ConnectorCredentials | null => {
+    const ch = challenge()
+    if (ch) return { [ch.field]: answer().trim(), _state: ch.state }
     switch (props.connector.authKind) {
       case "app_password":
         return { handle: handle().trim(), appPassword: appPassword().trim() }
+      case "phone":
+        return { phone: phone().trim() }
       default:
         return null
     }
@@ -479,7 +511,12 @@ const ConnectForm: Component<{
     if (!creds || !canSubmit()) return
     setSubmitting(true)
     try {
-      await props.onConnect(props.connector.id, creds)
+      const step = await props.onConnect(props.connector.id, creds)
+      if (step.kind === "challenge") {
+        setChallenge(step.challenge)
+        setAnswer("")
+      }
+      // "done" — parent closes the form; "error" — toast shown, stay for retry.
     } finally {
       setSubmitting(false)
     }
@@ -488,7 +525,26 @@ const ConnectForm: Component<{
   return (
     <form class="space-y-3 border-t pt-3" onSubmit={submit}>
       <Switch>
-        <Match when={props.connector.authKind === "app_password"}>
+        {/* An interactive challenge overrides the initial fields. */}
+        <Match when={challenge()}>
+          {(ch) => (
+            <Field label={ch().prompt}>
+              <Input
+                value={answer()}
+                onInput={(e) => setAnswer(e.currentTarget.value)}
+                type={ch().kind === "password" ? "password" : "text"}
+                inputmode={ch().kind === "code" ? "numeric" : undefined}
+                autocomplete="one-time-code"
+                autofocus
+                disabled={submitting()}
+              />
+            </Field>
+          )}
+        </Match>
+
+        <Match
+          when={!challenge() && props.connector.authKind === "app_password"}
+        >
           <Field label="Handle">
             <Input
               value={handle()}
@@ -512,6 +568,23 @@ const ConnectForm: Component<{
           <HelperLink href="https://bsky.app/settings/app-passwords">
             Create an app password at bsky.app/settings/app-passwords
           </HelperLink>
+        </Match>
+
+        <Match when={!challenge() && props.connector.authKind === "phone"}>
+          <Field label="Phone number">
+            <Input
+              value={phone()}
+              onInput={(e) => setPhone(e.currentTarget.value)}
+              placeholder="+15551234567"
+              type="tel"
+              autocomplete="tel"
+              disabled={submitting()}
+            />
+          </Field>
+          <p class="text-xs text-muted-foreground">
+            Telegram will send a login code to this number. Ditto reads your
+            chats server-side, so there's nothing to install.
+          </p>
         </Match>
       </Switch>
 

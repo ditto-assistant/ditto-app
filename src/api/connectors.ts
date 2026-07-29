@@ -88,10 +88,28 @@ export const ConnectionListSchema = z.object({
     .transform((v) => v ?? []),
 })
 
-// A single connection wrapper — connect/sync return the affected connection.
+// A single connection wrapper — sync returns the affected connection.
 export const ConnectionEnvelopeSchema = z.object({
   connection: ConnectionSchema,
 })
+
+// An interactive-auth challenge (e.g. Telegram's login code, then a 2FA
+// password). `state` is an opaque, server-encrypted token the client echoes
+// back under creds["_state"] on the next connect call.
+export const ChallengeSchema = z.object({
+  field: z.string(),
+  kind: z.string(), // "code" | "password" | "text"
+  prompt: z.string(),
+  state: z.string(),
+})
+export type Challenge = z.infer<typeof ChallengeSchema>
+
+// connect returns either a finished connection or a challenge to answer next.
+export const ConnectOutcomeSchema = z.object({
+  connection: ConnectionSchema.optional(),
+  challenge: ChallengeSchema.optional(),
+})
+export type ConnectOutcome = z.infer<typeof ConnectOutcomeSchema>
 
 export const SyncResultSchema = z.object({
   synced: z
@@ -148,13 +166,13 @@ export function listConnections(): Promise<Result<Connection[]>> {
 export function connectProvider(
   provider: string,
   creds: ConnectorCredentials
-): Promise<Result<Connection>> {
+): Promise<Result<ConnectOutcome>> {
   return fetchDittoAPI(
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connectors/${encodeURIComponent(provider)}/connect`,
-    ConnectionEnvelopeSchema,
+    ConnectOutcomeSchema,
     { method: "POST", body: creds }
-  ).then((r) => (r.err ? r : { ok: r.ok.connection }))
+  )
 }
 
 /**
