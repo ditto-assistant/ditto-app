@@ -1004,7 +1004,7 @@ function PreviewSummary(props: { job: PassportJob }) {
  * routinely capture `.env` reads and printed tokens the user never intended to
  * store. Preview is the last point before the content enters their graph.
  *
- * The backend only annotates — it never drops or redacts, because the rules are
+ * The backend only annotates. It never drops or redacts, because the rules are
  * heuristics and a security writeup full of example keys is a legitimate thing
  * to want to remember. So the decision is the user's, and right now it is
  * all-or-nothing: import anyway, or cancel. Per-memory exclusion needs the
@@ -1029,14 +1029,14 @@ function SecretFindingsWarning(props: { job: PassportJob }) {
             {flagged()} of {total()} memories may contain secrets
           </p>
           <p class="text-muted-foreground">
-            Ditto spotted credential-shaped text — API keys, tokens, passwords,
-            or private keys. Agent transcripts often capture these from{" "}
+            Ditto spotted text that looks like API keys, tokens, passwords, or
+            private keys. Agent transcripts often capture these from{" "}
             <code class="rounded bg-muted px-1 py-0.5 text-xs">.env</code> files
             or command output without meaning to.
           </p>
           <p class="text-muted-foreground">
-            Nothing has been imported yet. Cancel if you'd rather scrub the
-            source first — importing stores this text in your memory graph.
+            Nothing is in your graph yet. Importing stores this text. Cancel if
+            you'd rather scrub the source first.
           </p>
         </div>
       </div>
