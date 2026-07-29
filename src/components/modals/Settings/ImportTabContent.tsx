@@ -7,6 +7,7 @@ import {
   Import,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   UploadCloud,
 } from "lucide-solid"
@@ -906,6 +907,7 @@ function JobPanel(props: {
 
         <Match when={props.job.status === "preview_ready"}>
           <PreviewSummary job={props.job} />
+          <SecretFindingsNotice job={props.job} />
           <SessionSampleList samples={props.job.sample} />
           <Show when={props.commitDisabledReason}>
             {(reason) => (
@@ -993,6 +995,60 @@ function PreviewSummary(props: { job: PassportJob }) {
       <Stat label="Subjects" value={props.job.counts.subjects} />
       <Stat label="Source" value={props.job.vendor} />
     </div>
+  )
+}
+
+/**
+ * Reports what the parse redacted.
+ *
+ * This matters most for agent session transcripts (Claude Code), which
+ * routinely capture `.env` reads and printed tokens the user never intended to
+ * store.
+ *
+ * The backend redacts during the parse, before the bundle is staged, so by the
+ * time this renders the matched spans are already `[REDACTED:<rule>]` in both
+ * the text and what gets embedded. So this is a NOTICE, not a decision point —
+ * worded to say what happened rather than to ask a question the UI cannot act
+ * on. It uses a neutral tone rather than a warning colour for the same reason:
+ * the risky state has already been handled.
+ *
+ * The rules are heuristics and do overfire (a security writeup full of example
+ * keys will match), which is why the copy names the escape hatch: the source
+ * file is untouched, so scrub and re-import if a redaction was wrong.
+ */
+function SecretFindingsNotice(props: { job: PassportJob }) {
+  const redacted = () => props.job.counts.flagged
+  return (
+    <Show when={redacted() > 0}>
+      <div
+        class="flex gap-3 rounded-md border bg-muted/50 p-3 text-sm"
+        role="status"
+      >
+        <ShieldCheck
+          class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <div class="space-y-1">
+          <p class="font-medium text-foreground">
+            Redacted possible secrets from {redacted()}{" "}
+            {redacted() === 1 ? "memory" : "memories"}
+          </p>
+          <p class="text-muted-foreground">
+            Ditto found text that looks like API keys, tokens, passwords, or
+            private keys and replaced it before storing anything. Agent
+            transcripts often capture these from{" "}
+            <code class="rounded bg-muted px-1 py-0.5 text-xs">.env</code> files
+            or command output without meaning to. The rest of each memory is
+            kept.
+          </p>
+          <p class="text-muted-foreground">
+            Ditto errs toward redacting, so it sometimes catches an example key
+            that was worth keeping. Your original file is untouched if you want
+            to edit it and import again.
+          </p>
+        </div>
+      </div>
+    </Show>
   )
 }
 
