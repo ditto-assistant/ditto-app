@@ -1,4 +1,6 @@
 import type { PassportVendor, PassportVendorID } from "@/api/passport"
+import type { FolderFilter } from "@/lib/zipFolder"
+import { NOTE_EXTENSIONS, TRANSCRIPT_EXTENSIONS } from "@/lib/zipFolder"
 
 /**
  * Per-vendor UI copy + file-input filters. Centralising this means the
@@ -26,6 +28,17 @@ export interface VendorDetail {
    * pre-made .zip. The single-file vendors (ChatGPT, etc.) leave this false.
    */
   supportsFolder?: boolean
+  /**
+   * Which files to keep from a folder pick, when `supportsFolder` is set.
+   * Defaults to note extensions with dot-directories skipped, which is right
+   * for a vault but wrong for anything whose data lives in one.
+   */
+  folderFilter?: FolderFilter
+}
+
+/** The folder filter for a vendor, defaulting to the notes-vault behaviour. */
+export function folderFilterFor(id: PassportVendorID): FolderFilter {
+  return VENDOR_DETAILS[id]?.folderFilter ?? { extensions: NOTE_EXTENSIONS }
 }
 
 export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
@@ -58,6 +71,9 @@ export const VENDOR_DETAILS: Record<PassportVendorID, VendorDetail> = {
       "Claude Code writes one transcript per session to ~/.claude/projects/<project>/<session-id>.jsonl. Drop a single session, or zip the whole project folder to bring over its history at once. Ditto keeps the exchanges: your turns and what Claude concluded, folding the tool calls into a short summary. Re-importing a session you've already brought over only adds what's new.",
     enabled: true,
     supportsFolder: true,
+    // Transcripts live under ~/.claude/projects/<project>/<session>.jsonl, so
+    // the default "skip dot-directories" rule would discard the whole pick.
+    folderFilter: { extensions: TRANSCRIPT_EXTENSIONS, allowHidden: true },
   },
   claude: {
     hint: "Drop your Claude data export ZIP.",

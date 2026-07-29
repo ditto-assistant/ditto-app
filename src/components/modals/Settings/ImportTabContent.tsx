@@ -53,11 +53,14 @@ import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
   filesFromDataTransfer,
-  filterNoteFiles,
+  filterFolderFiles,
+  type FolderFilter,
+  NOTE_EXTENSIONS,
   zipFilesToFile,
   type ZipProgress,
 } from "@/lib/zipFolder"
 import {
+  folderFilterFor,
   isVendorEnabled,
   orderVendors,
   VENDOR_DETAILS,
@@ -544,6 +547,7 @@ export default function ImportTabContent() {
                 }
                 allowFolder={currentVendorDetails().supportsFolder}
                 zipName={`${selectedVendor()}-folder.zip`}
+                folderFilter={folderFilterFor(selectedVendor())}
                 onSelect={handleFileSelect}
               />
             </Show>
@@ -668,6 +672,8 @@ function FileDropzone(props: {
   allowFolder?: boolean
   /** Name for the client-side zip produced from a picked folder. */
   zipName?: string
+  /** Which files to keep from a folder pick. Defaults to note extensions. */
+  folderFilter?: FolderFilter
   onSelect: (file: File | null) => void
 }) {
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | undefined>()
@@ -691,9 +697,14 @@ function FileDropzone(props: {
     (f as File & { webkitRelativePath?: string }).webkitRelativePath || f.name
 
   const zipFolder = async (files: File[]) => {
-    const notes = filterNoteFiles(files)
+    const filter = props.folderFilter ?? { extensions: NOTE_EXTENSIONS }
+    const notes = filterFolderFiles(files, filter)
     if (notes.length === 0) {
-      toast.error("No .md or .txt notes found in that folder.")
+      // Name the extensions rather than hard-coding notes copy: a transcript
+      // folder that reports "no .md or .txt notes" tells the user nothing.
+      toast.error(
+        `No ${filter.extensions.join(" or ")} files found in that folder.`
+      )
       return
     }
     // Guard before zipFilesToFile reads every note into memory: a vault whose
@@ -701,7 +712,7 @@ function FileDropzone(props: {
     const totalBytes = notes.reduce((sum, f) => sum + f.size, 0)
     if (totalBytes > MAX_UPLOAD_BYTES) {
       toast.error(
-        `That folder is ${formatBytes(totalBytes)} of notes — the limit is ${formatBytes(MAX_UPLOAD_BYTES)}. Import a subset of the vault.`
+        `That folder is ${formatBytes(totalBytes)}, over the ${formatBytes(MAX_UPLOAD_BYTES)} limit. Import a subset of it.`
       )
       return
     }

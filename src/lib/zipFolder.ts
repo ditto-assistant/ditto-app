@@ -40,19 +40,54 @@ function relativePath(file: File): string {
   return rel && rel.length > 0 ? rel : file.name
 }
 
-function hasNoteExtension(name: string): boolean {
+/** Extensions worth including from a folder of agent session transcripts
+ * (Claude Code writes one `.jsonl` per session). */
+export const TRANSCRIPT_EXTENSIONS = [".jsonl"] as const
+
+export interface FolderFilter {
+  /** Extensions to keep. Everything else in the folder is skipped. */
+  extensions: readonly string[]
+  /**
+   * Whether to keep files under dot-directories.
+   *
+   * Note vaults want these skipped — `.obsidian/`, `.git/`, and `.trash/` are
+   * app state, not content. But agent transcripts live in a dot-directory by
+   * design (`~/.claude/projects/…`), so skipping them there would silently
+   * discard the entire selection.
+   */
+  allowHidden?: boolean
+}
+
+function hasExtension(name: string, extensions: readonly string[]): boolean {
   const lower = name.toLowerCase()
-  return NOTE_EXTENSIONS.some((ext) => lower.endsWith(ext))
+  return extensions.some((ext) => lower.endsWith(ext))
+}
+
+/**
+ * Filters a folder selection down to the files a vendor's adapter can read,
+ * preserving nesting — `webkitRelativePath` keeps the full relative path, so a
+ * pick of `~/.claude/projects` yields every session across every project folder
+ * and the zip mirrors that structure.
+ */
+export function filterFolderFiles(
+  files: File[],
+  filter: FolderFilter
+): File[] {
+  return files.filter((f) => {
+    const path = relativePath(f)
+    if (!filter.allowHidden && path.split("/").some((s) => s.startsWith(".")))
+      return false
+    // A macOS resource fork (`._name`) shadows a real file's extension; drop it
+    // regardless, or a Finder-made selection doubles every entry.
+    if (path.split("/").some((s) => s.startsWith("._"))) return false
+    return hasExtension(path, filter.extensions)
+  })
 }
 
 /** Filters a folder selection down to note files, skipping hidden paths
  * (`.obsidian/`, `.git/`, `.trash/`) and non-note files. */
 export function filterNoteFiles(files: File[]): File[] {
-  return files.filter((f) => {
-    const path = relativePath(f)
-    if (path.split("/").some((seg) => seg.startsWith("."))) return false
-    return hasNoteExtension(path)
-  })
+  return filterFolderFiles(files, { extensions: NOTE_EXTENSIONS })
 }
 
 /**
