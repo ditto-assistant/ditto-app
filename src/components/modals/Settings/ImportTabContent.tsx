@@ -906,6 +906,7 @@ function JobPanel(props: {
 
         <Match when={props.job.status === "preview_ready"}>
           <PreviewSummary job={props.job} />
+          <SecretFindingsWarning job={props.job} />
           <SessionSampleList samples={props.job.sample} />
           <Show when={props.commitDisabledReason}>
             {(reason) => (
@@ -993,6 +994,53 @@ function PreviewSummary(props: { job: PassportJob }) {
       <Stat label="Subjects" value={props.job.counts.subjects} />
       <Stat label="Source" value={props.job.vendor} />
     </div>
+  )
+}
+
+/**
+ * Warns when the parse flagged credential-shaped content.
+ *
+ * This matters most for agent session transcripts (Claude Code), which
+ * routinely capture `.env` reads and printed tokens the user never intended to
+ * store. Preview is the last point before the content enters their graph.
+ *
+ * The backend only annotates — it never drops or redacts, because the rules are
+ * heuristics and a security writeup full of example keys is a legitimate thing
+ * to want to remember. So the decision is the user's, and right now it is
+ * all-or-nothing: import anyway, or cancel. Per-memory exclusion needs the
+ * commit endpoint to accept an exclusion list (backend follow-up); until then
+ * this deliberately does NOT imply a granular choice it cannot honour.
+ */
+function SecretFindingsWarning(props: { job: PassportJob }) {
+  const flagged = () => props.job.counts.flagged
+  const total = () => props.job.counts.memories
+  return (
+    <Show when={flagged() > 0}>
+      <div
+        class="flex gap-3 rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm"
+        role="alert"
+      >
+        <AlertTriangle
+          class="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-amber-500"
+          aria-hidden="true"
+        />
+        <div class="space-y-1">
+          <p class="font-medium text-foreground">
+            {flagged()} of {total()} memories may contain secrets
+          </p>
+          <p class="text-muted-foreground">
+            Ditto spotted credential-shaped text — API keys, tokens, passwords,
+            or private keys. Agent transcripts often capture these from{" "}
+            <code class="rounded bg-muted px-1 py-0.5 text-xs">.env</code> files
+            or command output without meaning to.
+          </p>
+          <p class="text-muted-foreground">
+            Nothing has been imported yet. Cancel if you'd rather scrub the
+            source first — importing stores this text in your memory graph.
+          </p>
+        </div>
+      </div>
+    </Show>
   )
 }
 
