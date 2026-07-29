@@ -15,7 +15,7 @@ const baseJob = {
 describe("passport secret findings", () => {
   // The scanner is newer than the job schema. A backend that predates it emits
   // counts without `flagged`, and a hard requirement there would break the
-  // whole preview rather than just hiding one warning.
+  // whole preview rather than just hiding one notice.
   it("defaults flagged to 0 when the backend omits it", () => {
     const job = PassportJobSchema.parse({
       ...baseJob,
@@ -38,6 +38,9 @@ describe("passport secret findings", () => {
     expect(job.counts.flagged).toBe(5)
   })
 
+  // After the redaction change, flagged means "this many were rewritten", so
+  // the notice reads as a report rather than a question. Nothing about the
+  // schema changes, but the count is now load-bearing for that copy.
   it("rejects a negative flagged count rather than rendering nonsense", () => {
     expect(() =>
       PassportJobSchema.parse({
