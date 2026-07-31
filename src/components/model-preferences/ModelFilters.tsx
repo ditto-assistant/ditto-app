@@ -151,7 +151,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       onClick={chipProps.onClick}
       data-selected={chipProps.selected ? "" : undefined}
       class={cn(
-        "flex h-9 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors",
+        "flex h-11 items-center gap-2 whitespace-nowrap rounded-full border px-4 text-sm transition-colors",
         "border-border text-muted-foreground hover:bg-muted/50 hover:text-foreground",
         "data-[selected]:border-primary data-[selected]:bg-primary data-[selected]:text-primary-foreground"
       )}
@@ -167,7 +167,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <div
       role="group"
       aria-label={groupProps.label}
-      class="inline-flex items-center rounded-lg border border-border bg-muted/20 p-0.5"
+      class="inline-flex shrink-0 items-center rounded-lg border border-border bg-muted/20 p-0.5"
     >
       {groupProps.children}
     </div>
@@ -186,7 +186,7 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
       onClick={segmentProps.onClick}
       data-selected={segmentProps.selected ? "" : undefined}
       class={cn(
-        "flex h-8 min-w-8 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors",
+        "flex h-10 min-w-10 items-center justify-center gap-1 rounded-md px-2 text-xs font-medium transition-colors",
         "text-muted-foreground hover:bg-muted/50 hover:text-foreground",
         "data-[selected]:bg-primary data-[selected]:text-primary-foreground"
       )}
@@ -199,14 +199,19 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
     <Show
       when={orientation() === "vertical"}
       fallback={
-        // Wrapped Layout (Mobile)
-        <div class="px-4 py-2 pb-3">
+        // Single-row quick filters (Mobile)
+        <div class="px-3 py-2">
           <Collapsible
             open={filtersExpanded()}
             onOpenChange={setFiltersExpanded}
           >
             <div class="space-y-2">
-              <div class="flex flex-wrap items-center gap-1.5">
+              <div
+                class="flex items-center gap-1.5 overflow-x-auto overscroll-x-contain pb-0.5"
+                data-model-quick-filters="true"
+                aria-label="Quick model filters"
+                style={{ "-webkit-overflow-scrolling": "touch" }}
+              >
                 <CompactFilterGroup label="Pricing">
                   <CompactSegment
                     selected={props.activeFilters.pricing === "free"}
@@ -283,11 +288,29 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   </CompactSegment>
                 </CompactFilterGroup>
 
+                <Show when={inputModalityOptions().length > 0}>
+                  <CompactFilterGroup label="Input type">
+                    <For each={inputModalityOptions()}>
+                      {(item) => (
+                        <CompactSegment
+                          selected={
+                            props.activeFilters.inputModality === item.id
+                          }
+                          onClick={() => toggleFilter("inputModality", item.id)}
+                          ariaLabel={`Show ${item.label} input models`}
+                        >
+                          {compactModalityLabel(item.id, item.label)}
+                        </CompactSegment>
+                      )}
+                    </For>
+                  </CompactFilterGroup>
+                </Show>
+
                 <CollapsibleTrigger asChild>
                   <button
                     type="button"
                     class={cn(
-                      "flex h-8 items-center gap-1.5 rounded-lg border border-border px-2 text-xs font-medium",
+                      "flex h-11 shrink-0 items-center gap-1.5 rounded-lg border border-border px-3 text-xs font-medium",
                       "text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground"
                     )}
                     aria-label={
@@ -311,26 +334,6 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   </button>
                 </CollapsibleTrigger>
               </div>
-
-              <Show when={inputModalityOptions().length > 0}>
-                <div class="flex flex-wrap items-center gap-1.5">
-                  <CompactFilterGroup label="Input type">
-                    <For each={inputModalityOptions()}>
-                      {(item) => (
-                        <CompactSegment
-                          selected={
-                            props.activeFilters.inputModality === item.id
-                          }
-                          onClick={() => toggleFilter("inputModality", item.id)}
-                          ariaLabel={`Show ${item.label} input models`}
-                        >
-                          {compactModalityLabel(item.id, item.label)}
-                        </CompactSegment>
-                      )}
-                    </For>
-                  </CompactFilterGroup>
-                </div>
-              </Show>
 
               <CollapsibleContent>
                 <div class="max-h-48 space-y-2 overflow-y-auto overscroll-contain pt-1 pb-1">

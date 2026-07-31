@@ -250,8 +250,8 @@ export const ModelList = (props: ModelListProps) => {
           </Show>
         }
       >
-        <div class="w-full h-full flex flex-col">
-          <div class="flex justify-between items-center px-6 py-4 sticky top-0 z-10 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
+        <div class="flex h-full min-h-0 w-full flex-col">
+          <div class="sticky top-0 z-10 hidden items-center justify-between bg-background/95 px-6 py-4 backdrop-blur supports-[backdrop-filter]:bg-background/60 md:flex">
             <h2 class="text-lg font-semibold tracking-tight">Models</h2>
           </div>
 
@@ -259,8 +259,10 @@ export const ModelList = (props: ModelListProps) => {
           <div
             ref={(el) => (scrollRef = el)}
             onScroll={handleScroll}
-            class="flex-1 overflow-y-auto px-6 pb-24"
+            class="min-h-0 flex-1 overflow-y-auto px-3 pb-24 md:px-6"
+            data-model-list-scroll="true"
             data-scroll-reset-guard
+            style={{ "-webkit-overflow-scrolling": "touch" }}
           >
             <Show
               when={viewMode() === "grid"}
