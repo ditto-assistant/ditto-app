@@ -1,13 +1,69 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { useNavigate, useParams } from "@solidjs/router"
-import { Building2, CheckCircle, Loader2, XCircle } from "lucide-solid"
-import { createMemo, createResource, Match, Show, Switch } from "solid-js"
+import { useLocation, useNavigate, useParams } from "@solidjs/router"
+import {
+  Building2,
+  CheckCircle,
+  ChevronDown,
+  Loader2,
+  UserPlus,
+  XCircle,
+} from "lucide-solid"
+import {
+  createMemo,
+  createResource,
+  createSignal,
+  For,
+  type JSX,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies, useRedeemCompanyInviteLink } from "@/hooks/useCompanies"
+import type { DittoAccountSession } from "@/lib/firebase"
 import { getErrorMessage } from "@/types/errors"
+
+type AccountIdentity = Pick<
+  DittoAccountSession,
+  "uid" | "email" | "displayName" | "photoURL"
+>
+
+const accountLabel = (account: AccountIdentity): string =>
+  account.displayName?.trim() || account.email || "Ditto account"
+
+const accountInitial = (account: AccountIdentity): string =>
+  accountLabel(account).charAt(0).toUpperCase() || "D"
+
+const accountDetail = (account: AccountIdentity): string => {
+  const detail = account.email || account.uid
+  return detail === accountLabel(account) ? "" : detail
+}
+
+function AccountAvatar(props: {
+  account: AccountIdentity
+  class?: string
+}): JSX.Element {
+  return (
+    <Avatar class={props.class}>
+      <Show
+        when={props.account.photoURL}
+        fallback={
+          <AvatarFallback class="text-xs font-semibold text-muted-foreground">
+            {accountInitial(props.account)}
+          </AvatarFallback>
+        }
+      >
+        {(photoURL) => (
+          <AvatarImage src={photoURL()} alt="" class="object-cover" />
+        )}
+      </Show>
+    </Avatar>
+  )
+}
 
 // CompanyInviteAccept is the standalone landing page for a shareable company
 // invite link (/companies/join/:token). Wrapped in AuthenticatedRoute, so a
@@ -17,10 +73,18 @@ import { getErrorMessage } from "@/types/errors"
 // signed-in caller redeems the token and joins the company.
 export default function CompanyInviteAccept() {
   const params = useParams()
+  const location = useLocation()
   const navigate = useNavigate()
-  const { user } = useAuth()
+  const { user, accountSessions, activeAccountID, addAccount, switchAccount } =
+    useAuth()
   const queryClient = useQueryClient()
   const token = () => params.token ?? ""
+  const [accountChooserOpen, setAccountChooserOpen] = createSignal(false)
+  const [switchingAccountID, setSwitchingAccountID] = createSignal<
+    string | null
+  >(null)
+  const [addingAccount, setAddingAccount] = createSignal(false)
+  const [accountError, setAccountError] = createSignal("")
 
   // Public lookup of the company name (works even before membership) so the page
   // can say which company the user is joining.
@@ -61,10 +125,69 @@ export default function CompanyInviteAccept() {
 
   const redeem = useRedeemCompanyInviteLink()
 
-  const join = async () => {
-    if (!user()?.uid) return
+  const activeAccount = createMemo<AccountIdentity | undefined>(() => {
+    const authUser = user()
+    if (authUser) {
+      return {
+        uid: authUser.uid,
+        email: authUser.email,
+        displayName: authUser.displayName,
+        photoURL: authUser.photoURL,
+      }
+    }
+    return accountSessions().find((account) => account.id === activeAccountID())
+  })
+  const otherAccounts = createMemo(() =>
+    accountSessions().filter((account) => account.id !== activeAccountID())
+  )
+  const accountChangePending = () =>
+    switchingAccountID() !== null || addingAccount()
+  const accountControlsDisabled = () =>
+    accountChangePending() || redeem.isPending
+
+  const changeAccount = async (accountID: string) => {
+    if (accountControlsDisabled()) return
+    setAccountError("")
+    setSwitchingAccountID(accountID)
+    redeem.reset()
     try {
-      const res = await redeem.mutateAsync(token())
+      await switchAccount(accountID)
+      setAccountChooserOpen(false)
+    } catch (error) {
+      console.error("Unable to switch accounts for company invite:", error)
+      setAccountError("Couldn't switch accounts. Please try again.")
+    } finally {
+      setSwitchingAccountID(null)
+    }
+  }
+
+  const useAnotherAccount = async () => {
+    if (accountControlsDisabled()) return
+    const invitePath = `${location.pathname}${location.search}${location.hash}`
+    setAccountError("")
+    setAddingAccount(true)
+    try {
+      await addAccount()
+      navigate(`/login?redirect=${encodeURIComponent(invitePath)}`)
+    } catch (error) {
+      console.error("Unable to add an account for company invite:", error)
+      setAccountError("Couldn't start sign-in. Please try again.")
+      setAddingAccount(false)
+    }
+  }
+
+  const join = async () => {
+    if (
+      !user()?.uid ||
+      info.loading ||
+      companies.isPending ||
+      accountChangePending()
+    ) {
+      return
+    }
+    const inviteToken = token()
+    try {
+      const res = await redeem.mutateAsync(inviteToken)
       // Joining changes membership + accessible graphs; the hook invalidates the
       // relevant queries. Land the user in the app, on the new company graph when
       // we know its handle.
@@ -86,6 +209,128 @@ export default function CompanyInviteAccept() {
           </CardTitle>
         </CardHeader>
         <CardContent class="space-y-4">
+          <Show when={activeAccount()}>
+            {(account) => (
+              <section
+                class="border-y border-border py-3"
+                aria-labelledby="company-invite-account-heading"
+              >
+                <div class="flex items-center gap-3">
+                  <AccountAvatar account={account()} class="h-10 w-10" />
+                  <div class="min-w-0 flex-1">
+                    <p
+                      id="company-invite-account-heading"
+                      class="text-xs font-medium text-muted-foreground"
+                    >
+                      Joining as
+                    </p>
+                    <p class="truncate text-sm font-medium text-foreground">
+                      {accountLabel(account())}
+                    </p>
+                    <Show when={accountDetail(account())}>
+                      {(detail) => (
+                        <p class="truncate text-xs text-muted-foreground">
+                          {detail()}
+                        </p>
+                      )}
+                    </Show>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    class="min-h-11"
+                    aria-expanded={accountChooserOpen()}
+                    aria-controls="company-invite-account-chooser"
+                    disabled={accountControlsDisabled()}
+                    onClick={() => setAccountChooserOpen((isOpen) => !isOpen)}
+                  >
+                    Change
+                    <ChevronDown
+                      class="h-4 w-4 transition-transform duration-200"
+                      classList={{ "rotate-180": accountChooserOpen() }}
+                    />
+                  </Button>
+                </div>
+
+                <Show when={accountChooserOpen()}>
+                  <div
+                    id="company-invite-account-chooser"
+                    class="mt-3 space-y-2 border-t border-border pt-3"
+                  >
+                    <Show when={otherAccounts().length > 0}>
+                      <p class="px-2 text-xs font-medium text-muted-foreground">
+                        Signed in accounts
+                      </p>
+                      <div class="space-y-1">
+                        <For each={otherAccounts()}>
+                          {(savedAccount) => (
+                            <button
+                              type="button"
+                              class="flex min-h-11 w-full items-center gap-3 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
+                              disabled={accountControlsDisabled()}
+                              onClick={() =>
+                                void changeAccount(savedAccount.id)
+                              }
+                              aria-label={`Use ${accountLabel(savedAccount)}`}
+                            >
+                              <AccountAvatar
+                                account={savedAccount}
+                                class="h-9 w-9"
+                              />
+                              <span class="min-w-0 flex-1">
+                                <span class="block truncate text-sm font-medium text-foreground">
+                                  {accountLabel(savedAccount)}
+                                </span>
+                                <Show when={accountDetail(savedAccount)}>
+                                  {(detail) => (
+                                    <span class="block truncate text-xs text-muted-foreground">
+                                      {detail()}
+                                    </span>
+                                  )}
+                                </Show>
+                              </span>
+                              <Show
+                                when={switchingAccountID() === savedAccount.id}
+                                fallback={
+                                  <span class="h-4 w-4" aria-hidden="true" />
+                                }
+                              >
+                                <Loader2 class="h-4 w-4 animate-spin text-muted-foreground" />
+                              </Show>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      class="min-h-11 w-full"
+                      disabled={accountControlsDisabled()}
+                      onClick={() => void useAnotherAccount()}
+                    >
+                      <Show
+                        when={addingAccount()}
+                        fallback={<UserPlus class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                      Use another account
+                    </Button>
+                  </div>
+                </Show>
+
+                <Show when={accountError()}>
+                  <p role="alert" class="mt-3 text-sm text-destructive">
+                    {accountError()}
+                  </p>
+                </Show>
+              </section>
+            )}
+          </Show>
+
           <Switch>
             <Match when={redeem.isError}>
               <div class="flex flex-col items-center gap-3 py-4 text-center">
@@ -107,6 +352,22 @@ export default function CompanyInviteAccept() {
                   <span class="font-medium">{companyLabel()}</span>.
                 </p>
                 <Button onClick={() => navigate("/")}>Go to Ditto</Button>
+              </div>
+            </Match>
+
+            <Match
+              when={
+                !redeem.isError &&
+                !redeem.isSuccess &&
+                (info.loading || companies.isPending || accountChangePending())
+              }
+            >
+              <div
+                class="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground"
+                role="status"
+              >
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Checking invitation and account
               </div>
             </Match>
 
@@ -163,7 +424,7 @@ export default function CompanyInviteAccept() {
                   Joining lets you co-manage the company's shared workspaces.
                 </p>
                 <Button
-                  class="w-full"
+                  class="min-h-11 w-full"
                   disabled={redeem.isPending}
                   onClick={join}
                 >
