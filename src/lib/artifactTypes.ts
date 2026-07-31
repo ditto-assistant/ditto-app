@@ -307,9 +307,9 @@ export const artifactActionCapabilities = (
     canDownloadMarkdown: markdownSource,
     canDownloadPdf: markdownSource,
     canDownloadCsv: csvSource,
-    // Publish stays markdown/html/image-only; the share flow has no CSV
-    // rendering yet (phase 3 of #1885).
-    canPublish: markdownSource || sourceKind === "html" || image,
+    // Publishable source kinds: markdown, HTML, image, and CSV. The share flow
+    // renders CSV server-side as an HTML table (phase 3 of #1885).
+    canPublish: markdownSource || sourceKind === "html" || image || csvSource,
   }
 }
 
