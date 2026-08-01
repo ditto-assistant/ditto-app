@@ -3286,9 +3286,15 @@ export default function SendMessage(props: SendMessageProps) {
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)
-            startRemoteStream(targetAgentID, content, target.kgID, {
-              turnID: result.command.turnID,
-            })
+            startRemoteStream(
+              targetAgentID,
+              content,
+              target.kgID,
+              {
+                turnID: result.command.turnID,
+              },
+              optimisticInput
+            )
           } else {
             toast.success("Queued for this agent")
           }

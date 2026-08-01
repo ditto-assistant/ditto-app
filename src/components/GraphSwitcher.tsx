@@ -3,6 +3,7 @@ import {
   Check,
   ChevronsUpDown,
   CornerDownLeft,
+  CornerDownRight,
   Database,
   Eye,
   Lock,
@@ -42,7 +43,11 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { cn } from "@/lib/utils"
-import { groupGraphSwitcherGraphs } from "@/components/graphSwitcherGraphs"
+import {
+  companyGraphDepth,
+  companyGraphParentPath,
+  groupGraphSwitcherGraphs,
+} from "@/components/graphSwitcherGraphs"
 
 const HERO_TIER = 3
 
@@ -74,8 +79,15 @@ function graphLabel(g: AccessibleKnowledgeGraph): string {
 
 function graphSubtitle(g: AccessibleKnowledgeGraph): string {
   if (g.isMain) return "Your primary memory"
+  const parentPath = companyGraphParentPath(g)
+  if (parentPath) return `Inside ${parentPath}`
   // Subscribed graphs surface as "@handle"; otherwise the alias is informative.
   return g.alias.startsWith("@") ? g.alias : ""
+}
+
+function graphRowPadding(g: AccessibleKnowledgeGraph): string {
+  const visibleDepth = Math.min(companyGraphDepth(g), 6)
+  return `${0.625 + visibleDepth * 1.125}rem`
 }
 
 // GraphSwitcher: the sidebar "Graphs" control. A trigger button shows the active
@@ -526,11 +538,18 @@ export default function GraphSwitcher(props: {
                                   type="button"
                                   onClick={() => chooseGraph(g)}
                                   onMouseEnter={() => setActiveIndex(idx())}
+                                  style={{ "padding-left": graphRowPadding(g) }}
                                   class={cn(
-                                    "flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left",
+                                    "flex w-full items-center gap-2.5 rounded-md py-2 pr-2.5 text-left",
                                     isActiveRow() ? "bg-muted" : ""
                                   )}
                                 >
+                                  <Show when={companyGraphDepth(g) > 0}>
+                                    <CornerDownRight
+                                      class="h-3.5 w-3.5 shrink-0 text-muted-foreground/60"
+                                      aria-hidden="true"
+                                    />
+                                  </Show>
                                   <span
                                     class={cn(
                                       "flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px]",
