@@ -321,6 +321,37 @@ describe("remote stream ingestion", () => {
     ])
   })
 
+  it("keeps optimistic attachments when the stream.start echo only has text", () => {
+    const get = renderProvider()
+    const identity = { turnID: "turn-with-image" }
+    const optimisticInput = [
+      { type: "text" as const, content: "Describe this image" },
+      {
+        type: "image" as const,
+        content: "https://example.com/uploaded-image.png",
+      },
+    ]
+
+    get().startRemoteStream(
+      "main",
+      "Describe this image",
+      "",
+      identity,
+      optimisticInput
+    )
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+
+    // The backend stream.start frame currently carries the prompt text, not the
+    // full attachment array. Its echo must not replace the richer local input.
+    get().startRemoteStream("main", "Describe this image", "", identity)
+
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingId)?.input
+    ).toEqual(optimisticInput)
+  })
+
   it("keeps three interleaved turns isolated and ignores late older frames", async () => {
     const get = renderProvider()
     await vi.waitFor(() => expect(get().isLoading()).toBe(false))

@@ -4432,8 +4432,52 @@ describe("SendMessage", () => {
         "agent-b",
         "parallel agent turn",
         "",
-        { turnID: "turn-command-1" }
+        { turnID: "turn-command-1" },
+        [{ type: "text", content: "parallel agent turn" }]
       )
+    })
+
+    it("includes uploaded images in the websocket optimistic user message", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("describe this")
+      mockImages[1](["data:image/png;base64,abc"])
+      mockSocketExecuteCommand.mockImplementationOnce(
+        async (command: { payload: Record<string, unknown> }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-command-image",
+            messageID: "turn-command-image",
+            disposition: "starting",
+            revision: 1,
+            message: queueRow({
+              id: "turn-command-image",
+              messageID: "turn-command-image",
+              clientMessageID: command.payload.clientMessageID,
+              content: "describe this",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(mockStartRemoteStream).toHaveBeenCalledWith(
+          "main",
+          "describe this",
+          "",
+          { turnID: "turn-command-image" },
+          [
+            { type: "text", content: "describe this" },
+            {
+              type: "image",
+              content: "https://example.com/uploaded-image.png",
+            },
+          ]
+        )
+      })
+      expect(mockPrompt).not.toHaveBeenCalled()
     })
 
     it("submits the visible fresh-chat payload to the current graph instead of stale thread state", async () => {
