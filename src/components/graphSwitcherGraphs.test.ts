@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { groupGraphSwitcherGraphs } from "./graphSwitcherGraphs"
+import {
+  companyGraphDepth,
+  companyGraphParentPath,
+  groupGraphSwitcherGraphs,
+} from "./graphSwitcherGraphs"
 
 const main: AccessibleKnowledgeGraph = {
   alias: "main",
@@ -9,6 +13,7 @@ const main: AccessibleKnowledgeGraph = {
   isCompanyMain: false,
   appID: "",
   graphSlug: "",
+  graphPath: "",
   mode: "personal",
   role: "owner",
   canRead: true,
@@ -50,6 +55,7 @@ describe("groupGraphSwitcherGraphs", () => {
       name: "feedback-triager",
       isCompanyMain: false,
       graphSlug: "feedback-triager",
+      graphPath: "feedback-triager",
       canWrite: true,
       role: "editor" as const,
     }
@@ -76,8 +82,57 @@ describe("groupGraphSwitcherGraphs", () => {
     ).toEqual([
       ["", [main.kgID]],
       ["Your Dittos", ["personal"]],
-      ["Omni Aura", ["transferred-owner-namespace", "company-main"]],
+      ["Omni Aura", ["company-main", "transferred-owner-namespace"]],
       ["Subscribed", ["minos"]],
     ])
+  })
+
+  it("orders nested company Dittos as a tree and exposes their depth", () => {
+    const companyGraph = (path: string): AccessibleKnowledgeGraph => ({
+      ...main,
+      alias: `omniaura/${path}`,
+      kgID: path,
+      isMain: false,
+      companyID: "company-id",
+      companySlug: "omniaura",
+      companyName: "Omni Aura",
+      graphSlug: path.split("/").at(-1) ?? "",
+      graphPath: path,
+      mode: "company",
+      role: "owner",
+      canWrite: true,
+    })
+    const subnet = companyGraph("ditto/subnet")
+    const groups = groupGraphSwitcherGraphs([
+      subnet,
+      companyGraph("feedback-triager"),
+      companyGraph("ditto"),
+    ])
+
+    expect(groups[0].items.map((graph) => graph.graphPath)).toEqual([
+      "ditto",
+      "ditto/subnet",
+      "feedback-triager",
+    ])
+    expect(companyGraphDepth(subnet)).toBe(1)
+    expect(companyGraphParentPath(subnet)).toBe("ditto")
+  })
+
+  it("derives hierarchy from the canonical alias during a rolling deploy", () => {
+    const legacy = {
+      ...main,
+      alias: "omniaura/ditto/subnet",
+      kgID: "subnet",
+      isMain: false,
+      companyID: "company-id",
+      companySlug: "omniaura",
+      graphSlug: "subnet",
+      graphPath: "",
+      mode: "company" as const,
+      role: "owner" as const,
+    }
+
+    expect(companyGraphDepth(legacy)).toBe(1)
+    expect(companyGraphParentPath(legacy)).toBe("ditto")
   })
 })

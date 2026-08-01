@@ -2049,9 +2049,8 @@ const handleSimulatorRequest = (
     }
   }
 
-  // Memories-tab KG selector data source. The simulator user has only their
-  // main KG plus one company graph fixture so graph-alias refreshes can exercise
-  // the same active-graph pending -> resolved transition as production previews.
+  // Memories-tab KG selector data source. Nested company fixtures keep the
+  // picker hierarchy and graph-alias pending -> resolved transition testable.
   if (method === "GET" && path === "/api/v5/knowledge-graphs") {
     return {
       handled: true,
@@ -2065,6 +2064,7 @@ const handleSimulatorRequest = (
             isCompanyMain: false,
             appID: "",
             graphSlug: "",
+            graphPath: "",
             mode: "personal",
             role: "owner",
             canRead: true,
@@ -2077,9 +2077,44 @@ const handleSimulatorRequest = (
             isCompanyMain: true,
             appID: "omniaura",
             graphSlug: "",
+            graphPath: "",
             mode: "company",
             role: "owner",
             name: "Omni Aura graph",
+            canRead: true,
+            canWrite: true,
+            companyID: "sim-company",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
+          },
+          {
+            alias: "omniaura/ditto",
+            kgID: "app_ditto_simulator",
+            isMain: false,
+            isCompanyMain: false,
+            appID: "ditto",
+            graphSlug: "ditto",
+            graphPath: "ditto",
+            mode: "company",
+            role: "owner",
+            name: "ditto",
+            canRead: true,
+            canWrite: true,
+            companyID: "sim-company",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
+          },
+          {
+            alias: "omniaura/ditto/subnet",
+            kgID: "app_subnet_simulator",
+            isMain: false,
+            isCompanyMain: false,
+            appID: "subnet",
+            graphSlug: "subnet",
+            graphPath: "ditto/subnet",
+            mode: "company",
+            role: "owner",
+            name: "subnet",
             canRead: true,
             canWrite: true,
             companyID: "sim-company",

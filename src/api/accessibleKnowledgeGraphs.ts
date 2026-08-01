@@ -14,6 +14,10 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   isCompanyMain: z.boolean().optional().default(false),
   appID: z.string().optional().default(""),
   graphSlug: z.string().optional().default(""),
+  // Company-relative hierarchy path (for example, "ditto/subnet"). Older
+  // backends omit it, so picker helpers retain an alias-based compatibility
+  // fallback during rolling deploys.
+  graphPath: z.string().optional(),
   mode: z.enum(["personal", "company", "shared"]),
   role: z.enum(["owner", "admin", "editor", "viewer"]),
   canRead: z.boolean().optional().default(true),

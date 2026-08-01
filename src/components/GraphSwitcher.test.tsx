@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
@@ -22,6 +23,42 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
           canWrite: true,
           name: "",
           owned: false,
+        },
+        {
+          alias: "omniaura/ditto/subnet",
+          kgID: "subnet-kg",
+          isMain: false,
+          isCompanyMain: false,
+          appID: "subnet",
+          graphSlug: "subnet",
+          graphPath: "ditto/subnet",
+          mode: "company",
+          role: "owner",
+          canRead: true,
+          canWrite: true,
+          name: "subnet",
+          owned: false,
+          companyID: "company-id",
+          companySlug: "omniaura",
+          companyName: "Omni Aura",
+        },
+        {
+          alias: "omniaura/ditto",
+          kgID: "ditto-kg",
+          isMain: false,
+          isCompanyMain: false,
+          appID: "ditto",
+          graphSlug: "ditto",
+          graphPath: "ditto",
+          mode: "company",
+          role: "owner",
+          canRead: true,
+          canWrite: true,
+          name: "ditto",
+          owned: false,
+          companyID: "company-id",
+          companySlug: "omniaura",
+          companyName: "Omni Aura",
         },
       ],
     },
@@ -112,6 +149,27 @@ describe("GraphSwitcher backdrop dismissal", () => {
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     await waitFor(() => expect(document.activeElement).toBe(trigger))
+  })
+
+  it("renders nested company Dittos with parent-first indentation and context", () => {
+    render(() => <GraphSwitcher />)
+    fireEvent.click(screen.getByRole("button", { name: /Ditto: Main memory/i }))
+
+    const companyHeading = screen.getByText("Omni Aura")
+    const ditto = screen.getByRole("button", { name: "ditto" })
+    const subnet = screen.getByRole("button", {
+      name: /subnet.*Inside ditto/i,
+    })
+
+    expect(companyHeading.compareDocumentPosition(ditto)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(ditto.compareDocumentPosition(subnet)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
+    expect(ditto).toHaveStyle({ paddingLeft: "0.625rem" })
+    expect(subnet).toHaveStyle({ paddingLeft: "1.75rem" })
+    expect(within(subnet).getByText("Inside ditto")).toBeVisible()
   })
 
   it("closes a transient parent modal before opening and restores safe focus", async () => {
