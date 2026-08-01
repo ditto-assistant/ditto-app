@@ -7,6 +7,34 @@ export type GraphSwitcherGroup = {
   items: AccessibleKnowledgeGraph[]
 }
 
+export function companyGraphPath(graph: AccessibleKnowledgeGraph): string {
+  if (!graph.companyID || graph.isCompanyMain) return ""
+
+  const explicitPath = graph.graphPath?.trim().replace(/^\/+|\/+$/g, "") ?? ""
+  if (explicitPath) return explicitPath
+
+  // Compatibility for an app deployed before the backend's graphPath field.
+  // Company aliases are canonical `<company>/<nested/path>` values.
+  const alias = graph.alias.trim().replace(/^\/+|\/+$/g, "")
+  const companySlug = graph.companySlug?.trim()
+  if (companySlug && alias.startsWith(`${companySlug}/`)) {
+    return alias.slice(companySlug.length + 1)
+  }
+  return graph.graphSlug.trim().replace(/^\/+|\/+$/g, "")
+}
+
+export function companyGraphDepth(graph: AccessibleKnowledgeGraph): number {
+  const path = companyGraphPath(graph)
+  return path ? Math.max(0, path.split("/").length - 1) : 0
+}
+
+export function companyGraphParentPath(
+  graph: AccessibleKnowledgeGraph
+): string {
+  const parts = companyGraphPath(graph).split("/").filter(Boolean)
+  return parts.length > 1 ? parts.slice(0, -1).join(" / ") : ""
+}
+
 export function groupGraphSwitcherGraphs(
   graphs: readonly AccessibleKnowledgeGraph[]
 ): GraphSwitcherGroup[] {
@@ -44,6 +72,15 @@ export function groupGraphSwitcherGraphs(
       groups.push(group)
     }
     group.items.push(graph)
+  }
+
+  for (const group of companyGroups.values()) {
+    group.items.sort((a, b) =>
+      companyGraphPath(a).localeCompare(companyGraphPath(b), undefined, {
+        numeric: true,
+        sensitivity: "base",
+      })
+    )
   }
 
   const shared = graphs.filter(
