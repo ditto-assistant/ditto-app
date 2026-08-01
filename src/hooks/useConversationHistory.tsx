@@ -247,13 +247,15 @@ interface ConversationContextType {
   ) => void
   /**
    * Begin live rendering a REMOTE (socket-driven) stream on the given session.
-   * The stream.start content supplies the queued user bubble until finalization.
+   * The optional optimistic input supplies the complete local user bubble while
+   * stream.start content remains the fallback for remote/replayed turns.
    */
   startRemoteStream: (
     sessionId: string,
     content: string,
     graphID?: string,
-    identity?: RemoteStreamIdentity
+    identity?: RemoteStreamIdentity,
+    optimisticInput?: PromptV2Content[]
   ) => void
   /** Append a streamed DELTA token to a session's remote streaming slot. */
   appendRemoteStream: (
@@ -1963,7 +1965,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     sessionId: string,
     content: string,
     graphID = activeConversationGraphID(),
-    identity: RemoteStreamIdentity = {}
+    identity: RemoteStreamIdentity = {},
+    optimisticInput?: PromptV2Content[]
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const existing = streamingStore.bySession[key]
@@ -1980,11 +1983,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : `remote-${stableRemoteID}`,
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
-      pendingInput: content
-        ? [{ type: "text", content }]
-        : existingRemote
-          ? existing.pendingInput
-          : [],
+      // A command-driven local send already has the complete uploaded input,
+      // including image/file parts. Keep that richer optimistic bubble when the
+      // backend's later stream.start echo carries only its text summary.
+      pendingInput:
+        optimisticInput && optimisticInput.length > 0
+          ? optimisticInput
+          : existingRemote && existing.pendingInput.length > 0
+            ? existing.pendingInput
+            : content
+              ? [{ type: "text", content }]
+              : [],
       // Remote slots are never treated as a local echo (isLocalEcho excludes
       // `remote-*` slots), so this id is unused for suppression; kept for shape.
       clientMessageID: "",
