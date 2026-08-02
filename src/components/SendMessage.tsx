@@ -4259,6 +4259,29 @@ export default function SendMessage(props: SendMessageProps) {
     scheduleTextareaFocusBurst()
   }
 
+  createHotkey(
+    "Alt+C",
+    () => {
+      const activeElement = document.activeElement
+      if (isEditableElement(activeElement)) return
+
+      const textarea = textAreaRef
+      if (
+        isUploading() ||
+        showSalesPitch() ||
+        !canFocusTextareaNode(textarea)
+      ) {
+        return
+      }
+
+      textarea.focus({ preventScroll: true })
+      if (!isIOS) {
+        requestAnimationFrame(scrollTextareaIntoView)
+      }
+    },
+    { ignoreInputs: true }
+  )
+
   const scheduleInitialDesktopTextareaFocus = () => {
     if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
@@ -4819,6 +4842,7 @@ export default function SendMessage(props: SendMessageProps) {
                 <Textarea
                   ref={textAreaRef}
                   autofocus={shouldUseMobileAutofocus()}
+                  aria-keyshortcuts="Alt+C"
                   onKeyDown={handleKeyDown}
                   value={message()}
                   aria-describedby={
