@@ -1,3 +1,4 @@
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
 import {
@@ -544,6 +545,18 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const openModelSwitch = (
+    entry: "inline" | "keyboard_shortcut",
+    returnFocusTo: HTMLElement | null
+  ) => {
+    track("settings", {
+      action: "view",
+      context: "model",
+      entry,
+    })
+    setModelSwitchReturnFocusTo(returnFocusTo)
+    setIsModelSwitchOpen(true)
+  }
   const closeModelSwitch = () => {
     setIsModelSwitchOpen(false)
     const target = modelSwitchReturnFocusTo()
@@ -552,6 +565,19 @@ export default function SendMessage(props: SendMessageProps) {
       setModelSwitchReturnFocusTo(null)
     })
   }
+  createHotkey(
+    "Alt+M",
+    () => {
+      if (isUploading() || isModelSwitchOpen()) return
+
+      const activeElement = document.activeElement
+      openModelSwitch(
+        "keyboard_shortcut",
+        activeElement instanceof HTMLElement ? activeElement : null
+      )
+    },
+    { ignoreInputs: false }
+  )
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
@@ -4984,16 +5010,11 @@ export default function SendMessage(props: SendMessageProps) {
                             <Button
                               variant="ghost"
                               onClick={(event) => {
-                                track("settings", {
-                                  action: "view",
-                                  context: "model",
-                                  entry: "inline",
-                                })
-                                setModelSwitchReturnFocusTo(event.currentTarget)
-                                setIsModelSwitchOpen(true)
+                                openModelSwitch("inline", event.currentTarget)
                               }}
                               disabled={isUploading()}
                               aria-label={currentModelAriaLabel()}
+                              aria-keyshortcuts="Alt+M"
                               class={cn(
                                 "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-paper hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
                                 shouldAdaptPhoneModelButton()

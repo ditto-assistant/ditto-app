@@ -186,6 +186,7 @@ const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
+const mockCreateHotkey = vi.hoisted(() => vi.fn())
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
@@ -661,6 +662,10 @@ vi.mock("@capacitor/app", () => ({
     addListener: (...args: Parameters<typeof mockAppAddListener>) =>
       mockAppAddListener(...args),
   },
+}))
+
+vi.mock("@tanstack/solid-hotkeys", () => ({
+  createHotkey: mockCreateHotkey,
 }))
 
 vi.mock("@/lib/analytics", () => ({
@@ -2095,6 +2100,27 @@ describe("SendMessage", () => {
         action: "view",
         context: "model",
         entry: "inline",
+      })
+    })
+
+    it("opens model switch with Alt+M while the composer is focused", () => {
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      textarea.focus()
+
+      const shortcutCall = mockCreateHotkey.mock.calls.find(
+        (call) => call[0] === "Alt+M"
+      ) as [string, () => void, { ignoreInputs: boolean }] | undefined
+
+      expect(shortcutCall).toBeDefined()
+      expect(shortcutCall?.[2]).toEqual({ ignoreInputs: false })
+      shortcutCall?.[1]()
+
+      expect(screen.getByTestId("model-switch-modal")).toBeInTheDocument()
+      expect(mockTrack).toHaveBeenCalledWith("settings", {
+        action: "view",
+        context: "model",
+        entry: "keyboard_shortcut",
       })
     })
   })
