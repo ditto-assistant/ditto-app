@@ -3591,6 +3591,77 @@ const handleSimulatorRequest = (
     }
   }
 
+  // Artifact subjects (knowledge-graph subjects extracted from a file). Must be
+  // matched BEFORE the generic /artifacts/{id} handler below, which would
+  // otherwise swallow this path and return an artifact body.
+  const artifactSubjectsMatch = path.match(
+    /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/subjects(?:\?|$)/
+  )
+  if (artifactSubjectsMatch) {
+    const artifactId = decodeURIComponent(artifactSubjectsMatch[2])
+    // Distinct fixtures per artifact so the simulator exercises the states the
+    // panel exists to distinguish, not just the happy path.
+    if (artifactId === "sim-artifact-short") {
+      return {
+        handled: true,
+        status: 200,
+        body: {
+          artifactId,
+          status: "pending",
+          revision: 1,
+          attempts: 0,
+          subjects: [],
+        },
+      }
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        artifactId,
+        status: "extracted",
+        summary:
+          "Staged plan for Google Drive access, favoring user-selected files over workspace-wide scopes.",
+        revision: 1,
+        attempts: 0,
+        extractedAt: "2026-08-01T12:00:00Z",
+        subjects: [
+          {
+            id: "sim-subject-drive-rollout",
+            subjectText: "Google Drive access rollout",
+            description:
+              "Staged trust approach: selected files first, broader scopes only when partners require them.",
+            subjectType: "project",
+            originKind: "artifact",
+            isKeySubject: true,
+            sources: ["artifact"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          },
+          {
+            id: "sim-subject-artifacts",
+            subjectText: "Artifacts",
+            description: "Durable file trail attached to the right agent.",
+            subjectType: "topic",
+            // Reached from a conversation too — this is the convergence badge.
+            originKind: "mixed",
+            isKeySubject: true,
+            sources: ["artifact", "ditto"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          },
+          {
+            id: "sim-subject-launch-partners",
+            subjectText: "Launch partners",
+            subjectType: "topic",
+            originKind: "artifact",
+            isKeySubject: false,
+            sources: ["artifact"],
+            linkedAt: "2026-08-01T12:00:00Z",
+          },
+        ],
+      },
+    }
+  }
+
   const artifactShareMatch = path.match(
     /^\/api\/v5\/agents\/([^/]+)\/artifacts\/([^/?]+)\/share$/
   )
