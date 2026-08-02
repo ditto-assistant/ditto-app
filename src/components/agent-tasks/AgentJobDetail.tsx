@@ -38,6 +38,7 @@ import {
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { setFilesSurfaceWorkspaceId } from "@/hooks/useFilesSurfaceSelection"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { StatusBadge } from "./StatusBadge"
@@ -448,6 +449,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           type="button"
           onClick={() => {
             queryClient.invalidateQueries({ queryKey: ["agent-artifacts"] })
+            setFilesSurfaceWorkspaceId(props.job.agentId || "main")
             // Open files view first, then set filter after it mounts
             const filesInCenter = document.querySelector(
               '[data-main-surface="files"]'
@@ -462,7 +464,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
             } else if (rightSidebarOpen()) {
               setRightPaneTab("files")
             } else {
-              requestFiles()
+              requestFiles({ workspaceId: props.job.agentId || "main" })
             }
             // Delay filter event so the Files view has time to mount
             setTimeout(() => {
