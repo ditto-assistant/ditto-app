@@ -1098,6 +1098,113 @@ async function runMobileDrawerColdSettingsStability(page: Page) {
   }
 }
 
+/**
+ * Settings > Models on a compact iPhone viewport. Mobile controls stay in
+ * touch-sized horizontal rows so the independently scrolling catalog keeps
+ * enough height to show several model families at once.
+ */
+async function runMobileModelsSettingsLayout(page: Page) {
+  const menuButton = page.locator("button[aria-label='Open menu']")
+  const drawer = page.locator("[data-thread-drawer-panel='true']")
+
+  await menuButton.waitFor({ state: "visible", timeout: 30_000 })
+  await menuButton.click()
+  await drawer.waitFor({ state: "visible", timeout: 30_000 })
+  await drawer.getByRole("button", { name: "Settings" }).click()
+
+  const modelsNavItem = drawer.getByRole("button", { name: "Models" })
+  await modelsNavItem.waitFor({ state: "visible", timeout: 30_000 })
+  await modelsNavItem.click()
+
+  const surface = page.locator(".settings-surface-scroll")
+  const modelRoot = surface.locator("[data-model-preferences='true']")
+  const list = modelRoot.locator("[data-model-list-scroll='true']")
+  await modelRoot.waitFor({ state: "visible", timeout: 30_000 })
+  await list.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+      ).length >= 3,
+    undefined,
+    { timeout: 30_000 }
+  )
+  await page.waitForTimeout(250)
+
+  const layout = await modelRoot.evaluate((root) => {
+    const surfaceElement = root.closest<HTMLElement>(".settings-surface-scroll")
+    const listElement = root.querySelector<HTMLElement>(
+      "[data-model-list-scroll='true']"
+    )
+    const catalogScroller = root.querySelector<HTMLElement>(
+      "[data-provider-catalog-scroll='true']"
+    )
+    const quickFilters = root.querySelector<HTMLElement>(
+      "[data-model-quick-filters='true']"
+    )
+    if (!surfaceElement || !listElement || !catalogScroller || !quickFilters) {
+      throw new Error("Settings Models layout targets are not mounted")
+    }
+
+    const surfaceRect = surfaceElement.getBoundingClientRect()
+    const rootRect = root.getBoundingClientRect()
+    const listRect = listElement.getBoundingClientRect()
+    const rowButtons = Array.from(
+      listElement.querySelectorAll<HTMLElement>("button[aria-label^='Select ']")
+    )
+    const visibleRows = rowButtons.filter((button) => {
+      const rowRect = button.getBoundingClientRect()
+      return rowRect.bottom > listRect.top && rowRect.top < listRect.bottom
+    }).length
+
+    return {
+      surfaceHeight: surfaceRect.height,
+      rootTop: rootRect.top,
+      rootBottom: rootRect.bottom,
+      listHeight: listRect.height,
+      listOverflowY: getComputedStyle(listElement).overflowY,
+      visibleRows,
+      catalogScrollerHeight: catalogScroller.getBoundingClientRect().height,
+      catalogScrollWidth: catalogScroller.scrollWidth,
+      catalogClientWidth: catalogScroller.clientWidth,
+      quickFiltersHeight: quickFilters.getBoundingClientRect().height,
+      quickFiltersScrollWidth: quickFilters.scrollWidth,
+      quickFiltersClientWidth: quickFilters.clientWidth,
+    }
+  })
+
+  if (layout.listHeight < layout.surfaceHeight * 0.4) {
+    throw new Error(
+      `model list received too little viewport height: ${JSON.stringify(layout)}`
+    )
+  }
+  if (layout.visibleRows < 3) {
+    throw new Error(
+      `expected at least 3 visible model rows: ${JSON.stringify(layout)}`
+    )
+  }
+  if (layout.listOverflowY !== "auto" && layout.listOverflowY !== "scroll") {
+    throw new Error(
+      `model list is not independently scrollable: ${JSON.stringify(layout)}`
+    )
+  }
+  if (layout.catalogScrollerHeight > 52 || layout.quickFiltersHeight > 52) {
+    throw new Error(
+      `mobile model controls wrapped onto multiple rows: ${JSON.stringify(layout)}`
+    )
+  }
+  if (
+    layout.catalogScrollWidth <= layout.catalogClientWidth ||
+    layout.quickFiltersScrollWidth <= layout.quickFiltersClientWidth
+  ) {
+    throw new Error(
+      `mobile model controls are not horizontally scrollable: ${JSON.stringify(layout)}`
+    )
+  }
+
+  return layout
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -1144,7 +1251,15 @@ async function main() {
   const mobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
-  for (const target of [page, mobilePage]) {
+  const compactIOSPage = await browser.newPage({
+    viewport: { width: 375, height: 667 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  })
+  for (const target of [page, mobilePage, compactIOSPage]) {
     target.on("console", (message) => {
       if (message.type() === "error") console.error(message.text())
     })
@@ -1184,6 +1299,11 @@ async function main() {
       page: mobilePage,
       run: () => runMobileDrawerColdSettingsStability(mobilePage),
     },
+    {
+      id: "mobile-models-settings-preserves-list-height",
+      page: compactIOSPage,
+      run: () => runMobileModelsSettingsLayout(compactIOSPage),
+    },
   ].filter((scenario) => selected(scenario.id))
 
   if (scenarios.length === 0) {
@@ -1203,6 +1323,7 @@ async function main() {
 
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
+  await compactIOSPage.close().catch(() => undefined)
   await browser.close()
 
   const passed = results.filter((result) => result.pass).length

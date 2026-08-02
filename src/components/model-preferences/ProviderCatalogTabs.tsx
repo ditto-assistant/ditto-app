@@ -14,6 +14,7 @@ interface ProviderCatalogTabsProps {
   activeCatalog: ProviderCatalogID
   onSelect: (catalog: ProviderCatalogID) => void
   defaultCatalog?: ProviderCatalogID
+  mobileScrollable?: boolean
   class?: string
 }
 
@@ -21,15 +22,28 @@ export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
   props
 ) => {
   return (
-    <div class={cn("flex flex-wrap items-center gap-2", props.class)}>
+    <div
+      data-provider-catalog-scroll={props.mobileScrollable ? "true" : undefined}
+      class={cn(
+        "flex items-center gap-2",
+        props.mobileScrollable
+          ? "flex-nowrap overflow-x-auto overscroll-x-contain pb-0.5 md:flex-wrap md:overflow-visible md:pb-0"
+          : "flex-wrap",
+        props.class
+      )}
+      role="group"
+      aria-label="Model catalogs"
+    >
       <For each={props.options}>
         {(catalog) => (
           <button
             type="button"
             onClick={() => props.onSelect(catalog.id)}
+            aria-pressed={props.activeCatalog === catalog.id}
             data-selected={props.activeCatalog === catalog.id ? "" : undefined}
             class={cn(
-              "flex h-9 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors",
+              "flex shrink-0 items-center gap-2 rounded-md border px-3 text-sm font-medium transition-colors",
+              props.mobileScrollable ? "h-11 md:h-9" : "h-9",
               "border-border bg-card/70 text-muted-foreground hover:bg-muted/60 hover:text-foreground",
               "data-[selected]:border-primary/70 data-[selected]:bg-accent data-[selected]:text-foreground"
             )}

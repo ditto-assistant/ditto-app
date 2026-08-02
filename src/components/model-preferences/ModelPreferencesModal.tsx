@@ -128,7 +128,10 @@ export const ModelPreferencesModal: Component = () => {
   }
 
   return (
-    <div class="bg-background text-foreground w-full h-full flex flex-col overflow-hidden">
+    <div
+      class="flex h-full w-full flex-col overflow-hidden bg-background text-foreground"
+      data-model-preferences="true"
+    >
       {/* Top Bar (Mobile Only) or Spacer/Search area could go here */}
 
       <div class="flex-1 flex min-h-0 relative">
@@ -149,11 +152,11 @@ export const ModelPreferencesModal: Component = () => {
         </div>
 
         {/* Main Content Area */}
-        <div class="flex-1 flex flex-col min-w-0 bg-background relative">
-          <div class="border-b bg-background px-4 py-3 md:px-6">
+        <div class="relative flex min-h-0 min-w-0 flex-1 flex-col bg-background">
+          <div class="shrink-0 border-b bg-background px-3 py-2 md:px-6 md:py-3">
             <div class="flex flex-col gap-3">
-              <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div class="relative w-full max-w-xl">
+              <div class="flex items-center justify-between gap-2 md:gap-3">
+                <div class="relative min-w-0 flex-1 md:max-w-xl">
                   <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
                     value={filters().search || ""}
@@ -164,12 +167,12 @@ export const ModelPreferencesModal: Component = () => {
                       })
                     }
                     placeholder="Search models"
-                    class="pl-9"
+                    class="h-11 pl-9 md:h-9"
                   />
                 </div>
 
                 <div
-                  class="flex h-9 shrink-0 items-center rounded-md border bg-muted/30 p-0.5"
+                  class="flex h-11 shrink-0 items-center rounded-md border bg-muted/30 p-0.5 md:h-9"
                   role="group"
                   aria-label="Model view"
                 >
@@ -179,7 +182,7 @@ export const ModelPreferencesModal: Component = () => {
                         variant="ghost"
                         size="icon"
                         class={cn(
-                          "h-8 w-8 rounded-[6px] text-muted-foreground",
+                          "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
                           viewMode() === "list" &&
                             "bg-background text-foreground shadow-xs"
                         )}
@@ -199,7 +202,7 @@ export const ModelPreferencesModal: Component = () => {
                         variant="ghost"
                         size="icon"
                         class={cn(
-                          "h-8 w-8 rounded-[6px] text-muted-foreground",
+                          "h-10 w-10 rounded-[6px] text-muted-foreground md:h-8 md:w-8",
                           viewMode() === "grid" &&
                             "bg-background text-foreground shadow-xs"
                         )}
@@ -225,6 +228,7 @@ export const ModelPreferencesModal: Component = () => {
                   activeCatalog={filters().catalogProvider || "openrouter"}
                   onSelect={selectCatalog}
                   defaultCatalog="openrouter"
+                  mobileScrollable
                 />
               </Show>
               <Show
@@ -252,7 +256,7 @@ export const ModelPreferencesModal: Component = () => {
           </Show>
 
           {/* Mobile Filters (Horizontal Scroll) */}
-          <div class="md:hidden border-b bg-background sticky top-0 z-20">
+          <div class="sticky top-0 z-20 shrink-0 border-b bg-background md:hidden">
             <ModelFilters
               activeFilters={filters()}
               setActiveFilters={setFilters}
