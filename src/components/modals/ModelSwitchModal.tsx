@@ -120,7 +120,8 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const userQuery = useUser()
   const { showConfirmationDialog } = useConfirmationDialog()
-  const { isMobile } = getPlatformInfo()
+  const { isMobile, isTablet } = getPlatformInfo()
+  const isDesktop = !isMobile && !isTablet
   const reducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   let contentRef: HTMLDivElement | undefined
   let listScrollRef: HTMLDivElement | undefined
@@ -147,6 +148,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
   // Brief highlight on newly selected model for feedback animation
   const [justSelected, setJustSelected] = createSignal<string | null>(null)
   const [search, setSearch] = createSignal("")
+  const [keyboardHighlightIndex, setKeyboardHighlightIndex] = createSignal(0)
   const [isEagerLoadingModels, setIsEagerLoadingModels] = createSignal(false)
   const [activeProviderFilter, setActiveProviderFilter] =
     createSignal<ProviderFilterID>("openrouter")
@@ -337,6 +339,30 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     return sections
   })
 
+  const keyboardFamilies = createMemo(() => {
+    if (!isDesktop || !search().trim()) return []
+    return pickerSections().flatMap((section) => section.families)
+  })
+
+  createEffect(() => {
+    const lastIndex = keyboardFamilies().length - 1
+    if (lastIndex < 0) {
+      if (keyboardHighlightIndex() !== 0) setKeyboardHighlightIndex(0)
+      return
+    }
+    if (keyboardHighlightIndex() > lastIndex) {
+      setKeyboardHighlightIndex(lastIndex)
+    }
+  })
+
+  const highlightedKeyboardFamily = createMemo(
+    () => keyboardFamilies()[keyboardHighlightIndex()]
+  )
+  const keyboardFamilyId = (index: number) =>
+    `model-picker-keyboard-family-${index}`
+  const keyboardIndexForFamily = (family: ModelFamily) =>
+    keyboardFamilies().indexOf(family)
+
   const isModelStarred = (model: LLMModel) =>
     starredModelIdSet().has(model.openrouterName || model.name)
 
@@ -440,6 +466,62 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     })
   }
 
+  const requestFamilySelection = (family: ModelFamily) => {
+    const best = getBestAccessibleFlavor(
+      family,
+      accessTier(),
+      isModelAccessible
+    )
+    if (!isModelAccessible(best)) {
+      handleLocked()
+      return
+    }
+    if (fusion.enabled()) {
+      toggleFusionModel(best)
+      return
+    }
+    if (isExpensiveModel(best)) {
+      confirmExpensiveModel(best, () => requestModelSelection(best))
+      return
+    }
+    requestModelSelection(best)
+  }
+
+  const scrollKeyboardHighlightIntoView = (index: number) => {
+    requestAnimationFrame(() => {
+      document
+        .getElementById(keyboardFamilyId(index))
+        ?.scrollIntoView({ block: "nearest" })
+    })
+  }
+
+  const handleSearchKeyDown = (event: KeyboardEvent) => {
+    if (!isDesktop || !search().trim()) return
+
+    const families = keyboardFamilies()
+    if (families.length === 0) return
+
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault()
+      event.stopPropagation()
+      const delta = event.key === "ArrowDown" ? 1 : -1
+      const nextIndex = Math.min(
+        families.length - 1,
+        Math.max(0, keyboardHighlightIndex() + delta)
+      )
+      setKeyboardHighlightIndex(nextIndex)
+      scrollKeyboardHighlightIntoView(nextIndex)
+      return
+    }
+
+    if (event.key !== "Enter") return
+    const family = highlightedKeyboardFamily()
+    if (!family) return
+    event.preventDefault()
+    event.stopPropagation()
+    requestFamilySelection(family)
+  }
+
   return (
     <>
       <Dialog
@@ -486,11 +568,21 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
               <Search class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={search()}
-                onInput={(event) => setSearch(event.currentTarget.value)}
+                onInput={(event) => {
+                  setSearch(event.currentTarget.value)
+                  setKeyboardHighlightIndex(0)
+                }}
+                onKeyDown={handleSearchKeyDown}
                 placeholder="Search models"
                 autocomplete="off"
                 autocapitalize="none"
                 inputmode="search"
+                aria-controls="model-picker-results"
+                aria-activedescendant={
+                  highlightedKeyboardFamily()
+                    ? keyboardFamilyId(keyboardHighlightIndex())
+                    : undefined
+                }
                 class="h-9 pl-9"
               />
             </div>
@@ -503,7 +595,10 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                   <button
                     type="button"
                     aria-pressed={activeProviderFilter() === option.id}
-                    onClick={() => setActiveProviderFilter(option.id)}
+                    onClick={() => {
+                      setActiveProviderFilter(option.id)
+                      setKeyboardHighlightIndex(0)
+                    }}
                     class={cn(
                       "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
                       "focus:outline-none focus-visible:ring-2 focus-visible:ring-primary",
@@ -547,6 +642,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           </div>
 
           <div
+            id="model-picker-results"
             ref={(el) => (listScrollRef = el)}
             onScroll={handleListScroll}
             class="flex-1 overflow-y-auto overscroll-contain"
@@ -609,7 +705,18 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                           <For each={section.families}>
                             {(family) => (
                               <ModelFamilyRow
+                                id={
+                                  keyboardIndexForFamily(family) >= 0
+                                    ? keyboardFamilyId(
+                                        keyboardIndexForFamily(family)
+                                      )
+                                    : undefined
+                                }
                                 family={family}
+                                keyboardHighlighted={
+                                  keyboardIndexForFamily(family) ===
+                                  keyboardHighlightIndex()
+                                }
                                 currentModelName={currentModelName()}
                                 recommendedModelName={recommendedModelName()}
                                 userTier={accessTier()}
@@ -652,28 +759,9 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
                                   }
                                   requestModelSelection(model)
                                 }}
-                                onSelectDefault={() => {
-                                  const best = getBestAccessibleFlavor(
-                                    family,
-                                    accessTier(),
-                                    isModelAccessible
-                                  )
-                                  if (!isModelAccessible(best)) {
-                                    handleLocked()
-                                    return
-                                  }
-                                  if (fusion.enabled()) {
-                                    toggleFusionModel(best)
-                                    return
-                                  }
-                                  if (isExpensiveModel(best)) {
-                                    confirmExpensiveModel(best, () =>
-                                      requestModelSelection(best)
-                                    )
-                                    return
-                                  }
-                                  requestModelSelection(best)
-                                }}
+                                onSelectDefault={() =>
+                                  requestFamilySelection(family)
+                                }
                                 onLongPress={(model, returnFocusTarget) => {
                                   setDetailReturnFocusTo(returnFocusTarget)
                                   setDetailModel(model)

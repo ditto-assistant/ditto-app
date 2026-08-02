@@ -30,7 +30,9 @@ const LONG_PRESS_DURATION = 400
 const EXPENSIVE_OUTPUT_COST_THRESHOLD = 50
 
 export interface ModelFamilyRowProps {
+  id?: string
   family: ModelFamily
+  keyboardHighlighted?: boolean
   currentModelName: string | undefined
   recommendedModelName: string | undefined
   userTier: number
@@ -177,13 +179,19 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 
   return (
     <div
+      id={props.id}
+      role="group"
+      aria-label={`${props.family.name} model options`}
+      data-keyboard-highlighted={props.keyboardHighlighted ? "true" : undefined}
       class={cn(
         "rounded-lg border border-transparent transition-all",
-        isHighlighted()
-          ? props.fusionEnabled
-            ? "border-primary/50 bg-accent ring-1 ring-inset ring-primary/40"
-            : "border-primary/20 bg-accent"
-          : "hover:border-border hover:bg-accent/25"
+        props.keyboardHighlighted
+          ? "border-primary/60 bg-accent ring-2 ring-inset ring-primary/50"
+          : isHighlighted()
+            ? props.fusionEnabled
+              ? "border-primary/50 bg-accent ring-1 ring-inset ring-primary/40"
+              : "border-primary/20 bg-accent"
+            : "hover:border-border hover:bg-accent/25"
       )}
     >
       <div class="flex items-center">
