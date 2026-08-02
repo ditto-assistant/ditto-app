@@ -731,6 +731,10 @@ body.platform-native .settings-apps-content {
 
   .main-surface-header-files .main-surface-title {
     flex: 1;
+    /* The desktop rule caps this row at 45vw, which on a phone leaves the
+       conversation dropdown a few pixels wide. The mobile header is the full
+       width of the screen, so let the row use all of it. */
+    max-width: none;
   }
 
   .main-surface-files-search {
