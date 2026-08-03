@@ -35,7 +35,7 @@ export function useCreateFeedbackReport() {
         )
       }
       track("feedback_report", { action: "send", context: report.id })
-      toast.success("Feedback sent to the Ditto team")
+      toast.success("Feedback sent to the Ditto team", { duration: 5000 })
     },
     onError: (e) => toast.error(e.message || "Failed to send feedback"),
   }))
