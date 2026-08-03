@@ -1725,6 +1725,146 @@ const makeEmptyEditableElement = (tagName: string) => {
   return element
 }
 
+// Chromium inherits the active contenteditable block when it pastes plain
+// multiline text. After Cmd+A in a heading, that turns every pasted line into
+// another heading. Parse the clipboard as Markdown and splice top-level blocks
+// explicitly so the editor DOM and saved Markdown keep the same structure.
+export const insertMarkdownPaste = (
+  root: HTMLElement,
+  markdown: string
+): boolean => {
+  if (typeof window === "undefined" || markdown === "") return false
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return false
+  const range = selection.getRangeAt(0)
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return false
+  }
+
+  const template = document.createElement("template")
+  template.innerHTML = markdownToEditableHtml(markdown)
+  const pastedNodes = Array.from(template.content.childNodes)
+  if (pastedNodes.length === 0) return false
+
+  const fragmentHasContent = (fragment: DocumentFragment) => {
+    const container = document.createElement("div")
+    container.append(fragment.cloneNode(true))
+    return (
+      (container.textContent ?? "")
+        .replaceAll(inlineCaretBoundaryText, "")
+        .trim() !== "" ||
+      !!container.querySelector(
+        "figure,img,hr,table,input,pre,code,[data-markdown-link]"
+      )
+    )
+  }
+
+  const wholeEditorRange = document.createRange()
+  wholeEditorRange.selectNodeContents(root)
+  const beforeSelection = wholeEditorRange.cloneRange()
+  beforeSelection.setEnd(range.startContainer, range.startOffset)
+  const afterSelection = wholeEditorRange.cloneRange()
+  afterSelection.setStart(range.endContainer, range.endOffset)
+  const replacesEverything =
+    !fragmentHasContent(beforeSelection.cloneContents()) &&
+    !fragmentHasContent(afterSelection.cloneContents())
+
+  const lastPastedNode = pastedNodes.at(-1) ?? null
+  if (replacesEverything) {
+    root.replaceChildren(...pastedNodes)
+  } else if (range.startContainer === root && range.endContainer === root) {
+    range.deleteContents()
+    range.insertNode(template.content)
+  } else {
+    const topLevelChild = (node: Node) => {
+      let current: Node | null = node
+      while (current?.parentNode && current.parentNode !== root) {
+        current = current.parentNode
+      }
+      return current?.parentNode === root ? current : null
+    }
+    const startBlock = topLevelChild(range.startContainer)
+    const endBlock = topLevelChild(range.endContainer)
+    if (!(startBlock instanceof Element) || !(endBlock instanceof Element)) {
+      return false
+    }
+
+    const beforeBlockRange = document.createRange()
+    beforeBlockRange.selectNodeContents(startBlock)
+    beforeBlockRange.setEnd(range.startContainer, range.startOffset)
+    const beforeBlock = startBlock.cloneNode(false)
+    beforeBlock.appendChild(beforeBlockRange.cloneContents())
+
+    const afterBlockRange = document.createRange()
+    afterBlockRange.selectNodeContents(endBlock)
+    afterBlockRange.setStart(range.endContainer, range.endOffset)
+    const afterBlock = endBlock.cloneNode(false)
+    afterBlock.appendChild(afterBlockRange.cloneContents())
+
+    const selectedTopLevelNodes: Node[] = []
+    let selectedNode: Node | null = startBlock
+    while (selectedNode) {
+      selectedTopLevelNodes.push(selectedNode)
+      if (selectedNode === endBlock) break
+      selectedNode = selectedNode.nextSibling
+    }
+    if (selectedTopLevelNodes.at(-1) !== endBlock) return false
+
+    const replacementNodes: Node[] = []
+    const beforeFragment = document.createDocumentFragment()
+    beforeFragment.append(beforeBlock)
+    if (fragmentHasContent(beforeFragment)) replacementNodes.push(beforeBlock)
+    replacementNodes.push(...pastedNodes)
+    const afterFragment = document.createDocumentFragment()
+    afterFragment.append(afterBlock)
+    if (fragmentHasContent(afterFragment)) replacementNodes.push(afterBlock)
+
+    for (const node of replacementNodes) root.insertBefore(node, startBlock)
+    for (const node of selectedTopLevelNodes) root.removeChild(node)
+  }
+
+  if (lastPastedNode?.isConnected) {
+    const caret = document.createRange()
+    caret.setStartAfter(lastPastedNode)
+    caret.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(caret)
+  } else {
+    setCaretAtEnd(root)
+  }
+  root.normalize()
+  return true
+}
+
+const markdownPasteBlockPattern =
+  /^(?: {0,3}#{1,6}\s+| {0,3}(?:[-*+] |\d+\. |> ?|```)| {0,3}(?:[-*_][ \t]*){3,}$)/m
+
+const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
+  // Keep ordinary one-line paste native inside a paragraph. Multiline/block
+  // Markdown and whole-document replacement need the structured path above.
+  if (/\r?\n/.test(markdown) || markdownPasteBlockPattern.test(markdown)) {
+    return true
+  }
+  if (typeof window === "undefined") return false
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return false
+  const range = selection.getRangeAt(0)
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return false
+  }
+  const editorText = (root.textContent ?? "").replaceAll(
+    inlineCaretBoundaryText,
+    ""
+  )
+  return range.toString() === editorText
+}
+
 export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
@@ -2199,6 +2339,16 @@ const MarkdownWysiwygEditor: Component<{
     props.setContent(nextContent)
   }
 
+  const handleMarkdownPaste = (event: ClipboardEvent) => {
+    if (!editorRef || !props.canEdit) return
+    const markdown = event.clipboardData?.getData("text/plain") ?? ""
+    if (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown)) return
+    if (!insertMarkdownPaste(editorRef, markdown)) return
+    event.preventDefault()
+    hydrateArtifactImages()
+    syncFromEditor()
+  }
+
   return (
     <div
       class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
@@ -2214,6 +2364,7 @@ const MarkdownWysiwygEditor: Component<{
         aria-label="Markdown artifact content"
         aria-multiline="true"
         spellcheck={true}
+        onPaste={handleMarkdownPaste}
         onInput={() => {
           if (applyMarkdownInputShortcut()) return
           if (applyInlineMarkdownShortcut()) return
