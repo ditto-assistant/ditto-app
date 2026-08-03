@@ -106,6 +106,7 @@ export type AgentJobScope = z.infer<typeof AgentJobScopeSchema>
 export interface CreateDocxEditProposalInput {
   prompt: string
   agentId: string
+  jobId?: string
   title?: string
   artifactId: string
   path: string

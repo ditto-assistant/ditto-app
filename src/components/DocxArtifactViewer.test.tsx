@@ -130,25 +130,26 @@ describe("DocxArtifactViewer", () => {
 
   it("loads locally and saves a package-preserving paragraph edit", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    const editButton = await screen.findByRole("button", { name: "Edit text" })
+    const editButton = await screen.findByRole("button", {
+      name: "Edit paragraph",
+    })
     await waitFor(() => expect(editButton).toBeEnabled())
     expect(fetchContent).toHaveBeenCalledWith("main", "docx-1", {
       kg: "",
       signal: expect.any(AbortSignal),
     })
     expect(globalThis.fetch).not.toHaveBeenCalled()
-    const preview = screen.getByTitle("Local Word document preview")
-    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
-    expect(preview.getAttribute("srcdoc")).toContain("connect-src 'none'")
+    expect(
+      screen.queryByTitle("Local Word document preview")
+    ).not.toBeInTheDocument()
     expect(DOCX_PREVIEW_OPTIONS.useBase64URL).toBe(false)
     fireEvent.click(editButton)
     const editor = screen.getByRole("textbox", {
-      name: "Editable Word paragraph",
+      name: "Edit Word paragraph",
     })
-    editor.textContent = "Updated text"
-    fireEvent.input(editor)
-    expect(screen.getByText("Unsaved changes")).toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    fireEvent.input(editor, { target: { value: "Updated text" } })
+    expect(editor).toHaveValue("Updated text")
+    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
     await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(1))
     expect(updateBinary.mock.calls[0][0]).toMatchObject({
       artifactId: "docx-1",
@@ -161,29 +162,56 @@ describe("DocxArtifactViewer", () => {
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), "test.docx")
   })
 
+  it("keeps the caret in the paragraph textarea while typing and can discard", async () => {
+    render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit paragraph" })
+    )
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", {
+      name: "Edit Word paragraph",
+    })
+    fireEvent.input(editor, { target: { value: "Original new text" } })
+    editor.value = "Original! new text"
+    editor.setSelectionRange(9, 9)
+    fireEvent.input(editor)
+    expect(editor).toHaveValue("Original! new text")
+    expect(editor.selectionStart).toBe(9)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Discard paragraph edit" })
+    )
+    expect(screen.getByText("Original text")).toBeInTheDocument()
+    expect(updateBinary).not.toHaveBeenCalled()
+  })
+
   it("keeps local edits and offers reload on a revision conflict", async () => {
     updateBinary.mockRejectedValueOnce(new DittoHTTPError(409, "conflict"))
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    const editButton = await screen.findByRole("button", { name: "Edit text" })
+    const editButton = await screen.findByRole("button", {
+      name: "Edit paragraph",
+    })
     await waitFor(() => expect(editButton).toBeEnabled())
     fireEvent.click(editButton)
     const editor = screen.getByRole("textbox", {
-      name: "Editable Word paragraph",
+      name: "Edit Word paragraph",
     })
-    editor.textContent = "Keep this draft"
-    fireEvent.input(editor)
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    fireEvent.input(editor, { target: { value: "Keep this draft" } })
+    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
     expect(
       await screen.findByText(/newer version was saved elsewhere/i)
     ).toBeVisible()
-    expect(screen.getByText("Keep this draft")).toBeInTheDocument()
+    expect(
+      screen.getByRole("textbox", { name: "Edit Word paragraph" })
+    ).toHaveValue("Keep this draft")
     expect(
       screen.getByRole("button", { name: "Reload newer version" })
     ).toBeInTheDocument()
     fireEvent.click(
       screen.getByRole("button", { name: "Reload newer version" })
     )
-    expect(screen.getByText("Keep this draft")).toBeInTheDocument()
+    expect(
+      screen.getByRole("textbox", { name: "Edit Word paragraph" })
+    ).toHaveValue("Keep this draft")
     expect(
       screen.getByRole("button", { name: /confirm reload and discard edits/i })
     ).toBeInTheDocument()
@@ -191,9 +219,12 @@ describe("DocxArtifactViewer", () => {
 
   it("keeps editing unavailable in a read-only graph", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={false} />)
+    const preview = await screen.findByTitle("Local Word document preview")
+    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
+    expect(preview.getAttribute("srcdoc")).toContain("connect-src 'none'")
     expect(
-      await screen.findByRole("button", { name: "Edit text" })
-    ).toBeDisabled()
+      screen.queryByRole("button", { name: "Edit paragraph" })
+    ).not.toBeInTheDocument()
   })
 
   it.each([
@@ -271,19 +302,22 @@ describe("DocxArtifactViewer", () => {
     }
     const [current, setCurrent] = createSignal(artifact)
     render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
-    const editButton = await screen.findByRole("button", { name: "Edit text" })
+    const editButton = await screen.findByRole("button", {
+      name: "Edit paragraph",
+    })
     await waitFor(() => expect(editButton).toBeEnabled())
     fireEvent.click(editButton)
     const editor = screen.getByRole("textbox", {
-      name: "Editable Word paragraph",
+      name: "Edit Word paragraph",
     })
-    editor.textContent = "Keep original graph draft"
-    fireEvent.input(editor)
+    fireEvent.input(editor, {
+      target: { value: "Keep original graph draft" },
+    })
 
     activeKG.value = "company-b"
     setCurrent(other)
     await screen.findByText(/newer version was saved elsewhere/i)
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
     await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(1))
     expect(updateBinary.mock.calls[0][0]).toMatchObject({
       artifactId: "docx-1",
@@ -311,12 +345,16 @@ describe("DocxArtifactViewer", () => {
       "docx-2",
       { kg: "company-b", signal: expect.any(AbortSignal) },
     ])
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit paragraph" })
+    )
     const reloadedEditor = await screen.findByRole("textbox", {
-      name: "Editable Word paragraph",
+      name: "Edit Word paragraph",
     })
-    reloadedEditor.textContent = "Edit authoritative revision"
-    fireEvent.input(reloadedEditor)
-    fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    fireEvent.input(reloadedEditor, {
+      target: { value: "Edit authoritative revision" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
     await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(2))
     expect(updateBinary.mock.calls[1][0]).toMatchObject({
       artifactId: "docx-2",

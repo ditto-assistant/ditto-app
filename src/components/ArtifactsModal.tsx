@@ -5415,6 +5415,8 @@ export const ArtifactsWorkspace: Component<{
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
   const shortcuts = shortcutLabels()
+  const [docxCommandContainer, setDocxCommandContainer] =
+    createSignal<HTMLElement>()
   const agentId = () =>
     props.agentId === undefined
       ? (activeThreadId() ?? "main")
@@ -8055,6 +8057,7 @@ ${instruction}`
       const proposal = await createDocxEditProposal(user.uid, {
         prompt: instruction,
         agentId: artifact.agentId || "main",
+        ...(artifact.jobID ? { jobId: artifact.jobID } : {}),
         title: artifact.title,
         artifactId: artifact.id,
         path: artifact.path,
@@ -10279,6 +10282,7 @@ ${instruction}`
                           when={
                             !isReaderMode() &&
                             artifact.editable &&
+                            !isDocxArtifact(artifact) &&
                             !(artifact.metadata as Record<string, unknown>)
                               ?.projectDir
                           }
@@ -10297,6 +10301,13 @@ ${instruction}`
                           >
                             <Redo2 class="h-4 w-4" />
                           </ArtifactHeaderAction>
+                        </Show>
+                        <Show when={isDocxArtifact(artifact)}>
+                          <span
+                            ref={setDocxCommandContainer}
+                            class="contents"
+                            aria-label="Word document commands"
+                          />
                         </Show>
                         <Show
                           when={canCopyArtifactValue(artifact, draftContent())}
@@ -10940,6 +10951,7 @@ ${instruction}`
                         !isReaderMode() &&
                         isGraphWritable()
                       }
+                      docxCommandContainer={docxCommandContainer()}
                       twoPane={!usesSinglePaneFlow()}
                       readerMode={isReaderMode()}
                       nativeBottomReachability={props.nativeBottomReachability}
@@ -12682,6 +12694,7 @@ const ArtifactBody: Component<{
   twoPane: boolean
   readerMode?: boolean
   nativeBottomReachability?: boolean
+  docxCommandContainer?: HTMLElement
 }> = (props) => {
   const t = useT()
   const { handleImageClick } = useImageViewerHandler()
@@ -12730,6 +12743,7 @@ const ArtifactBody: Component<{
           artifact={props.artifact}
           attachment={props.attachment}
           canEdit={props.canEdit}
+          commandContainer={props.docxCommandContainer}
         />
       </Match>
       <Match when={displayKind() === "document"}>
