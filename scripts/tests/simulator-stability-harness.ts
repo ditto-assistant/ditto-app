@@ -907,9 +907,9 @@ async function runNewChatAgentPickerLayoutStability(page: Page) {
     }
   })
 
-  if (bounds.gap < 16) {
+  if (bounds.gap < 31 || bounds.gap > 33) {
     throw new Error(
-      `New Chat agent picker overlaps the composer: ${JSON.stringify(bounds)}`
+      `New Chat agent picker lost its intended 32px composer gap: ${JSON.stringify(bounds)}`
     )
   }
 
