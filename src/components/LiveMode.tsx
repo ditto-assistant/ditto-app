@@ -138,7 +138,12 @@ export default function LiveMode() {
     <Show when={liveMode.isActive()}>
       <div class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col">
         {/* Header with state indicator */}
-        <div class="flex items-center justify-between p-4">
+        <div
+          class="flex items-center justify-between px-4 pb-4"
+          style={{
+            "padding-top": "calc(env(safe-area-inset-top, 0px) + 1rem)",
+          }}
+        >
           <div class="flex items-center gap-2" role="status" aria-live="polite">
             <div class={cn("h-2.5 w-2.5 rounded-full", stateDotClass())} />
             <span class="text-sm text-muted-foreground">{stateLabel()}</span>
