@@ -361,6 +361,17 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   transition: opacity 200ms ease-in-out;
 }
 
+/* New Chat and its composer are separate stable subtrees, with the composer
+   intentionally taken out of flow. Keep the greeting + agent picker at their
+   preferred viewport position until the available height gets tight, then
+   move the whole block up so the 50px picker retains a 16px hit-target gap
+   above the floating composer. The constants are the rendered content height
+   plus the composer's short-viewport reserve and that gap. */
+.new-chat-content {
+  position: absolute;
+  top: max(0px, min(calc(17vh + 10px), calc(100% - 447px)));
+}
+
 .home-compose-shell > div > div {
   border-top: 0;
   background: transparent !important;
@@ -442,11 +453,17 @@ body.kb-open .messages-container.home-surface-active .new-chat-surface {
 }
 
 body.kb-open .messages-container.home-surface-active .new-chat-content {
+  position: static;
+  top: auto;
   max-width: 46rem;
   margin-inline: auto;
 }
 
 @media (min-width: 640px) {
+  .new-chat-content {
+    top: max(0px, min(20vh, calc(100% - 422px)));
+  }
+
   .home-compose-floating {
     top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
     width: min(calc(100% - 72px), 48rem);

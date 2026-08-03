@@ -881,6 +881,56 @@ async function runNewChatSettingsReturnFocusStability(page: Page) {
   }
 }
 
+async function runNewChatAgentPickerLayoutStability(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+
+  const chooseAgent = page.getByRole("button", { name: "Choose an agent" })
+  await chooseAgent.waitFor({ state: "visible", timeout: 30_000 })
+
+  const bounds = await page.evaluate(() => {
+    const picker = document.querySelector(
+      ".new-chat-send-to-pill"
+    ) as HTMLElement | null
+    const composer = document.querySelector(
+      ".home-compose-shell"
+    ) as HTMLElement | null
+    if (!picker || !composer) {
+      throw new Error("New Chat picker or floating composer is not mounted")
+    }
+
+    const pickerRect = picker.getBoundingClientRect()
+    const composerRect = composer.getBoundingClientRect()
+    return {
+      pickerBottom: pickerRect.bottom,
+      composerTop: composerRect.top,
+      gap: composerRect.top - pickerRect.bottom,
+    }
+  })
+
+  if (bounds.gap < 16) {
+    throw new Error(
+      `New Chat agent picker overlaps the composer: ${JSON.stringify(bounds)}`
+    )
+  }
+
+  await chooseAgent.click()
+  await page
+    .getByPlaceholder("Search agents and settings…")
+    .waitFor({ state: "visible", timeout: 10_000 })
+  await page.getByRole("button", { name: /Automation Proposal QA/ }).click()
+  await page.getByPlaceholder("Search agents and settings…").waitFor({
+    state: "hidden",
+    timeout: 10_000,
+  })
+
+  const selectedAgent = (await chooseAgent.textContent())?.trim() ?? ""
+  if (!selectedAgent.includes("Automation Proposal QA")) {
+    throw new Error(`Agent picker did not select a target: ${selectedAgent}`)
+  }
+
+  return { ...bounds, selectedAgent }
+}
+
 async function newChatLayoutSnapshot(page: Page, label: string) {
   return page.evaluate((snapshotLabel) => {
     const shell = document.querySelector(
@@ -1259,7 +1309,12 @@ async function main() {
     userAgent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
   })
-  for (const target of [page, mobilePage, compactIOSPage]) {
+  // Reproduces the medium-height tablet/PWA viewport where the independently
+  // positioned New Chat picker used to sit underneath the composer.
+  const compactPage = await browser.newPage({
+    viewport: { width: 1275, height: 567 },
+  })
+  for (const target of [page, mobilePage, compactIOSPage, compactPage]) {
     target.on("console", (message) => {
       if (message.type() === "error") console.error(message.text())
     })
@@ -1295,6 +1350,11 @@ async function main() {
       run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
     },
     {
+      id: "new-chat-agent-picker-clears-composer",
+      page: compactPage,
+      run: () => runNewChatAgentPickerLayoutStability(compactPage),
+    },
+    {
       id: "mobile-drawer-cold-settings-keeps-main-content",
       page: mobilePage,
       run: () => runMobileDrawerColdSettingsStability(mobilePage),
@@ -1324,6 +1384,7 @@ async function main() {
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
   await compactIOSPage.close().catch(() => undefined)
+  await compactPage.close().catch(() => undefined)
   await browser.close()
 
   const passed = results.filter((result) => result.pass).length
