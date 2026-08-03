@@ -11,8 +11,6 @@ import {
 const mocks = vi.hoisted(() => ({
   createFeedbackReport: vi.fn(),
   getFeedbackReportByToolCall: vi.fn(),
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
 }))
 
 vi.mock("@/api/feedbackReports", () => ({
@@ -24,7 +22,7 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("sonner-solid", () => ({
-  toast: { success: mocks.toastSuccess, error: mocks.toastError },
+  toast: { success: vi.fn(), error: vi.fn() },
 }))
 
 const report: FeedbackReport = {
@@ -54,8 +52,6 @@ describe("feedback report query cache", () => {
     })
     mocks.createFeedbackReport.mockReset()
     mocks.getFeedbackReportByToolCall.mockReset()
-    mocks.toastSuccess.mockReset()
-    mocks.toastError.mockReset()
   })
 
   afterEach(() => cleanup())
@@ -83,28 +79,6 @@ describe("feedback report query cache", () => {
     expect(
       queryClient.getQueryData(["feedback-report-by-tool-call", "call-1", "u1"])
     ).toEqual(report)
-  })
-
-  it("dismisses the success toast after five seconds", async () => {
-    mocks.createFeedbackReport.mockResolvedValue({ ok: report })
-
-    let mutation!: ReturnType<typeof useCreateFeedbackReport>
-    const Harness = () => {
-      mutation = useCreateFeedbackReport()
-      return null
-    }
-    render(() => (
-      <QueryClientProvider client={queryClient}>
-        <Harness />
-      </QueryClientProvider>
-    ))
-
-    await mutation.mutateAsync(spec)
-
-    expect(mocks.toastSuccess).toHaveBeenCalledWith(
-      "Feedback sent to the Ditto team",
-      { duration: 5000 }
-    )
   })
 
   it("refetches a cached pre-approval null when the card remounts", async () => {

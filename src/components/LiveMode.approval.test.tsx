@@ -65,9 +65,11 @@ describe("LiveMode feedback approval UI", () => {
     }
     render(() => <LiveMode />)
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "Feedback sent to the Ditto team"
-    )
+    expect(
+      screen.getByRole("heading", {
+        name: "Feedback sent to the Ditto team",
+      })
+    ).toBeTruthy()
     expect(screen.getByText("Your report was filed successfully.")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Decline" })).toBeNull()

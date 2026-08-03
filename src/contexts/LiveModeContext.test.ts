@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
   LIVE_MODE_MAX_RECONNECT_DELAY_MS,
   LIVE_MODE_MIN_RECONNECT_DELAY_MS,
   type LiveClientMessage,
@@ -629,6 +630,39 @@ describe("LiveModeProvider websocket setup", () => {
       args: { title: "Voice feedback" },
       status: "sent",
     })
+  })
+
+  it("dismisses a terminal approval result after five seconds", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const socket = openSocket()
+      receiveMessage(socket, {
+        type: "user_approval_request",
+        id: "feedback-dismiss",
+        name: "file_feedback_for_team",
+        args: {},
+      })
+      receiveMessage(socket, {
+        type: "user_approval_resolved",
+        id: "feedback-dismiss",
+        name: "file_feedback_for_team",
+        status: "sent",
+      })
+
+      await vi.advanceTimersByTimeAsync(
+        LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS - 1
+      )
+      expect(liveMode().approvalResolution()?.status).toBe("sent")
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(liveMode().approvalResolution()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("shows progress for a button approval until the backend confirms success", async () => {

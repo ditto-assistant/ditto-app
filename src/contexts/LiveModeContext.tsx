@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
+  createEffect,
   createSignal,
   type JSX,
   onCleanup,
@@ -49,6 +50,7 @@ export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 5000
 
 export function liveModeReconnectDelayMs(
   attempt: number,
@@ -234,6 +236,22 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   const [approvalResolution, setApprovalResolution] =
     createSignal<ApprovalResolution | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
+
+  createEffect(() => {
+    const resolution = approvalResolution()
+    if (!resolution || !TERMINAL_APPROVAL_STATUSES.has(resolution.status)) {
+      return
+    }
+
+    const { id, status } = resolution
+    const dismissTimer = setTimeout(() => {
+      setApprovalResolution((current) =>
+        current?.id === id && current.status === status ? null : current
+      )
+    }, LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS)
+
+    onCleanup(() => clearTimeout(dismissTimer))
+  })
 
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
