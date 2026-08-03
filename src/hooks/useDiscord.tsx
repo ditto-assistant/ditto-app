@@ -1,0 +1,264 @@
+import { App } from "@capacitor/app"
+import { Capacitor, type PluginListenerHandle } from "@capacitor/core"
+import {
+  DefaultWebViewOptions,
+  InAppBrowser,
+  iOSViewStyle,
+} from "@capacitor/inappbrowser"
+import { createQuery, useQueryClient } from "@tanstack/solid-query"
+import { createSignal, onCleanup } from "solid-js"
+import { toast } from "sonner-solid"
+import {
+  exchangeDiscordCode,
+  getDiscordAuthURL,
+  getDiscordStatus,
+} from "@/api/discord"
+import { useAuth } from "@/hooks/useAuth"
+import {
+  DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
+  getDiscordRedirectUri,
+  parseDiscordOAuthCallbackURL,
+} from "@/lib/discordOAuth"
+
+export function useDiscordStatus() {
+  const { user } = useAuth()
+  return createQuery(() => ({
+    queryKey: ["discord-status", user()?.uid],
+    queryFn: () => getDiscordStatus(user()!.uid),
+    enabled: !!user()?.uid,
+    staleTime: 30_000,
+  }))
+}
+
+export function useDiscordOAuth() {
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const [isConnecting, setIsConnecting] = createSignal(false)
+  let cleanupNativeFlow: (() => Promise<void>) | undefined
+
+  onCleanup(() => {
+    if (cleanupNativeFlow) {
+      void cleanupNativeFlow()
+    }
+  })
+
+  const invalidateDiscordQueries = (uid: string) => {
+    queryClient.invalidateQueries({ queryKey: ["discord-status", uid] })
+  }
+
+  const removeNativeListener = async (
+    handle: PluginListenerHandle | undefined
+  ) => {
+    try {
+      await handle?.remove()
+    } catch (err) {
+      console.warn("[Discord OAuth] Failed to remove native listener", err)
+    }
+  }
+
+  const closeNativeBrowser = async () => {
+    try {
+      await InAppBrowser.close()
+    } catch (err) {
+      console.warn("[Discord OAuth] Failed to close native browser", err)
+    }
+  }
+
+  const connectNative = async (uid: string) => {
+    const redirectUri = getDiscordRedirectUri(true, window.location.origin)
+    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
+
+    let appUrlOpenHandle: PluginListenerHandle | undefined
+    let browserClosedHandle: PluginListenerHandle | undefined
+    let browserNavigationHandle: PluginListenerHandle | undefined
+    let isSettled = false
+
+    const cleanupListeners = async () => {
+      await Promise.all([
+        removeNativeListener(appUrlOpenHandle),
+        removeNativeListener(browserClosedHandle),
+        removeNativeListener(browserNavigationHandle),
+      ])
+      if (cleanupNativeFlow === cleanupListeners) {
+        cleanupNativeFlow = undefined
+      }
+    }
+
+    cleanupNativeFlow = cleanupListeners
+
+    const finish = async () => {
+      await cleanupListeners()
+      setIsConnecting(false)
+    }
+
+    const handleCallbackURL = async (callbackURL: string) => {
+      const callback = parseDiscordOAuthCallbackURL(callbackURL)
+      if (!callback || isSettled) return
+
+      isSettled = true
+      await closeNativeBrowser()
+
+      if (callback.error) {
+        toast.error(`Discord sign-in failed: ${callback.error}`)
+        await finish()
+        return
+      }
+
+      if (!callback.code) {
+        toast.error("Discord sign-in failed: missing authorization code")
+        await finish()
+        return
+      }
+
+      if (callback.state !== state) {
+        toast.error("Discord sign-in failed: invalid OAuth state")
+        await finish()
+        return
+      }
+
+      try {
+        await exchangeDiscordCode(uid, callback.code, state, redirectUri)
+        invalidateDiscordQueries(uid)
+        toast.success("Discord connected!")
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Failed to connect Discord"
+        )
+      }
+
+      await finish()
+    }
+
+    appUrlOpenHandle = await App.addListener("appUrlOpen", (event) => {
+      void handleCallbackURL(event.url)
+    })
+    browserNavigationHandle = await InAppBrowser.addListener(
+      "browserPageNavigationCompleted",
+      (event) => {
+        if (!event.url) return
+        void handleCallbackURL(event.url)
+      }
+    )
+    browserClosedHandle = await InAppBrowser.addListener(
+      "browserClosed",
+      () => {
+        if (isSettled) return
+        isSettled = true
+        void finish()
+      }
+    )
+
+    await InAppBrowser.openInWebView({
+      url,
+      options: {
+        ...DefaultWebViewOptions,
+        clearCache: false,
+        clearSessionCache: false,
+        closeButtonText: "Cancel",
+        showNavigationButtons: false,
+        android: {
+          ...DefaultWebViewOptions.android,
+          hardwareBack: true,
+        },
+        iOS: {
+          ...DefaultWebViewOptions.iOS,
+          viewStyle: iOSViewStyle.FULL_SCREEN,
+        },
+      },
+    })
+  }
+
+  const connectWeb = async (uid: string) => {
+    const redirectUri = getDiscordRedirectUri(false, window.location.origin)
+    const { url, state } = await getDiscordAuthURL(uid, redirectUri)
+
+    const width = 600
+    const height = 700
+    const left = window.screenX + (window.outerWidth - width) / 2
+    const top = window.screenY + (window.outerHeight - height) / 2
+    const popup = window.open(
+      url,
+      "discord-oauth",
+      `width=${width},height=${height},left=${left},top=${top},popup=1`
+    )
+
+    if (!popup) {
+      toast.error("Popup blocked. Please allow popups for this site.")
+      setIsConnecting(false)
+      return
+    }
+
+    const handleMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return
+      if (event.data?.type !== DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE) return
+
+      window.removeEventListener("message", handleMessage)
+      popup.close()
+
+      const { code, error, state: callbackState } = event.data
+      if (error) {
+        toast.error(`Discord sign-in failed: ${error}`)
+        setIsConnecting(false)
+        return
+      }
+
+      if (callbackState !== state) {
+        toast.error("Discord sign-in failed: invalid OAuth state")
+        setIsConnecting(false)
+        return
+      }
+
+      if (code) {
+        try {
+          await exchangeDiscordCode(uid, code, state, redirectUri)
+          invalidateDiscordQueries(uid)
+          toast.success("Discord connected!")
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Failed to connect Discord"
+          )
+        }
+      }
+      setIsConnecting(false)
+    }
+
+    window.addEventListener("message", handleMessage)
+
+    const pollTimer = setInterval(() => {
+      if (popup.closed) {
+        clearInterval(pollTimer)
+        window.removeEventListener("message", handleMessage)
+        setIsConnecting(false)
+      }
+    }, 500)
+  }
+
+  const connect = async () => {
+    if (isConnecting()) return
+
+    const uid = user()?.uid
+    if (!uid) {
+      toast.error("Please sign in first")
+      return
+    }
+
+    setIsConnecting(true)
+    try {
+      if (Capacitor.isNativePlatform()) {
+        await connectNative(uid)
+      } else {
+        await connectWeb(uid)
+      }
+    } catch (err) {
+      if (cleanupNativeFlow) {
+        await cleanupNativeFlow()
+      }
+      toast.error(
+        err instanceof Error ? err.message : "Failed to start Discord sign-in"
+      )
+      setIsConnecting(false)
+    }
+  }
+
+  return { connect, isConnecting }
+}

@@ -60,6 +60,9 @@ const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
 const SlackOAuthCallback = lazy(() => import("@/screens/SlackOAuthCallback"))
+const DiscordOAuthCallback = lazy(
+  () => import("@/screens/DiscordOAuthCallback")
+)
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
@@ -322,6 +325,14 @@ const FullApp = () => {
                                   component={() => (
                                     <Suspense fallback={<FullScreenSpinner />}>
                                       <SlackOAuthCallback />
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/discord/callback"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <DiscordOAuthCallback />
                                     </Suspense>
                                   )}
                                 />
