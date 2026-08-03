@@ -5,7 +5,6 @@ import { createSignal } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
 
-const updateBinary = vi.hoisted(() => vi.fn())
 const fetchContent = vi.hoisted(() => vi.fn())
 const downloadBlob = vi.hoisted(() => vi.fn())
 const activeKG = vi.hoisted(() => ({ value: "" }))
@@ -13,15 +12,17 @@ const renderPreview = vi.hoisted(() =>
   vi.fn(async (_data: Blob, container: HTMLElement) => {
     const page = document.createElement("section")
     page.className = "docx"
-    page.textContent = "Original text"
+    const heading = document.createElement("h1")
+    heading.textContent = "Purple heading"
+    heading.style.color = "rgb(128, 0, 128)"
+    page.append(heading)
     container.append(page)
   })
 )
-vi.mock("docx-preview", () => ({ renderAsync: renderPreview }))
+vi.mock("@/lib/docxPreview", () => ({ renderDocxPreview: renderPreview }))
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentArtifacts")>()),
   fetchAgentArtifactContent: fetchContent,
-  updateAgentArtifactBinary: updateBinary,
 }))
 vi.mock("@/lib/artifactDownloads", () => ({ downloadBlob }))
 vi.mock("@/hooks/useActiveGraph", () => ({
@@ -78,7 +79,6 @@ const artifact: AgentArtifact = {
 }
 
 beforeEach(() => {
-  updateBinary.mockReset()
   activeKG.value = ""
   fetchContent.mockReset()
   fetchContent.mockResolvedValue(
@@ -91,7 +91,6 @@ beforeEach(() => {
     })
   )
   downloadBlob.mockReset()
-  updateBinary.mockResolvedValue({ ...artifact, revision: 4 })
   renderPreview.mockClear()
   vi.stubGlobal(
     "fetch",
@@ -128,93 +127,55 @@ describe("DocxArtifactViewer", () => {
     expect(normalizeDocxPreviewListMarkerCSS(css)).toBe(css)
   })
 
-  it("loads locally and saves a package-preserving paragraph edit", async () => {
+  it("always renders the paginated Word preview, including editable documents", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    const editButton = await screen.findByRole("button", {
-      name: "Edit paragraph",
-    })
-    await waitFor(() => expect(editButton).toBeEnabled())
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
     expect(fetchContent).toHaveBeenCalledWith("main", "docx-1", {
       kg: "",
       signal: expect.any(AbortSignal),
     })
     expect(globalThis.fetch).not.toHaveBeenCalled()
+    expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
     expect(
-      screen.queryByTitle("Local Word document preview")
+      (preview.contentDocument!.querySelector("h1") as HTMLElement).style.color
+    ).toBe("rgb(128, 0, 128)")
+    expect(
+      screen.queryByRole("button", { name: "Edit paragraph" })
     ).not.toBeInTheDocument()
     expect(DOCX_PREVIEW_OPTIONS.useBase64URL).toBe(false)
-    fireEvent.click(editButton)
-    const editor = screen.getByRole("textbox", {
-      name: "Edit Word paragraph",
-    })
-    fireEvent.input(editor, { target: { value: "Updated text" } })
-    expect(editor).toHaveValue("Updated text")
-    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
-    await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(1))
-    expect(updateBinary.mock.calls[0][0]).toMatchObject({
-      artifactId: "docx-1",
-      baseRevision: 3,
-    })
-    expect(updateBinary.mock.calls[0][0].contentBase64).toMatch(/^UEs/)
     fireEvent.click(
       screen.getByRole("button", { name: "Download Word document" })
     )
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), "test.docx")
   })
 
-  it("keeps the caret in the paragraph textarea while typing and can discard", async () => {
-    render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Edit paragraph" })
+  it("passes selected rendered text into the file prompt context", async () => {
+    const onSelectionChange = vi.fn()
+    render(() => (
+      <DocxArtifactViewer
+        artifact={artifact}
+        canEdit={true}
+        onSelectionChange={onSelectionChange}
+      />
+    ))
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+    const frameDocument = preview.contentDocument!
+    vi.spyOn(frameDocument, "getSelection").mockReturnValue({
+      toString: () => "Purple heading",
+    } as Selection)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    frameDocument.dispatchEvent(
+      new frameDocument.defaultView!.Event("selectionchange")
     )
-    const editor = screen.getByRole<HTMLTextAreaElement>("textbox", {
-      name: "Edit Word paragraph",
-    })
-    fireEvent.input(editor, { target: { value: "Original new text" } })
-    editor.value = "Original! new text"
-    editor.setSelectionRange(9, 9)
-    fireEvent.input(editor)
-    expect(editor).toHaveValue("Original! new text")
-    expect(editor.selectionStart).toBe(9)
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Discard paragraph edit" })
+    await waitFor(() =>
+      expect(onSelectionChange).toHaveBeenLastCalledWith("Purple heading")
     )
-    expect(screen.getByText("Original text")).toBeInTheDocument()
-    expect(updateBinary).not.toHaveBeenCalled()
-  })
-
-  it("keeps local edits and offers reload on a revision conflict", async () => {
-    updateBinary.mockRejectedValueOnce(new DittoHTTPError(409, "conflict"))
-    render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
-    const editButton = await screen.findByRole("button", {
-      name: "Edit paragraph",
-    })
-    await waitFor(() => expect(editButton).toBeEnabled())
-    fireEvent.click(editButton)
-    const editor = screen.getByRole("textbox", {
-      name: "Edit Word paragraph",
-    })
-    fireEvent.input(editor, { target: { value: "Keep this draft" } })
-    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
-    expect(
-      await screen.findByText(/newer version was saved elsewhere/i)
-    ).toBeVisible()
-    expect(
-      screen.getByRole("textbox", { name: "Edit Word paragraph" })
-    ).toHaveValue("Keep this draft")
-    expect(
-      screen.getByRole("button", { name: "Reload newer version" })
-    ).toBeInTheDocument()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload newer version" })
-    )
-    expect(
-      screen.getByRole("textbox", { name: "Edit Word paragraph" })
-    ).toHaveValue("Keep this draft")
-    expect(
-      screen.getByRole("button", { name: /confirm reload and discard edits/i })
-    ).toBeInTheDocument()
   })
 
   it("keeps editing unavailable in a read-only graph", async () => {
@@ -293,8 +254,7 @@ describe("DocxArtifactViewer", () => {
     expect(fetchContent.mock.calls[1][1]).toBe("docx-2")
   })
 
-  it("keeps a dirty source scoped to its original KG until confirmed reload", async () => {
-    updateBinary.mockRejectedValueOnce(new DittoHTTPError(409, "conflict"))
+  it("reloads the exact preview in the newly selected graph", async () => {
     const other = {
       ...artifact,
       id: "docx-2",
@@ -302,64 +262,14 @@ describe("DocxArtifactViewer", () => {
     }
     const [current, setCurrent] = createSignal(artifact)
     render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
-    const editButton = await screen.findByRole("button", {
-      name: "Edit paragraph",
-    })
-    await waitFor(() => expect(editButton).toBeEnabled())
-    fireEvent.click(editButton)
-    const editor = screen.getByRole("textbox", {
-      name: "Edit Word paragraph",
-    })
-    fireEvent.input(editor, {
-      target: { value: "Keep original graph draft" },
-    })
-
+    await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(1))
     activeKG.value = "company-b"
     setCurrent(other)
-    await screen.findByText(/newer version was saved elsewhere/i)
-    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
-    await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(1))
-    expect(updateBinary.mock.calls[0][0]).toMatchObject({
-      artifactId: "docx-1",
-      kg: "",
-    })
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload newer version" })
-    )
-    fetchContent.mockResolvedValueOnce(
-      new Response(bytes.slice().buffer, {
-        status: 200,
-        headers: {
-          "content-type": artifact.contentType,
-          "x-artifact-revision": "4",
-        },
-      })
-    )
-    fireEvent.click(
-      screen.getByRole("button", { name: /confirm reload and discard edits/i })
-    )
     await waitFor(() => expect(fetchContent).toHaveBeenCalledTimes(2))
     expect(fetchContent.mock.calls[1]).toEqual([
       "main",
       "docx-2",
       { kg: "company-b", signal: expect.any(AbortSignal) },
     ])
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Edit paragraph" })
-    )
-    const reloadedEditor = await screen.findByRole("textbox", {
-      name: "Edit Word paragraph",
-    })
-    fireEvent.input(reloadedEditor, {
-      target: { value: "Edit authoritative revision" },
-    })
-    fireEvent.click(screen.getByRole("button", { name: "Save paragraph" }))
-    await waitFor(() => expect(updateBinary).toHaveBeenCalledTimes(2))
-    expect(updateBinary.mock.calls[1][0]).toMatchObject({
-      artifactId: "docx-2",
-      baseRevision: 4,
-      kg: "company-b",
-    })
   })
 })
