@@ -703,36 +703,77 @@ const GitHubSection: Component = () => {
             when={status.data?.connected && status.data?.connection}
             fallback={
               <Show
-                when={!status.isError}
+                when={
+                  status.data?.reauthorizationRequired &&
+                  status.data?.connection
+                }
                 fallback={
-                  <div class="space-y-2" role="alert">
-                    <p class="text-sm text-destructive">
-                      We couldn&apos;t check your GitHub connection.
-                    </p>
+                  <Show
+                    when={!status.isError}
+                    fallback={
+                      <div class="space-y-2" role="alert">
+                        <p class="text-sm text-destructive">
+                          We couldn&apos;t check your GitHub connection.
+                        </p>
+                        <Button
+                          onClick={() => void status.refetch()}
+                          variant="outline"
+                          size="sm"
+                        >
+                          Try again
+                        </Button>
+                      </div>
+                    }
+                  >
                     <Button
-                      onClick={() => void status.refetch()}
+                      onClick={connect}
+                      disabled={isConnecting()}
                       variant="outline"
-                      size="sm"
+                      class="gap-2"
                     >
-                      Try again
+                      <Show
+                        when={isConnecting()}
+                        fallback={<Github class="h-4 w-4" />}
+                      >
+                        <Loader2 class="h-4 w-4 animate-spin" />
+                      </Show>
+                      {isConnecting() ? "Connecting..." : "Connect GitHub"}
                     </Button>
-                  </div>
+                  </Show>
                 }
               >
-                <Button
-                  onClick={connect}
-                  disabled={isConnecting()}
-                  variant="outline"
-                  class="gap-2"
+                <div
+                  class="space-y-3 rounded-lg border border-amber-400/30 bg-amber-400/5 p-3"
+                  role="alert"
                 >
-                  <Show
-                    when={isConnecting()}
-                    fallback={<Github class="h-4 w-4" />}
+                  <div class="flex items-start gap-3">
+                    <Github class="mt-0.5 h-5 w-5 shrink-0 text-amber-400" />
+                    <div class="min-w-0 space-y-1">
+                      <p class="text-sm font-medium text-amber-400">
+                        GitHub connection expired
+                      </p>
+                      <p class="text-xs text-muted-foreground">
+                        @{status.data?.connection?.githubLogin} needs to
+                        reconnect before Ditto can access repositories.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    onClick={connect}
+                    disabled={isConnecting()}
+                    variant="outline"
+                    size="sm"
+                    class="min-h-11 gap-2"
                   >
-                    <Loader2 class="h-4 w-4 animate-spin" />
-                  </Show>
-                  {isConnecting() ? "Connecting..." : "Connect GitHub"}
-                </Button>
+                    <Show
+                      when={isConnecting()}
+                      fallback={<Github class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    {isConnecting() ? "Reconnecting..." : "Reconnect GitHub"}
+                  </Button>
+                </div>
               </Show>
             }
           >
