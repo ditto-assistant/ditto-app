@@ -32,6 +32,7 @@ import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
+import PersonalityTraitProgressBar from "@/components/PersonalityTraitProgressBar"
 import Modal from "@/components/modals/Modal"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -426,24 +427,18 @@ export default function PersonalityAssessmentOverlay() {
                 {([key, details]) => (
                   <div class="flex items-center justify-between p-2 bg-secondary/30 rounded min-w-0">
                     <span class="font-medium shrink-0">
-                      {key === "E"
-                        ? "Energy"
-                        : key === "S"
-                          ? "Info"
-                          : key === "T"
-                            ? "Decisions"
-                            : "Structure"}
+                      {getMBTIDimensionLabel(key)}
                     </span>
                     <div class="flex items-center gap-1 min-w-0 ml-2">
                       <span class="text-xs font-medium shrink-0">
                         {details.preference}
                       </span>
-                      <div class="w-6 sm:w-8 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0">
-                        <div
-                          class="h-full bg-[var(--construction-purple)] rounded-full transition-all duration-300"
-                          style={{ width: `${details.strength}%` }}
-                        />
-                      </div>
+                      <PersonalityTraitProgressBar
+                        value={details.strength}
+                        label={`${getMBTIDimensionLabel(key)}: ${details.strength}% ${details.preference}`}
+                        trackClass="w-6 sm:w-8 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0"
+                        fillClass="h-full bg-[var(--construction-purple)] rounded-full transition-all duration-300"
+                      />
                     </div>
                   </div>
                 )}
@@ -497,21 +492,15 @@ export default function PersonalityAssessmentOverlay() {
                 {([key, dim]) => (
                   <div class="flex items-center justify-between p-2 bg-muted/50 rounded min-w-0">
                     <span class="font-medium capitalize shrink-0">
-                      {key === "d"
-                        ? "Direct"
-                        : key === "i"
-                          ? "Inspiring"
-                          : key === "s"
-                            ? "Supportive"
-                            : "Careful"}
+                      {getDISCDimensionLabel(key)}
                     </span>
                     <div class="flex items-center gap-1 min-w-0 ml-2">
-                      <div class="w-8 sm:w-12 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0">
-                        <div
-                          class="h-full bg-[var(--construction-green)] rounded-full transition-all duration-300"
-                          style={{ width: `${dim.percentage}%` }}
-                        />
-                      </div>
+                      <PersonalityTraitProgressBar
+                        value={dim.percentage}
+                        label={`${getDISCDimensionLabel(key)}: ${dim.percentage}%`}
+                        trackClass="w-8 sm:w-12 h-1 bg-gray-200 rounded-full overflow-hidden shrink-0"
+                        fillClass="h-full bg-[var(--construction-green)] rounded-full transition-all duration-300"
+                      />
                       <span class="text-xs font-medium w-6 sm:w-8 text-right shrink-0">
                         {dim.percentage}%
                       </span>
@@ -606,6 +595,35 @@ export default function PersonalityAssessmentOverlay() {
     }
   }
 
+  const getMBTIDimensionLabel = (key: string): string => {
+    switch (key.toLowerCase()) {
+      case "e":
+      case "ei":
+        return "Energy"
+      case "s":
+      case "sn":
+        return "Info"
+      case "t":
+      case "tf":
+        return "Decisions"
+      default:
+        return "Structure"
+    }
+  }
+
+  const getDISCDimensionLabel = (key: string): string => {
+    switch (key.toLowerCase()) {
+      case "d":
+        return "Direct"
+      case "i":
+        return "Inspiring"
+      case "s":
+        return "Supportive"
+      default:
+        return "Careful"
+    }
+  }
+
   // Compact preview for collapsed cards - shows key stats at a glance
   const renderCompactPreview = (assessment: PersonalityAssessment) => {
     switch (assessment.assessment_id) {
@@ -624,12 +642,15 @@ export default function PersonalityAssessmentOverlay() {
                   <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
                     {compactDimensionName(dim.name)}
                   </span>
-                  <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
-                    <div
-                      class="h-full bg-[var(--construction-blue)] rounded-full transition-all duration-500"
-                      style={{ width: `${(dim.score / 5) * 100}%` }}
-                    />
-                  </div>
+                  <PersonalityTraitProgressBar
+                    value={dim.score}
+                    min={1}
+                    max={5}
+                    label={`${dim.name}: ${dim.score.toFixed(1)} out of 5`}
+                    trackClass="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8"
+                    fillClass="h-full bg-[var(--construction-blue)] rounded-full transition-all duration-500"
+                    widthPercent={(dim.score / 5) * 100}
+                  />
                   <span class="text-xs text-[var(--construction-blue)] w-8 text-right shrink-0">
                     {dim.score.toFixed(1)}
                   </span>

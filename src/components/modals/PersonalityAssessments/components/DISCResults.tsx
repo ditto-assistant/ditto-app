@@ -1,5 +1,6 @@
 import { ArrowLeft, Award } from "lucide-solid"
 import { For } from "solid-js"
+import PersonalityTraitProgressBar from "@/components/PersonalityTraitProgressBar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -161,12 +162,12 @@ const DISCResults = (props: DISCResultsProps) => {
                       <span class="font-semibold">{dimension.percentage}%</span>
                     </div>
                   </div>
-                  <div class="h-3 bg-secondary/30 rounded-full overflow-hidden">
-                    <div
-                      class={`h-full rounded-full transition-all ${getDimensionColor(dimId, dimension.percentage)}`}
-                      style={{ width: `${dimension.percentage}%` }}
-                    />
-                  </div>
+                  <PersonalityTraitProgressBar
+                    value={dimension.percentage}
+                    label={`${dimension.name}: ${dimension.percentage}%`}
+                    trackClass="h-3 bg-secondary/30 rounded-full overflow-hidden"
+                    fillClass={`h-full rounded-full transition-all ${getDimensionColor(dimId, dimension.percentage)}`}
+                  />
                 </div>
               )}
             </For>

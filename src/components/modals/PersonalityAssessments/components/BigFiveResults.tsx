@@ -1,5 +1,6 @@
 import { ArrowLeft, TrendingUp } from "lucide-solid"
 import { For } from "solid-js"
+import PersonalityTraitProgressBar from "@/components/PersonalityTraitProgressBar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
@@ -104,12 +105,15 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
                       {dimension.score}/5.0
                     </span>
                   </div>
-                  <div class="h-3 bg-muted rounded-full overflow-hidden">
-                    <div
-                      class={`h-full rounded-full transition-all ${getProgressColor(dimension.level)}`}
-                      style={{ width: `${(dimension.score / 5) * 100}%` }}
-                    />
-                  </div>
+                  <PersonalityTraitProgressBar
+                    value={dimension.score}
+                    min={1}
+                    max={5}
+                    label={`${dimension.name}: ${dimension.score.toFixed(1)} out of 5`}
+                    trackClass="h-3 bg-muted rounded-full overflow-hidden"
+                    fillClass={`h-full rounded-full transition-all ${getProgressColor(dimension.level)}`}
+                    widthPercent={(dimension.score / 5) * 100}
+                  />
                 </div>
               )}
             </For>

@@ -24,6 +24,7 @@ import {
 import { toast } from "sonner-solid"
 import { triggerPersonalityAssessment } from "@/api/personalitySync"
 import PersonalityInfoDialog from "@/components/PersonalityInfoDialog"
+import PersonalityTraitProgressBar from "@/components/PersonalityTraitProgressBar"
 import BigFiveResults from "@/components/modals/PersonalityAssessments/components/BigFiveResults"
 import DISCResults from "@/components/modals/PersonalityAssessments/components/DISCResults"
 import MBTIResults from "@/components/modals/PersonalityAssessments/components/MBTIResults"
@@ -509,14 +510,17 @@ export default function PersonalitySidebarContent() {
                                               <span class="text-xs text-muted-foreground w-24 shrink-0 truncate">
                                                 {compactDimensionName(dim.name)}
                                               </span>
-                                              <div class="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8">
-                                                <div
-                                                  class="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
-                                                  style={{
-                                                    width: `${(dim.score / 5) * 100}%`,
-                                                  }}
-                                                />
-                                              </div>
+                                              <PersonalityTraitProgressBar
+                                                value={dim.score}
+                                                min={1}
+                                                max={5}
+                                                label={`${dim.name}: ${dim.score.toFixed(1)} out of 5`}
+                                                trackClass="flex-1 h-2 bg-secondary/30 rounded-full overflow-hidden min-w-8"
+                                                fillClass="h-full bg-[var(--construction-red)] rounded-full transition-all duration-500"
+                                                widthPercent={
+                                                  (dim.score / 5) * 100
+                                                }
+                                              />
                                               <span class="text-xs text-[var(--construction-red)] w-8 text-right shrink-0">
                                                 {dim.score.toFixed(1)}
                                               </span>
