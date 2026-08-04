@@ -119,7 +119,10 @@ const NewChat: Component = () => {
   })
 
   return (
-    <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(17vh+10px)] sm:px-6 sm:pt-[20vh]">
+    <div
+      class="new-chat-surface relative flex-1 flex items-start justify-center px-5 pb-10 sm:px-6"
+      data-has-agent-picker={hasNamedThreads() ? "true" : undefined}
+    >
       <div class="new-chat-content w-full max-w-4xl space-y-6">
         {/* Greeting */}
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">
