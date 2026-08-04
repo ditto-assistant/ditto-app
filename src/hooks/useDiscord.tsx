@@ -34,11 +34,14 @@ export function useDiscordOAuth() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
   const [isConnecting, setIsConnecting] = createSignal(false)
-  let cleanupNativeFlow: (() => Promise<void>) | undefined
+  // Teardown for the in-flight connect flow (native listeners or the web
+  // popup's message listener + poll timer). Both paths register here so an
+  // unmount mid-flow can't leak a listener or interval.
+  let cleanupFlow: (() => void | Promise<void>) | undefined
 
   onCleanup(() => {
-    if (cleanupNativeFlow) {
-      void cleanupNativeFlow()
+    if (cleanupFlow) {
+      void cleanupFlow()
     }
   })
 
@@ -79,12 +82,12 @@ export function useDiscordOAuth() {
         removeNativeListener(browserClosedHandle),
         removeNativeListener(browserNavigationHandle),
       ])
-      if (cleanupNativeFlow === cleanupListeners) {
-        cleanupNativeFlow = undefined
+      if (cleanupFlow === cleanupListeners) {
+        cleanupFlow = undefined
       }
     }
 
-    cleanupNativeFlow = cleanupListeners
+    cleanupFlow = cleanupListeners
 
     const finish = async () => {
       await cleanupListeners()
@@ -188,11 +191,13 @@ export function useDiscordOAuth() {
       return
     }
 
+    let pollTimer: ReturnType<typeof setInterval> | undefined
+
     const handleMessage = async (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return
       if (event.data?.type !== DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE) return
 
-      window.removeEventListener("message", handleMessage)
+      teardownWeb()
       popup.close()
 
       const { code, error, state: callbackState } = event.data
@@ -222,15 +227,31 @@ export function useDiscordOAuth() {
       setIsConnecting(false)
     }
 
+    // Clears BOTH the message listener and the poll timer, then de-registers
+    // itself. Called when the flow settles, when the popup closes, and from
+    // onCleanup if the component unmounts mid-flow — without that last path
+    // an unmount while the popup is open leaks the listener and the interval.
+    const teardownWeb = () => {
+      window.removeEventListener("message", handleMessage)
+      if (pollTimer !== undefined) {
+        clearInterval(pollTimer)
+        pollTimer = undefined
+      }
+      if (cleanupFlow === teardownWeb) {
+        cleanupFlow = undefined
+      }
+    }
+
     window.addEventListener("message", handleMessage)
 
-    const pollTimer = setInterval(() => {
+    pollTimer = setInterval(() => {
       if (popup.closed) {
-        clearInterval(pollTimer)
-        window.removeEventListener("message", handleMessage)
+        teardownWeb()
         setIsConnecting(false)
       }
     }, 500)
+
+    cleanupFlow = teardownWeb
   }
 
   const connect = async () => {
@@ -250,8 +271,8 @@ export function useDiscordOAuth() {
         await connectWeb(uid)
       }
     } catch (err) {
-      if (cleanupNativeFlow) {
-        await cleanupNativeFlow()
+      if (cleanupFlow) {
+        await cleanupFlow()
       }
       toast.error(
         err instanceof Error ? err.message : "Failed to start Discord sign-in"
