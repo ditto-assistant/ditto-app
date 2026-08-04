@@ -249,6 +249,7 @@ import { FolderMergeSuggestionsBanner } from "@/components/FolderMergeSuggestion
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
+import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { queryClient } from "@/lib/queryClient"
@@ -8168,6 +8169,10 @@ ${instruction}`
       setArtifactAssistantSelectedText("")
       setArtifactAssistantOpen(true)
       setArtifactAssistantComposerOpen(false)
+      // The document already shows this job's live activity beside the exact
+      // Word render. Keep that context visible instead of letting the desktop
+      // shell's generic 0 -> running task behavior switch Files to Tasks.
+      suppressNextAgentTaskAutoOpen()
       try {
         await approveAgentJob(user.uid, proposal.jobId)
       } finally {
