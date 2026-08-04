@@ -24,6 +24,7 @@ import {
   handleArtifactSaveShortcut,
   hippiusBucketItemsForRender,
   hippiusBucketViewerRead,
+  insertMarkdownPaste,
   loadedQueryDataOrNull,
   markdownToEditableHtml,
   nextImageEditVersionsForSelection,
@@ -371,6 +372,73 @@ const loadIntoDom = (markdown: string) => {
 
 const roundTrip = (markdown: string) =>
   editableElementToMarkdown(loadIntoDom(markdown))
+
+describe("Markdown editor paste", () => {
+  it("replaces a Cmd+A selection with parsed Markdown blocks", () => {
+    const host = loadIntoDom("# Old title\n\nOld body")
+    document.body.append(host)
+    const firstText = host.firstElementChild?.firstChild
+    const lastText = host.lastElementChild?.firstChild
+    if (!firstText || !lastText) throw new Error("Expected editable text nodes")
+
+    const range = document.createRange()
+    range.setStart(firstText, 0)
+    range.setEnd(lastText, lastText.textContent?.length ?? 0)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    const pasted = [
+      "# New title",
+      "",
+      "Plain paragraph with **bold** text.",
+      "",
+      "## Next section",
+      "",
+      "- first",
+      "- second",
+    ].join("\n")
+
+    expect(insertMarkdownPaste(host, pasted)).toBe(true)
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "H1",
+      "P",
+      "P",
+      "P",
+      "H2",
+      "P",
+      "UL",
+    ])
+    expect(editableElementToMarkdown(host)).toBe(pasted)
+    host.remove()
+  })
+
+  it("inserts Markdown blocks at the caret without losing surrounding text", () => {
+    const host = loadIntoDom("Intro tail")
+    document.body.append(host)
+    const text = host.firstElementChild?.firstChild
+    if (!text) throw new Error("Expected editable text node")
+
+    const range = document.createRange()
+    range.setStart(text, 6)
+    range.collapse(true)
+    const selection = window.getSelection()
+    selection?.removeAllRanges()
+    selection?.addRange(range)
+
+    expect(insertMarkdownPaste(host, "## Inserted\n\n- one\n- two")).toBe(true)
+    expect(Array.from(host.children, (child) => child.tagName)).toEqual([
+      "P",
+      "H2",
+      "P",
+      "UL",
+      "P",
+    ])
+    expect(host.firstElementChild?.textContent).toBe("Intro ")
+    expect(host.lastElementChild?.textContent).toBe("tail")
+    host.remove()
+  })
+})
 
 const hippiusObject = (
   key: string,
