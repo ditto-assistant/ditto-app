@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/solid-query"
 import {
   type Accessor,
   createContext,
+  createEffect,
   createSignal,
   type JSX,
   onCleanup,
@@ -24,9 +25,11 @@ import { isNativePlatform } from "@/lib/platform"
 type LiveModeState =
   | "idle"
   | "connecting"
+  | "reconnecting"
   | "listening"
   | "speaking"
   | "tool_calling"
+  | "resume_unavailable"
 
 interface Transcript {
   role: "user" | "assistant"
@@ -37,6 +40,7 @@ interface Transcript {
 export type LiveClientMessage =
   | { type: "audio"; data: string }
   | { type: "image"; data: string; mimeType: string }
+  | { type: "text"; text: string }
   | { type: "activity_start" }
   | { type: "activity_end" }
   | { type: "user_approval_response"; id: string; approved: boolean }
@@ -44,7 +48,22 @@ export type LiveClientMessage =
 export const MIN_SUMMARIZABLE_LIVE_SESSION_MS = 10_000
 export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
-export const LIVE_MODE_RECONNECT_DELAYS_MS = [250, 750, 1500]
+export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
+export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 5000
+
+export function liveModeReconnectDelayMs(
+  attempt: number,
+  random: () => number = Math.random
+): number {
+  const exponent = Math.min(Math.max(attempt, 0), 31)
+  const base = Math.min(
+    LIVE_MODE_MAX_RECONNECT_DELAY_MS,
+    LIVE_MODE_MIN_RECONNECT_DELAY_MS * 2 ** exponent
+  )
+  if (attempt <= 0) return base
+  return Math.round(base / 2 + random() * (base / 2))
+}
 
 export function queuePendingLiveClientMessage(
   pendingClientMessages: LiveClientMessage[],
@@ -160,6 +179,7 @@ interface LiveModeContextValue {
   /** Call to dismiss the summarizing indicator (e.g. when new messages arrive) */
   clearSummarizing: () => void
   startLiveMode: () => Promise<void>
+  restartLiveMode: () => Promise<void>
   stopLiveMode: () => void
   sendText: (text: string) => void
   isMuted: Accessor<boolean>
@@ -217,11 +237,38 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     createSignal<ApprovalResolution | null>(null)
   const [isSummarizing, setIsSummarizing] = createSignal(false)
 
+  createEffect(() => {
+    const resolution = approvalResolution()
+    if (!resolution || !TERMINAL_APPROVAL_STATUSES.has(resolution.status)) {
+      return
+    }
+
+    const { id, status } = resolution
+    const dismissTimer = setTimeout(() => {
+      setApprovalResolution((current) =>
+        current?.id === id && current.status === status ? null : current
+      )
+    }, LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS)
+
+    onCleanup(() => clearTimeout(dismissTimer))
+  })
+
   let ws: WebSocket | null = null
   let wakeLock: WakeLockSentinel | null = null
   let sessionStartedAt = 0
   let startLiveModeInFlight = false
-  let currentWsUrl = ""
+  let currentConnection:
+    | {
+        wsBase: string
+        threadId: string
+        captureMode: "client_vad" | "continuous"
+      }
+    | undefined
+  let resumeToken = ""
+  let resumeReady = false
+  let sessionEstablished = false
+  let connectionGeneration = 0
+  let connectingGeneration: number | null = null
   let reconnectAttempts = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
   const pendingClientMessages: LiveClientMessage[] = []
@@ -322,61 +369,150 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     pendingClientMessages.length = 0
   }
 
-  function scheduleLiveModeReconnect(): void {
-    if (!currentWsUrl || !isActive()) return
+  function isOnline(): boolean {
+    return typeof navigator === "undefined" || navigator.onLine !== false
+  }
 
-    if (reconnectAttempts >= LIVE_MODE_RECONNECT_DELAYS_MS.length) {
-      toast.error("Live mode disconnected unexpectedly")
-      cleanupSession()
+  function scheduleLiveModeReconnect(): void {
+    if (!currentConnection || !isActive()) return
+
+    setState("reconnecting")
+    ws = null
+    if (!isOnline()) {
+      clearReconnectTimer()
       return
     }
 
-    const delayMs = LIVE_MODE_RECONNECT_DELAYS_MS[reconnectAttempts]
+    const attempt = reconnectAttempts
+    const delayMs = liveModeReconnectDelayMs(attempt)
     reconnectAttempts += 1
-    setState("connecting")
-    ws = null
 
     clearReconnectTimer()
     reconnectTimer = setTimeout(() => {
       reconnectTimer = null
-      if (!isActive() || !currentWsUrl) return
-      connectLiveModeWebSocket(currentWsUrl, true)
+      if (!isActive() || !currentConnection) return
+      void connectLiveModeWebSocket(true)
     }, delayMs)
+    track("Live Mode Reconnect Scheduled", {
+      attempt: reconnectAttempts,
+      delayMs,
+    })
   }
 
-  function connectLiveModeWebSocket(wsUrl: string, isReconnect = false): void {
-    const socket = new WebSocket(wsUrl)
-    ws = socket
-
-    socket.onopen = () => {
-      if (ws !== socket) return
-      clearReconnectTimer()
-      flushPendingClientMessages(socket)
-      setState("listening")
-      if (isReconnect) {
-        reconnectAttempts = 0
-        track("Live Mode Reconnected")
-      }
+  async function connectLiveModeWebSocket(
+    isReconnect = false,
+    initialToken?: string
+  ): Promise<void> {
+    const config = currentConnection
+    const generation = connectionGeneration
+    if (
+      !config ||
+      !isActive() ||
+      !isOnline() ||
+      ws ||
+      connectingGeneration === generation
+    ) {
+      return
     }
+    connectingGeneration = generation
 
-    socket.onmessage = handleMessage
-
-    socket.onerror = () => {
-      // Browsers normally follow this with onclose, where we can distinguish
-      // clean shutdown from deploy/network reconnect.
-    }
-
-    socket.onclose = (event) => {
-      if (ws !== socket || !isActive()) return
-      if (event.code === 1000) {
-        cleanupSession()
+    try {
+      let token = initialToken
+      try {
+        token ??= await auth.getToken()
+      } catch {
+        if (generation === connectionGeneration && isActive()) {
+          scheduleLiveModeReconnect()
+        }
         return
       }
-      scheduleLiveModeReconnect()
+      if (generation !== connectionGeneration || !isActive()) return
+      if (!token) {
+        markResumeUnavailable("Please sign in again to continue Live Mode.")
+        return
+      }
+
+      const wsParams = new URLSearchParams({
+        token,
+        session_id: config.threadId,
+      })
+      if (config.captureMode === "client_vad") {
+        wsParams.set("activity_detection", "client_vad")
+      }
+      if (isReconnect && resumeToken) {
+        wsParams.set("resume_token", resumeToken)
+      }
+      const wsUrl = `${config.wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
+      let socket: WebSocket
+      try {
+        socket = new WebSocket(wsUrl)
+      } catch {
+        if (generation === connectionGeneration && isActive()) {
+          scheduleLiveModeReconnect()
+        }
+        return
+      }
+      ws = socket
+
+      socket.onopen = () => {
+        if (ws !== socket) return
+        clearReconnectTimer()
+      }
+
+      socket.onmessage = (event) => handleMessage(event, socket, isReconnect)
+
+      socket.onerror = () => {
+        // Browsers normally follow this with onclose, where we can distinguish
+        // clean shutdown from deploy/network reconnect.
+      }
+
+      socket.onclose = (event) => {
+        if (ws !== socket || !isActive()) return
+        track("Live Mode Disconnected", {
+          closeCode: event.code,
+          resumeReady,
+        })
+        if (sessionEstablished && !resumeToken) {
+          markResumeUnavailable(
+            "This Live Mode session does not support reconnecting safely."
+          )
+          return
+        }
+        scheduleLiveModeReconnect()
+      }
+    } finally {
+      if (connectingGeneration === generation) {
+        connectingGeneration = null
+      }
     }
   }
 
-  function handleMessage(event: MessageEvent) {
+  function markResumeUnavailable(message: string): void {
+    clearReconnectTimer()
+    connectionGeneration += 1
+    if (ws) {
+      ws.onopen = null
+      ws.onmessage = null
+      ws.onerror = null
+      ws.onclose = null
+      ws.close()
+      ws = null
+    }
+    pendingClientMessages.length = 0
+    camera.stopCamera()
+    audio.stopCapture()
+    audio.flushPlayback()
+    setState("resume_unavailable")
+    toast.error(message)
+    track("Live Mode Resume Unavailable")
+  }
+
+  function handleMessage(
+    event: MessageEvent,
+    socket: WebSocket,
+    isReconnect: boolean
+  ) {
+    if (ws !== socket) return
     let data: Record<string, unknown>
     try {
       data = JSON.parse(event.data as string)
@@ -388,8 +524,50 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     const type = data.type as string
 
     switch (type) {
-      case "session_started":
+      case "session_started": {
+        if (isReconnect && resumeToken && data.resumed !== true) {
+          markResumeUnavailable(
+            "The previous Live Mode session could not be resumed."
+          )
+          break
+        }
+        const nextResumeToken = data.resumeToken
+        if (typeof nextResumeToken === "string" && nextResumeToken !== "") {
+          resumeToken = nextResumeToken
+        }
+        sessionEstablished = true
+        resumeReady = resumeToken !== ""
+        flushPendingClientMessages(socket)
         setState("listening")
+        reconnectAttempts = 0
+        if (isReconnect) {
+          track("Live Mode Reconnected", {
+            resumed: data.resumed === true,
+          })
+        } else {
+          track("Live Mode Started", {
+            wakeLock: wakeLock != null,
+            captureMode: currentConnection?.captureMode ?? "unknown",
+          })
+        }
+        break
+      }
+
+      case "session_resumption_ready": {
+        const nextResumeToken = data.resumeToken
+        if (typeof nextResumeToken === "string" && nextResumeToken !== "") {
+          resumeToken = nextResumeToken
+          resumeReady = true
+        }
+        break
+      }
+
+      case "resume_unavailable":
+        markResumeUnavailable(
+          typeof data.message === "string"
+            ? data.message
+            : "This Live Mode session can no longer be resumed."
+        )
         break
 
       case "session_ended":
@@ -570,6 +748,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setActiveToolCall(null)
     setPendingApproval(null)
     setApprovalResolution(null)
+    resumeToken = ""
+    resumeReady = false
+    sessionEstablished = false
+    reconnectAttempts = 0
+    connectionGeneration += 1
 
     // Keep screen awake during live mode
     try {
@@ -601,34 +784,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       // backend persists the voice-session memory to the correct agent thread.
       const wsBase = getAPIBaseURL().replace(/^http/, "ws")
       const threadId = activeThreadId() ?? "main"
-      const wsParams = new URLSearchParams({
-        token,
-        session_id: threadId,
-      })
-      if (captureMode === "client_vad") {
-        wsParams.set("activity_detection", "client_vad")
-      }
-      const wsUrl = `${wsBase}/api/v2/realtime/ws?${wsParams.toString()}`
-      currentWsUrl = wsUrl
-
-      connectLiveModeWebSocket(wsUrl)
-      const socket = ws
-      if (socket) {
-        socket.onopen = () => {
-          if (ws !== socket) return
-          clearReconnectTimer()
-          flushPendingClientMessages(socket)
-          setState("listening")
-          reconnectAttempts = 0
-          track("Live Mode Started", {
-            wakeLock: wakeLock != null,
-            captureMode,
-          })
-        }
-      }
+      currentConnection = { wsBase, threadId, captureMode }
+      await connectLiveModeWebSocket(false, token)
 
       // Re-acquire wake lock when screen turns back on (browser releases it on screen lock)
       document.addEventListener("visibilitychange", handleVisibilityChange)
+      window.addEventListener("online", handleOnline)
+      window.addEventListener("offline", handleOffline)
     } catch (err) {
       const message =
         err instanceof Error ? err.message : "Failed to start live mode"
@@ -646,8 +808,37 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     cleanupSession()
   }
 
+  async function restartLiveMode(): Promise<void> {
+    cleanupSession()
+    await startLiveMode()
+  }
+
+  function handleOnline(): void {
+    if (!isActive() || state() !== "reconnecting" || ws) return
+    clearReconnectTimer()
+    void connectLiveModeWebSocket(true)
+  }
+
+  function handleOffline(): void {
+    if (!isActive() || state() === "resume_unavailable") return
+    clearReconnectTimer()
+    setState("reconnecting")
+    if (!ws) return
+    const socket = ws
+    ws = null
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+    socket.close()
+  }
+
   async function handleVisibilityChange() {
     if (document.visibilityState === "visible" && isActive()) {
+      if (state() === "reconnecting" && !ws) {
+        clearReconnectTimer()
+        void connectLiveModeWebSocket(true)
+      }
       // Screen came back on — re-acquire wake lock
       try {
         if ("wakeLock" in navigator && !wakeLock) {
@@ -718,6 +909,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     audio.stopCapture()
     audio.flushPlayback()
     document.removeEventListener("visibilitychange", handleVisibilityChange)
+    window.removeEventListener("online", handleOnline)
+    window.removeEventListener("offline", handleOffline)
 
     // Release wake lock
     if (wakeLock) {
@@ -745,20 +938,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     setPendingApproval(null)
     setApprovalResolution(null)
     sessionStartedAt = 0
-    currentWsUrl = ""
+    currentConnection = undefined
+    resumeToken = ""
+    resumeReady = false
+    sessionEstablished = false
+    connectingGeneration = null
+    connectionGeneration += 1
     reconnectAttempts = 0
   }
 
   function sendText(text: string) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "text", text }))
-    }
+    sendLiveMessage({ type: "text", text })
   }
 
   function sendImage(base64: string, mimeType: string) {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: "image", data: base64, mimeType }))
-    }
+    sendLiveMessage({ type: "image", data: base64, mimeType })
   }
 
   async function toggleCamera() {
@@ -832,6 +1026,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     isSummarizing,
     clearSummarizing,
     startLiveMode,
+    restartLiveMode,
     stopLiveMode,
     sendText,
     isMuted: audio.isMuted,

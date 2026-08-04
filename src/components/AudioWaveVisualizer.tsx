@@ -3,13 +3,21 @@ import { cn } from "@/lib/utils"
 
 interface AudioWaveVisualizerProps {
   amplitude: number
-  state: "idle" | "connecting" | "listening" | "speaking" | "tool_calling"
+  state:
+    | "idle"
+    | "connecting"
+    | "listening"
+    | "speaking"
+    | "tool_calling"
+    | "reconnecting"
+    | "resume_unavailable"
 }
 
 export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
   const stateColor = createMemo(() => {
     switch (props.state) {
       case "connecting":
+      case "reconnecting":
         return {
           inner: "bg-amber-400/80",
           mid: "bg-amber-400/40",
@@ -37,6 +45,13 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
           outer: "bg-orange-500/20",
           glow: "shadow-orange-500/50",
         }
+      case "resume_unavailable":
+        return {
+          inner: "bg-destructive/60",
+          mid: "bg-destructive/30",
+          outer: "bg-destructive/15",
+          glow: "shadow-destructive/30",
+        }
       default:
         return {
           inner: "bg-muted-foreground/40",
@@ -48,7 +63,9 @@ export default function AudioWaveVisualizer(props: AudioWaveVisualizerProps) {
   })
 
   const isToolCalling = createMemo(() => props.state === "tool_calling")
-  const isConnecting = createMemo(() => props.state === "connecting")
+  const isConnecting = createMemo(
+    () => props.state === "connecting" || props.state === "reconnecting"
+  )
 
   // Scale based on amplitude for active states
   const outerScale = createMemo(() => {

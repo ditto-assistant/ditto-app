@@ -9,6 +9,8 @@ import {
   Mic,
   MicOff,
   Phone,
+  RotateCcw,
+  WifiOff,
   X,
   XCircle,
 } from "lucide-solid"
@@ -99,12 +101,16 @@ export default function LiveMode() {
     switch (liveMode.state()) {
       case "connecting":
         return "Connecting..."
+      case "reconnecting":
+        return "Reconnecting..."
       case "listening":
         return "Listening..."
       case "speaking":
         return "Speaking..."
       case "tool_calling":
         return "Thinking..."
+      case "resume_unavailable":
+        return "Connection lost"
       default:
         return ""
     }
@@ -113,6 +119,7 @@ export default function LiveMode() {
   const stateDotClass = createMemo(() => {
     switch (liveMode.state()) {
       case "connecting":
+      case "reconnecting":
         return "bg-amber-400 animate-pulse"
       case "listening":
         return "bg-blue-500 animate-pulse"
@@ -120,6 +127,8 @@ export default function LiveMode() {
         return "bg-emerald-500"
       case "tool_calling":
         return "bg-orange-500 animate-pulse"
+      case "resume_unavailable":
+        return "bg-destructive"
       default:
         return "bg-muted-foreground"
     }
@@ -129,8 +138,13 @@ export default function LiveMode() {
     <Show when={liveMode.isActive()}>
       <div class="fixed inset-0 z-300 bg-background/95 backdrop-blur-sm flex flex-col">
         {/* Header with state indicator */}
-        <div class="flex items-center justify-between p-4">
-          <div class="flex items-center gap-2">
+        <div
+          class="flex items-center justify-between px-4 pb-4"
+          style={{
+            "padding-top": "calc(env(safe-area-inset-top, 0px) + 1rem)",
+          }}
+        >
+          <div class="flex items-center gap-2" role="status" aria-live="polite">
             <div class={cn("h-2.5 w-2.5 rounded-full", stateDotClass())} />
             <span class="text-sm text-muted-foreground">{stateLabel()}</span>
           </div>
@@ -218,6 +232,33 @@ export default function LiveMode() {
               </div>
             </div>
           )}
+        </Show>
+
+        <Show when={liveMode.state() === "resume_unavailable"}>
+          <div class="flex justify-center px-4 pb-2">
+            <div
+              role="alert"
+              class="w-full max-w-md rounded-lg border border-destructive/40 bg-card p-4 shadow-lg"
+            >
+              <div class="flex items-start gap-3">
+                <WifiOff size={18} class="mt-0.5 text-destructive" />
+                <div class="min-w-0 flex-1">
+                  <h3 class="font-medium">This call couldn’t be resumed</h3>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    Your transcript is still here. Start a new call when you’re
+                    ready, or end Live Mode.
+                  </p>
+                  <Button
+                    size="sm"
+                    class="mt-3 min-h-11 w-full"
+                    onClick={() => void liveMode.restartLiveMode()}
+                  >
+                    <RotateCcw size={16} /> Start new call
+                  </Button>
+                </div>
+              </div>
+            </div>
+          </div>
         </Show>
 
         {/* Terminal approval state. The backend reaches this only after a card
@@ -313,6 +354,7 @@ export default function LiveMode() {
             variant="ghost"
             size="icon"
             onClick={liveMode.toggleMute}
+            disabled={liveMode.state() === "resume_unavailable"}
             aria-label={
               liveMode.isMuted() ? "Unmute microphone" : "Mute microphone"
             }
@@ -337,6 +379,7 @@ export default function LiveMode() {
             variant="ghost"
             size="icon"
             onClick={liveMode.toggleCamera}
+            disabled={liveMode.state() === "resume_unavailable"}
             aria-label={
               liveMode.cameraOn() ? "Turn off camera" : "Turn on camera"
             }

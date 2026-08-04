@@ -3,9 +3,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "solid-js/web"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
-  LIVE_MODE_RECONNECT_DELAYS_MS,
+  LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
+  LIVE_MODE_MAX_RECONNECT_DELAY_MS,
+  LIVE_MODE_MIN_RECONNECT_DELAY_MS,
   type LiveClientMessage,
   LiveModeProvider,
+  liveModeReconnectDelayMs,
   MAX_PENDING_CLIENT_MESSAGES,
   MIN_SUMMARIZABLE_LIVE_SESSION_MS,
   MIN_SUMMARIZABLE_TRANSCRIPT_CHARS,
@@ -31,6 +34,7 @@ const mocks = vi.hoisted(() => ({
       | { subscriptionStatus?: "free" | "active" | "canceled" }
       | undefined,
     isLoading: false,
+    isPending: false,
   },
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
@@ -136,6 +140,10 @@ beforeEach(() => {
     configurable: true,
     value: MockWebSocket,
   })
+  Object.defineProperty(navigator, "onLine", {
+    configurable: true,
+    value: true,
+  })
 
   mocks.getToken.mockReset()
   mocks.getToken.mockResolvedValue("test-token")
@@ -151,6 +159,7 @@ beforeEach(() => {
   mocks.audio.toggleMute.mockReset()
   mocks.userQuery.data = undefined
   mocks.userQuery.isLoading = false
+  mocks.userQuery.isPending = false
   mocks.ensureAIDataConsent.mockReset()
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
@@ -246,11 +255,30 @@ describe("queuePendingLiveClientMessage", () => {
   })
 })
 
+describe("liveModeReconnectDelayMs", () => {
+  it("starts quickly and caps exponential backoff with bounded jitter", () => {
+    expect(liveModeReconnectDelayMs(0, () => 0)).toBe(
+      LIVE_MODE_MIN_RECONNECT_DELAY_MS
+    )
+    expect(liveModeReconnectDelayMs(1, () => 0)).toBe(250)
+    expect(liveModeReconnectDelayMs(1, () => 1)).toBe(500)
+    expect(liveModeReconnectDelayMs(50, () => 1)).toBe(
+      LIVE_MODE_MAX_RECONNECT_DELAY_MS
+    )
+  })
+})
+
 describe("LiveModeProvider websocket setup", () => {
-  function openSocket(): MockWebSocket {
-    const socket = webSockets[0]
+  function openSocket(index = 0, resumed = false): MockWebSocket {
+    const socket = webSockets[index]
     socket.readyState = MockWebSocket.OPEN
     socket.onopen?.()
+    receiveMessage(socket, {
+      type: "session_started",
+      sessionId: "live-session-1",
+      resumeToken: `resume-token-${index + 1}`,
+      resumed,
+    })
     return socket
   }
 
@@ -340,7 +368,7 @@ describe("LiveModeProvider websocket setup", () => {
       closeSocket(firstSocket, 1006)
 
       expect(liveMode().isActive()).toBe(true)
-      expect(liveMode().state()).toBe("connecting")
+      expect(liveMode().state()).toBe("reconnecting")
       expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
 
       const captureHandlers = mocks.audio.startCapture.mock.calls[0]?.[0] as {
@@ -350,17 +378,158 @@ describe("LiveModeProvider websocket setup", () => {
 
       expect(webSockets).toHaveLength(1)
 
-      vi.advanceTimersByTime(LIVE_MODE_RECONNECT_DELAYS_MS[0])
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
 
       expect(webSockets).toHaveLength(2)
-      const secondSocket = webSockets[1]
-      secondSocket.readyState = MockWebSocket.OPEN
-      secondSocket.onopen?.()
+      const secondSocket = openSocket(1, true)
+
+      const reconnectURL = new URL(secondSocket.url)
+      expect(reconnectURL.searchParams.get("resume_token")).toBe(
+        "resume-token-1"
+      )
 
       expect(secondSocket.send).toHaveBeenCalledWith(
         JSON.stringify({ type: "audio", data: "queued-audio" })
       )
       expect(liveMode().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps retrying after more than three consecutive failed dials", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+      await liveMode().startLiveMode()
+      closeSocket(openSocket(), 1006)
+
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+        const socket = webSockets.at(-1)!
+        expect(liveMode().isActive()).toBe(true)
+        expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+        closeSocket(socket, 1006)
+      }
+
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      openSocket(webSockets.length - 1, true)
+
+      expect(webSockets.length).toBeGreaterThan(4)
+      expect(liveMode().state()).toBe("listening")
+      expect(liveMode().isActive()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("retries a normal close when no terminal session message was received", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+      await liveMode().startLiveMode()
+
+      closeSocket(openSocket(), 1000)
+      expect(liveMode().state()).toBe("reconnecting")
+
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      expect(webSockets).toHaveLength(2)
+      expect(liveMode().isActive()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not silently replace an established session without a resume token", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+      await liveMode().startLiveMode()
+      const socket = webSockets[0]
+      socket.readyState = MockWebSocket.OPEN
+      socket.onopen?.()
+      receiveMessage(socket, {
+        type: "session_started",
+        sessionId: "legacy-live-session",
+      })
+
+      closeSocket(socket, 1006)
+
+      expect(liveMode().state()).toBe("resume_unavailable")
+      expect(liveMode().isActive()).toBe(true)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      expect(webSockets).toHaveLength(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("refreshes auth for a reconnect and parks retries while offline", async () => {
+    vi.useFakeTimers()
+    mocks.getToken.mockResolvedValueOnce("initial-token")
+    mocks.getToken.mockResolvedValueOnce("fresh-token")
+
+    try {
+      const liveMode = renderLiveModeProvider()
+      await liveMode().startLiveMode()
+      const firstSocket = openSocket()
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: false,
+      })
+
+      closeSocket(firstSocket, 1006)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      expect(webSockets).toHaveLength(1)
+
+      Object.defineProperty(navigator, "onLine", {
+        configurable: true,
+        value: true,
+      })
+      window.dispatchEvent(new Event("online"))
+      document.dispatchEvent(new Event("visibilitychange"))
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(webSockets).toHaveLength(2)
+      expect(new URL(webSockets[1].url).searchParams.get("token")).toBe(
+        "fresh-token"
+      )
+      expect(mocks.getToken).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("preserves the overlay and transcript when exact resume is unavailable", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+      await liveMode().startLiveMode()
+      const firstSocket = openSocket()
+      receiveMessage(firstSocket, {
+        type: "transcript",
+        role: "user",
+        text: "Can you still hear me?",
+      })
+      closeSocket(firstSocket, 1006)
+
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      const reconnectSocket = webSockets[1]
+      reconnectSocket.readyState = MockWebSocket.OPEN
+      reconnectSocket.onopen?.()
+      receiveMessage(reconnectSocket, {
+        type: "resume_unavailable",
+        message: "This live session can no longer be resumed.",
+      })
+
+      expect(liveMode().state()).toBe("resume_unavailable")
+      expect(liveMode().isActive()).toBe(true)
+      expect(liveMode().transcripts()[0]?.text).toBe("Can you still hear me?")
+      expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
     } finally {
       vi.useRealTimers()
     }
@@ -461,6 +630,39 @@ describe("LiveModeProvider websocket setup", () => {
       args: { title: "Voice feedback" },
       status: "sent",
     })
+  })
+
+  it("dismisses a terminal approval result after five seconds", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const liveMode = renderLiveModeProvider()
+
+      await liveMode().startLiveMode()
+      const socket = openSocket()
+      receiveMessage(socket, {
+        type: "user_approval_request",
+        id: "feedback-dismiss",
+        name: "file_feedback_for_team",
+        args: {},
+      })
+      receiveMessage(socket, {
+        type: "user_approval_resolved",
+        id: "feedback-dismiss",
+        name: "file_feedback_for_team",
+        status: "sent",
+      })
+
+      await vi.advanceTimersByTimeAsync(
+        LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS - 1
+      )
+      expect(liveMode().approvalResolution()?.status).toBe("sent")
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(liveMode().approvalResolution()).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("shows progress for a button approval until the backend confirms success", async () => {
