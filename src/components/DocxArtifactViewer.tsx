@@ -86,6 +86,8 @@ const OFFICE_SYMBOL_FONT =
   /font-family:\s*["']?(?:Symbol|Wingdings(?: [23])?)["']?\s*;?/gi
 const OFFICE_SYMBOL_FONT_IN_RULE =
   /font-family:\s*["']?(?:Symbol|Wingdings(?: [23])?)["']?\s*;?/i
+const DOCX_CSS_RULE = /([^{}]+)\{([^{}]*)\}/g
+const DOCX_LINKED_PARAGRAPH_RUN_SELECTOR = /^p\.docx_[\w-]+\s+span$/i
 
 const normalizeOfficeListMarkerContent = (content: string) =>
   content
@@ -118,6 +120,42 @@ const normalizeDocxPreviewListMarkerStyles = (styleHost: HTMLElement) => {
     const normalized = normalizeDocxPreviewListMarkerCSS(css)
     if (normalized !== css) style.textContent = normalized
   })
+}
+
+/**
+ * docx-preview appends a linked character style after the paragraph style's
+ * own run properties. Word gives the paragraph style precedence when that
+ * style is applied to a paragraph, so the library's order can replace current
+ * formatting with stale linked-style values (for example, red headings render
+ * blue). Repeat the paragraph rule last while leaving direct run formatting
+ * free to win through its inline styles.
+ */
+export const getDocxPreviewLinkedParagraphStyleOverrides = (css: string) => {
+  const firstRules = new Map<string, string>()
+  const linkedSelectors = new Set<string>()
+
+  for (const match of css.matchAll(DOCX_CSS_RULE)) {
+    const selector = match[1].trim()
+    if (!DOCX_LINKED_PARAGRAPH_RUN_SELECTOR.test(selector)) continue
+    if (firstRules.has(selector)) linkedSelectors.add(selector)
+    else firstRules.set(selector, match[2])
+  }
+
+  return [...linkedSelectors]
+    .map((selector) => `${selector} {${firstRules.get(selector)}}`)
+    .join("\n")
+}
+
+const restoreDocxPreviewLinkedParagraphStyles = (styleHost: HTMLElement) => {
+  const css = [...styleHost.querySelectorAll<HTMLStyleElement>("style")]
+    .map((style) => style.textContent ?? "")
+    .join("\n")
+  const overrides = getDocxPreviewLinkedParagraphStyleOverrides(css)
+  if (!overrides) return
+  const style = styleHost.ownerDocument.createElement("style")
+  style.dataset.docxPreviewFidelity = "linked-paragraph-styles"
+  style.textContent = overrides
+  styleHost.append(style)
 }
 
 const paragraphRecord = (document: DocxDocument) => {
@@ -330,8 +368,8 @@ export default function DocxArtifactViewer(props: Props) {
       revokePreviewBlobURLs(frameDocument)
       frameDocument.body.replaceChildren()
       frameDocument.head
-        .querySelectorAll("style[data-docx-preview]")
-        .forEach((style) => style.remove())
+        .querySelectorAll("[data-docx-preview]")
+        .forEach((host) => host.remove())
       setPreviewError("")
       try {
         if (generation !== previewGeneration || !previewFrame?.contentDocument)
@@ -348,6 +386,7 @@ export default function DocxArtifactViewer(props: Props) {
         if (generation !== previewGeneration || !previewFrame?.contentDocument)
           return
         normalizeDocxPreviewListMarkerStyles(styleHost)
+        restoreDocxPreviewLinkedParagraphStyles(styleHost)
         sanitizePreview(frameDocument.body)
         attachSelectionListeners(frameDocument)
         previewFrame.style.height = `${Math.max(

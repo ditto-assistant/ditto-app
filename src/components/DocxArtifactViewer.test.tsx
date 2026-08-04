@@ -9,15 +9,29 @@ const fetchContent = vi.hoisted(() => vi.fn())
 const downloadBlob = vi.hoisted(() => vi.fn())
 const activeKG = vi.hoisted(() => ({ value: "" }))
 const renderPreview = vi.hoisted(() =>
-  vi.fn(async (_data: Blob, container: HTMLElement) => {
-    const page = document.createElement("section")
-    page.className = "docx"
-    const heading = document.createElement("h1")
-    heading.textContent = "Purple heading"
-    heading.style.color = "rgb(128, 0, 128)"
-    page.append(heading)
-    container.append(page)
-  })
+  vi.fn(
+    async (
+      _data: Blob,
+      container: HTMLElement,
+      styleContainer: HTMLElement
+    ) => {
+      const style = document.createElement("style")
+      style.textContent = [
+        "p.docx_heading1 span { color: #ff0000; font-size: 16pt; }",
+        "p.docx_heading1 span { color: #365f91; font-size: 14pt; }",
+      ].join("\n")
+      styleContainer.append(style)
+      const page = document.createElement("section")
+      page.className = "docx"
+      const heading = document.createElement("p")
+      heading.className = "docx_heading1"
+      const text = document.createElement("span")
+      text.textContent = "Red heading"
+      heading.append(text)
+      page.append(heading)
+      container.append(page)
+    }
+  )
 )
 vi.mock("@/lib/docxPreview", () => ({ renderDocxPreview: renderPreview }))
 vi.mock("@/api/agentArtifacts", async (importOriginal) => ({
@@ -36,6 +50,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 import DocxArtifactViewer, {
   DOCX_PREVIEW_OPTIONS,
+  getDocxPreviewLinkedParagraphStyleOverrides,
   normalizeDocxPreviewListMarkerCSS,
 } from "./DocxArtifactViewer"
 
@@ -127,6 +142,30 @@ describe("DocxArtifactViewer", () => {
     expect(normalizeDocxPreviewListMarkerCSS(css)).toBe(css)
   })
 
+  it("restores paragraph run formatting after stale linked character styles", () => {
+    const css = [
+      "p.docx_heading1 span { color: #FF0000; font-size: 16pt; }",
+      "p.docx_heading1 span { color: #365F91; font-size: 14pt; }",
+      "span.docx_heading1char { color: #365F91; font-size: 14pt; }",
+      "span.docx_heading1char { color: #FF0000; font-size: 16pt; }",
+    ].join("\n")
+
+    const overrides = getDocxPreviewLinkedParagraphStyleOverrides(css)
+
+    expect(overrides).toContain("p.docx_heading1 span")
+    expect(overrides).toContain("color: #FF0000")
+    expect(overrides).toContain("font-size: 16pt")
+    expect(overrides).not.toContain("#365F91")
+  })
+
+  it("does not add overrides for ordinary single style rules", () => {
+    expect(
+      getDocxPreviewLinkedParagraphStyleOverrides(
+        "p.docx_body span { color: #222222; }"
+      )
+    ).toBe("")
+  })
+
   it("always renders the paginated Word preview, including editable documents", async () => {
     render(() => <DocxArtifactViewer artifact={artifact} canEdit={true} />)
     const preview = (await screen.findByTitle(
@@ -139,9 +178,15 @@ describe("DocxArtifactViewer", () => {
     })
     expect(globalThis.fetch).not.toHaveBeenCalled()
     expect(preview).toHaveAttribute("sandbox", "allow-same-origin")
-    expect(
-      (preview.contentDocument!.querySelector("h1") as HTMLElement).style.color
-    ).toBe("rgb(128, 0, 128)")
+    await waitFor(() =>
+      expect(
+        getComputedStyle(
+          preview.contentDocument!.querySelector(
+            "p.docx_heading1 span"
+          ) as HTMLElement
+        ).color
+      ).toBe("rgb(255, 0, 0)")
+    )
     expect(
       screen.queryByRole("button", { name: "Edit paragraph" })
     ).not.toBeInTheDocument()
@@ -167,14 +212,14 @@ describe("DocxArtifactViewer", () => {
     await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
     const frameDocument = preview.contentDocument!
     vi.spyOn(frameDocument, "getSelection").mockReturnValue({
-      toString: () => "Purple heading",
+      toString: () => "Red heading",
     } as Selection)
     await new Promise((resolve) => setTimeout(resolve, 0))
     frameDocument.dispatchEvent(
       new frameDocument.defaultView!.Event("selectionchange")
     )
     await waitFor(() =>
-      expect(onSelectionChange).toHaveBeenLastCalledWith("Purple heading")
+      expect(onSelectionChange).toHaveBeenLastCalledWith("Red heading")
     )
   })
 
