@@ -32,6 +32,7 @@ import {
   reconcileArtifactEditorRead,
   resolvedArtifactReadKG,
   runArtifactAssistantSubmission,
+  selectedDocxTaskID,
   selectProjectEntrypoint,
   shouldIncludeArtifactInSavedList,
   shouldShowArtifactInDocsTab,
@@ -39,6 +40,47 @@ import {
   shouldUseFlatArtifactList,
   shouldWaitForHippiusNativeRead,
 } from "./ArtifactsModal"
+
+describe("DOCX task isolation", () => {
+  it("binds activity to the selected document's own task", () => {
+    const first = artifact("docx-a", {
+      path: "reports/a.docx",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      jobID: "job-a",
+    })
+    const second = artifact("docx-b", {
+      path: "reports/b.docx",
+      artifactType: "attachment",
+      fileType: "docx",
+      contentType:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      jobID: "job-b",
+    })
+
+    expect(selectedDocxTaskID(first.id, first)).toBe("job-a")
+    expect(selectedDocxTaskID(second.id, second)).toBe("job-b")
+    expect(selectedDocxTaskID(second.id, first)).toBeUndefined()
+  })
+
+  it("clears a previous task while the newly selected document hydrates", () => {
+    expect(selectedDocxTaskID("docx-b", null)).toBeUndefined()
+    expect(
+      selectedDocxTaskID(
+        "markdown-a",
+        artifact("markdown-a", {
+          path: "notes/a.md",
+          artifactType: "markdown",
+          fileType: "markdown",
+          contentType: "text/markdown",
+          jobID: "job-a",
+        })
+      )
+    ).toBeUndefined()
+  })
+})
 
 describe("artifact assistant immutable submission scope", () => {
   it("does not submit A's uploaded attachment after an A→B→A scope cycle", async () => {

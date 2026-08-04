@@ -232,6 +232,21 @@ export function resolvedArtifactReadKG(kgID: string | undefined): string {
   }
   return kgID
 }
+
+export function selectedDocxTaskID(
+  selectedArtifactID: string | null,
+  artifact: AgentArtifact | null
+): string | undefined {
+  if (
+    !selectedArtifactID ||
+    !artifact ||
+    artifact.id !== selectedArtifactID ||
+    !isDocxArtifact(artifact)
+  ) {
+    return undefined
+  }
+  return artifact.jobID?.trim() || undefined
+}
 import { useAuth } from "@/hooks/useAuth"
 import {
   invalidateAgentJobScope,
@@ -5904,16 +5919,34 @@ export const ArtifactsWorkspace: Component<{
     }
     return listArtifact
   })
-  createEffect(() => {
-    const artifact = selectedArtifact()
-    if (!artifact || !isDocxArtifact(artifact)) return
-    if (artifact.jobID && !artifactAssistantDocxJobId()) {
-      setArtifactAssistantDocxJobId(artifact.jobID)
-    }
-    setArtifactAssistantDocxJobKgID(activeGraph().kgID)
-  })
-
   let handledDocxCompletion = ""
+  createEffect(
+    on(
+      () => [selectedArtifactId(), selectedArtifact()] as const,
+      ([selectedID, artifact], previous) => {
+        const selectionChanged = previous?.[0] !== selectedID
+        const jobID = selectedDocxTaskID(selectedID, artifact)
+
+        // A job is the durable conversation for exactly one Word document.
+        // Clear the previous document's task immediately while the next
+        // artifact hydrates, then bind only the task carried by that artifact.
+        // Otherwise a fast A -> B switch leaves A's job in this signal and B's
+        // first edit is proposed as another turn in A's history.
+        setArtifactAssistantDocxJobId(jobID)
+        setArtifactAssistantDocxJobKgID(
+          jobID && artifact ? activeGraph().kgID : undefined
+        )
+
+        if (selectionChanged) {
+          handledDocxCompletion = ""
+          setArtifactAssistantSelectedText("")
+          setArtifactAssistantMessages([])
+          setPendingArtifactAssistantEdit(null)
+        }
+      }
+    )
+  )
+
   createEffect(() => {
     const artifact = selectedArtifact()
     const completed = [...artifactAssistantDocxEvents.events()]
@@ -8150,7 +8183,10 @@ ${instruction}`
     const promptWithSelection = selectedText
       ? `${instruction}\n\nUse this selected document text as the edit context:\n${selectedText}`
       : instruction
-    const existingJobId = artifactAssistantDocxJobId() || artifact.jobID
+    // Submission is scoped from the immutable selected-artifact snapshot, not
+    // the sidebar's reactive job signal. The signal may still be clearing
+    // during a fast document switch; the artifact itself is authoritative.
+    const existingJobId = selectedDocxTaskID(artifact.id, artifact)
     setArtifactAssistantBusy(true)
     try {
       const proposal = await createDocxEditProposal(user.uid, {
