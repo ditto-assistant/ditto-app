@@ -40,6 +40,7 @@ const KeyboardShortcutsModal: Component = () => {
         description: "New line",
       },
       { keys: ["Shift", "↑"], description: "Open compose (expand editor)" },
+      { keys: [altKey, "C"], description: "Focus chat input" },
     ]
   }
 
@@ -52,6 +53,7 @@ const KeyboardShortcutsModal: Component = () => {
         { keys: [`${mod}`, "Shift", "K"], description: "Switch workspace" },
         { keys: [`${mod}`, ","], description: "Open settings" },
         { keys: [altKey, "N"], description: "New chat" },
+        { keys: [altKey, "M"], description: "Switch model" },
       ],
     },
     {

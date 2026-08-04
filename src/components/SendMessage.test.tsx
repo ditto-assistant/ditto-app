@@ -186,6 +186,7 @@ const mockTrack = vi.fn()
 const mockTriggerHaptic = vi.fn()
 const mockDispatchMemoryUpdated = vi.fn()
 const mockStartLiveMode = vi.fn()
+const mockCreateHotkey = vi.hoisted(() => vi.fn())
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- mock needs flexible typing for test assertions on .mock.calls
 const mockPrompt = vi.fn(async (_opts?: any) => "response")
@@ -663,6 +664,10 @@ vi.mock("@capacitor/app", () => ({
   },
 }))
 
+vi.mock("@tanstack/solid-hotkeys", () => ({
+  createHotkey: mockCreateHotkey,
+}))
+
 vi.mock("@/lib/analytics", () => ({
   track: (...args: Parameters<typeof mockTrack>) => mockTrack(...args),
 }))
@@ -983,6 +988,7 @@ vi.mock("@/components/ui/textarea", () => ({
     placeholder?: string
     disabled?: boolean
     autofocus?: boolean
+    "aria-keyshortcuts"?: string
     class?: string
     style?: Record<string, string | number | undefined>
   }) => {
@@ -1004,6 +1010,7 @@ vi.mock("@/components/ui/textarea", () => ({
         placeholder={props.placeholder}
         disabled={props.disabled}
         autofocus={props.autofocus}
+        aria-keyshortcuts={props["aria-keyshortcuts"]}
       />
     )
   },
@@ -2095,6 +2102,27 @@ describe("SendMessage", () => {
         action: "view",
         context: "model",
         entry: "inline",
+      })
+    })
+
+    it("opens model switch with Alt+M while the composer is focused", () => {
+      renderSendMessage()
+      const textarea = screen.getByTestId("message-textarea")
+      textarea.focus()
+
+      const shortcutCall = mockCreateHotkey.mock.calls.find(
+        (call) => call[0] === "Alt+M"
+      ) as [string, () => void, { ignoreInputs: boolean }] | undefined
+
+      expect(shortcutCall).toBeDefined()
+      expect(shortcutCall?.[2]).toEqual({ ignoreInputs: false })
+      shortcutCall?.[1]()
+
+      expect(screen.getByTestId("model-switch-modal")).toBeInTheDocument()
+      expect(mockTrack).toHaveBeenCalledWith("settings", {
+        action: "view",
+        context: "model",
+        entry: "keyboard_shortcut",
       })
     })
   })
@@ -4876,6 +4904,74 @@ describe("SendMessage", () => {
   // Keyboard Shortcuts
   // --------------------------------------------------------------------------
   describe("keyboard shortcuts (desktop)", () => {
+    it("focuses the chat input with Alt+C from a non-editable control", () => {
+      renderSendMessage()
+      const otherButton = document.createElement("button")
+      document.body.appendChild(otherButton)
+
+      try {
+        otherButton.focus()
+        expect(document.activeElement).toBe(otherButton)
+
+        const shortcutCall = mockCreateHotkey.mock.calls.find(
+          (call) => call[0] === "Alt+C"
+        ) as [string, () => void, { ignoreInputs: boolean }] | undefined
+
+        expect(shortcutCall).toBeDefined()
+        expect(shortcutCall?.[2]).toEqual({ ignoreInputs: true })
+        shortcutCall?.[1]()
+
+        expect(document.activeElement).toBe(
+          screen.getByTestId("message-textarea")
+        )
+        expect(screen.getByTestId("message-textarea")).toHaveAttribute(
+          "aria-keyshortcuts",
+          "Alt+C"
+        )
+      } finally {
+        otherButton.remove()
+      }
+    })
+
+    it("does not steal Alt+C focus from another editable field", () => {
+      renderSendMessage()
+      const otherInput = document.createElement("input")
+      document.body.appendChild(otherInput)
+
+      try {
+        otherInput.focus()
+
+        const shortcutCall = mockCreateHotkey.mock.calls.find(
+          (call) => call[0] === "Alt+C"
+        ) as [string, () => void] | undefined
+        shortcutCall?.[1]()
+
+        expect(document.activeElement).toBe(otherInput)
+      } finally {
+        otherInput.remove()
+      }
+    })
+
+    it("does not focus the chat input with Alt+C while a modal is open", () => {
+      renderSendMessage()
+      const modalRoot = document.createElement("div")
+      modalRoot.setAttribute("data-modal-root", "true")
+      modalRoot.tabIndex = -1
+      document.body.appendChild(modalRoot)
+
+      try {
+        modalRoot.focus()
+        const shortcutCall = mockCreateHotkey.mock.calls.find(
+          (call) => call[0] === "Alt+C"
+        ) as [string, () => void] | undefined
+        shortcutCall?.[1]()
+
+        expect(document.activeElement).toBe(modalRoot)
+      } finally {
+        modalRoot.remove()
+      }
+    })
+
     it("submits on Enter key", async () => {
       mockMessage[1]("Hello!")
       renderSendMessage()
