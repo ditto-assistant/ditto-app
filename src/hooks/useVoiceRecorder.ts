@@ -1,6 +1,11 @@
 import { Accessor, createSignal, onCleanup } from "solid-js"
 import { transcribeAudio } from "@/api/transcription"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import {
+  classifyMicrophoneError,
+  type MicrophoneErrorInfo,
+} from "@/lib/microphoneErrors"
+import { isNativePlatform } from "@/lib/platform"
 import { getErrorMessage } from "@/types/errors"
 
 export type VoicePhase =
@@ -12,6 +17,7 @@ export type VoicePhase =
 export interface UseVoiceRecorderReturn {
   phase: Accessor<VoicePhase>
   error: Accessor<string | null>
+  permissionError: Accessor<MicrophoneErrorInfo | null>
   recordingTime: Accessor<number>
   frequencyData: Accessor<Uint8Array>
   startRecording: () => Promise<void>
@@ -26,6 +32,8 @@ const EMPTY_FREQUENCY_DATA = new Uint8Array(0)
 export function useVoiceRecorder(): UseVoiceRecorderReturn {
   const [phase, setPhase] = createSignal<VoicePhase>({ state: "idle" })
   const [error, setError] = createSignal<string | null>(null)
+  const [permissionError, setPermissionError] =
+    createSignal<MicrophoneErrorInfo | null>(null)
   const [recordingTime, setRecordingTime] = createSignal(0)
   const [frequencyData, setFrequencyData] =
     createSignal<Uint8Array>(EMPTY_FREQUENCY_DATA)
@@ -42,6 +50,7 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
   const startRecording = async () => {
     try {
       setError(null)
+      setPermissionError(null)
 
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: {
@@ -109,19 +118,13 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
       }, 1000)
     } catch (err) {
       console.error("Failed to start recording:", err)
-      if (err instanceof Error) {
-        if (err.name === "NotAllowedError") {
-          setError(
-            "Microphone permission denied. Please enable microphone access in your browser settings."
-          )
-        } else if (err.name === "NotFoundError") {
-          setError(
-            "No microphone found. Please connect a microphone and try again."
-          )
-        } else {
-          setError("Failed to start recording. Please try again.")
-        }
-      }
+      const microphoneError = classifyMicrophoneError(err, {
+        isNative: isNativePlatform(),
+      })
+      setError(microphoneError.message)
+      setPermissionError(
+        microphoneError.reason === "denied" ? microphoneError : null
+      )
       cleanupRecording()
     }
   }
@@ -168,6 +171,7 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
     }
     cleanupRecording()
     setError(null)
+    setPermissionError(null)
     setPhase({ state: "idle" })
   }
 
@@ -217,6 +221,7 @@ export function useVoiceRecorder(): UseVoiceRecorderReturn {
   return {
     phase,
     error,
+    permissionError,
     recordingTime,
     frequencyData,
     startRecording,

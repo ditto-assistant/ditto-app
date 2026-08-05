@@ -1,6 +1,7 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createComponent } from "solid-js/web"
+import { toast } from "sonner-solid"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
@@ -38,6 +39,8 @@ const mocks = vi.hoisted(() => ({
   },
   ensureAIDataConsent: vi.fn(async () => true),
   track: vi.fn(),
+  isNative: false,
+  openNativeAppSettings: vi.fn(async () => true),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -78,6 +81,14 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/lib/analytics", () => ({
   track: mocks.track,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mocks.isNative,
+}))
+
+vi.mock("@/lib/nativeAppSettings", () => ({
+  openNativeAppSettings: mocks.openNativeAppSettings,
 }))
 
 class MockWebSocket {
@@ -163,6 +174,10 @@ beforeEach(() => {
   mocks.ensureAIDataConsent.mockReset()
   mocks.ensureAIDataConsent.mockResolvedValue(true)
   mocks.track.mockReset()
+  mocks.isNative = false
+  mocks.openNativeAppSettings.mockReset()
+  mocks.openNativeAppSettings.mockResolvedValue(true)
+  vi.mocked(toast.error).mockClear()
 })
 
 afterEach(() => {
@@ -328,6 +343,36 @@ describe("LiveModeProvider websocket setup", () => {
     expect(mocks.audio.startCapture).not.toHaveBeenCalled()
     expect(webSockets).toHaveLength(0)
     expect(liveMode().isActive()).toBe(false)
+  })
+
+  it("offers native Settings recovery when microphone access is denied", async () => {
+    mocks.isNative = true
+    mocks.audio.startCapture.mockRejectedValue(
+      new DOMException("Denied", "NotAllowedError")
+    )
+    const liveMode = renderLiveModeProvider()
+
+    await liveMode().startLiveMode()
+
+    expect(webSockets).toHaveLength(0)
+    expect(liveMode().isActive()).toBe(false)
+    expect(toast.error).toHaveBeenCalledWith(
+      "Microphone Permission Needed",
+      expect.objectContaining({
+        description:
+          "Microphone access is disabled for Ditto. Open Settings to grant microphone permission.",
+        action: expect.objectContaining({ label: "Open Settings" }),
+      })
+    )
+
+    const permissionToast = vi
+      .mocked(toast.error)
+      .mock.calls.find(([title]) => title === "Microphone Permission Needed")
+    const options = permissionToast?.[1] as
+      | { action?: { onClick?: () => void } }
+      | undefined
+    options?.action?.onClick?.()
+    expect(mocks.openNativeAppSettings).toHaveBeenCalledOnce()
   })
 
   it("does not change live conversation state when toggling mic mute", async () => {

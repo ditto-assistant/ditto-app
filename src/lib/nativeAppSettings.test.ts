@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { toast } from "sonner-solid"
 
 const mocks = vi.hoisted(() => ({
   isNative: true,
@@ -43,5 +44,9 @@ describe("openNativeAppSettings", () => {
     const { openNativeAppSettings } = await import("./nativeAppSettings")
 
     await expect(openNativeAppSettings()).resolves.toBe(false)
+    expect(toast.error).toHaveBeenCalledWith("Unable to open Settings", {
+      description:
+        "Open Settings → Apps → Ditto to update camera or microphone access.",
+    })
   })
 })

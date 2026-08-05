@@ -20,6 +20,7 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useVoiceRecorder } from "@/hooks/useVoiceRecorder"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 
 const BAR_COUNT = 24
 const NOISE_FLOOR = 0.06
@@ -106,6 +107,10 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
     props.onCancel()
   }
 
+  const handleRetry = () => {
+    void recorder.startRecording()
+  }
+
   const handleAttach = () => {
     const file = recorder.getAudioFile()
     if (file) {
@@ -144,19 +149,39 @@ export default function InlineVoiceRecorder(props: InlineVoiceRecorderProps) {
       >
         {/* Error state */}
         <Match when={recorder.error() && recorder.phase().state === "idle"}>
-          <div class="flex items-center gap-2 w-full">
-            <div class="flex-1 text-sm text-destructive truncate">
+          <div class="flex flex-col gap-2 w-full py-1">
+            <div class="text-sm text-destructive" role="alert">
               {recorder.error()}
             </div>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="h-10 w-10 shrink-0 rounded-full"
-              onClick={handleCancel}
-              aria-label="Dismiss error"
-            >
-              <X class="h-5 w-5" />
-            </Button>
+            <div class="flex items-center justify-end gap-2">
+              <Show when={recorder.permissionError()?.canOpenSettings}>
+                <Button
+                  variant="outline"
+                  class="min-h-11"
+                  onClick={() => void openNativeAppSettings()}
+                  aria-label="Open Settings"
+                >
+                  Open Settings
+                </Button>
+              </Show>
+              <Button
+                variant="outline"
+                class="min-h-11"
+                onClick={handleRetry}
+                aria-label="Try microphone again"
+              >
+                Try Again
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon"
+                class="h-11 w-11 shrink-0 rounded-full"
+                onClick={handleCancel}
+                aria-label="Dismiss error"
+              >
+                <X class="h-5 w-5" />
+              </Button>
+            </div>
           </div>
         </Match>
 

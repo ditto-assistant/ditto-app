@@ -19,6 +19,7 @@ import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useLiveModeCamera } from "@/hooks/useLiveModeCamera"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
+import { classifyMicrophoneError } from "@/lib/microphoneErrors"
 import { openNativeAppSettings } from "@/lib/nativeAppSettings"
 import { isNativePlatform } from "@/lib/platform"
 
@@ -768,17 +769,41 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
     try {
       // Start audio capture first to request mic permissions
-      const captureMode = await audio.startCapture({
-        onAudioChunk: (base64) => {
-          sendLiveMessage({ type: "audio", data: base64 })
-        },
-        onActivityStart: () => {
-          sendLiveMessage({ type: "activity_start" })
-        },
-        onActivityEnd: () => {
-          sendLiveMessage({ type: "activity_end" })
-        },
-      })
+      let captureMode: "client_vad" | "continuous"
+      try {
+        captureMode = await audio.startCapture({
+          onAudioChunk: (base64) => {
+            sendLiveMessage({ type: "audio", data: base64 })
+          },
+          onActivityStart: () => {
+            sendLiveMessage({ type: "activity_start" })
+          },
+          onActivityEnd: () => {
+            sendLiveMessage({ type: "activity_end" })
+          },
+        })
+      } catch (error) {
+        const microphoneError = classifyMicrophoneError(error, {
+          isNative: isNativePlatform(),
+        })
+        const toastOptions = microphoneError.canOpenSettings
+          ? {
+              action: {
+                label: "Open Settings",
+                onClick: () => {
+                  void openNativeAppSettings()
+                },
+              },
+              duration: 10_000,
+            }
+          : undefined
+        toast.error(microphoneError.title, {
+          description: microphoneError.message,
+          ...toastOptions,
+        })
+        cleanupSession()
+        return
+      }
 
       // Build WebSocket URL — include the active thread's session ID so the
       // backend persists the voice-session memory to the correct agent thread.
