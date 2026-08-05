@@ -12,23 +12,28 @@ import {
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
-import { V2Glyph, V2Icon } from "@/components/v2/V2Brand"
+import { V2Icon } from "@/components/v2/V2Brand"
 import V2CreateControl from "@/components/v2/V2CreateSheet"
+import V2ProfileMenu, {
+  useV2ProfileIdentity,
+} from "@/components/v2/V2ProfileMenu"
 import V2SettingsButton from "@/components/v2/V2SettingsButton"
 import V2SidebarContext from "@/components/v2/V2SidebarContext"
 import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
+import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
-import { v2OnboardingDevEnabled } from "@/components/v2/v2OnboardingDevState"
-import { useAuth } from "@/hooks/useAuth"
+import { V2KitchenNavigationIcon } from "@/components/v2/V2KitchenIcons"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useLiveMode } from "@/contexts/LiveModeContext"
 import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
+import { useUser } from "@/hooks/useUser"
+import { formatDollarBalance } from "@/lib/billingFormat"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import {
   shouldShowV2Dock,
-  shouldShowV2MobileCreate,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_SEARCH_DESTINATION,
@@ -39,16 +44,6 @@ import "./v2.css"
 
 interface V2ShellProps {
   chatFeed: JSX.Element
-}
-
-const destinationIcons: Record<
-  V2PrimaryDestination,
-  "chat" | "people" | "folder" | "search"
-> = {
-  chats: "chat",
-  files: "folder",
-  friends: "people",
-  search: "search",
 }
 
 export default function V2Shell(props: V2ShellProps) {
@@ -82,7 +77,6 @@ export default function V2Shell(props: V2ShellProps) {
         class="v2-product-shell"
         classList={{
           "is-desktop-sidebar-collapsed": isDesktop() && !sidebarOpen(),
-          "is-onboarding-preview": v2OnboardingDevEnabled(),
         }}
         data-app-shell="v2"
       >
@@ -109,7 +103,13 @@ export default function V2Shell(props: V2ShellProps) {
               />
             </div>
           </Show>
-          <Show when={!isDesktop()}>
+          <Show
+            when={
+              !isDesktop() &&
+              mainSurface() !== "new-chat" &&
+              mainSurface() !== "chat"
+            }
+          >
             <div class="v2-persistent-island">
               <V2ActivityIsland />
             </div>
@@ -120,19 +120,11 @@ export default function V2Shell(props: V2ShellProps) {
               (mainSurface() === "new-chat" || mainSurface() === "chat")
             }
           >
-            <V2ShellHeader
-              showSidebarTrigger={!isDesktop()}
-              onOpenSidebar={() => setSidebarOpen(true)}
-            />
+            <V2ShellHeader showSidebarTrigger={!isDesktop()} />
           </Show>
           <main id="main-content" class="v2-main-content">
             {props.chatFeed}
           </main>
-          <Show when={!isDesktop() && shouldShowV2MobileCreate(mainSurface())}>
-            <div class="v2-mobile-create-slot">
-              <V2CreateControl placement="mobile" />
-            </div>
-          </Show>
           <V2MobileNavigation />
         </div>
 
@@ -144,11 +136,9 @@ export default function V2Shell(props: V2ShellProps) {
   )
 }
 
-function V2ShellHeader(props: {
-  showSidebarTrigger: boolean
-  onOpenSidebar: () => void
-}) {
+function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
   const { activeThreadId, sessions } = useThreads()
+  const liveMode = useLiveMode()
   const surfaces = useSurfaceCoordinator()
   const threadTitle = createMemo(() => {
     const id = activeThreadId()
@@ -161,13 +151,21 @@ function V2ShellHeader(props: {
     surfaces.openNewChat()
   }
 
+  const toggleLiveMode = (): void => {
+    if (liveMode.isActive()) {
+      liveMode.stopLiveMode()
+      return
+    }
+    void liveMode.startLiveMode()
+  }
+
   return (
     <header class="v2-shell-header">
       <Show
         when={isThread()}
         fallback={
           <Show when={props.showSidebarTrigger}>
-            <ProfileButton onClick={props.onOpenSidebar} label="Open sidebar" />
+            <V2ProfileMenu label="Open profile menu" />
           </Show>
         }
       >
@@ -182,8 +180,18 @@ function V2ShellHeader(props: {
         </button>
       </Show>
 
+      <V2ActivityIsland />
       <h1 class="v2-header-title">{threadTitle()}</h1>
-      <V2SettingsButton />
+      <button
+        type="button"
+        class="v2-live-header-action"
+        classList={{ "is-active": liveMode.isActive() }}
+        aria-label={liveMode.isActive() ? "End live mode" : "Start live mode"}
+        aria-pressed={liveMode.isActive()}
+        onClick={toggleLiveMode}
+      >
+        <V2Icon name="video" />
+      </button>
     </header>
   )
 }
@@ -238,7 +246,12 @@ function DestinationButton(props: {
       aria-label={props.detached ? definition().label : undefined}
       onClick={navigate}
     >
-      <V2Icon name={destinationIcons[props.destination]} />
+      <V2KitchenNavigationIcon
+        name={props.destination}
+        class="v2-navigation-icon"
+        data-v2-navigation-icon={props.destination}
+        aria-hidden="true"
+      />
       <span>
         <strong>{definition().label}</strong>
         <Show when={!props.compact}>
@@ -256,7 +269,7 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "friends":
       return "People and shared context"
     case "files":
-      return "Files, memories, and graphs"
+      return "Storage, memories, and graphs"
     case "search":
       return "Find anything in this workspace"
   }
@@ -270,6 +283,10 @@ function V2Sidebar(props: {
   const surfaces = useSurfaceCoordinator()
   const openAccount = (): void => {
     surfaces.openSettings("general")
+    props.onNavigate()
+  }
+  const openSearch = (): void => {
+    surfaces.openPrimary("search")
     props.onNavigate()
   }
 
@@ -295,50 +312,51 @@ function V2Sidebar(props: {
       </header>
 
       <div class="v2-sidebar-body">
-        <Show
-          when={v2OnboardingDevEnabled()}
+        <Suspense
+          fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+        >
+          <V2WorkspaceStrip />
+        </Suspense>
+        <Suspense
           fallback={
-            <>
-              <Suspense
-                fallback={
-                  <div class="v2-workspace-skeleton" aria-hidden="true" />
-                }
-              >
-                <V2WorkspaceStrip />
-              </Suspense>
-              <Suspense
-                fallback={
-                  <div class="v2-sidebar-state" role="status">
-                    Loading sidebar…
-                  </div>
-                }
-              >
-                <V2SidebarContext
-                  desktop={!!props.persistent}
-                  onNavigate={props.onNavigate}
-                />
-              </Suspense>
-            </>
+            <div class="v2-sidebar-state" role="status">
+              Loading sidebar…
+            </div>
           }
         >
-          <V2NewUserSidebarPreview />
-        </Show>
+          <Show
+            when={props.persistent || mainSurface() === "settings"}
+            fallback={
+              <>
+                <button
+                  type="button"
+                  class="v2-sidebar-search-entry"
+                  aria-label="Search Ditto"
+                  onClick={openSearch}
+                >
+                  <V2Icon name="search" />
+                  <span>
+                    <strong>Search</strong>
+                    <small>Chats, friends, and storage</small>
+                  </span>
+                  <V2Icon name="forward" />
+                </button>
+                <V2ThreadList onNavigate={props.onNavigate} />
+              </>
+            }
+          >
+            <V2SidebarContext
+              desktop={props.persistent}
+              onNavigate={props.onNavigate}
+            />
+          </Show>
+        </Suspense>
       </div>
 
       <div class="v2-sidebar-command-area">
-        <Show when={props.persistent && !v2OnboardingDevEnabled()}>
-          <V2CreateControl placement="desktop" />
-        </Show>
-        <Show when={props.persistent && v2OnboardingDevEnabled()}>
-          <button
-            type="button"
-            class="v2-onboarding-sidebar-create"
-            disabled
-            aria-describedby="v2-onboarding-create-note"
-          >
-            <V2Icon name="plus" />
-            <span>Create</span>
-          </button>
+        <V2SidebarBalance />
+        <Show when={props.persistent}>
+          <V2CreateControl />
         </Show>
         <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
           <div class="v2-dock-cluster">
@@ -364,34 +382,28 @@ function V2Sidebar(props: {
   )
 }
 
-function V2NewUserSidebarPreview() {
+function V2SidebarBalance() {
+  const profile = useUser()
+  const surfaces = useSurfaceCoordinator()
+  const balance = createMemo(() =>
+    profile.isPending || profile.isLoading
+      ? "—"
+      : formatDollarBalance(profile.data?.balance)
+  )
+
   return (
-    <div class="v2-onboarding-sidebar-preview">
-      <section class="v2-sidebar-workspace-card">
-        <span>Life workspace</span>
-        <strong>Personal</strong>
-        <small>Your private workspace</small>
-      </section>
-      <section aria-labelledby="v2-onboarding-sidebar-chats">
-        <span
-          class="v2-onboarding-sidebar-kicker"
-          id="v2-onboarding-sidebar-chats"
-        >
-          Chats
-        </span>
-        <div class="v2-onboarding-sidebar-main">
-          <V2Glyph />
-          <span>
-            <strong>Main Ditto</strong>
-            <small>Setup happens in this conversation</small>
-          </span>
-        </div>
-      </section>
-      <p id="v2-onboarding-create-note">
-        This local preview hides existing chats, files, people, and connected
-        sources without changing them.
-      </p>
-    </div>
+    <button
+      type="button"
+      class="v2-sidebar-balance"
+      onClick={() => surfaces.openSettings("usage")}
+      aria-label={`Open usage. Balance ${balance()}`}
+    >
+      <span>Balance</span>
+      <strong>{balance()}</strong>
+      <span class="v2-sidebar-balance-info" aria-hidden="true">
+        i
+      </span>
+    </button>
   )
 }
 
@@ -400,17 +412,7 @@ function ProfileButton(props: {
   label: string
   expanded?: boolean
 }) {
-  const { user } = useAuth()
-  const initials = () =>
-    (v2OnboardingDevEnabled()
-      ? "D"
-      : user()?.displayName || user()?.email || "D"
-    )
-      .split(/\s+|@/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("")
+  const identity = useV2ProfileIdentity()
 
   return (
     <Show
@@ -422,7 +424,7 @@ function ProfileButton(props: {
           onClick={props.onClick}
           aria-label={props.label}
         >
-          <span class="v2-avatar-initials">{initials() || <V2Glyph />}</span>
+          <span class="v2-avatar-initials">{identity.initials()}</span>
           <V2Icon name="forward" class="v2-avatar-chevron" />
         </button>
       }
@@ -433,18 +435,10 @@ function ProfileButton(props: {
         onClick={props.onClick}
         aria-label={props.label}
       >
-        <span class="v2-avatar-initials">{initials() || <V2Glyph />}</span>
+        <span class="v2-avatar-initials">{identity.initials()}</span>
         <span class="v2-profile-identity">
-          <strong>
-            {v2OnboardingDevEnabled()
-              ? "New user"
-              : user()?.displayName || "You"}
-          </strong>
-          <small>
-            {v2OnboardingDevEnabled()
-              ? "Local onboarding preview"
-              : user()?.email || "Account and workspace"}
-          </small>
+          <strong>{identity.name()}</strong>
+          <small>{identity.detail() || "Account and workspace"}</small>
         </span>
       </button>
     </Show>

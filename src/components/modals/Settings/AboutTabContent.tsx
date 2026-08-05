@@ -1,5 +1,5 @@
 import { App } from "@capacitor/app"
-import { BookOpen, ExternalLink, Sparkles } from "lucide-solid"
+import { BookOpen, ExternalLink, Sparkles } from "@/components/v2/V2AppIcons"
 import {
   Component,
   createSignal,

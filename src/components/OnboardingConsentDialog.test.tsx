@@ -133,6 +133,14 @@ describe("OnboardingConsentDialog", () => {
       )
     ).toHaveClass("sr-only")
     expect(continueButton).toBeDisabled()
+    expect(continueButton).toHaveClass(
+      "v2-onboarding-consent-action",
+      "v2-onboarding-consent-primary"
+    )
+    expect(continueButton).not.toHaveClass("disabled:!bg-primary/60")
+    expect(continueButton).not.toHaveClass(
+      "disabled:!text-primary-foreground/80"
+    )
     expect(screen.queryByText("Terms body")).not.toBeInTheDocument()
     expect(screen.getByText("What may be sent")).toBeInTheDocument()
 
@@ -212,13 +220,18 @@ describe("OnboardingConsentDialog", () => {
     })
 
     expect(declineButton).toBeDisabled()
-    expect(declineButton).toHaveClass("disabled:!opacity-100")
-    expect(declineButton).toHaveClass("disabled:!bg-destructive")
+    expect(declineButton).toHaveClass(
+      "v2-onboarding-consent-action",
+      "v2-onboarding-consent-decline"
+    )
     expect(declineButton).toHaveClass("sm:w-[5.5rem]")
     expect(declineButton).toHaveClass("transition-none")
     expect(savingButton).toBeDisabled()
-    expect(savingButton).toHaveClass("disabled:!bg-primary")
-    expect(savingButton).toHaveClass("disabled:!opacity-100")
+    expect(savingButton).toHaveClass(
+      "v2-onboarding-consent-action",
+      "v2-onboarding-consent-primary",
+      "is-saving"
+    )
     expect(savingButton).toHaveClass("sm:w-[10.75rem]")
     expect(savingButton).toHaveClass("transition-none")
     expect(savingButton).not.toHaveClass("disabled:!bg-primary/60")

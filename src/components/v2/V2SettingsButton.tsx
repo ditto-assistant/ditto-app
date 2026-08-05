@@ -8,7 +8,7 @@ interface V2SettingsButtonProps {
 export default function V2SettingsButton(props: V2SettingsButtonProps) {
   const surfaces = useSurfaceCoordinator()
   const openSettings = (): void => {
-    surfaces.openSettings()
+    surfaces.openSettings("general")
     props.onNavigate?.()
   }
 

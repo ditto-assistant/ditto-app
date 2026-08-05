@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2SidebarContext from "./V2SidebarContext"
 
@@ -29,7 +29,16 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openFiles: mocks.requestFiles,
     openMemories: mocks.requestMemories,
-    openFriends: mocks.requestFriends,
+    friendsView: () => "contacts",
+    searchQuery: () => "",
+    searchFilter: () => "all",
+    searchFocusRequest: () => 0,
+    setSearchQuery: vi.fn(),
+    setSearchFilter: vi.fn(),
+    openFriends: (view?: string) => {
+      if (view) mocks.showFriendsView(view)
+      mocks.requestFriends()
+    },
     openSearch: mocks.requestSearch,
     openSettings: (tab?: string) => {
       if (tab) mocks.setSettingsSurfaceTab(tab)
@@ -154,8 +163,6 @@ vi.mock("@/hooks/useThreads", () => ({
 
 vi.mock("./V2FriendsSurface", () => ({
   V2FriendsSidebarDirectory: () => <div>Full friends directory</div>,
-  showV2FriendsView: mocks.showFriendsView,
-  v2FriendsView: () => "contacts",
 }))
 
 vi.mock("./v2FilesState", () => ({
@@ -170,12 +177,6 @@ vi.mock("./v2FilesState", () => ({
     { id: "shared-with-ditto", label: "Shared with Ditto" },
     { id: "shared-with-me", label: "Shared with me" },
   ],
-  V2_MEMORY_DESTINATIONS: [
-    { id: "memories", label: "Memories" },
-    { id: "graph", label: "Graphs" },
-  ],
-  isV2FileCategory: (destination: string) =>
-    ["docs", "projects", "images", "audio"].includes(destination),
   loadV2ProjectEntrypoint: vi.fn(),
   v2ArtifactFiltersForCategory: () => ({ compact: true }),
   v2ArtifactMatchesCategory: () => true,
@@ -247,23 +248,20 @@ describe("V2SidebarContext", () => {
     expect(screen.getByText("Avery Lee")).toBeInTheDocument()
     expect(screen.getByText("1 request")).toBeInTheDocument()
 
-    await fireEvent.click(screen.getByRole("button", { name: "Explore" }))
+    await fireEvent.click(screen.getByRole("button", { name: "For You" }))
 
     expect(mocks.showFriendsView).toHaveBeenCalledWith("explore")
     expect(mocks.requestFriends).toHaveBeenCalledOnce()
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
   })
 
-  it("populates Storage with the Files group and opens a selected artifact", async () => {
+  it("populates Storage without the retired Files or Memories tab", async () => {
     mocks.surface = "files"
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
 
     expect(
       screen.getByRole("region", { name: "Storage sidebar" })
     ).toBeInTheDocument()
-    const groupSelector = screen.getByRole("navigation", {
-      name: "Files or Memories",
-    })
     const filterButton = screen.getByRole("button", {
       name: "Filter files: Docs",
     })
@@ -272,15 +270,11 @@ describe("V2SidebarContext", () => {
         .getByRole("button", { name: "Add file" })
         .querySelector('[data-v2-icon="doc-plus"]')
     ).toBeInTheDocument()
-    expect(groupSelector.parentElement).toBe(filterButton.parentElement)
     expect(
-      within(groupSelector).getByRole("button", { name: "Files" })
-    ).toHaveAttribute("aria-pressed", "true")
+      screen.queryByRole("navigation", { name: "Files or Memories" })
+    ).not.toBeInTheDocument()
     expect(screen.getByText("Docs")).toBeInTheDocument()
     expect(screen.queryByText("Projects")).not.toBeInTheDocument()
-    expect(
-      within(groupSelector).getByRole("button", { name: "Memories" })
-    ).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Graphs" })
     ).not.toBeInTheDocument()
@@ -306,19 +300,14 @@ describe("V2SidebarContext", () => {
     expect(mocks.selectFilesCategory).toHaveBeenCalledWith("projects")
 
     await fireEvent.click(
-      within(groupSelector).getByRole("button", { name: "Memories" })
-    )
-    expect(mocks.requestMemories).toHaveBeenCalledWith("map")
-
-    await fireEvent.click(
       screen.getByRole("button", { name: "Open Project brief" })
     )
 
     expect(mocks.showFileArtifact).toHaveBeenCalledWith(artifact)
-    expect(mocks.onNavigate).toHaveBeenCalledTimes(3)
+    expect(mocks.onNavigate).toHaveBeenCalledTimes(2)
   })
 
-  it("populates the Memories group without loading stale file rows", () => {
+  it("treats Memories as a folder instead of another sidebar tab", async () => {
     mocks.surface = "memories"
     mocks.memoriesTab = "subjects"
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
@@ -326,29 +315,11 @@ describe("V2SidebarContext", () => {
     expect(
       screen.getByRole("region", { name: "Storage sidebar" })
     ).toBeInTheDocument()
-    const groupSelector = screen.getByRole("navigation", {
-      name: "Files or Memories",
-    })
     expect(
-      within(groupSelector).getByRole("button", { name: "Memories" })
-    ).toHaveAttribute("aria-pressed", "true")
-    const filterButton = screen.getByRole("button", {
-      name: "Filter memories: All",
-    })
-    expect(groupSelector.parentElement).toBe(filterButton.parentElement)
+      screen.queryByRole("navigation", { name: "Files or Memories" })
+    ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open graph" })
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Open graph" })
-    ).toHaveTextContent("Graph")
-    expect(screen.getByRole("status")).toHaveTextContent("Atlas synced")
-    expect(
-      screen.getByRole("searchbox", { name: "Search memories" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Project planning")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Graphs" })
+      screen.queryByRole("button", { name: "Filter memories: All" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("searchbox", { name: "Search files" })
@@ -358,8 +329,9 @@ describe("V2SidebarContext", () => {
       screen.queryByRole("button", { name: "Open Project brief" })
     ).not.toBeInTheDocument()
 
-    fireEvent.click(filterButton)
-    expect(screen.getByRole("radio", { name: /Ingesting/ })).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: /All folders/ }))
+    expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
+    expect(mocks.onNavigate).toHaveBeenCalledOnce()
   })
 
   it("removes directory switchers from the Graph destination", () => {
@@ -397,7 +369,7 @@ describe("V2SidebarContext", () => {
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Chats" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "People" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Friends" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Files" })).toBeInTheDocument()
   })
 
@@ -408,6 +380,7 @@ describe("V2SidebarContext", () => {
     expect(
       screen.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
+    expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Storage" })).toHaveAttribute(
       "aria-current",
       "page"

@@ -1,21 +1,20 @@
 import { describe, expect, it } from "vitest"
 import {
-  onboardingStepForUIAction,
   parseUIAction,
+  parseUIActionOutput,
   settingsTabForUIActionTarget,
 } from "./uiAction"
 
 describe("uiAction", () => {
-  it("parses a validated onboarding action and maps it to the V2 step", () => {
+  it("parses a validated settings action", () => {
     const action = parseUIAction({
       kind: "ui_action",
-      title: "Connect chats",
-      description: "Review chat permissions.",
-      action: { type: "show_onboarding_step", target: "connect-chats" },
+      title: "Review theme",
+      description: "Open the interface preferences.",
+      action: { type: "open_setting", target: "preferences.theme" },
     })
 
     expect(action).not.toBeNull()
-    expect(onboardingStepForUIAction(action!)).toBe(4)
   })
 
   it("rejects action payloads outside the frontend contract", () => {
@@ -25,6 +24,22 @@ describe("uiAction", () => {
         action: { type: "connect_provider", target: "gmail" },
       })
     ).toBeNull()
+  })
+
+  it("parses wrapped and double-encoded actions from tool transports", () => {
+    const encoded = JSON.stringify(
+      JSON.stringify({
+        kind: "ui_action",
+        title: "Continue",
+        description: "",
+        action: { type: "open_setting", target: "preferences.theme" },
+      })
+    )
+
+    expect(parseUIActionOutput({ result: { output: encoded } })).toMatchObject({
+      kind: "ui_action",
+      action: { type: "open_setting", target: "preferences.theme" },
+    })
   })
 
   it("maps settings targets without performing the setting change", () => {

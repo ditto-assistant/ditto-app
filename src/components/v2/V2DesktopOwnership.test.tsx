@@ -1,9 +1,10 @@
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import V2FilesSurface from "./V2FilesSurface"
 import V2FriendsSurface from "./V2FriendsSurface"
 import V2HomeSurface from "./V2HomeSurface"
-import V2SearchSurface, { setV2SearchQuery } from "./V2SearchSurface"
+import V2SearchSurface from "./V2SearchSurface"
+import V2Shell from "./V2Shell"
 
 const mocks = vi.hoisted(() => ({
   createArtifact: vi.fn(),
@@ -20,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   setFilesSurfaceSelection: vi.fn(),
   openFileArtifact: vi.fn(),
   searchArtifacts: [] as Array<Record<string, unknown>>,
+  searchQuery: "",
+  searchFilter: "all",
   setMessage: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
 }))
@@ -29,7 +32,18 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ displayName: "Alan" }) }),
+  useAuth: () => ({
+    user: () => ({ displayName: "Alan", email: "alan@example.com" }),
+    signOut: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: { balance: 2_500_000_000, firstName: "Alan" },
+    isLoading: false,
+    isPending: false,
+  }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -121,14 +135,46 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
+    friendsView: () => "contacts",
+    selectedFriendshipId: () => null,
+    searchQuery: () => mocks.searchQuery,
+    searchFilter: () => mocks.searchFilter,
+    searchFocusRequest: () => 0,
+    setSearchQuery: (value: string) => {
+      mocks.searchQuery = value
+    },
+    setSearchFilter: (value: string) => {
+      mocks.searchFilter = value
+    },
     openAgentTasks: mocks.requestAgentTasks,
     openFiles: mocks.requestFiles,
+    clearFriendSelection: vi.fn(),
+    openFriend: vi.fn(),
     openFriends: vi.fn(),
     openMainAgent: mocks.requestMainAgent,
+    openMemories: vi.fn(),
     openNewChat: mocks.requestNewChat,
     openSearch: mocks.requestSearch,
     openSettings: mocks.requestSettings,
     openThread: mocks.requestThreadView,
+  }),
+}))
+
+vi.mock("@/hooks/useWorkspaceDirectory", () => ({
+  useWorkspaceDirectory: () => ({
+    isPending: () => false,
+    workspaces: () => [
+      {
+        alias: "main",
+        kgID: "",
+        isMain: true,
+        appID: "",
+        canRead: true,
+        canWrite: true,
+        name: "",
+        owned: false,
+      },
+    ],
   }),
 }))
 
@@ -182,9 +228,18 @@ vi.mock("./V2WorkspaceStrip", () => ({
   default: () => <div>Workspace switcher</div>,
 }))
 
+vi.mock("./V2ActivityIsland", () => ({
+  default: () => <div aria-hidden="true" />,
+}))
+
+vi.mock("./V2ThreadList", () => ({
+  default: () => <section aria-label="Chats">Chat directory</section>,
+}))
+
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
-    setV2SearchQuery("")
+    mocks.searchQuery = ""
+    mocks.searchFilter = "all"
     mocks.searchArtifacts = []
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
@@ -193,34 +248,55 @@ describe("V2 desktop content ownership", () => {
   it("keeps the Friends directory out of the desktop main pane", () => {
     render(() => <V2FriendsSurface />)
 
-    expect(screen.getByText("Friends stay in the sidebar")).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Friend details" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Choose a friend" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/Select someone in the sidebar/)
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("searchbox", { name: "Search friends" })
     ).not.toBeInTheDocument()
   })
 
-  it("keeps the Files directory out of the desktop main pane", () => {
-    render(() => <V2FilesSurface />)
+  it("keeps file rows out of the desktop main pane while exposing folders", () => {
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
-    expect(screen.getByText("Select a file")).toBeInTheDocument()
     expect(
-      screen.queryByRole("searchbox", { name: "Search files" })
+      screen.getByRole("heading", { name: "Files and folders" })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(2)
+    expect(
+      screen.getByRole("button", { name: "Open Images folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Memories folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toHaveAttribute("aria-pressed", "true")
+    const main = screen.getByRole("main")
+    expect(
+      within(main).queryByRole("searchbox", { name: "Search files" })
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole("navigation", { name: "File categories" })
+      screen.getByRole("searchbox", { name: "Search files" })
+    ).toBeInTheDocument()
+    expect(
+      within(main).queryByRole("navigation", { name: "File categories" })
     ).not.toBeInTheDocument()
   })
 
-  it("restores the real workspace selector on the mobile Files surface", () => {
+  it("restores the real workspace selector on the mobile Files surface", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    render(() => <V2FilesSurface />)
+    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
     expect(screen.getByText("Workspace switcher")).toBeInTheDocument()
     expect(screen.queryByText("DittoStorage")).not.toBeInTheDocument()
-    const groupSelector = screen.getByRole("navigation", {
-      name: "Files or Memories",
-    })
     const filterButton = screen.getByRole("button", {
       name: "Filter files: Docs",
     })
@@ -229,20 +305,80 @@ describe("V2 desktop content ownership", () => {
         .getByRole("button", { name: "Add file" })
         .querySelector('[data-v2-icon="doc-plus"]')
     ).toBeInTheDocument()
-    expect(groupSelector).toBeInTheDocument()
-    expect(groupSelector.parentElement).toBe(filterButton.parentElement)
+    expect(
+      screen.queryByRole("navigation", { name: "Files or Memories" })
+    ).not.toBeInTheDocument()
+    expect(filterButton).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Images folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Memories folder" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Docs folder" })
+    ).toHaveAttribute("aria-pressed", "true")
+    const filesHeading = screen.getByRole("heading", { name: "Docs" })
+    expect(filesHeading.closest(".v2-storage-files-tray")).toBeInTheDocument()
+    expect(screen.getByText("All files")).toBeInTheDocument()
+
+    const profileTrigger = screen.getByRole("button", {
+      name: "Open profile menu",
+    })
+    expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
+    await fireEvent.click(profileTrigger)
+
+    const drawer = await screen.findByRole("dialog", {
+      name: "Account and workspace sidebar",
+    })
+    const drawerQueries = within(drawer)
+    expect(
+      drawerQueries.getByRole("button", { name: "Open Account settings" })
+    ).toBeInTheDocument()
+    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
+    expect(
+      drawerQueries.getByRole("region", { name: "Chats" })
+    ).toBeInTheDocument()
+    expect(
+      drawerQueries.getByRole("button", {
+        name: "Open usage. Balance $2.50",
+      })
+    ).toBeInTheDocument()
+    expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
+    expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
   })
 
   it("keeps search controls in the sidebar and results in the main pane", () => {
     render(() => <V2SearchSurface />)
 
-    expect(screen.getByText("Search starts empty")).toBeInTheDocument()
+    const idleSearch = screen.getByRole("region", { name: "Search Ditto" })
+    expect(
+      within(idleSearch).getByText(
+        "Find chats, Friends, and files available in this workspace."
+      )
+    ).toBeInTheDocument()
+    expect(
+      idleSearch.querySelector('[data-v2-icon="search"]')
+    ).toBeInTheDocument()
     expect(
       screen.queryByRole("searchbox", { name: "Search Ditto" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()
+  })
+
+  it("uses the shared icon language for the mobile Search back action", () => {
+    mocks.isDesktop.mockReturnValue(false)
+
+    render(() => <V2SearchSurface />)
+
+    expect(
+      screen
+        .getByRole("button", { name: "Back to chats" })
+        .querySelector('[data-v2-icon="back"]')
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
   })
 
   it("opens a V2 file result through the shared Files directory", async () => {
@@ -256,7 +392,7 @@ describe("V2 desktop content ownership", () => {
         fileType: "md",
       },
     ]
-    setV2SearchQuery("project")
+    mocks.searchQuery = "project"
     render(() => <V2SearchSurface />)
 
     await screen.findByText("Project brief")

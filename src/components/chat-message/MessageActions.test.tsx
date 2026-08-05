@@ -161,7 +161,8 @@ describe("MessageActions - Edit button", () => {
     ))
     const editButton = screen.getByRole("button", { name: "Edit message" })
     expect(editButton).toBeInTheDocument()
-    expect(editButton).toHaveClass("h-11", "w-11", "sm:h-8", "sm:w-8")
+    expect(editButton).toHaveClass("h-11", "w-11")
+    expect(editButton).not.toHaveClass("sm:h-8", "sm:w-8")
   })
 
   it("disables Edit while the message is optimistic", () => {

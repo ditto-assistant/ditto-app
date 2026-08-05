@@ -353,8 +353,8 @@ export default function OnboardingConsentDialog(
                 onClick={handleDecline}
                 disabled={isSaving()}
                 class={cn(
-                  "w-full transition-none sm:w-[5.5rem]",
-                  "disabled:!bg-destructive disabled:!text-destructive-foreground disabled:!opacity-100"
+                  "v2-onboarding-consent-action v2-onboarding-consent-decline",
+                  "w-full transition-none sm:w-[5.5rem]"
                 )}
               >
                 <T>Decline</T>
@@ -364,10 +364,9 @@ export default function OnboardingConsentDialog(
                 onClick={handleContinue}
                 disabled={!canContinue()}
                 class={cn(
+                  "v2-onboarding-consent-action v2-onboarding-consent-primary",
                   "w-full transition-none sm:w-[10.75rem]",
-                  isSaving()
-                    ? "disabled:!bg-primary disabled:!text-primary-foreground disabled:!opacity-100"
-                    : "disabled:!bg-primary/60 disabled:!text-primary-foreground/80 disabled:!opacity-100"
+                  isSaving() && "is-saving"
                 )}
               >
                 {isSaving() ? <T>Saving...</T> : <T>Agree and Continue</T>}

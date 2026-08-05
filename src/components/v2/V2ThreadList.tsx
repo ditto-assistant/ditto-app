@@ -3,6 +3,7 @@ import {
   createMemo,
   createSignal,
   For,
+  type JSX,
   onCleanup,
   onMount,
   Show,
@@ -138,8 +139,8 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
       </header>
 
       <Show when={connectedSources().length > 0}>
-        <section class="v2-connected-sources" aria-label="Connected sources">
-          <p>Connected sources</p>
+        <section class="v2-connected-sources" aria-label="Chat folders">
+          <p>Chat folders</p>
           <div
             ref={(element) => {
               sourceFilters = element
@@ -157,7 +158,7 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
                   title={`${session.status || "Connected"}; last sync ${formatSourceSync(session.updatedAt)}`}
                   onClick={() => openConnectedSource(session.id)}
                 >
-                  <V2Icon name="bolt" />
+                  <V2SourceIcon title={session.title} />
                   <span>{session.title || "Connected source"}</span>
                 </button>
               )}
@@ -227,6 +228,44 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
         )}
       </For>
     </section>
+  )
+}
+
+type V2SourceKind = "telegram" | "slack" | "gmail" | "messages" | "generic"
+
+function sourceKindFromTitle(title: string): V2SourceKind {
+  const normalized = title.trim().toLowerCase()
+  if (/telegram|\btg\b/.test(normalized)) return "telegram"
+  if (/slack/.test(normalized)) return "slack"
+  if (/gmail|google mail/.test(normalized)) return "gmail"
+  if (/imessage|messages/.test(normalized)) return "messages"
+  return "generic"
+}
+
+function V2SourceIcon(props: { title: string }): JSX.Element {
+  const kind = sourceKindFromTitle(props.title)
+  return (
+    <span class="v2-source-icon" data-source-kind={kind} aria-hidden="true">
+      <Show
+        when={kind !== "generic"}
+        fallback={(props.title.trim().slice(0, 1) || "D").toUpperCase()}
+      >
+        <svg viewBox="0 0 24 24">
+          <Show when={kind === "telegram"}>
+            <path d="M3.3 11.3 20.2 4.8l-3.1 14.3-5.2-4.1-2.7 2.6.4-4.3 7.8-5.1-9.7 3.8-4.4-1.4Z" />
+          </Show>
+          <Show when={kind === "slack"}>
+            <path d="M8.8 3.5a2.1 2.1 0 1 1 0 4.2H6.7V5.6c0-1.2.9-2.1 2.1-2.1Zm0 5.3h5.3a2.1 2.1 0 1 1 0 4.2H8.8a2.1 2.1 0 1 1 0-4.2Zm11.7 2.1a2.1 2.1 0 1 1-4.2 0V8.8h2.1c1.2 0 2.1.9 2.1 2.1Zm-5.3 0v5.3a2.1 2.1 0 1 1-4.2 0v-5.3a2.1 2.1 0 1 1 4.2 0Zm-2.1 9.6a2.1 2.1 0 1 1 0-4.2h2.1v2.1c0 1.2-.9 2.1-2.1 2.1Zm-2.2-5.3H5.6a2.1 2.1 0 1 1 0-4.2h5.3a2.1 2.1 0 1 1 0 4.2ZM3.5 13.1a2.1 2.1 0 1 1 4.2 0v2.1H5.6c-1.2 0-2.1-.9-2.1-2.1Zm5.3-2.2V5.6a2.1 2.1 0 1 1 4.2 0v5.3a2.1 2.1 0 1 1-4.2 0Z" />
+          </Show>
+          <Show when={kind === "gmail"}>
+            <path d="M3.5 6.2 12 12.6l8.5-6.4v11.6H17V11l-5 3.7L7 11v6.8H3.5V6.2Z" />
+          </Show>
+          <Show when={kind === "messages"}>
+            <path d="M4.2 5.2h15.6v11.2h-8.9l-4.8 3.1 1-3.1H4.2V5.2Z" />
+          </Show>
+        </svg>
+      </Show>
+    </span>
   )
 }
 

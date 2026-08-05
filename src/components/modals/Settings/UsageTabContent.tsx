@@ -1,4 +1,4 @@
-import { CreditCard, KeyRound } from "lucide-solid"
+import { CreditCard, KeyRound } from "@/components/v2/V2AppIcons"
 import { Component } from "solid-js"
 import APIKeysTabContent from "@/components/modals/Settings/APIKeysTabContent"
 import BillingTabContent from "@/components/modals/Settings/BillingTabContent"

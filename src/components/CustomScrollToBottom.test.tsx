@@ -213,4 +213,44 @@ describe("CustomScrollToBottom", () => {
 
     expect(state.scrollTop).toBe(1800)
   })
+
+  it("scrolls to the latest content when a request key changes", async () => {
+    const state = {
+      scrollTop: 0,
+      scrollHeight: 2400,
+      clientHeight: 600,
+    }
+    let requestScroll!: Setter<string | null>
+
+    const { container } = render(() => {
+      const [scrollRequestKey, setScrollRequestKey] = createSignal<
+        string | null
+      >(null)
+      requestScroll = setScrollRequestKey
+
+      return (
+        <CustomScrollToBottom
+          class="messages-container"
+          scrollViewClassName="messages-scroll-view"
+          scrollRequestKey={scrollRequestKey()}
+          resetKey="thread-1"
+        >
+          <div>Onboarding card</div>
+        </CustomScrollToBottom>
+      )
+    })
+
+    const scrollView = container.querySelector<HTMLElement>(
+      ".messages-scroll-view"
+    )
+    expect(scrollView).not.toBeNull()
+    setScrollGeometry(scrollView!, state)
+
+    await Promise.resolve()
+    requestScroll("onboarding-4")
+    await Promise.resolve()
+    flushRaf()
+
+    expect(state.scrollTop).toBe(1800)
+  })
 })

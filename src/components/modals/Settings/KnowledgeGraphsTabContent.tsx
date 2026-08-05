@@ -1,15 +1,15 @@
 import {
   Building2,
+  type DittoAppIconProps,
   Globe,
   Loader2,
   Lock,
-  type LucideProps,
   Network,
   Trash2,
   UserRoundMinus,
   UserRoundPlus,
   Users,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   type Accessor,
   type Component,
@@ -153,7 +153,7 @@ export function canEditVisibility(state: {
 const VISIBILITY_OPTIONS: {
   id: Visibility
   label: string
-  icon: Component<LucideProps>
+  icon: Component<DittoAppIconProps>
   description: string
 }[] = [
   {

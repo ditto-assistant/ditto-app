@@ -27,7 +27,7 @@ describe("V2SettingsButton", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Open Settings" }))
 
-    expect(mocks.requestSettings).toHaveBeenCalledOnce()
+    expect(mocks.requestSettings).toHaveBeenCalledWith("general")
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
     expect(
       screen.queryByRole("button", { name: /onboarding/i })

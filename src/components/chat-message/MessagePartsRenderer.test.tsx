@@ -159,8 +159,8 @@ describe("MessagePartsRenderer activity grouping", () => {
           id: "call-ui-action",
           name: "ui_action",
           args: JSON.stringify({
-            action: "show_onboarding_step",
-            target: "connect-chats",
+            action: "open_setting",
+            target: "preferences.theme",
           }),
         },
       },
@@ -171,11 +171,11 @@ describe("MessagePartsRenderer activity grouping", () => {
           id: "call-ui-action",
           output: JSON.stringify({
             kind: "ui_action",
-            title: "Connect chats",
-            description: "Review the permission boundary first.",
+            title: "Review theme",
+            description: "Open the interface preferences.",
             action: {
-              type: "show_onboarding_step",
-              target: "connect-chats",
+              type: "open_setting",
+              target: "preferences.theme",
             },
           }),
         },
@@ -188,10 +188,18 @@ describe("MessagePartsRenderer activity grouping", () => {
       "aria-expanded",
       "true"
     )
-    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
-    expect(screen.getByText("Connect chats")).toBeInTheDocument()
     expect(
-      screen.getByText("Live Ditto selected this onboarding state")
+      screen
+        .getByRole("button", { name: /Worked/i })
+        .closest('[data-chat-card="activity"]')
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.getByTestId("ui-action-card")).toHaveAttribute(
+      "data-chat-inline-card"
+    )
+    expect(screen.getByText("Review theme")).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open Settings" })
     ).toBeInTheDocument()
   })
 
@@ -626,8 +634,10 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.getAllByText("Generating Word document...").length
     ).toBeGreaterThan(0)
-    expect(container.querySelector(".lucide-file-text")).toBeInTheDocument()
-    expect(container.querySelector(".lucide-plug")).not.toBeInTheDocument()
+    expect(container.querySelector('[data-v2-icon="doc"]')).toBeInTheDocument()
+    expect(
+      container.querySelector('[data-v2-icon="bolt"]')
+    ).not.toBeInTheDocument()
   })
 })
 

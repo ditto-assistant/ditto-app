@@ -85,6 +85,7 @@ const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 
 const mockSetRollbackData = vi.fn()
 const mockAddOptimisticMessage = vi.fn()
+const mockAddCommandMessage = vi.fn()
 const mockUpdateOptimisticResponse = vi.fn()
 const mockFinalizeOptimisticMessage = vi.fn()
 const mockRollbackOptimisticMessage = vi.fn(
@@ -488,6 +489,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     setRollbackData: mockSetRollbackData,
     addOptimisticMessage: mockAddOptimisticMessage,
+    addCommandMessage: mockAddCommandMessage,
     updateOptimisticResponse: mockUpdateOptimisticResponse,
     finalizeOptimisticMessage: mockFinalizeOptimisticMessage,
     rollbackOptimisticMessage: mockRollbackOptimisticMessage,
@@ -1883,7 +1885,7 @@ describe("SendMessage", () => {
       expect(mediaBtn).toBeInTheDocument()
     })
 
-    it("uses pattern-demo icons for the V2 message bar", () => {
+    it("uses the exact dock plus and rounded utility send icon", () => {
       mockV2AppShell = true
 
       renderSendMessage()
@@ -1898,13 +1900,11 @@ describe("SendMessage", () => {
       expect(mediaIcon).toHaveClass("v2-icon")
       expect(mediaIcon?.querySelector("path")).toHaveAttribute(
         "d",
-        "M12 4.75 V19.25 M4.75 12 H19.25"
+        "M37.4375 755.483H52.5625"
       )
       expect(sendIcon).toHaveClass("v2-icon")
-      expect(sendIcon?.querySelector("path")).toHaveAttribute(
-        "d",
-        "M12 19.25 V5.6 M6.4 11.2 L12 5.6 L17.6 11.2"
-      )
+      expect(sendIcon).toHaveClass("lucide-arrow-up")
+      expect(sendIcon).toHaveAttribute("stroke-width", "1.75")
     })
 
     it("restructures the V2 composer from starters into live context", () => {
@@ -2343,12 +2343,12 @@ describe("SendMessage", () => {
       const audioMessage = screen.getByLabelText("Audio message")
 
       expect(liveMode.firstElementChild).toHaveAttribute(
-        "data-testid",
-        "icon-phone-call"
+        "data-v2-icon",
+        "phone"
       )
       expect(audioMessage.firstElementChild).toHaveAttribute(
-        "data-testid",
-        "icon-mic"
+        "data-v2-kitchen-icon",
+        "mic"
       )
       expect(screen.queryByLabelText("Voice options")).not.toBeInTheDocument()
     })
@@ -4685,6 +4685,11 @@ describe("SendMessage", () => {
       )
       expect(mockPrompt).not.toHaveBeenCalled()
       await waitFor(() => {
+        expect(mockAddCommandMessage).toHaveBeenCalledWith(
+          [{ type: "text", content: "parallel agent turn" }],
+          "agent-b",
+          "turn-command-1"
+        )
         expect(mockStartRemoteStream).toHaveBeenCalledWith(
           "agent-b",
           "parallel agent turn",
@@ -6563,7 +6568,10 @@ describe("SendMessage", () => {
       expect(
         screen.getByRole("button", { name: "Memory recall off" })
       ).toHaveAttribute("aria-pressed", "false")
-      expect(screen.getAllByTestId("icon-brain")).toHaveLength(1)
+      expect(
+        screen.getAllByRole("button", { name: "Memory recall off" })[0]
+          .firstElementChild
+      ).toHaveAttribute("data-v2-icon", "bookmark")
     })
 
     it("explains automatic recall changes with the desktop hint copy", () => {

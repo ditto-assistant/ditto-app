@@ -1,4 +1,11 @@
-import { Check, Loader2, Mail, UserPlus, Users, X } from "lucide-solid"
+import {
+  Check,
+  Loader2,
+  Mail,
+  UserPlus,
+  Users,
+  X,
+} from "@/components/v2/V2AppIcons"
 import {
   createMemo,
   createSignal,

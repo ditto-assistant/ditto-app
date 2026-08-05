@@ -1,4 +1,4 @@
-import { Eye, Hash } from "lucide-solid"
+import { Eye, Hash } from "@/components/v2/V2AppIcons"
 import { Show } from "solid-js"
 import { requestSubjectView } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
@@ -35,7 +35,10 @@ export function SubjectResultCard(props: SubjectResultCardProps) {
   }
 
   return (
-    <div class="p-2 bg-background/50 rounded border border-green-300/30">
+    <div
+      class="p-2 bg-background/50 rounded border border-green-300/30"
+      data-chat-inline-card
+    >
       <div class="flex items-start gap-2">
         <button
           onClick={handleViewSubject}

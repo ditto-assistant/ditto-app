@@ -1,4 +1,4 @@
-import { X } from "lucide-solid"
+import { X } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { MemorySlider } from "@/components/ui/sliders/MemorySlider"

@@ -5,16 +5,16 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  DittoAppIcon,
   File,
   FileAudio,
   FileImage,
   FileText,
   FolderOpen,
-  LucideIcon,
   Menu,
   Pencil,
   Settings as SettingsIcon,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, JSX, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import QuickSearch from "@/components/QuickSearch"
@@ -462,7 +462,7 @@ const TopBar: Component = () => {
 }
 
 interface TopBarIconButtonProps {
-  icon: LucideIcon
+  icon: DittoAppIcon
   tooltip: string
   ariaLabel: string
   onClick: () => void

@@ -1,13 +1,10 @@
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
-import { showV2FriendsView } from "@/components/v2/V2FriendsSurface"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-
-type CreatePlacement = "desktop" | "mobile"
 
 interface CreateAction {
   id: "chat" | "file" | "upload" | "friend" | "connection"
@@ -49,7 +46,7 @@ const createActions: CreateAction[] = [
   },
 ]
 
-export default function V2CreateControl(props: { placement: CreatePlacement }) {
+export default function V2CreateControl() {
   const [open, setOpen] = createSignal(false)
   const surfaces = useSurfaceCoordinator()
   const files = useV2FilesDirectory()
@@ -74,8 +71,7 @@ export default function V2CreateControl(props: { placement: CreatePlacement }) {
         files.openUploadPicker()
         break
       case "friend":
-        showV2FriendsView("explore")
-        surfaces.openFriends()
+        surfaces.openFriends("explore")
         break
       case "connection":
         surfaces.openSettings("apps")
@@ -88,31 +84,25 @@ export default function V2CreateControl(props: { placement: CreatePlacement }) {
       <button
         ref={triggerRef}
         type="button"
-        class={`v2-create-control is-${props.placement}`}
+        class="v2-create-control is-desktop"
+        aria-label="Create"
         aria-haspopup="dialog"
         aria-expanded={open()}
         aria-controls="v2-create-sheet"
         onClick={() => setOpen(true)}
       >
         <V2Icon name="plus" />
-        <Show when={props.placement === "desktop"}>
-          <span>Create</span>
-        </Show>
+        <span>Create</span>
       </button>
 
       <Show when={open()}>
-        <V2CreateSheet
-          placement={props.placement}
-          onClose={close}
-          onChoose={choose}
-        />
+        <V2CreateSheet onClose={close} onChoose={choose} />
       </Show>
     </>
   )
 }
 
 function V2CreateSheet(props: {
-  placement: CreatePlacement
   onClose: () => void
   onChoose: (action: CreateAction["id"]) => void
 }) {
@@ -144,7 +134,7 @@ function V2CreateSheet(props: {
         <div
           ref={panelRef}
           id="v2-create-sheet"
-          class={`v2-create-sheet is-${props.placement}`}
+          class="v2-create-sheet is-desktop"
           role="dialog"
           aria-modal="true"
           aria-labelledby="v2-create-title"

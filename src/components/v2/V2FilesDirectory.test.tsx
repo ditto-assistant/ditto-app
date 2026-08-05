@@ -5,6 +5,7 @@ import {
   useV2FilesDirectory,
   V2FilesDirectoryProvider,
 } from "./V2FilesDirectory"
+import V2FileDirectoryList from "./V2FileDirectoryList"
 
 const artifact = {
   id: "artifact-1",
@@ -201,5 +202,21 @@ describe("V2FilesDirectory", () => {
       screen.getByRole("button", { name: "Shared with me" })
     )
     expect(screen.getByTestId("matches")).toHaveTextContent("Shared roadmap")
+  })
+
+  it("renders the same directory truth through main and sidebar adapters", () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <V2FileDirectoryList variant="main" />
+        <V2FileDirectoryList variant="sidebar" />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(
+      screen.getAllByRole("button", { name: "Open Project brief" })
+    ).toHaveLength(2)
+    expect(
+      screen.getAllByRole("button", { name: "Open Meeting notes" })
+    ).toHaveLength(2)
   })
 })

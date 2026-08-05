@@ -1,0 +1,234 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+import V2FriendsSurface from "./V2FriendsSurface"
+
+const mocks = vi.hoisted(() => ({
+  selectedFriendshipId: null as number | null,
+  isDesktop: false,
+  friendsView: "contacts" as "contacts" | "explore",
+  openFriend: vi.fn(),
+  openFriends: vi.fn(),
+  clearFriendSelection: vi.fn(),
+  openSettings: vi.fn(),
+  friendRequests: [] as unknown[],
+  acceptMutate: vi.fn(),
+  removeMutate: vi.fn(),
+  removeMutateAsync: vi.fn(),
+}))
+
+const friendship = {
+  id: 7,
+  status: "accepted",
+  direction: "outgoing",
+  requester: {
+    uid: "me",
+    username: "alan",
+    firstName: "Alan",
+    lastName: "Gothard",
+  },
+  friend: {
+    uid: "maya",
+    username: "maya",
+    firstName: "Maya",
+    lastName: "Rivera",
+  },
+  createdAt: "2026-07-20T12:00:00Z",
+  updatedAt: "2026-07-20T12:00:00Z",
+}
+
+vi.mock("@/hooks/useMediaQuery", () => ({
+  useMediaQuery: () => () => mocks.isDesktop,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({ displayName: "Alan Gothard", email: "alan@example.com" }),
+  }),
+}))
+
+vi.mock("@/components/v2/V2ProfileMenu", () => ({
+  default: (props: { label?: string }) => (
+    <button type="button" aria-label={props.label ?? "Open profile menu"}>
+      AG
+    </button>
+  ),
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    friendsView: () => mocks.friendsView,
+    selectedFriendshipId: () => mocks.selectedFriendshipId,
+    openFriend: mocks.openFriend,
+    openFriends: mocks.openFriends,
+    clearFriendSelection: mocks.clearFriendSelection,
+    openSettings: mocks.openSettings,
+  }),
+}))
+
+vi.mock("@/hooks/useFriends", () => ({
+  useFriends: () => ({
+    data: [friendship],
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  }),
+  useFriendRequests: () => ({
+    data: mocks.friendRequests,
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  }),
+  useAcceptFriendRequest: () => ({ mutate: mocks.acceptMutate }),
+  useRemoveFriend: () => ({
+    isPending: false,
+    mutate: mocks.removeMutate,
+    mutateAsync: mocks.removeMutateAsync,
+  }),
+  useSendFriendRequest: () => ({ isPending: false, mutate: vi.fn() }),
+  useUserSearch: () => ({
+    data: [],
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+describe("V2FriendsSurface", () => {
+  afterEach(() => {
+    mocks.selectedFriendshipId = null
+    mocks.isDesktop = false
+    mocks.friendsView = "contacts"
+    mocks.friendRequests = []
+    vi.clearAllMocks()
+  })
+
+  it("uses the comment-defined Friends and For You navigation", async () => {
+    render(() => <V2FriendsSurface />)
+
+    expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Alan Gothard/ })
+    ).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole("tabpanel", { name: "Friends" })
+        .querySelector("section:first-child h2")
+    ).toHaveTextContent("My Card")
+    expect(screen.getByRole("tab", { name: "Friends" })).toBeInTheDocument()
+    expect(screen.getByRole("tab", { name: "For You" })).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole("button", { name: "Sort descending" })
+        .querySelector('[data-v2-icon="sliders"]')
+    ).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("tab", { name: "For You" }))
+    expect(mocks.openFriends).toHaveBeenCalledWith("explore")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Alan Gothard profile" })
+    )
+    expect(mocks.openSettings).toHaveBeenCalledWith("general")
+
+    await fireEvent.click(screen.getByRole("button", { name: /Maya Rivera/ }))
+    expect(mocks.openFriend).toHaveBeenCalledWith(7)
+  })
+
+  it("opens a real friend detail surface instead of dead action buttons", () => {
+    mocks.isDesktop = true
+    mocks.selectedFriendshipId = 7
+
+    render(() => <V2FriendsSurface />)
+
+    expect(
+      screen.getByRole("heading", { name: "Maya Rivera" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Share profile/ })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Remove friend" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: /Video/ })).toBeNull()
+  })
+
+  it("keeps the directory in the desktop sidebar until a friend is selected", () => {
+    mocks.isDesktop = true
+
+    render(() => <V2FriendsSurface />)
+
+    expect(
+      screen.getByRole("heading", { name: "Friend details" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "Choose a friend" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Select someone in the sidebar to view their profile.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByRole("searchbox", { name: "Search friends" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: "My Card" })).toBeNull()
+  })
+
+  it("renders the mobile Friends hierarchy and wires real request actions", async () => {
+    mocks.friendRequests = [
+      {
+        id: 11,
+        status: "pending",
+        direction: "incoming",
+        requester: {
+          uid: "noa",
+          username: "noa",
+          firstName: "Noa",
+          lastName: "Chen",
+        },
+        friend: {
+          uid: "noa",
+          username: "noa",
+          firstName: "Noa",
+          lastName: "Chen",
+        },
+        createdAt: "2026-08-04T12:00:00Z",
+        updatedAt: "2026-08-04T12:00:00Z",
+      },
+    ]
+
+    const { container } = render(() => <V2FriendsSurface />)
+
+    expect(screen.getByRole("heading", { name: "Friends" })).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Open profile menu" })
+    ).toBeInTheDocument()
+    expect(screen.getAllByRole("button", { name: "Add friend" })).toHaveLength(
+      1
+    )
+    expect(
+      screen.getByRole("heading", { name: "Friend Requests" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", { name: "All Friends" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole("searchbox", { name: "Search friends" })
+    ).toHaveAttribute("placeholder", "Search friends")
+    expect(container.querySelectorAll(".v2-person-source-badge")).toHaveLength(
+      2
+    )
+
+    const accept = screen.getByRole("button", { name: "Accept" })
+    const decline = screen.getByRole("button", { name: "Decline" })
+    expect(accept).toHaveClass("is-accept")
+    expect(decline).toHaveClass("is-dismiss")
+
+    await fireEvent.click(accept)
+    expect(mocks.acceptMutate).toHaveBeenCalledWith(11)
+
+    await fireEvent.click(decline)
+    expect(mocks.removeMutate).toHaveBeenCalledWith({
+      friendshipId: 11,
+      successMessage: "Friend request declined",
+    })
+  })
+})
