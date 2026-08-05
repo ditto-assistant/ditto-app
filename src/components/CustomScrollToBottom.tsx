@@ -9,7 +9,7 @@ import {
   Show,
 } from "solid-js"
 import "./ChatFeed.css"
-import { ChevronDown } from "lucide-solid"
+import { ChevronDown } from "@/components/v2/V2AppIcons"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
 import {
@@ -45,6 +45,8 @@ interface CustomScrollToBottomProps {
   scrollOnReady?: boolean
   /** Unique identifier that resets the once-per-mount scroll guard when it changes. */
   resetKey?: string | null
+  /** A changing value requests a fresh, guarded scroll to the latest content. */
+  scrollRequestKey?: string | number | null
   /**
    * Whether the assistant is currently streaming a reply. When true and the
    * reader is scrolled away, the jump button signals that a response is in
@@ -268,6 +270,20 @@ const CustomScrollToBottom: Component<CustomScrollToBottomProps> = (props) => {
         if (scrollContainerRef && !hasScrolledOnReady && !readyScrollPending) {
           scheduleReadyScrollToBottom()
         }
+      }
+    )
+  )
+
+  createEffect(
+    on(
+      () => props.scrollRequestKey ?? null,
+      (requestKey) => {
+        if (requestKey === null || !scrollContainerRef) return
+
+        hasScrolledOnReady = false
+        cancelReadyScroll()
+        scrollResetGuard?.reset(0)
+        scheduleReadyScrollToBottom()
       }
     )
   )

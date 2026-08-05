@@ -1,38 +1,60 @@
-import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
+import { createEffect, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { friendDisplayName, type FriendUser } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import { v2Initials } from "@/components/v2/v2DisplayIdentity"
 import {
   ALL_AGENT_ARTIFACTS_ID,
   useAgentArtifactsInfinite,
 } from "@/hooks/useAgentArtifacts"
 import { useUserSearch } from "@/hooks/useFriends"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  useSurfaceCoordinator,
+  type V2SearchFilter,
+} from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 
-export type V2SearchFilter = "all" | "chats" | "people" | "files"
-
-export const [v2SearchQuery, setV2SearchQuery] = createSignal("")
-export const [v2SearchFilter, setV2SearchFilter] =
-  createSignal<V2SearchFilter>("all")
+const SEARCH_SCOPES: ReadonlyArray<{
+  detail: string
+  filter: Exclude<V2SearchFilter, "all">
+  icon: "chat" | "folder" | "people"
+  label: string
+}> = [
+  {
+    detail: "Conversation titles and connected chats",
+    filter: "chats",
+    icon: "chat",
+    label: "Chats",
+  },
+  {
+    detail: "Ditto profiles you can connect with",
+    filter: "people",
+    icon: "people",
+    label: "Friends",
+  },
+  {
+    detail: "Files available in this workspace",
+    filter: "files",
+    icon: "folder",
+    label: "Storage",
+  },
+]
 
 function initialsFor(person: FriendUser): string {
-  return (friendDisplayName(person) || person.username || "D")
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("")
+  return v2Initials(
+    { displayName: friendDisplayName(person), username: person.username },
+    "D"
+  )
 }
 
 export default function V2SearchSurface() {
   const isDesktop = useMediaQuery("(min-width: 960px)")
-  const query = v2SearchQuery
-  const filter = v2SearchFilter
-  const { sessions } = useThreads()
   const surfaces = useSurfaceCoordinator()
+  const query = surfaces.searchQuery
+  const filter = surfaces.searchFilter
+  const { sessions } = useThreads()
   const files = useV2FilesDirectory()
 
   const normalizedQuery = createMemo(() => query().trim().toLowerCase())
@@ -98,6 +120,10 @@ export default function V2SearchSurface() {
     files.openArtifact(artifact)
   }
 
+  const searchScope = (filter: Exclude<V2SearchFilter, "all">): void => {
+    surfaces.openSearch({ filter, focus: true })
+  }
+
   return (
     <section
       class="v2-depth-surface v2-search-surface"
@@ -107,10 +133,12 @@ export default function V2SearchSurface() {
         <header class="v2-depth-header">
           <button
             type="button"
-            class="v2-text-action"
+            class="v2-header-back"
+            aria-label="Back to chats"
             onClick={surfaces.openNewChat}
           >
-            Cancel
+            <V2Icon name="back" />
+            <span class="v2-header-back-label">Chats</span>
           </button>
         </header>
       </Show>
@@ -123,15 +151,44 @@ export default function V2SearchSurface() {
         <div class="v2-search-results" aria-live="polite">
           <Switch>
             <Match when={!normalizedQuery()}>
-              <section class="v2-search-zero">
-                <span aria-hidden="true">
+              <section
+                class="v2-search-idle"
+                aria-labelledby="v2-search-idle-heading"
+              >
+                <header class="v2-search-idle-intro">
                   <V2Icon name="search" />
-                </span>
-                <h2>Search starts empty</h2>
-                <p>
-                  Your chats, people, files, and connected sources will become
-                  searchable here.
-                </p>
+                  <span class="v2-search-idle-copy">
+                    <h1 id="v2-search-idle-heading">Search Ditto</h1>
+                    <p>
+                      Find chats, Friends, and files available in this
+                      workspace.
+                    </p>
+                  </span>
+                </header>
+                <ul
+                  class="v2-search-idle-scopes"
+                  aria-label="Search destinations"
+                >
+                  <For each={SEARCH_SCOPES}>
+                    {(scope) => (
+                      <li>
+                        <button
+                          type="button"
+                          class="v2-search-idle-scope"
+                          aria-label={`Search ${scope.label}`}
+                          onClick={() => searchScope(scope.filter)}
+                        >
+                          <V2Icon name={scope.icon} />
+                          <span class="v2-search-idle-scope-copy">
+                            <strong>{scope.label}</strong>
+                            <small>{scope.detail}</small>
+                          </span>
+                          <V2Icon name="forward" />
+                        </button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
               </section>
             </Match>
             <Match when={normalizedQuery().length < 2}>
@@ -149,7 +206,14 @@ export default function V2SearchSurface() {
             </Match>
             <Match when={hasResults()}>
               <Show when={showChats() && chats().length > 0}>
-                <section aria-label="Chat results">
+                <section
+                  class="v2-search-result-group"
+                  aria-label="Chat results"
+                >
+                  <header class="v2-search-result-heading">
+                    <h2>Chats</h2>
+                    <span>{chats().length}</span>
+                  </header>
                   <For each={chats()}>
                     {(session) => (
                       <button
@@ -173,7 +237,14 @@ export default function V2SearchSurface() {
               </Show>
 
               <Show when={showPeople() && people().length > 0}>
-                <section aria-label="People results">
+                <section
+                  class="v2-search-result-group"
+                  aria-label="Friends results"
+                >
+                  <header class="v2-search-result-heading">
+                    <h2>Friends</h2>
+                    <span>{people().length}</span>
+                  </header>
                   <For each={people()}>
                     {(person) => (
                       <div class="v2-search-result">
@@ -190,7 +261,7 @@ export default function V2SearchSurface() {
                               : "Ditto profile"}
                           </small>
                         </span>
-                        <span class="v2-result-kind">Person</span>
+                        <span class="v2-result-kind">Friend</span>
                       </div>
                     )}
                   </For>
@@ -198,7 +269,14 @@ export default function V2SearchSurface() {
               </Show>
 
               <Show when={showFiles() && artifacts().length > 0}>
-                <section aria-label="File results">
+                <section
+                  class="v2-search-result-group"
+                  aria-label="File results"
+                >
+                  <header class="v2-search-result-heading">
+                    <h2>Files</h2>
+                    <span>{artifacts().length}</span>
+                  </header>
                   <For each={artifacts()}>
                     {(artifact) => (
                       <button
@@ -229,6 +307,14 @@ export default function V2SearchSurface() {
 }
 
 export function V2SearchControls(props: { sidebar?: boolean }) {
+  const surfaces = useSurfaceCoordinator()
+  let searchInputRef: HTMLInputElement | undefined
+
+  createEffect(() => {
+    if (surfaces.searchFocusRequest() < 1) return
+    queueMicrotask(() => searchInputRef?.focus())
+  })
+
   return (
     <div
       class="v2-search-controls"
@@ -237,9 +323,14 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
       <label class="v2-search-field">
         <V2Icon name="search" />
         <input
+          ref={(element) => {
+            searchInputRef = element
+          }}
           type="search"
-          value={v2SearchQuery()}
-          onInput={(event) => setV2SearchQuery(event.currentTarget.value)}
+          value={surfaces.searchQuery()}
+          onInput={(event) =>
+            surfaces.setSearchQuery(event.currentTarget.value)
+          }
           placeholder="Search Ditto"
           aria-label="Search Ditto"
           autofocus
@@ -251,11 +342,13 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
           {(item) => (
             <button
               type="button"
-              aria-pressed={v2SearchFilter() === item}
-              classList={{ "is-active": v2SearchFilter() === item }}
-              onClick={() => setV2SearchFilter(item)}
+              aria-pressed={surfaces.searchFilter() === item}
+              classList={{ "is-active": surfaces.searchFilter() === item }}
+              onClick={() => surfaces.setSearchFilter(item)}
             >
-              {item[0].toUpperCase() + item.slice(1)}
+              {item === "people"
+                ? "Friends"
+                : item[0].toUpperCase() + item.slice(1)}
             </button>
           )}
         </For>

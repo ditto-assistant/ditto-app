@@ -65,6 +65,30 @@ export const IconForward = (props: DittoIconProps) => (
   </IconBase>
 )
 
+export const IconUp = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M5 15 L12 8 L19 15" />
+  </IconBase>
+)
+
+export const IconDown = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M5 9 L12 16 L19 9" />
+  </IconBase>
+)
+
+export const IconClose = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M5.5 5.5 L18.5 18.5 M18.5 5.5 L5.5 18.5" />
+  </IconBase>
+)
+
+export const IconMinus = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M4.75 12 H19.25" />
+  </IconBase>
+)
+
 export const IconCheck = (props: DittoIconProps) => (
   <IconBase {...props}>
     <path d="M4.75 12.5 L9.75 17.5 L19.25 6.5" />
@@ -77,6 +101,67 @@ export const IconMore = (props: DittoIconProps) => (
     <rect class="di-dot" x="3.5" y="9.75" width="4.5" height="4.5" />
     <rect class="di-dot" x="9.75" y="9.75" width="4.5" height="4.5" />
     <rect class="di-dot" x="16" y="9.75" width="4.5" height="4.5" />
+  </IconBase>
+)
+
+export const IconInfo = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <circle cx="12" cy="12" r="8.2" />
+    <rect class="di-dot" x="9.9" y="6.7" width="4.2" height="4.2" />
+    <path d="M12 13.6 V18" />
+  </IconBase>
+)
+
+export const IconGrid = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <rect x="4.6" y="4.6" width="5.8" height="5.8" />
+    <rect x="13.6" y="4.6" width="5.8" height="5.8" />
+    <rect x="4.6" y="13.6" width="5.8" height="5.8" />
+    <rect x="13.6" y="13.6" width="5.8" height="5.8" />
+  </IconBase>
+)
+
+export const IconHash = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M8.2 4.6 L6.6 19.4 M17.4 4.6 L15.8 19.4 M4.6 9 H19.4 M4.6 15 H19.4" />
+  </IconBase>
+)
+
+export const IconLink = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M9.4 15.1 L7.7 16.8 A3.5 3.5 0 0 1 2.8 11.9 L6.2 8.5 A3.5 3.5 0 0 1 11.1 8.5" />
+    <path d="M14.6 8.9 L16.3 7.2 A3.5 3.5 0 0 1 21.2 12.1 L17.8 15.5 A3.5 3.5 0 0 1 12.9 15.5" />
+    <path d="M8.9 12 H15.1" />
+  </IconBase>
+)
+
+/** Three connected square Ditto nodes for sharing an object. */
+export const IconShare = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <rect class="di-dot" x="4" y="9.75" width="4.5" height="4.5" />
+    <rect class="di-dot" x="15.5" y="3.8" width="4.5" height="4.5" />
+    <rect class="di-dot" x="15.5" y="15.7" width="4.5" height="4.5" />
+    <path d="M8.5 10.9 L15.5 7.2 M8.5 13.1 L15.5 16.8" />
+  </IconBase>
+)
+
+export const IconEye = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M3.7 12 C5.8 7.9 8.5 5.8 12 5.8 C15.5 5.8 18.2 7.9 20.3 12 C18.2 16.1 15.5 18.2 12 18.2 C8.5 18.2 5.8 16.1 3.7 12 Z" />
+    <rect class="di-dot" x="9.75" y="9.75" width="4.5" height="4.5" />
+  </IconBase>
+)
+
+export const IconPaperclip = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M8 12.5 L14.8 5.7 A3.3 3.3 0 0 1 19.5 10.4 L10.4 19.5 A4.5 4.5 0 0 1 4 13.1 L13 4.1" />
+  </IconBase>
+)
+
+export const IconPause = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <rect x="6.2" y="4.8" width="4.2" height="14.4" />
+    <rect x="13.6" y="4.8" width="4.2" height="14.4" />
   </IconBase>
 )
 
@@ -132,10 +217,55 @@ export const IconMic = (props: DittoIconProps) => (
   </IconBase>
 )
 
+export const IconAudio = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M5 10 V14 M9.7 7.2 V16.8 M14.3 4.8 V19.2 M19 9 V15" />
+  </IconBase>
+)
+
+/** Live conversation handset, intentionally distinct from audio recording. */
+export const IconPhone = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M7.1 4.8 L10.2 8.7 L8.2 10.9 C9.3 13 11 14.7 13.1 15.8 L15.3 13.8 L19.2 16.9 L17.5 19.2 C16.8 20.1 15.6 20.5 14.5 20.1 C9.3 18.4 5.6 14.7 3.9 9.5 C3.5 8.4 3.9 7.2 4.8 6.5 Z" />
+  </IconBase>
+)
+
+export const IconFlask = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M9 4.5 H15 M10 4.5 V10 L5.6 18.4 C5.2 19.1 5.7 19.9 6.5 19.9 H17.5 C18.3 19.9 18.8 19.1 18.4 18.4 L14 10 V4.5 M8.2 15 H15.8" />
+  </IconBase>
+)
+
+export const IconPlay = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M8 5.5 L18.5 12 L8 18.5 Z" />
+  </IconBase>
+)
+
+export const IconReset = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <path d="M6.3 7.2 H10.8 M6.3 7.2 V2.8 M6.5 7 A8 8 0 1 1 4.2 14.8" />
+  </IconBase>
+)
+
+export const IconStop = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <rect x="6" y="6" width="12" height="12" />
+  </IconBase>
+)
+
 export const IconCamera = (props: DittoIconProps) => (
   <IconBase {...props}>
     <path d="M4.5 8.1 H8.2 L9.9 5.6 H14.1 L15.8 8.1 H19.5 V18.4 H4.5 Z" />
     <circle cx="12" cy="13" r="3.4" />
+  </IconBase>
+)
+
+/** A live conversation camera, intentionally distinct from still capture. */
+export const IconVideo = (props: DittoIconProps) => (
+  <IconBase {...props}>
+    <rect x="4.5" y="6.5" width="10.4" height="11" />
+    <path d="M14.9 10 L19.5 7.7 V16.3 L14.9 14 Z" />
   </IconBase>
 )
 

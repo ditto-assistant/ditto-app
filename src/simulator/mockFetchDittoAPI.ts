@@ -1323,6 +1323,9 @@ const handleSimulatorRequest = (
   ) {
     return { handled: true, status: 200, body: { items: [] } }
   }
+  if (method === "GET" && /^\/api\/v5\/agents(?:\?|$)/.test(path)) {
+    return { handled: true, status: 200, body: { agents: [] } }
+  }
   if (
     method === "GET" &&
     /\/api\/v5\/artifact-folder-suggestions(?:\?|$)/.test(path)

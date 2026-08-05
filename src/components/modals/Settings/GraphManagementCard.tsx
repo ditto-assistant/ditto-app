@@ -8,7 +8,7 @@ import {
   Rocket,
   Trash2,
   Wrench,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   type Component,
   createEffect,

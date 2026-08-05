@@ -1,4 +1,10 @@
-import { ArrowRight, Check, Loader2, SlidersHorizontal, X } from "lucide-solid"
+import {
+  ArrowRight,
+  Check,
+  Loader2,
+  SlidersHorizontal,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { User } from "@/api/getUser"
@@ -31,11 +37,6 @@ export const SettingsProposalSchema = z.object({
 })
 
 export type SettingsProposal = z.infer<typeof SettingsProposalSchema>
-
-export function parseSettingsProposal(value: unknown): SettingsProposal | null {
-  const result = SettingsProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 /**
  * patchSatisfiedBy reports whether applying the proposal's patch would be a
@@ -217,7 +218,7 @@ export const SettingsProposalCard: Component<{ proposal: SettingsProposal }> = (
         </Show>
         <Show when={status() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} class="animate-spin" />
+            <Loader2 size={14} />
             Applying...
           </span>
         </Show>

@@ -1,4 +1,4 @@
-import { Database, Plus } from "lucide-solid"
+import { Database, Plus } from "@/components/v2/V2AppIcons"
 import {
   type Component,
   createMemo,

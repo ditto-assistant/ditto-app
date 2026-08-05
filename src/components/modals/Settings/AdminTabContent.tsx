@@ -12,7 +12,7 @@ import {
   Trash2,
   Upload,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { useSearchParams } from "@solidjs/router"
 import { useQuery } from "@tanstack/solid-query"
 import {

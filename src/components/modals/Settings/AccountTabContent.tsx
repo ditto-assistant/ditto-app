@@ -13,7 +13,7 @@ import {
   UserCircle,
   UserPlus,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { createStore } from "solid-js/store"
 import { toast } from "sonner-solid"

@@ -1,4 +1,4 @@
-import { ArrowRight } from "lucide-solid"
+import { ArrowRight } from "@/components/v2/V2AppIcons"
 import { Component, For } from "solid-js"
 import hermesAgentIcon from "@/assets/integrations/hermesagent.jpg"
 import openClawIcon from "@/assets/integrations/openclaw.svg"

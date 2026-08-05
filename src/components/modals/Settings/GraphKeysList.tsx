@@ -1,4 +1,4 @@
-import { ListTree, Pencil, Trash2 } from "lucide-solid"
+import { ListTree, Pencil, Trash2 } from "@/components/v2/V2AppIcons"
 import { type Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { GraphKey } from "@/api/appStore"
 import { Button } from "@/components/ui/button"

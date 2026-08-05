@@ -1,4 +1,9 @@
-import { ExternalLink, Eye, FileText, Loader2 } from "lucide-solid"
+import {
+  ExternalLink,
+  Eye,
+  FileText,
+  Loader2,
+} from "@/components/v2/V2AppIcons"
 import { createSignal, Show } from "solid-js"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
@@ -40,7 +45,10 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
       : null
 
     return (
-      <div class="p-2 bg-background/50 rounded border border-green-300/30">
+      <div
+        class="p-2 bg-background/50 rounded border border-green-300/30"
+        data-chat-inline-card
+      >
         <div class="flex items-start gap-2">
           <button
             onClick={handleViewMemory}
@@ -49,7 +57,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
             aria-label="View memory details"
           >
             <Show when={isMemoryLoading()} fallback={<Eye size={14} />}>
-              <Loader2 size={14} class="animate-spin" />
+              <Loader2 size={14} />
             </Show>
             {isMemoryLoading() ? "Loading..." : "View"}
           </button>
@@ -82,7 +90,10 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
     const hasContent = props.result.content || props.result.description
 
     return (
-      <div class="p-2 bg-background/50 rounded border border-green-300/30">
+      <div
+        class="p-2 bg-background/50 rounded border border-green-300/30"
+        data-chat-inline-card
+      >
         <div class="flex items-start justify-between gap-2 mb-1">
           <a
             href={props.result.url}

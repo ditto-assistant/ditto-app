@@ -1,11 +1,10 @@
-import { Check, Copy, RefreshCw, ServerCog } from "lucide-solid"
+import { Check, Copy, RefreshCw, ServerCog } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Separator } from "@/components/ui/separator"
-import V2DevTestTools from "@/components/v2/V2DevTestTools"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { clearQueryCaches } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
@@ -110,8 +109,6 @@ export default function DevTabContent() {
   return (
     <div class="p-4">
       <div class="mx-auto flex max-w-3xl flex-col gap-6">
-        <V2DevTestTools />
-
         <div class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div class="space-y-1">
             <div class="flex items-center gap-2">

@@ -357,7 +357,8 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
           streamPlan.sessionId,
           streamPlan.pairId,
           streamPlan.graphId,
-          streamPlan.identity
+          streamPlan.identity,
+          streamPlan.errorMessage
         )
         // Refresh thread-list ordering (a completed stream bumps updatedAt) —
         // SCOPED to the active graph and COALESCED so a burst of queued-turn

@@ -23,7 +23,7 @@ vi.mock("@/hooks/useThreads", () => ({
       {
         id: "source-1",
         type: "external",
-        title: "Codex",
+        title: "Telegram",
         status: "connected",
         updatedAt: "2026-07-20T12:00:00Z",
       },
@@ -55,14 +55,18 @@ describe("V2ThreadList", () => {
     render(() => <V2ThreadList />)
 
     expect(
-      screen.getByRole("region", { name: "Connected sources" })
+      screen.getByRole("region", { name: "Chat folders" })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Codex" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Telegram" })).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /Roadmap.*Ditto conversation/ })
     ).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole("button", { name: "Codex" }))
+    const telegram = screen.getByRole("button", { name: "Telegram" })
+    expect(
+      telegram.querySelector('[data-source-kind="telegram"]')
+    ).toBeInTheDocument()
+    fireEvent.click(telegram)
     expect(mocks.openThread).toHaveBeenCalledWith("source-1")
   })
 

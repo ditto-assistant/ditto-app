@@ -1,4 +1,4 @@
-import type { MainSurface } from "@/hooks/useHomeScreen"
+import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
@@ -40,22 +40,23 @@ export function v2DestinationForSurface(
       return "files"
     case "search":
       return "search"
+    case "settings":
+      return v2DestinationForSurface(settingsReturnSurface()) ?? "chats"
     default:
       return null
   }
 }
 
-export function shouldShowV2Dock(surface: MainSurface): boolean {
-  return surface !== "settings"
+export function shouldShowV2Dock(_surface: MainSurface): boolean {
+  return true
 }
 
-export function shouldShowV2MobileCreate(surface: MainSurface): boolean {
-  return (
-    surface !== "new-chat" &&
-    surface !== "chat" &&
-    surface !== "settings" &&
-    surface !== "search"
-  )
+/**
+ * The command composer is part of the persistent V2 shell. Ditto remains
+ * available without making the user leave the current primary surface.
+ */
+export function shouldShowV2Composer(_surface: MainSurface): boolean {
+  return true
 }
 
 export type AppShellVariant = "legacy" | "v2"

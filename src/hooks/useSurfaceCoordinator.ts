@@ -1,4 +1,4 @@
-import type { Accessor } from "solid-js"
+import { type Accessor, createSignal } from "solid-js"
 import {
   mainSurface,
   type MainSurface,
@@ -22,19 +22,43 @@ import { useThreads } from "@/hooks/useThreads"
 import type { ParsedView } from "@/lib/viewRoutes"
 
 export type PrimarySurfaceDestination = "chats" | "friends" | "files" | "search"
+export type V2FriendsView = "contacts" | "explore"
+export type V2SearchFilter = "all" | "chats" | "people" | "files"
+
+type OpenSearchOptions = {
+  filter?: V2SearchFilter
+  focus?: boolean
+}
+
+const [friendsView, setFriendsView] = createSignal<V2FriendsView>("contacts")
+const [selectedFriendshipId, setSelectedFriendshipId] = createSignal<
+  number | null
+>(null)
+const [searchQuery, setSearchQuery] = createSignal("")
+const [searchFilter, setSearchFilter] = createSignal<V2SearchFilter>("all")
+const [searchFocusRequest, setSearchFocusRequest] = createSignal(0)
 
 export interface SurfaceCoordinator {
   surface: Accessor<MainSurface>
   activeThreadId: Accessor<string | null>
   settingsTab: Accessor<SettingsSurfaceTab>
   memoriesTab: Accessor<MemoriesTab>
+  friendsView: Accessor<V2FriendsView>
+  selectedFriendshipId: Accessor<number | null>
+  searchQuery: Accessor<string>
+  searchFilter: Accessor<V2SearchFilter>
+  searchFocusRequest: Accessor<number>
+  setSearchQuery: (value: string) => void
+  setSearchFilter: (filter: V2SearchFilter) => void
   openPrimary: (destination: PrimarySurfaceDestination) => void
   openNewChat: () => void
   openMainAgent: () => void
   openThread: (threadId: string) => void
   openFiles: (options?: RequestFilesOptions) => void
-  openFriends: () => void
-  openSearch: () => void
+  openFriends: (view?: V2FriendsView) => void
+  openFriend: (friendshipId: number) => void
+  clearFriendSelection: () => void
+  openSearch: (options?: OpenSearchOptions) => void
   openSettings: (tab?: SettingsSurfaceTab) => void
   openMemories: (tab?: MemoriesTab) => void
   openAgentTasks: () => void
@@ -69,11 +93,26 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     requestFiles(options)
   }
 
-  const openFriends = (): void => {
+  const openFriends = (view?: V2FriendsView): void => {
+    if (view) setFriendsView(view)
+    if (view) setSelectedFriendshipId(null)
     requestFriends()
   }
 
-  const openSearch = (): void => {
+  const openFriend = (friendshipId: number): void => {
+    setSelectedFriendshipId(friendshipId)
+    requestFriends()
+  }
+
+  const clearFriendSelection = (): void => {
+    setSelectedFriendshipId(null)
+  }
+
+  const openSearch = (options: OpenSearchOptions = {}): void => {
+    if (options.filter) setSearchFilter(options.filter)
+    if (options.focus) {
+      setSearchFocusRequest((current) => current + 1)
+    }
     requestSearch()
   }
 
@@ -94,7 +133,8 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
   const openPrimary = (destination: PrimarySurfaceDestination): void => {
     switch (destination) {
       case "chats":
-        openNewChat()
+        if (activeThreadId()) requestMainAgent()
+        else openNewChat()
         break
       case "friends":
         openFriends()
@@ -143,12 +183,21 @@ export function useSurfaceCoordinator(): SurfaceCoordinator {
     activeThreadId,
     settingsTab: settingsSurfaceTab,
     memoriesTab,
+    friendsView,
+    selectedFriendshipId,
+    searchQuery,
+    searchFilter,
+    searchFocusRequest,
+    setSearchQuery,
+    setSearchFilter,
     openPrimary,
     openNewChat,
     openMainAgent,
     openThread,
     openFiles,
     openFriends,
+    openFriend,
+    clearFriendSelection,
     openSearch,
     openSettings,
     openMemories,

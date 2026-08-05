@@ -25,7 +25,7 @@ import {
   Square,
   Trash2,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   createEffect,
   createMemo,
@@ -68,7 +68,7 @@ import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
-import { getV2OnboardingVisibleMessage } from "@/components/v2/v2OnboardingDevState"
+import { V2KitchenPlusIcon } from "@/components/v2/V2KitchenIcons"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import {
@@ -764,6 +764,7 @@ export default function SendMessage(props: SendMessageProps) {
   const {
     setRollbackData,
     addOptimisticMessage,
+    addCommandMessage,
     updateOptimisticResponse,
     addPendingModerationResponse,
     approvePendingModerationResponse,
@@ -2406,6 +2407,7 @@ export default function SendMessage(props: SendMessageProps) {
       )
       const content =
         input.find((item) => item.type === "text")?.content ?? messageText
+      const clientMessageID = newClientMessageID()
       const result = await enqueueChatQueueMessage({
         client: chatSocket.client(),
         topic,
@@ -2414,14 +2416,11 @@ export default function SendMessage(props: SendMessageProps) {
         allowRestFallback: isNativeApp,
         waitForSocketAck: waitForEnqueueAck,
         input: {
-          clientMessageID: newClientMessageID(),
+          clientMessageID,
           content,
           metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
         },
       })
-      if (!result.command) {
-        throw new Error("The server did not confirm the queued chat turn.")
-      }
       setMessage("")
       blobUrlsRef.forEach((url) => {
         URL.revokeObjectURL(url)
@@ -2432,7 +2431,14 @@ export default function SendMessage(props: SendMessageProps) {
       setAudios([])
       applyQueueCommandEvent(result.event)
       toast.success("Queued for this agent")
-      return { status: "queued", turnID: result.command.turnID }
+      return {
+        status: "queued",
+        turnID:
+          result.command?.turnID ??
+          result.event?.messageID ??
+          result.event?.id ??
+          clientMessageID,
+      }
     } catch (error) {
       console.error("Failed to queue follow-up message:", error)
       toast.error(
@@ -3120,11 +3126,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       const messageText = message()
-      const onboardingVisibleMessage =
-        import.meta.env.DEV && isV2AppShell()
-          ? getV2OnboardingVisibleMessage(messageText)
-          : null
-      const displayMessageText = onboardingVisibleMessage ?? messageText
+      const displayMessageText = messageText
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
         pendingThreadId === undefined ? activeThreadId() : pendingThreadId
@@ -3330,6 +3332,11 @@ export default function SendMessage(props: SendMessageProps) {
           if (!result.command) {
             throw new Error("The server did not confirm the chat turn.")
           }
+          addCommandMessage(
+            optimisticInput,
+            targetThreadId,
+            result.command.turnID
+          )
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
             setActiveCommandTurnID(result.command.turnID)
@@ -3353,13 +3360,6 @@ export default function SendMessage(props: SendMessageProps) {
 
         await prompt({
           input,
-          inputSummary: onboardingVisibleMessage
-            ? input.map((part) =>
-                part.type === "text"
-                  ? { ...part, content: onboardingVisibleMessage }
-                  : part
-              )
-            : undefined,
           sessionId: targetThreadId,
           kgID: activeKgID(),
           clientMessageID: interactiveClientMessageID,
@@ -3502,11 +3502,7 @@ export default function SendMessage(props: SendMessageProps) {
           restoreInputAfterError()
           clearLocalPromptStream()
           setIsWaitingForResponse(false)
-          // The local onboarding teaser attempts a hidden orchestration prompt
-          // through the real composer. Surface that failure inside its live
-          // agent card instead of opening a global paywall over the preview.
-          // Ordinary user-authored sends still use the normal usage dialog.
-          if (!onboardingVisibleMessage) setUsageLimitDialogOpen(true)
+          setUsageLimitDialogOpen(true)
           if (!user.isLoading) {
             user.refetch()
           }
@@ -5125,7 +5121,7 @@ export default function SendMessage(props: SendMessageProps) {
                               when={isV2AppShell()}
                               fallback={<Plus class="h-5 w-5" />}
                             >
-                              <V2Icon name="plus" />
+                              <V2KitchenPlusIcon class="v2-icon" />
                               <span class="v2-composer-plus-label">Add</span>
                             </Show>
                           </DropdownMenuTrigger>

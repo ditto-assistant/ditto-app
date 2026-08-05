@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/solid-query"
-import { Bot, Home, LoaderCircle, Plus } from "lucide-solid"
+import { Bot, Home, LoaderCircle, Plus } from "@/components/v2/V2AppIcons"
 import { type Accessor, createMemo, For, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {

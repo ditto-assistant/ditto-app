@@ -1,8 +1,13 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
+import {
+  requestSettings,
+  returnFromSettings,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
 import {
   resolveAppShellVariant,
+  shouldShowV2Composer,
   shouldShowV2Dock,
-  shouldShowV2MobileCreate,
   V2_DOCK_DESTINATIONS,
   V2_PRIMARY_DESTINATIONS,
   V2_SEARCH_DESTINATION,
@@ -10,6 +15,12 @@ import {
 } from "./v2Shell"
 
 describe("V2 shell destination registry", () => {
+  afterEach(() => {
+    setMainSurface("new-chat")
+    requestSettings()
+    returnFromSettings()
+  })
+
   it("keeps the approved mobile information architecture in order", () => {
     expect(
       V2_PRIMARY_DESTINATIONS.map((destination) => destination.id)
@@ -22,7 +33,7 @@ describe("V2 shell destination registry", () => {
     expect(
       V2_DOCK_DESTINATIONS.find((destination) => destination.id === "files")
         ?.label
-    ).toBe("Storage")
+    ).toBe("Files")
     expect(V2_SEARCH_DESTINATION.id).toBe("search")
   })
 
@@ -31,27 +42,49 @@ describe("V2 shell destination registry", () => {
     expect(v2DestinationForSurface("chat")).toBe("chats")
   })
 
-  it("nests the Memories surface under Storage", () => {
+  it("nests the Memories surface under Files", () => {
     expect(v2DestinationForSurface("memories")).toBe("files")
   })
 
-  it("does not present Account or task surfaces as primary destinations", () => {
-    expect(v2DestinationForSurface("settings")).toBeNull()
+  it("keeps Settings aligned to its return destination", () => {
+    setMainSurface("files")
+    requestSettings()
+    expect(v2DestinationForSurface("settings")).toBe("files")
+
+    returnFromSettings()
+    setMainSurface("friends")
+    requestSettings()
+    expect(v2DestinationForSurface("settings")).toBe("friends")
+  })
+
+  it("falls back to Chats when Settings has no primary return destination", () => {
+    setMainSurface("agent-tasks")
+    requestSettings()
+    expect(v2DestinationForSurface("settings")).toBe("chats")
     expect(v2DestinationForSurface("agent-tasks")).toBeNull()
   })
 
-  it("keeps the dock present throughout the app except inside settings", () => {
+  it("keeps the canonical dock present throughout every main surface", () => {
     expect(shouldShowV2Dock("search")).toBe(true)
     expect(shouldShowV2Dock("files")).toBe(true)
     expect(shouldShowV2Dock("chat")).toBe(true)
-    expect(shouldShowV2Dock("settings")).toBe(false)
+    expect(shouldShowV2Dock("settings")).toBe(true)
+    expect(shouldShowV2Dock("agent-tasks")).toBe(true)
   })
 
-  it("does not duplicate Create on surfaces that already own the composer", () => {
-    expect(shouldShowV2MobileCreate("new-chat")).toBe(false)
-    expect(shouldShowV2MobileCreate("chat")).toBe(false)
-    expect(shouldShowV2MobileCreate("files")).toBe(true)
-    expect(shouldShowV2MobileCreate("friends")).toBe(true)
+  it("keeps the command composer available throughout every main surface", () => {
+    for (const surface of [
+      "new-chat",
+      "chat",
+      "settings",
+      "friends",
+      "files",
+      "search",
+      "memories",
+      "agent-tasks",
+    ] as const) {
+      expect(shouldShowV2Composer(surface)).toBe(true)
+    }
   })
 })
 

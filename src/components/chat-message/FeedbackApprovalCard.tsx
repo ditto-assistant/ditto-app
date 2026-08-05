@@ -1,4 +1,4 @@
-import { Check, Loader2, Megaphone, Send, X } from "lucide-solid"
+import { Check, Loader2, Megaphone, Send, X } from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import type { FeedbackReportSpec } from "@/api/feedbackReports"
@@ -50,13 +50,6 @@ export const FeedbackApprovalProposalSchema = z.object({
 export type FeedbackApprovalProposal = z.infer<
   typeof FeedbackApprovalProposalSchema
 >
-
-export function parseFeedbackApprovalProposal(
-  value: unknown
-): FeedbackApprovalProposal | null {
-  const result = FeedbackApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 const CATEGORY_LABELS: Record<string, string> = {
   bug: "Bug report",
@@ -200,7 +193,7 @@ export const FeedbackApprovalCard: Component<{
                     </>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" /> Sending…
+                  <Loader2 size={14} /> Sending…
                 </Show>
               </Button>
               <Button

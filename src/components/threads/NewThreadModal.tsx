@@ -1,4 +1,11 @@
-import { Brain, FileText, Lightbulb, Search, Tag, X } from "lucide-solid"
+import {
+  Brain,
+  FileText,
+  Lightbulb,
+  Search,
+  Tag,
+  X,
+} from "@/components/v2/V2AppIcons"
 import {
   createEffect,
   createSignal,

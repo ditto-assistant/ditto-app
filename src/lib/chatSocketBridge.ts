@@ -397,6 +397,7 @@ export type StreamEventPlan =
       graphId: string
       sessionId: string
       pairId?: string
+      errorMessage?: string
     } & StreamIdentityPlan)
 
 export interface StreamPlanScope {
@@ -497,6 +498,31 @@ function pairIDForEvent(event: ChatSocketEvent): string {
   return ""
 }
 
+export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
+  const fromData =
+    event.data && typeof event.data === "object" && !Array.isArray(event.data)
+      ? (event.data as Record<string, unknown>).message
+      : undefined
+  const rawError = event.error || (typeof fromData === "string" ? fromData : "")
+  const normalizedError = rawError.toLowerCase()
+
+  if (
+    normalizedError.includes("generativelanguage.googleapis.com") ||
+    normalizedError.includes("google-ai") ||
+    normalizedError.includes("gemini")
+  ) {
+    return "**Ditto couldn’t get a reply from Gemini.** Your message was sent and is still in this chat. Try another model, or review your Google AI connection in Settings → Usage."
+  }
+  if (
+    normalizedError.includes("payment required") ||
+    normalizedError.includes("out of usage") ||
+    normalizedError.includes("insufficient")
+  ) {
+    return "**Ditto couldn’t get a reply because this account is out of usage.** Your message was sent and is still in this chat. Open Settings → Usage to review your options."
+  }
+  return "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage."
+}
+
 export function planStreamEvent(
   event: ChatSocketEvent,
   scope: StreamPlanScope
@@ -515,6 +541,9 @@ export function planStreamEvent(
       graphId,
       sessionId,
       ...(pairId ? { pairId } : {}),
+      ...(event.type === "stream.error"
+        ? { errorMessage: streamErrorDisplayMessage(event) }
+        : {}),
       ...identity,
     }
   }

@@ -1,4 +1,11 @@
-import { Keyboard, Palette, RotateCcw, Square, Sun, Type } from "lucide-solid"
+import {
+  Keyboard,
+  Palette,
+  RotateCcw,
+  Square,
+  Sun,
+  Type,
+} from "@/components/v2/V2AppIcons"
 import { Component, For, JSX, Show } from "solid-js"
 import { EnterKeyBehavior } from "@/api/getUser"
 import { useAppearance } from "@/components/appearance-provider"
@@ -314,9 +321,9 @@ const PreferencesTabContent: Component = () => {
   return (
     <div class="mx-auto w-full max-w-5xl p-4 md:p-6">
       <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
-        {/* Live preview — pinned so it stays visible while any control changes.
-            On mobile it sticks to the top; on lg it's a sticky right rail. */}
-        <aside class="sticky top-0 z-20 order-first lg:order-last lg:top-4">
+        {/* The preview stays in normal document flow on mobile so it cannot
+            cover the theme controls. Wide layouts pin it in the right rail. */}
+        <aside class="relative z-0 order-first lg:sticky lg:top-4 lg:z-20 lg:order-last">
           <div class="rounded-lg border bg-card p-4 shadow-sm">
             <div class="mb-3 flex items-center gap-2">
               <Sun class="h-4 w-4 text-muted-foreground" />

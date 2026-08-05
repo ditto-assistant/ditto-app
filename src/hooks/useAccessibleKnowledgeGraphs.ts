@@ -8,10 +8,26 @@ import {
   MAIN_KG_ALIAS,
 } from "@/api/accessibleKnowledgeGraphs"
 import { activeGraphAlias, graphAliasMatches } from "@/hooks/activeGraphParam"
+import { useAuth } from "@/hooks/useAuth"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { getErrorMessage } from "@/types/errors"
 
 export const ACCESSIBLE_GRAPH_ACCESS_REFRESH_MS = 15 * 1000
+
+const DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS = {
+  knowledgeGraphs: [
+    {
+      alias: MAIN_KG_ALIAS,
+      kgID: "",
+      isMain: true,
+      appID: "",
+      canRead: true,
+      canWrite: true,
+      name: "",
+      owned: false,
+    },
+  ],
+}
 
 export function accessibleGraphAccessRefetchInterval(query: {
   state: {
@@ -24,9 +40,8 @@ export function accessibleGraphAccessRefetchInterval(query: {
 }
 
 // The knowledge graphs the user can browse in the Memories tab: their MAIN KG
-// plus every app KG an app has provisioned for them. Always returns at least
-// main via the fallback, so the selector renders immediately and never suspends
-// the surface on a background poll.
+// plus every app KG an app has provisioned for them. Fetch and validation
+// failures resolve to main so graph selectors always retain a safe option.
 export function useAccessibleKnowledgeGraphs() {
   return useDittoQuery({
     queryKey: "accessibleKnowledgeGraphs",
@@ -37,20 +52,7 @@ export function useAccessibleKnowledgeGraphs() {
     // invalidation cannot observe them. Poll only while at least one visible
     // graph is read-only; promotion to editor stops the poll after it lands.
     refetchInterval: accessibleGraphAccessRefetchInterval,
-    fallback: {
-      knowledgeGraphs: [
-        {
-          alias: MAIN_KG_ALIAS,
-          kgID: "",
-          isMain: true,
-          appID: "",
-          canRead: true,
-          canWrite: true,
-          name: "",
-          owned: false,
-        },
-      ],
-    },
+    fallback: DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS,
   })
 }
 
@@ -73,10 +75,21 @@ export function findKnowledgeGraphByAlias(
 // a public graph deep link cannot briefly mount writable controls.
 export function useSelectedKgWritable() {
   const kgQuery = useAccessibleKnowledgeGraphs()
+  const queryClient = useQueryClient()
+  const { user: authUser } = useAuth()
+
   return createMemo(() => {
-    if (kgQuery.isLoading || kgQuery.isPending || kgQuery.status !== "success")
-      return true
-    const list = kgQuery.data?.knowledgeGraphs ?? []
+    // Message action rows mount while a response is finalizing. Reading the
+    // Solid Query `data` proxy there can register its unresolved resource with
+    // the app-wide Suspense boundary and remount the entire shell. Track the
+    // safe result timestamp for reactivity, then read the synchronous cache.
+    void kgQuery.dataUpdatedAt
+    const cached = queryClient.getQueryData<
+      typeof DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS
+    >(["accessibleKnowledgeGraphs", authUser()?.uid])
+    const list =
+      cached?.knowledgeGraphs ??
+      DEFAULT_ACCESSIBLE_KNOWLEDGE_GRAPHS.knowledgeGraphs
     const g = findKnowledgeGraphByAlias(list, activeGraphAlias())
     return g ? g.canWrite : true
   })

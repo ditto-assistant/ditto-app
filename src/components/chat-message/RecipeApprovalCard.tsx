@@ -5,7 +5,7 @@ import {
   Pencil,
   Workflow,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import type { RecipeWriteSpec } from "@/api/recipes"
@@ -63,13 +63,6 @@ export const RecipeApprovalProposalSchema = z.object({
 export type RecipeApprovalProposal = z.infer<
   typeof RecipeApprovalProposalSchema
 >
-
-export function parseRecipeApprovalProposal(
-  value: unknown
-): RecipeApprovalProposal | null {
-  const result = RecipeApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/committed status means the user already created this recipe, so on a
@@ -234,7 +227,7 @@ export const RecipeApprovalCard: Component<{
                     when={state() === "applying"}
                     fallback={<>Create recipe</>}
                   >
-                    <Loader2 size={14} class="animate-spin" /> Creating…
+                    <Loader2 size={14} /> Creating…
                   </Show>
                 </Button>
                 <Button

@@ -1,4 +1,4 @@
-import { Bot, Pencil } from "lucide-solid"
+import { Bot, Pencil } from "@/components/v2/V2AppIcons"
 import {
   type Accessor,
   createMemo,
@@ -106,6 +106,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   const compose = useComposeContext()
 
   const onDelete = () => {
+    if (props.source === "onboarding") return
     triggerHaptic(HapticPattern.Light)
     if (props.isOptimistic) return
     confirmMemoryDeletion(props.menuProps.id)
@@ -176,6 +177,17 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
 
   const isRealtimeSummary = () => props.source === "realtime" && !props.isUser
   const isArtifactEdit = () => props.source === "artifact_edit"
+  const isOnboardingMessage = () =>
+    props.source === "onboarding" && !props.isUser
+  const isOnboardingCard = () =>
+    isOnboardingMessage() &&
+    Boolean(
+      props.outputParts?.some(
+        (part) =>
+          part.type === "tool_result" &&
+          part.toolCallResponse?.output.includes('"kind":"onboarding_setup"')
+      )
+    )
   const isAgentMemory = () => props.isUser && !!props.isAgentSaved
   // "mcp" is the save_memory default when the client sent no name; anything
   // else is the saving client/agent (e.g. "claude-code", "cursor", "chatgpt").
@@ -217,6 +229,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
         "is-user": props.isUser,
         "is-assistant": !props.isUser,
         "is-agent-memory": isAgentMemory(),
+        "is-onboarding-message": isOnboardingMessage(),
+        "is-onboarding-card": isOnboardingCard(),
       }}
     >
       {/* Chat bubble - render for content OR optimistic messages without content */}
@@ -325,7 +339,10 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 }
               >
                 {/* File edit bubble — neutral in the monochrome product shell. */}
-                <div class="bg-muted rounded-md border border-border">
+                <div
+                  class="bg-muted rounded-md border border-border"
+                  data-chat-inline-card
+                >
                   <div class="flex items-center gap-2 px-3 pt-2.5 pb-1">
                     <Pencil size={14} class="text-muted-foreground" />
                     <span class="text-xs font-medium text-muted-foreground">
@@ -492,35 +509,37 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           <Show
             when={props.isOptimistic && !props.isUser}
             fallback={
-              <MessageActions
-                isUser={props.isUser}
-                pairID={props.menuProps.id}
-                hideActions={props.hideActions}
-                isOptimistic={props.isOptimistic}
-                initialFeedbackType={props.feedbackType}
-                initialFeedbackComment={props.feedbackComment}
-                onCopy={async () => {
-                  triggerHaptic(HapticPattern.Light)
-                  if (isAndroidExplicitContentHidden()) return false
+              <Show when={!isOnboardingMessage()}>
+                <MessageActions
+                  isUser={props.isUser}
+                  pairID={props.menuProps.id}
+                  hideActions={props.hideActions}
+                  isOptimistic={props.isOptimistic}
+                  initialFeedbackType={props.feedbackType}
+                  initialFeedbackComment={props.feedbackComment}
+                  onCopy={async () => {
+                    triggerHaptic(HapticPattern.Light)
+                    if (isAndroidExplicitContentHidden()) return false
 
-                  const textToCopy = getMessageText()
+                    const textToCopy = getMessageText()
 
-                  // Copy to clipboard - inline feedback handled by MessageActions.
-                  // copyTextToClipboard falls back to execCommand on mobile
-                  // WebViews where navigator.clipboard is unavailable (#1552).
-                  if (textToCopy) {
-                    const success = await copyTextToClipboard(textToCopy)
-                    if (!success) {
-                      toast.error("Failed to copy to clipboard")
+                    // Copy to clipboard - inline feedback handled by MessageActions.
+                    // copyTextToClipboard falls back to execCommand on mobile
+                    // WebViews where navigator.clipboard is unavailable (#1552).
+                    if (textToCopy) {
+                      const success = await copyTextToClipboard(textToCopy)
+                      if (!success) {
+                        toast.error("Failed to copy to clipboard")
+                      }
+                      return success
                     }
-                    return success
-                  }
-                  return false
-                }}
-                onDelete={onDelete}
-                canEdit={canEdit()}
-                onEdit={onEdit}
-              />
+                    return false
+                  }}
+                  onDelete={onDelete}
+                  canEdit={canEdit()}
+                  onEdit={onEdit}
+                />
+              </Show>
             }
           >
             <TypingIndicator />

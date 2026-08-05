@@ -1,4 +1,10 @@
-import { AlertTriangle, Check, Layers, Loader2, X } from "lucide-solid"
+import {
+  AlertTriangle,
+  Check,
+  Layers,
+  Loader2,
+  X,
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import {
@@ -42,13 +48,6 @@ export const WorkflowApprovalProposalSchema = z.object({
 export type WorkflowApprovalProposal = z.infer<
   typeof WorkflowApprovalProposalSchema
 >
-
-export function parseWorkflowApprovalProposal(
-  value: unknown
-): WorkflowApprovalProposal | null {
-  const result = WorkflowApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 function formatCost(millicents: number): string {
   if (!Number.isFinite(millicents) || millicents <= 0) return "$0.00"
@@ -241,7 +240,7 @@ export const WorkflowApprovalCard: Component<{
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} class="animate-spin" />
+            <Loader2 size={14} />
             Starting workers...
           </span>
         </Show>

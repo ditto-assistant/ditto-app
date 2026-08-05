@@ -25,7 +25,7 @@ import {
   ListFilter,
   Loader2,
   Terminal,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
@@ -132,14 +132,15 @@ import V2HomeSurface, {
 } from "@/components/v2/V2HomeSurface"
 import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
-import V2OnboardingDevExperience from "@/components/v2/V2OnboardingDevExperience"
 import {
-  setV2OnboardingDevStep,
-  v2OnboardingDevEnabled,
-  v2OnboardingDevStartedAt,
-} from "@/components/v2/v2OnboardingDevState"
-import { onboardingStepForUIAction, parseUIActionOutput } from "@/lib/uiAction"
-import { isV2AppShell } from "@/lib/v2Shell"
+  activateV2Onboarding,
+  getV2OnboardingMemories,
+  hasUnresolvedV2OnboardingCards,
+  isV2OnboardingActive,
+  shouldActivateV2Onboarding,
+  v2OnboardingStateRevision,
+} from "@/components/v2/v2OnboardingState"
+import { isV2AppShell, shouldShowV2Composer } from "@/lib/v2Shell"
 
 const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
   bucket.name?.trim() || bucket.bucket || "Hippius bucket"
@@ -430,54 +431,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // With normal column flow, we need to reverse messages for display
   // API returns newest-first, but DOM needs oldest-first for visual top-to-bottom
   const displayMessages = createMemo(() => messages().slice().reverse())
-  // The onboarding developer tool is a presentation projection, never a data
-  // mutation. Hide history that predates activation while allowing optimistic
-  // and finalized turns from the real composer to render normally.
-  const v2OnboardingLiveMessages = createMemo(() => {
-    if (!v2OnboardingDevEnabled()) return []
-    const startedAt = v2OnboardingDevStartedAt()
-    const currentRunMessages = displayMessages().filter((message) => {
-      const timestamp =
-        message.timestamp instanceof Date
-          ? message.timestamp.getTime()
-          : new Date(message.timestamp).getTime()
-      return Number.isFinite(timestamp) && timestamp >= startedAt - 1000
-    })
-    return currentRunMessages
-  })
-
-  const liveOnboardingStep = createMemo(() => {
-    const currentRunMessages = v2OnboardingLiveMessages()
-    for (
-      let messageIndex = currentRunMessages.length - 1;
-      messageIndex >= 0;
-      messageIndex -= 1
-    ) {
-      const output = currentRunMessages[messageIndex]?.output ?? []
-      for (let partIndex = output.length - 1; partIndex >= 0; partIndex -= 1) {
-        const part = output[partIndex]
-        if (part?.type !== "tool_result" || !part.toolCallResponse?.output) {
-          continue
-        }
-        const uiAction = parseUIActionOutput(part.toolCallResponse.output)
-        if (!uiAction) continue
-        const step = onboardingStepForUIAction(uiAction)
-        if (step !== null) return step
-      }
-    }
-    return null
-  })
-
-  // The live agent owns onboarding state through a validated ui_action tool
-  // result. This projection changes only the local design surface; it does not
-  // connect providers, grant permissions, or mutate user data.
-  createEffect(
-    on(liveOnboardingStep, (step) => {
-      if (!v2OnboardingDevEnabled() || step === null) return
-      setV2OnboardingDevStep(step)
-    })
-  )
-
   const isLoading = createMemo(
     () =>
       !isNewChatSurface() &&
@@ -501,6 +454,57 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     }
   })
   const hasContent = () => feedReadyLatch() || hasContentRaw()
+  const isPersonalMainConversation = () =>
+    !activeThreadId() && (!activeKgID() || activeKgID() === "main")
+
+  // Existing Main history is authoritative. The frontend activates its local
+  // onboarding projection only after that history has definitively loaded
+  // empty; an established non-empty Main is never retrofitted.
+  createEffect(() => {
+    const uid = authUser()?.uid ?? ""
+    if (
+      !shouldActivateV2Onboarding({
+        uid,
+        isV2Shell: isV2AppShell(),
+        isPersonalMain: isPersonalMainConversation(),
+        surface: mainSurface(),
+        authPending: isAuthLoading(),
+        historyPending: conversationHistory.isLoading(),
+        historyError: conversationHistory.isError(),
+        messageCount: messages().length,
+      })
+    )
+      return
+
+    activateV2Onboarding(uid)
+    if (mainSurface() === "new-chat") setMainSurface("chat")
+  })
+
+  const onboardingMemories = createMemo<readonly Memory[]>(() => {
+    v2OnboardingStateRevision()
+    const uid = authUser()?.uid ?? ""
+    if (
+      !uid ||
+      !isV2AppShell() ||
+      mainSurface() !== "chat" ||
+      !isPersonalMainConversation() ||
+      !isV2OnboardingActive(uid) ||
+      !hasUnresolvedV2OnboardingCards(uid)
+    ) {
+      return []
+    }
+    return getV2OnboardingMemories(uid)
+  })
+
+  // Synthetic onboarding rows enter through the same immutable assistant
+  // message path as server history. Their stable IDs preserve keyed DOM and
+  // scroll anchors while real turns are appended after them.
+  const chatDisplayMessages = createMemo<Memory[]>(() => {
+    const onboarding = onboardingMemories()
+    return onboarding.length > 0
+      ? [...onboarding, ...displayMessages()]
+      : displayMessages()
+  })
   const showLoadingSkeleton = createMemo(
     () =>
       !isNewChatSurface() &&
@@ -616,198 +620,201 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             ? "Ditto is responding…"
             : ""}
       </div>
-      <Switch>
-        {/*
-          Each surface gets its OWN <Suspense> so that a cold/pending query read
-          inside it suspends only THIS region — not the single app-wide
-          <Suspense fallback={<AppSkeleton/>}> at FullApp.tsx:426. Without these
-          inner boundaries, any descendant re-entering `pending` tore down the
-          whole shell (incl. #main-content), losing scroll position AND input
-          focus across every surface at once (the recurring app-wide regression).
-          SettingsSurface already has its own boundary via LazyShow.
-        */}
-        <Match when={showFiles()}>
-          <Suspense
-            fallback={
-              isV2AppShell() ? <V2SurfaceSkeleton /> : <FilesSkeleton />
-            }
-          >
-            <Show
-              when={isV2AppShell()}
+      <div class="chat-feed-surface-stack">
+        <Switch>
+          {/*
+            Each surface gets its OWN <Suspense> so that a cold/pending query read
+            inside it suspends only THIS region — not the single app-wide
+            <Suspense fallback={<AppSkeleton/>}> at FullApp.tsx:426. Without these
+            inner boundaries, any descendant re-entering `pending` tore down the
+            whole shell (incl. #main-content), losing scroll position AND input
+            focus across every surface at once (the recurring app-wide regression).
+            SettingsSurface already has its own boundary via LazyShow.
+          */}
+          <Match when={showFiles()}>
+            <Suspense
               fallback={
-                <FilesSurface
-                  initialWorkspaceId={filesInitialWorkspaceId()}
-                  sessions={sessions()}
-                />
+                isV2AppShell() ? <V2SurfaceSkeleton /> : <FilesSkeleton />
               }
             >
-              <V2FilesSurface />
-            </Show>
-          </Suspense>
-        </Match>
-
-        <Match when={showFriends()}>
-          <Suspense fallback={<V2SurfaceSkeleton />}>
-            <V2FriendsSurface />
-          </Suspense>
-        </Match>
-
-        <Match when={showSearch()}>
-          <Suspense fallback={<V2SurfaceSkeleton />}>
-            <V2SearchSurface />
-          </Suspense>
-        </Match>
-
-        <Match when={showSettings()}>
-          {/* Belt-and-suspenders boundary matching the sibling surfaces:
-              LazyShow provides the inner Settings boundary, but nothing else
-              stands between SettingsSurface and the app-wide AppSkeleton. */}
-          <Suspense fallback={<SettingsSkeleton />}>
-            <Show when={isV2AppShell()} fallback={<SettingsSurface />}>
-              <V2AccountSurface settingsSurface={<SettingsSurface />} />
-            </Show>
-          </Suspense>
-        </Match>
-
-        <Match when={showAgentTasks()}>
-          <Suspense fallback={<AgentTasksSkeleton />}>
-            <AgentTasksSurface />
-          </Suspense>
-        </Match>
-
-        <Match when={showMemories()}>
-          <Suspense fallback={<MemoriesSkeleton />}>
-            <MemoriesSurface />
-          </Suspense>
-        </Match>
-
-        <Match when={true}>
-          <CustomScrollToBottom
-            class={cn(
-              "messages-container",
-              showHome() && "home-surface-active"
-            )}
-            scrollViewClassName="messages-scroll-view"
-            scrollOnReady={feedReadyLatch() && !showHome()}
-            resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
-            isStreaming={!!streamingAssistant()}
-            style={{
-              // opacity: messagesVisible() ? 1 : 0,
-              transition: UI_CONSTANTS.OPACITY_TRANSITION,
-            }}
-            role="log"
-            aria-label="Chat messages"
-          >
-            {/*
-              Inner boundary for the message list so a conversation-history
-              re-suspend repaints only the messages (ConversationSkeleton) and
-              never the composer below — the composer subtree stays mounted, so
-              the user keeps focus and caret while typing. Also keeps any such
-              suspend off the app-wide AppSkeleton boundary.
-            */}
-            <Suspense fallback={<ConversationSkeleton />}>
-              <Switch>
-                <Match when={isV2AppShell() && v2OnboardingDevEnabled()}>
-                  <V2OnboardingDevExperience
-                    hasLiveMessages={v2OnboardingLiveMessages().length > 0}
-                    liveConversation={
-                      <MessagesList
-                        messages={v2OnboardingLiveMessages()}
-                        streamingAssistant={streamingAssistant()}
-                        userAvatarSrc={userAvatarSrc()}
-                        resolveSender={resolveSenderTag()}
-                        isStreaming={!!streamingAssistant()}
-                        isSummarizing={liveMode.isSummarizing()}
-                      />
-                    }
-                  />
-                </Match>
-
-                <Match when={showLoadingSkeleton()}>
-                  <ConversationSkeleton />
-                </Match>
-
-                <Match when={showHome() && !activeThreadId()}>
-                  <Show when={isV2AppShell()} fallback={<NewChat />}>
-                    <V2HomeSurface />
-                  </Show>
-                </Match>
-
-                {/* Failed cold load: no rendered messages to fall back on, so
-                    surface a retryable error instead of an empty state. Gated
-                    on !hasContent() so a failed BACKGROUND refetch never
-                    clears an already-rendered message list. */}
-                <Match when={conversationHistory.isError() && !hasContent()}>
-                  <ErrorState
-                    class="flex-1"
-                    title="Couldn't load this conversation"
-                    message="Something went wrong while loading your messages. Check your connection and try again."
-                    onRetry={() => void conversationHistory.refetch()}
-                  />
-                </Match>
-
-                <Match when={!hasContent() && activeThreadId()}>
-                  <Show when={isV2AppShell()} fallback={<ThreadEmptyState />}>
-                    <V2ThreadEmptyState />
-                  </Show>
-                </Match>
-
-                <Match when={!hasContent()}>
-                  <Show
-                    when={isV2AppShell()}
-                    fallback={<OnboardingEmptyState />}
-                  >
-                    <V2ThreadEmptyState />
-                  </Show>
-                </Match>
-
-                <Match when={hasContent()}>
-                  {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                  {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                  <LoadMoreButton
-                    hasNextPage={conversationHistory.hasNextPage()}
-                    isLoading={conversationHistory.isLoading()}
-                    isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                    fetchNextPage={fetchNextPageWithScrollPreservation}
-                  />
-                  {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-                  {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-                  {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                  <MessagesList
-                    messages={displayMessages()}
-                    streamingAssistant={streamingAssistant()}
-                    userAvatarSrc={userAvatarSrc()}
-                    resolveSender={resolveSenderTag()}
-                    isStreaming={!!streamingAssistant()}
-                    isSummarizing={liveMode.isSummarizing()}
-                  />
-                </Match>
-              </Switch>
-            </Suspense>
-            {/* 4. SendMessage - keep one stable DOM subtree across home -> feed.
-                This boundary is only a containment backstop: SendMessage's own
-                query/lazy readers must be guarded so the fallback never appears
-                during normal navigation. The stability harness asserts both the
-                app shell and the composer textarea stay mounted on Settings
-                return, so an activated fallback fails the regression test. */}
-            <div
-              class={
-                showHome()
-                  ? "home-compose-shell home-compose-floating"
-                  : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
-              }
-            >
-              <Suspense
+              <Show
+                when={isV2AppShell()}
                 fallback={
-                  <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
+                  <FilesSurface
+                    initialWorkspaceId={filesInitialWorkspaceId()}
+                    sessions={sessions()}
+                  />
                 }
               >
-                {props.sendMessage}
+                <V2FilesSurface />
+              </Show>
+            </Suspense>
+          </Match>
+
+          <Match when={showFriends()}>
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              <V2FriendsSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={showSearch()}>
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              <V2SearchSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={showSettings()}>
+            {/* Belt-and-suspenders boundary matching the sibling surfaces:
+                LazyShow provides the inner Settings boundary, but nothing else
+                stands between SettingsSurface and the app-wide AppSkeleton. */}
+            <Suspense fallback={<SettingsSkeleton />}>
+              <Show when={isV2AppShell()} fallback={<SettingsSurface />}>
+                <V2AccountSurface settingsSurface={<SettingsSurface />} />
+              </Show>
+            </Suspense>
+          </Match>
+
+          <Match when={showAgentTasks()}>
+            <Suspense fallback={<AgentTasksSkeleton />}>
+              <AgentTasksSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={showMemories()}>
+            <Suspense fallback={<MemoriesSkeleton />}>
+              <MemoriesSurface />
+            </Suspense>
+          </Match>
+
+          <Match when={true}>
+            <CustomScrollToBottom
+              class={cn(
+                "messages-container",
+                showHome() && "home-surface-active"
+              )}
+              scrollViewClassName="messages-scroll-view"
+              scrollOnReady={feedReadyLatch() && !showHome()}
+              resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
+              isStreaming={!!streamingAssistant()}
+              style={{
+                // opacity: messagesVisible() ? 1 : 0,
+                transition: UI_CONSTANTS.OPACITY_TRANSITION,
+              }}
+              role="log"
+              aria-label="Chat messages"
+            >
+              {/*
+                Inner boundary for the message list so a conversation-history
+                re-suspend repaints only the messages (ConversationSkeleton) and
+                never the composer below — the composer subtree stays mounted, so
+                the user keeps focus and caret while typing. Also keeps any such
+                suspend off the app-wide AppSkeleton boundary.
+              */}
+              <Suspense fallback={<ConversationSkeleton />}>
+                <Switch>
+                  <Match when={showLoadingSkeleton()}>
+                    <ConversationSkeleton />
+                  </Match>
+
+                  <Match when={showHome() && !activeThreadId()}>
+                    <Show when={isV2AppShell()} fallback={<NewChat />}>
+                      <V2HomeSurface />
+                    </Show>
+                  </Match>
+
+                  {/* Failed cold load: no rendered messages to fall back on, so
+                      surface a retryable error instead of an empty state. Gated
+                      on !hasContent() so a failed BACKGROUND refetch never
+                      clears an already-rendered message list. */}
+                  <Match when={conversationHistory.isError() && !hasContent()}>
+                    <ErrorState
+                      class="flex-1"
+                      title="Couldn't load this conversation"
+                      message="Something went wrong while loading your messages. Check your connection and try again."
+                      onRetry={() => void conversationHistory.refetch()}
+                    />
+                  </Match>
+
+                  <Match when={!hasContent() && activeThreadId()}>
+                    <Show when={isV2AppShell()} fallback={<ThreadEmptyState />}>
+                      <V2ThreadEmptyState />
+                    </Show>
+                  </Match>
+
+                  <Match
+                    when={!hasContent() && chatDisplayMessages().length === 0}
+                  >
+                    <Show
+                      when={isV2AppShell()}
+                      fallback={<OnboardingEmptyState />}
+                    >
+                      <V2ThreadEmptyState />
+                    </Show>
+                  </Match>
+
+                  <Match
+                    when={hasContent() || chatDisplayMessages().length > 0}
+                  >
+                    {/* With normal column flow: DOM order = visual order (top to bottom) */}
+                    {/* 1. LoadMoreButton - first in DOM = visual TOP */}
+                    <LoadMoreButton
+                      hasNextPage={conversationHistory.hasNextPage()}
+                      isLoading={conversationHistory.isLoading()}
+                      isFetchingNextPage={conversationHistory.isFetchingNextPage()}
+                      fetchNextPage={fetchNextPageWithScrollPreservation}
+                    />
+                    {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                    {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                    {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                    <MessagesList
+                      messages={chatDisplayMessages()}
+                      streamingAssistant={streamingAssistant()}
+                      userAvatarSrc={userAvatarSrc()}
+                      resolveSender={resolveSenderTag()}
+                      isStreaming={!!streamingAssistant()}
+                      isSummarizing={liveMode.isSummarizing()}
+                    />
+                  </Match>
+                </Switch>
               </Suspense>
-            </div>
-          </CustomScrollToBottom>
-        </Match>
-      </Switch>
+
+              <Show when={!isV2AppShell()}>
+                {/* Legacy keeps the composer in the scroll wrapper. V2 owns one
+                    shared command band below every primary surface instead. */}
+                <div
+                  class={
+                    showHome()
+                      ? "home-compose-shell home-compose-floating"
+                      : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
+                  }
+                >
+                  <Suspense
+                    fallback={
+                      <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
+                    }
+                  >
+                    {props.sendMessage}
+                  </Suspense>
+                </div>
+              </Show>
+            </CustomScrollToBottom>
+          </Match>
+        </Switch>
+      </div>
+
+      <Show when={isV2AppShell() && shouldShowV2Composer(mainSurface())}>
+        {/* The command composer is persistent across primary surfaces so Ditto
+            stays available without navigating away from the current work. */}
+        <div class="v2-primary-compose-shell">
+          <Suspense
+            fallback={
+              <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
+            }
+          >
+            {props.sendMessage}
+          </Suspense>
+        </div>
+      </Show>
     </div>
   )
 }

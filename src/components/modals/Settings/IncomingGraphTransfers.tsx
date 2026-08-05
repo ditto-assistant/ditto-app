@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Check, X } from "lucide-solid"
+import { ArrowLeftRight, Check, X } from "@/components/v2/V2AppIcons"
 import { type Component, createMemo, For, Match, Show, Switch } from "solid-js"
 import type { IncomingGraphTransfer } from "@/api/appStore"
 import { Button } from "@/components/ui/button"

@@ -7,7 +7,7 @@ import {
   Search,
   Star,
   Terminal,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createEffect,

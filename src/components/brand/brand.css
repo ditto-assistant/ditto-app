@@ -487,40 +487,37 @@
 }
 
 /* --- Icons ----------------------------------------------------------------
-   Wordmark DNA at icon scale: flat butt caps, miter joins, bowl arcs, and
-   square "ditto dots" (.di-dot) for every dot-shaped detail. Monochrome via
-   currentColor so icons follow their surrounding text color. */
+   The Mobile Kitchen bottom bar is the production icon master: 1.75px
+   monoline strokes with round caps and joins. Utility glyphs use that exact
+   treatment so navigation and in-surface actions read as one family. The
+   detail nodes use the same circular geometry as the Friends icon in the
+   dock. Monochrome via currentColor. */
 
 .ditto-icon {
   display: inline-block;
   flex-shrink: 0;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2.5;
-  stroke-linecap: butt;
-  stroke-linejoin: miter;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .ditto-icon .di-dot {
   fill: currentColor;
   stroke: none;
+  rx: 50%;
+  ry: 50%;
 }
 
-/* --- Lucide reskin --------------------------------------------------------
-   Converts any lucide-solid icon to the Ditto language. Lucide sets caps,
-   joins, and width as SVG presentation attributes, which CSS properties
-   always override — so one class restyles the whole library:
-   - square linecaps turn every `h.01` dot detail into a square ditto dot
-   - miter joins sharpen every rounded corner
-   - 2.25 stroke sits between lucide's 2 and our hand-drawn set's 2.5
-   Apply directly (`<Bell class="ditto-iconize" />`) or on a wrapper; SVG
-   stroke properties inherit. Never apply to the brand marks themselves. */
+/* Temporary compatibility for unmigrated legacy screens. It visually follows
+   the Kitchen family; new V2 code must use V2AppIcons instead. */
 
 .ditto-iconize,
 .ditto-iconize svg {
-  stroke-linecap: square;
-  stroke-linejoin: miter;
-  stroke-width: 2.25;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
 }
 
 /* --- Step dots ------------------------------------------------------------

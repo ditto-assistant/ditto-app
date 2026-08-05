@@ -138,6 +138,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const projects = (): V2ProjectSummary[] => {
     if (
+      !directoryActive() ||
       category() !== "projects" ||
       projectsQuery.isPending ||
       projectsQuery.isLoading

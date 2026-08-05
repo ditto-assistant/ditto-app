@@ -264,6 +264,7 @@ export {
   requestThreadView,
   returnFromFiles,
   returnFromSettings,
+  settingsReturnSurface,
   setActiveSubject,
   setMemoriesTab,
   settingsSurfaceTab,

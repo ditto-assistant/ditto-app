@@ -11,7 +11,7 @@ import {
   ThumbsUp,
   Trash,
   Volume2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { FeedbackType } from "@/api/pairFeedback"

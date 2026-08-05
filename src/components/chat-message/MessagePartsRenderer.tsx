@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-solid"
+import type { DittoAppIcon } from "@/components/v2/V2AppIcons"
 import {
   AlertCircle,
   BookOpen,
@@ -22,7 +22,7 @@ import {
   Terminal,
   Volume2,
   Wrench,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Accessor,
   Component,
@@ -61,44 +61,22 @@ import { MemoryResultCard } from "./MemoryResultCard"
 import { SubjectResultCard } from "./SubjectResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
-  parseSettingsProposal,
-  SettingsProposalCard,
-} from "./SettingsProposalCard"
-import {
-  AutomationApprovalCard,
-  parseAutomationApprovalProposal,
-} from "./AutomationApprovalCard"
-import {
-  parseRecipeApprovalProposal,
-  RecipeApprovalCard,
-} from "./RecipeApprovalCard"
-import {
-  parseRecipeRunProposal,
-  RecipeRunProposalCard,
-} from "./RecipeRunProposalCard"
-import {
-  parseWorkflowApprovalProposal,
-  WorkflowApprovalCard,
-} from "./WorkflowApprovalCard"
-import { JobApprovalCard, parseJobApprovalProposal } from "./JobApprovalCard"
-import {
-  FeedbackApprovalCard,
-  parseFeedbackApprovalProposal,
-} from "./FeedbackApprovalCard"
-import { parseCapabilityWalkthrough, WalkthroughCard } from "./WalkthroughCard"
-import { UIActionCard } from "./UIActionCard"
+  isGenerativeCardOutput,
+  matchGenerativeCard,
+  parseStructuredRecord,
+  renderGenerativeCard,
+} from "./GenerativeCardRuntime"
 import {
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_BODY,
   ANDROID_EXPLICIT_MESSAGE_PLACEHOLDER_TITLE,
   hasAndroidExplicitContentSafety,
 } from "@/lib/androidModeration"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
-import { parseUIAction } from "@/lib/uiAction"
 
 /** User-friendly metadata for each tool */
 const TOOL_META: Record<
   string,
-  { icon: LucideIcon; activeLabel: string; doneLabel: string }
+  { icon: DittoAppIcon; activeLabel: string; doneLabel: string }
 > = {
   search_web: {
     icon: Globe,
@@ -252,32 +230,9 @@ const ARTIFACT_OPERATION_META: Record<
   },
 }
 
-const parseRecord = (
-  value: unknown,
-  depth = 0
-): Record<string, unknown> | null => {
-  if (depth > 4) return null
-  if (!value) return null
-  if (typeof value === "object" && !Array.isArray(value)) {
-    return value as Record<string, unknown>
-  }
-  if (typeof value !== "string") return null
-  const trimmed = value.trim()
-  const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i)
-  try {
-    // Tool output crosses SSE, persisted-memory, and cross-device boundaries.
-    // Depending on the producer it can arrive already decoded, JSON-encoded
-    // twice, or inside a markdown JSON fence. Normalize those transport shapes
-    // before asking the proposal-specific Zod schema to validate the payload.
-    return parseRecord(JSON.parse(fenced?.[1] ?? trimmed), depth + 1)
-  } catch {
-    return null
-  }
-}
-
 const getArtifactOperation = (...values: unknown[]) => {
   for (const value of values) {
-    const operation = parseRecord(value)?.operation
+    const operation = parseStructuredRecord(value)?.operation
     if (typeof operation === "string") {
       const normalized = operation.trim().toLowerCase()
       if (normalized) return normalized
@@ -288,7 +243,7 @@ const getArtifactOperation = (...values: unknown[]) => {
 
 const getArtifactWorkingSummary = (...values: unknown[]) => {
   for (const value of values) {
-    const record = parseRecord(value)
+    const record = parseStructuredRecord(value)
     const summary =
       typeof record?.workingSummary === "string"
         ? record.workingSummary
@@ -324,10 +279,10 @@ const getToolResultError = (
   // here would hide the console logs of a failed run, and a falsy `error` field
   // would masquerade as a failure.
   if (originToolName === "run_code") return null
-  const record = parseRecord(parsedOutput)
+  const record = parseStructuredRecord(parsedOutput)
   if (!record || !("error" in record)) return null
 
-  const errorRecord = parseRecord(record.error)
+  const errorRecord = parseStructuredRecord(record.error)
   const message =
     typeof record.error === "string"
       ? record.error
@@ -365,7 +320,7 @@ function formatToolName(name: string): string {
 
 /** Get tool metadata, falling back to a formatted name + Plug icon for MCP/unknown tools */
 function getToolMeta(name: string): {
-  icon: LucideIcon
+  icon: DittoAppIcon
   activeLabel: string
   doneLabel: string
 } {
@@ -409,48 +364,17 @@ const ACTIVITY_PART_TYPES = new Set([
   "tool_result",
 ])
 
-const INTERACTIVE_TOOL_RESULT_KINDS = new Set([
-  "automation_proposal",
-  "capability_walkthrough",
-  "feedback_proposal",
-  "job_approval_proposal",
-  "recipe_proposal",
-  "recipe_run_proposal",
-  "settings_proposal",
-  "ui_action",
-  "workflow_approval_proposal",
-])
-
-const INTERACTIVE_TOOL_RESULT_WRAPPERS = [
-  "output",
-  "result",
-  "data",
-  "toolCallResponse",
-  "response",
-]
-
-const getInteractiveToolResultRecord = (
-  value: unknown,
-  depth = 0
-): Record<string, unknown> | null => {
-  if (depth > 4) return null
-  const record = parseRecord(value)
-  if (!record) return null
-  const kind = record.kind
-  if (typeof kind === "string" && INTERACTIVE_TOOL_RESULT_KINDS.has(kind)) {
-    return record
-  }
-  for (const key of INTERACTIVE_TOOL_RESULT_WRAPPERS) {
-    if (!(key in record)) continue
-    const nested = getInteractiveToolResultRecord(record[key], depth + 1)
-    if (nested) return nested
-  }
-  return null
+const isGenerativeToolResult = (part: ContentV2) => {
+  if (part.type !== "tool_result") return false
+  return isGenerativeCardOutput(part.toolCallResponse?.output)
 }
 
-const isInteractiveToolResult = (part: ContentV2) => {
+const isOnboardingSetupToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
-  return !!getInteractiveToolResultRecord(part.toolCallResponse?.output)
+  return (
+    matchGenerativeCard(part.toolCallResponse?.output)?.kind ===
+    "onboarding_setup"
+  )
 }
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
@@ -499,7 +423,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
   const getSeedMemoryCount = (part: ContentV2) => {
     if (part.type !== "seed_memories") return 0
-    const parsed = parseRecord(part.content)
+    const parsed = parseStructuredRecord(part.content)
     const memories = parsed?.memories
     return Array.isArray(memories) ? memories.length : 0
   }
@@ -519,6 +443,14 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     nonImageParts().forEach((part, index) => {
+      // Onboarding is already a full interaction deck inside its own immutable
+      // assistant row. Rendering it inside the generic "Worked" disclosure
+      // would create a second card shell and hide the primary controls.
+      if (isOnboardingSetupToolResult(part)) {
+        flushActivity()
+        items.push({ type: "part", part, index })
+        return
+      }
       if (isActivityPart(part)) {
         activityParts.push({ part, index })
         return
@@ -979,7 +911,6 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           parsedOutput = output
           isStringFallback = true
         }
-        const interactiveOutput = getInteractiveToolResultRecord(rawOutput)
         const originToolName = part.toolCallResponse?.id
           ? toolCallNames().get(part.toolCallResponse.id)
           : undefined
@@ -1042,83 +973,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           )
         }
 
-        if (interactiveOutput?.kind === "ui_action") {
-          const uiAction = parseUIAction(interactiveOutput)
-          if (uiAction) {
-            return <UIActionCard action={uiAction} />
-          }
-        }
-
-        if (interactiveOutput?.kind === "settings_proposal") {
-          const proposal = parseSettingsProposal(interactiveOutput)
-          if (proposal) {
-            return <SettingsProposalCard proposal={proposal} />
-          }
-        }
-
-        if (interactiveOutput?.kind === "workflow_approval_proposal") {
-          const proposal = parseWorkflowApprovalProposal(interactiveOutput)
-          if (proposal) {
-            return <WorkflowApprovalCard proposal={proposal} />
-          }
-        }
-
-        if (interactiveOutput?.kind === "job_approval_proposal") {
-          const proposal = parseJobApprovalProposal(interactiveOutput)
-          if (proposal) {
-            return <JobApprovalCard proposal={proposal} />
-          }
-        }
-
-        if (interactiveOutput?.kind === "automation_proposal") {
-          const proposal = parseAutomationApprovalProposal(interactiveOutput)
-          if (proposal) {
-            return (
-              <AutomationApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
-            )
-          }
-        }
-
-        if (interactiveOutput?.kind === "recipe_proposal") {
-          const proposal = parseRecipeApprovalProposal(interactiveOutput)
-          if (proposal) {
-            return (
-              <RecipeApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
-            )
-          }
-        }
-
-        if (interactiveOutput?.kind === "feedback_proposal") {
-          const proposal = parseFeedbackApprovalProposal(interactiveOutput)
-          if (proposal) {
-            return (
-              <FeedbackApprovalCard
-                proposal={proposal}
-                idempotencyKey={part.toolCallResponse?.id}
-              />
-            )
-          }
-        }
-
-        if (interactiveOutput?.kind === "recipe_run_proposal") {
-          const proposal = parseRecipeRunProposal(interactiveOutput)
-          if (proposal) {
-            return <RecipeRunProposalCard proposal={proposal} />
-          }
-        }
-
-        if (interactiveOutput?.kind === "capability_walkthrough") {
-          const walkthrough = parseCapabilityWalkthrough(interactiveOutput)
-          if (walkthrough) {
-            return <WalkthroughCard walkthrough={walkthrough} />
-          }
-        }
+        const generativeCard = renderGenerativeCard(rawOutput, {
+          toolCallId: part.toolCallResponse?.id,
+        })
+        if (generativeCard) return generativeCard
 
         if (originToolName === "artifacts" && !isStringFallback) {
           const artifactsResultKey = `${toolResultKey}-artifacts`
@@ -1900,7 +1758,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     // Tool results that need a user action default their activity group open;
     // otherwise the primary card is buried in a collapsed "Worked" row.
     const hasInteractiveToolResult = createMemo(() =>
-      groupProps.items.some((item) => isInteractiveToolResult(item.part))
+      groupProps.items.some((item) => isGenerativeToolResult(item.part))
     )
     const getActivityOpen = () =>
       collapsedStates()[groupProps.groupKey] ?? hasInteractiveToolResult()
@@ -1999,7 +1857,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         open={getActivityOpen()}
         onOpenChange={handleActivityOpenChange}
       >
-        <div class="chat-activity-group overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface">
+        <div
+          class="chat-activity-group overflow-hidden rounded-lg border border-border/70 bg-card shadow-surface"
+          data-chat-card="activity"
+        >
           <CollapsibleTrigger
             asChild
             class="block w-full text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/60"
@@ -2117,7 +1978,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </div>
         }
       >
-        <div class="mb-2 space-y-2">
+        <div class="chat-message-parts mb-2 space-y-2">
           {/* Render images: carousel for multiple, single image otherwise */}
           <Show when={imageParts().length > 0}>
             <Show

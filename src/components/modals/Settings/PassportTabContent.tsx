@@ -6,7 +6,7 @@ import {
   Loader2,
   Luggage,
   ShieldCheck,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { createEffect, createSignal, For, onCleanup, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import {

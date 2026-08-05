@@ -439,6 +439,8 @@ export function useAgentArtifactsInfinite(
 
 export type AgentProjectWithAgent = AgentProject & { agentId: string }
 
+const EMPTY_AGENT_PROJECTS: AgentProjectWithAgent[] = []
+
 /**
  * Lists aggregated DittoCode projects (one row per project) for an agent, or
  * across all agents. Unlike the artifacts infinite query, this issues at most
@@ -485,6 +487,12 @@ export function useAgentProjects(
         !!userId &&
         (options.enabled?.() ?? true) &&
         (!isAllAgents || allAgentIds.length > 0),
+      // The V2 Files provider stays mounted above surface routing. Seed every
+      // key with stale empty data so a disabled or re-keying observer can never
+      // expose `data: undefined` and suspend the app-wide shell. Marking the
+      // seed as old still lets an enabled Projects surface fetch immediately.
+      initialData: EMPTY_AGENT_PROJECTS,
+      initialDataUpdatedAt: 0,
       staleTime: 30 * 1000,
     }
   })

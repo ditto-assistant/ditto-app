@@ -7,7 +7,7 @@ import {
   Loader2,
   Terminal,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { approveAgentJob, cancelAgentJob } from "@/api/agentJobs"
@@ -74,23 +74,6 @@ export const JobApprovalProposalSchema = z.object({
 })
 
 export type JobApprovalProposal = z.infer<typeof JobApprovalProposalSchema>
-
-export function parseJobApprovalProposal(
-  value: unknown
-): JobApprovalProposal | null {
-  const result = JobApprovalProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
-
-export function parseJobApprovalProposalOutput(
-  output: string
-): JobApprovalProposal | null {
-  try {
-    return parseJobApprovalProposal(JSON.parse(output))
-  } catch {
-    return null
-  }
-}
 
 function formatTimeout(seconds: number | undefined): string {
   if (!seconds || seconds <= 0) return "45 min"
@@ -546,7 +529,7 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
         </Show>
         <Show when={local() === "applying"}>
           <span class="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 size={14} class="animate-spin" />
+            <Loader2 size={14} />
             Dispatching...
           </span>
         </Show>

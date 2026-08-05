@@ -1,4 +1,4 @@
-import { ChevronDown, Coins } from "lucide-solid"
+import { ChevronDown, Coins } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, For, Show } from "solid-js"
 
 import type { TokenUsage } from "@/api/LLM"

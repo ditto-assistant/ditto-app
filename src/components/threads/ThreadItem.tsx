@@ -1,4 +1,10 @@
-import { Archive, Bot, LoaderCircle, Pin, Plug2 } from "lucide-solid"
+import {
+  Archive,
+  Bot,
+  LoaderCircle,
+  Pin,
+  Plug2,
+} from "@/components/v2/V2AppIcons"
 import { type JSX, Show } from "solid-js"
 import type { Session } from "@/api/sessions"
 import { Button } from "@/components/ui/button"

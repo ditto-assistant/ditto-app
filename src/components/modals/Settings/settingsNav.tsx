@@ -22,7 +22,7 @@ import {
   UserCircle,
   Users,
   Volume2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { JSX } from "solid-js"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"

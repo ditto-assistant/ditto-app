@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight } from "lucide-solid"
+import { ChevronLeft, ChevronRight } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, For, onCleanup, onMount } from "solid-js"
 import { ContentV2 } from "@/api/getMemories"
 import { cn } from "@/lib/utils"
