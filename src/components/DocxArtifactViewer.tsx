@@ -55,8 +55,8 @@ const DOCX_PREVIEW_SRCDOC = [
     "/html>",
 ].join("")
 
-const revokePreviewBlobURLs = (document: Document) => {
-  document
+const revokePreviewBlobURLs = (container: ParentNode) => {
+  container
     .querySelectorAll<HTMLImageElement>('img[src^="blob:"]')
     .forEach((image) => URL.revokeObjectURL(image.src))
 }
@@ -364,36 +364,48 @@ export default function DocxArtifactViewer(props: Props) {
     queueMicrotask(async () => {
       const frameDocument = previewFrame?.contentDocument
       if (!frameDocument || generation !== previewGeneration) return
-      detachSelectionListeners()
-      revokePreviewBlobURLs(frameDocument)
-      frameDocument.body.replaceChildren()
-      frameDocument.head
-        .querySelectorAll("[data-docx-preview]")
-        .forEach((host) => host.remove())
       setPreviewError("")
+      const nextBody = frameDocument.createElement("div")
+      const nextStyleHost = frameDocument.createElement("div")
+      nextStyleHost.dataset.docxPreview = "true"
       try {
         if (generation !== previewGeneration || !previewFrame?.contentDocument)
           return
-        const styleHost = frameDocument.createElement("div")
-        styleHost.dataset.docxPreview = "true"
-        frameDocument.head.append(styleHost)
         await renderDocxPreview(
           new Blob([bytes.slice()], { type: DOCX_CONTENT_TYPE }),
-          frameDocument.body,
-          styleHost,
+          nextBody,
+          nextStyleHost,
           DOCX_PREVIEW_OPTIONS
         )
-        if (generation !== previewGeneration || !previewFrame?.contentDocument)
+        if (
+          generation !== previewGeneration ||
+          !previewFrame?.contentDocument
+        ) {
+          revokePreviewBlobURLs(nextBody)
           return
-        normalizeDocxPreviewListMarkerStyles(styleHost)
-        restoreDocxPreviewLinkedParagraphStyles(styleHost)
-        sanitizePreview(frameDocument.body)
+        }
+        normalizeDocxPreviewListMarkerStyles(nextStyleHost)
+        restoreDocxPreviewLinkedParagraphStyles(nextStyleHost)
+        sanitizePreview(nextBody)
+
+        // Keep the last good revision visible while the replacement renders.
+        // Swapping the completed DOM and styles together avoids blanking the
+        // iframe during DOCX parsing/rendering (Solid's stale-while-refresh
+        // pattern rather than a loading branch that destroys the subtree).
+        detachSelectionListeners()
+        revokePreviewBlobURLs(frameDocument.body)
+        frameDocument.body.replaceChildren(...nextBody.childNodes)
+        frameDocument.head
+          .querySelectorAll("[data-docx-preview]")
+          .forEach((host) => host.remove())
+        frameDocument.head.append(nextStyleHost)
         attachSelectionListeners(frameDocument)
         previewFrame.style.height = `${Math.max(
           320,
           frameDocument.documentElement.scrollHeight
         )}px`
       } catch (cause) {
+        revokePreviewBlobURLs(nextBody)
         if (generation !== previewGeneration) return
         console.error("Failed to render Word preview:", cause)
         setPreviewError(getErrorMessage(cause))
@@ -453,7 +465,7 @@ export default function DocxArtifactViewer(props: Props) {
   return (
     <div class="flex h-full min-h-0 flex-col bg-muted/20">
       <Switch>
-        <Match when={loading()}>
+        <Match when={loading() && !model()}>
           <div
             class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-6 text-sm text-muted-foreground"
             role="status"
@@ -468,7 +480,7 @@ export default function DocxArtifactViewer(props: Props) {
             </span>
           </div>
         </Match>
-        <Match when={error()}>
+        <Match when={error() && !model()}>
           <div
             class="flex h-full min-h-[360px] flex-col items-center justify-center gap-3 p-6 text-center"
             role="alert"
@@ -503,7 +515,24 @@ export default function DocxArtifactViewer(props: Props) {
                 <Portal mount={container()}>{commandStrip()}</Portal>
               )}
             </Show>
-            <div class="min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 p-2 sm:p-5">
+            <div class="relative min-h-0 flex-1 overflow-auto overscroll-contain bg-muted/20 p-2 sm:p-5">
+              <Show when={loading()}>
+                <div
+                  class="pointer-events-none absolute right-3 top-3 z-10 flex w-fit items-center gap-2 rounded-md border border-border bg-background/95 px-3 py-2 text-xs text-muted-foreground shadow-sm"
+                  role="status"
+                  aria-live="polite"
+                >
+                  <Loader2 class="h-3.5 w-3.5 animate-spin" />
+                  Updating Word preview
+                </div>
+              </Show>
+              <Show when={error()}>
+                <div class="mx-auto mb-3 flex max-w-[52rem] items-center gap-2 rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700 dark:text-amber-200">
+                  <AlertCircle class="h-4 w-4 shrink-0" />
+                  The latest revision could not load. Showing the last saved
+                  version: {error()}
+                </div>
+              </Show>
               <Show when={previewError()}>
                 <div class="mx-auto mb-3 flex max-w-[52rem] items-center gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive">
                   <AlertCircle class="h-4 w-4" />

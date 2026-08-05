@@ -197,6 +197,94 @@ describe("DocxArtifactViewer", () => {
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), "test.docx")
   })
 
+  it("keeps the last good preview mounted while a newer revision loads", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+
+    let resolveRefresh!: (response: Response) => void
+    fetchContent.mockReturnValueOnce(
+      new Promise<Response>((resolve) => {
+        resolveRefresh = resolve
+      })
+    )
+    setCurrent({ ...artifact, revision: 4 })
+
+    expect(await screen.findByText("Updating Word preview")).toBeVisible()
+    expect(screen.getByTitle("Local Word document preview")).toBe(preview)
+    expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
+
+    resolveRefresh(
+      new Response(bytes.slice().buffer, {
+        status: 200,
+        headers: {
+          "content-type": artifact.contentType,
+          "x-artifact-revision": "4",
+        },
+      })
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByText("Updating Word preview")
+      ).not.toBeInTheDocument()
+    )
+    expect(screen.getByTitle("Local Word document preview")).toBe(preview)
+  })
+
+  it("swaps a completed DOCX render without clearing the visible revision", async () => {
+    const [current, setCurrent] = createSignal(artifact)
+    render(() => <DocxArtifactViewer artifact={current()} canEdit={true} />)
+    const preview = (await screen.findByTitle(
+      "Local Word document preview"
+    )) as HTMLIFrameElement
+    await waitFor(() => expect(renderPreview).toHaveBeenCalledTimes(1))
+
+    let replacementStarted!: () => void
+    const started = new Promise<void>((resolve) => {
+      replacementStarted = resolve
+    })
+    let finishReplacement!: () => void
+    const replacementGate = new Promise<void>((resolve) => {
+      finishReplacement = resolve
+    })
+    renderPreview.mockImplementationOnce(
+      async (_data: Blob, container: HTMLElement) => {
+        replacementStarted()
+        await replacementGate
+        const page = document.createElement("section")
+        page.className = "docx"
+        page.textContent = "Replacement revision"
+        container.append(page)
+      }
+    )
+    fetchContent.mockResolvedValueOnce(
+      new Response(bytes.slice().buffer, {
+        status: 200,
+        headers: {
+          "content-type": artifact.contentType,
+          "x-artifact-revision": "4",
+        },
+      })
+    )
+
+    setCurrent({ ...artifact, revision: 4 })
+    await started
+    expect(preview.contentDocument?.body).toHaveTextContent("Red heading")
+    expect(preview.contentDocument?.body).not.toHaveTextContent(
+      "Replacement revision"
+    )
+
+    finishReplacement()
+    await waitFor(() =>
+      expect(preview.contentDocument?.body).toHaveTextContent(
+        "Replacement revision"
+      )
+    )
+  })
+
   it("passes selected rendered text into the file prompt context", async () => {
     const onSelectionChange = vi.fn()
     render(() => (
