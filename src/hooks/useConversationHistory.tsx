@@ -91,7 +91,7 @@ export function resolveVisibleMessagePages(
 }
 
 // Data needed to restore user input when stopping a stream
-interface RollbackData {
+export interface RollbackData {
   messageText: string
   images: Array<string | File>
   documents: File[]
@@ -2558,8 +2558,14 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
     if (!remoteStreamMatches(slot, identity)) return
+    const scrollSnapshot =
+      sessionId === currentConversationSessionId() &&
+      graphID === activeConversationGraphID()
+        ? captureChatScrollState()
+        : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.
