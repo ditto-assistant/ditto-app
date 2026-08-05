@@ -1753,6 +1753,23 @@ describe("SendMessage", () => {
       ).not.toBeInTheDocument()
     })
 
+    it("keeps native media controls reachable before device permission", () => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: true,
+        isTablet: false,
+        isIOS: true,
+      })
+      mockIsNativePlatform = true
+      mockCameraHasCamera[1](false)
+      mockHasAudioInput[1](false)
+
+      renderSendMessage()
+      fireEvent.click(screen.getByLabelText("Add media"))
+
+      expect(screen.getByRole("button", { name: "Camera" })).toBeEnabled()
+      expect(screen.getByLabelText("Voice options")).toBeEnabled()
+    })
+
     it("renders the add media button", () => {
       renderSendMessage()
       const mediaBtn = screen.getByLabelText("Add media")

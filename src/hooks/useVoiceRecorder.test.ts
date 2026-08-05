@@ -4,6 +4,7 @@ import type { UseVoiceRecorderReturn } from "./useVoiceRecorder"
 import { useVoiceRecorder } from "./useVoiceRecorder"
 
 const mockTranscribeAudio = vi.fn()
+const mockIsNativePlatform = vi.fn(() => true)
 
 vi.mock("@/api/transcription", () => ({
   transcribeAudio: (...args: unknown[]) => mockTranscribeAudio(...args),
@@ -12,6 +13,10 @@ vi.mock("@/api/transcription", () => ({
 vi.mock("@/lib/haptics", () => ({
   HapticPattern: { Light: 10, Medium: 15, Heavy: 20, Success: 25, Error: 30 },
   triggerHaptic: vi.fn(),
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => mockIsNativePlatform(),
 }))
 
 class MockMediaRecorder {
@@ -36,6 +41,7 @@ class MockMediaRecorder {
 describe("useVoiceRecorder", () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockIsNativePlatform.mockReturnValue(true)
 
     const mockTrack = { stop: vi.fn() }
     const mockStream = {
@@ -116,6 +122,32 @@ describe("useVoiceRecorder", () => {
     expect(success).toBe("retry worked")
     expect(recorder.phase().state).toBe("idle")
     expect(recorder.error()).toBeNull()
+
+    dispose?.()
+  })
+
+  it("exposes structured recovery after microphone permission is denied", async () => {
+    navigator.mediaDevices.getUserMedia = vi
+      .fn()
+      .mockRejectedValue(new DOMException("Denied", "NotAllowedError"))
+    let recorder: UseVoiceRecorderReturn | undefined
+    let dispose: (() => void) | undefined
+
+    createRoot((rootDispose) => {
+      recorder = useVoiceRecorder()
+      dispose = rootDispose
+    })
+
+    if (!recorder) throw new Error("Failed to initialize recorder")
+
+    await recorder.startRecording()
+
+    expect(recorder.phase().state).toBe("idle")
+    expect(recorder.error()).toContain("Microphone access")
+    expect(recorder.permissionError()).toMatchObject({
+      reason: "denied",
+      canOpenSettings: true,
+    })
 
     dispose?.()
   })

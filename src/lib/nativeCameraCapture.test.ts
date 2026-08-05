@@ -3,12 +3,16 @@ import { CameraCaptureError } from "./cameraErrors"
 
 const mocks = vi.hoisted(() => ({
   isNative: true,
+  checkPermissions: vi.fn(),
+  requestPermissions: vi.fn(),
   takePhoto: vi.fn(),
   readFile: vi.fn(),
 }))
 
 vi.mock("@capacitor/camera", () => ({
   Camera: {
+    checkPermissions: mocks.checkPermissions,
+    requestPermissions: mocks.requestPermissions,
     takePhoto: mocks.takePhoto,
   },
   CameraDirection: {
@@ -56,6 +60,12 @@ describe("captureNativeCameraPhoto", () => {
     vi.resetModules()
     localStorage.clear()
     mocks.isNative = true
+    mocks.checkPermissions.mockReset()
+    mocks.checkPermissions.mockResolvedValue({
+      camera: "granted",
+      photos: "prompt",
+    })
+    mocks.requestPermissions.mockReset()
     mocks.takePhoto.mockReset()
     mocks.readFile.mockReset()
   })
@@ -91,6 +101,67 @@ describe("captureNativeCameraPhoto", () => {
     expect(mocks.readFile).toHaveBeenCalledWith({
       path: "file:///tmp/photo.jpg",
     })
+    expect(mocks.requestPermissions).not.toHaveBeenCalled()
+  })
+
+  it("requests undetermined camera permission before capture", async () => {
+    mocks.checkPermissions.mockResolvedValue({
+      camera: "prompt",
+      photos: "prompt",
+    })
+    mocks.requestPermissions.mockResolvedValue({
+      camera: "granted",
+      photos: "prompt",
+    })
+    mocks.takePhoto.mockResolvedValue({
+      thumbnail: "thumb-base64",
+      saved: false,
+      metadata: { format: "jpeg" },
+    })
+    const { captureNativeCameraPhoto } = await import("./nativeCameraCapture")
+
+    await expect(captureNativeCameraPhoto()).resolves.toContain("thumb-base64")
+    expect(mocks.requestPermissions).toHaveBeenCalledWith({
+      permissions: ["camera"],
+    })
+    expect(mocks.takePhoto).toHaveBeenCalledOnce()
+  })
+
+  it("does not open the camera when permission was previously denied", async () => {
+    mocks.checkPermissions.mockResolvedValue({
+      camera: "denied",
+      photos: "prompt",
+    })
+    const { captureNativeCameraPhoto } = await import("./nativeCameraCapture")
+
+    await expect(captureNativeCameraPhoto()).rejects.toMatchObject({
+      info: expect.objectContaining({
+        reason: "denied",
+        canOpenSettings: true,
+      }),
+    } satisfies Partial<CameraCaptureError>)
+    expect(mocks.requestPermissions).not.toHaveBeenCalled()
+    expect(mocks.takePhoto).not.toHaveBeenCalled()
+  })
+
+  it("does not open the camera when the first permission request is denied", async () => {
+    mocks.checkPermissions.mockResolvedValue({
+      camera: "prompt",
+      photos: "prompt",
+    })
+    mocks.requestPermissions.mockResolvedValue({
+      camera: "denied",
+      photos: "prompt",
+    })
+    const { captureNativeCameraPhoto } = await import("./nativeCameraCapture")
+
+    await expect(captureNativeCameraPhoto()).rejects.toMatchObject({
+      info: expect.objectContaining({
+        reason: "denied",
+        canOpenSettings: true,
+      }),
+    } satisfies Partial<CameraCaptureError>)
+    expect(mocks.takePhoto).not.toHaveBeenCalled()
   })
 
   it("uses the stored front camera preference", async () => {

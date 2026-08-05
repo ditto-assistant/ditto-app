@@ -843,10 +843,11 @@ export default function SendMessage(props: SendMessageProps) {
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
     createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
-  const { info: cameraInfo } = useCameraAvailability()
-  const hasCamera = () => cameraInfo().hasCamera
-  const { hasAudioInput } = useAudioInputAvailability()
   const isNativeApp = isNativePlatform()
+  const { info: cameraInfo } = useCameraAvailability()
+  const hasCamera = () => isNativeApp || cameraInfo().hasCamera
+  const { hasAudioInput: hasDetectedAudioInput } = useAudioInputAvailability()
+  const hasAudioInput = () => isNativeApp || hasDetectedAudioInput()
   const shouldUseCompactMediaControls = isNativeApp || isMobile || isTablet
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
   const shouldAdaptPhoneModelButton = createMemo(
