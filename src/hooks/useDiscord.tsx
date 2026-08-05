@@ -9,6 +9,7 @@ import { createQuery, useQueryClient } from "@tanstack/solid-query"
 import { createSignal, onCleanup } from "solid-js"
 import { toast } from "sonner-solid"
 import {
+  deleteDiscordInstall,
   exchangeDiscordCode,
   getDiscordAuthURL,
   getDiscordStatus,
@@ -281,5 +282,19 @@ export function useDiscordOAuth() {
     }
   }
 
-  return { connect, isConnecting }
+  const disconnect = async (installId: string) => {
+    const uid = user()?.uid
+    if (!uid) return
+    try {
+      await deleteDiscordInstall(uid, installId)
+      invalidateDiscordQueries(uid)
+      toast.success("Discord server removed")
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Failed to remove Discord server"
+      )
+    }
+  }
+
+  return { connect, disconnect, isConnecting }
 }

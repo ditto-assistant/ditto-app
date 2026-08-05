@@ -78,6 +78,7 @@ import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GoogleAccount } from "@/api/apps"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
+import type { DiscordInstall } from "@/api/discord"
 
 const AppCard: Component<{
   app: AppInfo
@@ -1669,11 +1670,26 @@ const SlackMCPGuide: Component = () => {
 const DiscordSection: Component = () => {
   const discordEnabled = useFeature(FLAG_DISCORD)
   const status = useDiscordStatus()
-  const { connect, isConnecting } = useDiscordOAuth()
+  const { connect, disconnect, isConnecting } = useDiscordOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
 
   const installs = createMemo(() =>
     status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
   )
+
+  const handleDisconnect = (install: DiscordInstall) => {
+    showConfirmationDialog({
+      title: "Remove Discord server",
+      content: `Remove ${install.teamName || install.teamId}? The Ditto bot will leave this server and stop responding to /ditto.`,
+      confirmLabel: "Remove",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        track("apps", { action: "disconnect_discord", teamId: install.teamId })
+        disconnect(install.id)
+      },
+      variant: "destructive",
+    })
+  }
 
   return (
     <Show when={discordEnabled()}>
@@ -1740,9 +1756,22 @@ const DiscordSection: Component = () => {
                 <ul class="space-y-2">
                   <For each={installs()}>
                     {(install) => (
-                      <li class="flex items-center gap-2 text-sm">
-                        <MessageSquare class="h-4 w-4 text-muted-foreground" />
-                        <span>{install.teamName || install.teamId}</span>
+                      <li class="flex items-center justify-between gap-2 text-sm">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <MessageSquare class="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                          <span class="truncate">
+                            {install.teamName || install.teamId}
+                          </span>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                          onClick={() => handleDisconnect(install)}
+                          aria-label={`Remove ${install.teamName || install.teamId}`}
+                        >
+                          <Trash2 class="h-3.5 w-3.5" />
+                        </Button>
                       </li>
                     )}
                   </For>

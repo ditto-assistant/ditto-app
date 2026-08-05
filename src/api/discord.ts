@@ -59,6 +59,20 @@ export async function exchangeDiscordCode(
   return DiscordInstallSchema.parse(data)
 }
 
+export async function deleteDiscordInstall(
+  userId: string,
+  installId: string
+): Promise<void> {
+  const res = await fetchWithDittoHeaders(
+    `${getAPIBaseURL()}/api/v2/users/${userId}/discord/installs/${installId}`,
+    { method: "DELETE" }
+  )
+  if (!res.ok) {
+    const text = await res.text()
+    throw new Error(text || `Failed to remove Discord server: ${res.status}`)
+  }
+}
+
 export async function getDiscordStatus(userId: string): Promise<DiscordStatus> {
   if (import.meta.env.VITE_SIMULATOR) {
     return { connected: false, installs: [] }
