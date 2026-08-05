@@ -379,6 +379,10 @@ export const AutomationApprovalCard: Component<{
                     currentAutomation()
                   }
                 >
+                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                    <Check size={14} />
+                    Workflow scheduled
+                  </span>
                   <Button
                     size="sm"
                     variant="outline"
@@ -396,10 +400,6 @@ export const AutomationApprovalCard: Component<{
                       <Loader2 size={14} class="animate-spin" /> Canceling…
                     </Show>
                   </Button>
-                  <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                    <Check size={14} />
-                    Workflow scheduled
-                  </span>
                 </Match>
                 <Match when={state() === "applied"}>
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">

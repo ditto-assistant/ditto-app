@@ -1181,6 +1181,16 @@ async function main() {
               `workflow approval actions overflowed their mobile row (pending ${pendingOverflow.toFixed(1)}px, applied ${appliedOverflow.toFixed(1)}px)`
             )
           }
+          if (
+            viewport.id === "mobile" &&
+            layout.cancelButton &&
+            layout.scheduledStatus &&
+            layout.cancelButton.top <= layout.scheduledStatus.top
+          ) {
+            throw new Error(
+              "Cancel workflow did not move below the scheduled status on mobile"
+            )
+          }
           return {
             cardVisible: true,
             activityExpanded: true,
