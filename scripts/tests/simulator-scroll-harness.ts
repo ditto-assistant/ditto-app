@@ -1200,6 +1200,70 @@ async function main() {
         },
       },
       {
+        id: "workflow-review-actions-inside-card",
+        run: async () => {
+          if (viewport.id === "mobile") {
+            await page.evaluate(() => {
+              // Match the enlarged system text in the Android report. The
+              // actions still need to remain inside the approval card.
+              document.documentElement.style.fontSize = "20px"
+            })
+          }
+          await page.evaluate(() => {
+            window.__dittoSimulator!.openThread("sim-workflow-proposal")
+          })
+          const message = page.locator(
+            '[data-message-id="sim-workflow-proposal-memory"]'
+          )
+          await message.waitFor({ state: "attached", timeout: 45_000 })
+          const dismissButton = message.getByRole("button", {
+            name: /^Dismiss$/i,
+          })
+          await dismissButton.waitFor({ state: "visible", timeout: 45_000 })
+          const layout = await dismissButton.evaluate((button) => {
+            const rect = (element: Element | null) => {
+              if (!element) return null
+              const { left, right, top, bottom, width, height } =
+                element.getBoundingClientRect()
+              return { left, right, top, bottom, width, height }
+            }
+            const actionRow = button.parentElement
+            const buttons = actionRow?.querySelectorAll("button") ?? []
+            return {
+              actionRow: rect(actionRow),
+              approvalCard: rect(button.closest(".my-2")),
+              createButton: rect(buttons.item(0)),
+              editButton: rect(buttons.item(1)),
+              dismissButton: rect(button),
+            }
+          })
+          if (
+            !layout.approvalCard ||
+            !layout.createButton ||
+            !layout.editButton ||
+            !layout.dismissButton
+          ) {
+            throw new Error("missing workflow review action layout")
+          }
+          const overflowRight =
+            layout.dismissButton.right - layout.approvalCard.right
+          if (overflowRight > 1) {
+            throw new Error(
+              `workflow Dismiss action overflowed its approval card by ${overflowRight.toFixed(1)}px`
+            )
+          }
+          if (
+            viewport.id === "mobile" &&
+            layout.dismissButton.top <= layout.createButton.top + 1
+          ) {
+            throw new Error(
+              "workflow Dismiss action did not wrap onto a new line on mobile"
+            )
+          }
+          return layout
+        },
+      },
+      {
         id: "image-mutation-mid-scroll",
         run: async () => {
           await openImageGalleryThread(page)
