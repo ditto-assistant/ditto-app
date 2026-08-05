@@ -1071,15 +1071,46 @@ async function main() {
         id: "automation-proposal-card-visible",
         run: async () => {
           await page.evaluate(() => {
+            window.__dittoSimulator!.setEndpointOverride(
+              "/api/v2/users/sim-user-001/automations",
+              {
+                method: "POST",
+                status: 200,
+                times: 1,
+                body: {
+                  id: "sim-created-automation",
+                  userId: "sim-user-001",
+                  kgId: "",
+                  name: "Hourly Market Prices Tracker",
+                  description: "Fetches current market prices every hour",
+                  enabled: true,
+                  status: "active",
+                  triggerType: "cron",
+                  cronExpr: "0 * * * *",
+                  timezone: "UTC",
+                  runAt: null,
+                  executionMode: "agentic",
+                  goal: "Fetch market prices and append them to an artifact",
+                  script: "",
+                  model: "",
+                  recipeId: "",
+                  allowedTools: null,
+                  autoApproveTools: ["save_artifact"],
+                  createdAt: "2026-04-30T01:20:00.000Z",
+                  updatedAt: "2026-04-30T01:20:00.000Z",
+                },
+              }
+            )
+          })
+          await page.evaluate(() => {
             window.__dittoSimulator!.openThread("sim-automation-proposal")
           })
           const message = page.locator(
             '[data-message-id="sim-automation-proposal-memory"]'
           )
           await message.waitFor({ state: "attached", timeout: 45_000 })
-          await message
-            .getByRole("button", { name: /^Apply$/i })
-            .waitFor({ state: "visible", timeout: 45_000 })
+          const applyButton = message.getByRole("button", { name: /^Apply$/i })
+          await applyButton.waitFor({ state: "visible", timeout: 45_000 })
           const activityToggle = message.getByRole("button", {
             name: /Worked/i,
           })
@@ -1088,7 +1119,74 @@ async function main() {
               "automation proposal rendered inside a collapsed activity group"
             )
           }
-          return { cardVisible: true, activityExpanded: true }
+          const dismissButton = message.getByRole("button", {
+            name: /^Dismiss$/i,
+          })
+          const pendingLayout = await dismissButton.evaluate((button) => {
+            const rect = (element: Element | null) => {
+              if (!element) return null
+              const { left, right, top, bottom, width, height } =
+                element.getBoundingClientRect()
+              return { left, right, top, bottom, width, height }
+            }
+            return {
+              actionRow: rect(button.parentElement),
+              dismissButton: rect(button),
+              approvalCard: rect(button.closest(".my-2")),
+              messageBubble: rect(button.closest('[data-slot="card"]')),
+            }
+          })
+          await applyButton.click()
+          const cancelButton = message.getByRole("button", {
+            name: /Cancel workflow/i,
+          })
+          await cancelButton.waitFor({ state: "visible", timeout: 45_000 })
+          const layout = await cancelButton.evaluate((button) => {
+            const rect = (element: Element | null) => {
+              if (!element) return null
+              const { left, right, top, bottom, width, height } =
+                element.getBoundingClientRect()
+              return { left, right, top, bottom, width, height }
+            }
+            const actionRow = button.parentElement
+            const approvalCard = button.closest(".my-2")
+            const messageBubble = button.closest('[data-slot="card"]')
+            return {
+              actionRow: rect(actionRow),
+              approvalCard: rect(approvalCard),
+              cancelButton: rect(button),
+              scheduledStatus: rect(actionRow?.querySelector("span") ?? null),
+              messageBubble: rect(messageBubble),
+            }
+          })
+          const overflowRight = (
+            container: { right: number } | null,
+            child: { right: number } | null
+          ) => {
+            if (!container || !child) {
+              throw new Error("missing workflow approval action layout")
+            }
+            return child.right - container.right
+          }
+          const pendingOverflow = overflowRight(
+            pendingLayout.actionRow,
+            pendingLayout.dismissButton
+          )
+          const appliedOverflow = Math.max(
+            overflowRight(layout.actionRow, layout.cancelButton),
+            overflowRight(layout.actionRow, layout.scheduledStatus)
+          )
+          if (pendingOverflow > 1 || appliedOverflow > 1) {
+            throw new Error(
+              `workflow approval actions overflowed their mobile row (pending ${pendingOverflow.toFixed(1)}px, applied ${appliedOverflow.toFixed(1)}px)`
+            )
+          }
+          return {
+            cardVisible: true,
+            activityExpanded: true,
+            pendingLayout,
+            appliedLayout: layout,
+          }
         },
       },
       {

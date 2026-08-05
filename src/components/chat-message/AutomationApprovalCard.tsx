@@ -335,7 +335,10 @@ export const AutomationApprovalCard: Component<{
               </p>
             </Show>
 
-            <div class="mt-3 flex gap-2" aria-live="polite">
+            <div
+              class="mt-3 flex flex-wrap items-center gap-2"
+              aria-live="polite"
+            >
               <Switch>
                 <Match
                   when={
