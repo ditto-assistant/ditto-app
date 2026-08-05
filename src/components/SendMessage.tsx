@@ -105,7 +105,10 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
+import {
+  type RollbackData,
+  useConversationHistory,
+} from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { ModalId, useModal } from "@/hooks/useModal"
@@ -586,6 +589,21 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
+  const commandRollbackDataByTurnID = new Map<
+    string,
+    { agentID: string; graphID: string; data: RollbackData }
+  >()
+
+  const restoreComposerData = (data: RollbackData | null): boolean => {
+    if (!data) return false
+    setMessage(data.messageText)
+    setImages(data.images)
+    setDocuments(data.documents)
+    setAudios(data.audios)
+    return true
+  }
+
+  onCleanup(() => commandRollbackDataByTurnID.clear())
 
   // Submission is a DOM event boundary. Capture the value the user can see at
   // that boundary instead of trusting a draft signal that may still reflect a
@@ -2005,10 +2023,12 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (
         (event.type === "stream.done" || event.type === "stream.error") &&
-        eventTurnID &&
-        eventTurnID === activeCommandTurnID()
+        eventTurnID
       ) {
-        setActiveCommandTurnID("")
+        commandRollbackDataByTurnID.delete(eventTurnID)
+        if (eventTurnID === activeCommandTurnID()) {
+          setActiveCommandTurnID("")
+        }
       }
 
       const intent = promptStatusComposerIntent(event, {
@@ -2095,14 +2115,18 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       const runningRow = activeRunningMessages()[0]
       const turnID =
-        activeCommandTurnID() || (runningRow && queueRowID(runningRow))
+        (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
       const topic = activeThreadTopic()
       if (!turnID || !topic) return
+      const activeAgentID = activeAgentId()
+      const activeGraphID = activeKgID()
+      const commandRollback = commandRollbackDataByTurnID.get(turnID)
+      commandRollbackDataByTurnID.delete(turnID)
       void cancelChatQueueMessage({
         client: chatSocket.client(),
         topic,
-        agentID: activeAgentId(),
-        graphID: activeKgID(),
+        agentID: activeAgentID,
+        graphID: activeGraphID,
         messageID: turnID,
         allowRestFallback: true,
       })
@@ -2114,22 +2138,26 @@ export default function SendMessage(props: SendMessageProps) {
               : "Failed to stop response"
           )
         })
-      clearRemoteStream(activeAgentId())
-      setThreadWaiting(activeAgentId(), false)
+      clearRemoteStream(activeAgentID, activeGraphID, { turnID })
+      setThreadWaiting(activeAgentID, false)
       setActiveCommandTurnID("")
       setIsWaitingForResponse(false)
-      toast.info("Response generation stopped")
+      if (
+        commandRollback?.agentID === activeAgentID &&
+        commandRollback.graphID === activeGraphID &&
+        restoreComposerData(commandRollback.data)
+      ) {
+        toast.info("Response stopped. Your message has been restored.")
+      } else {
+        toast.info("Response generation stopped")
+      }
       return
     }
     if (isWaitingForResponse()) {
       submitCancelled = true
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
-      if (restoredData) {
-        setMessage(restoredData.messageText)
-        setImages(restoredData.images)
-        setDocuments(restoredData.documents)
-        setAudios(restoredData.audios)
+      if (restoreComposerData(restoredData)) {
         toast.info("Response stopped. Your message has been restored.")
       } else {
         toast.info("Response generation stopped")
@@ -3105,13 +3133,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const restoreInputAfterError = (): "full" | "text" | "none" => {
         const restoredData = rollbackOptimisticMessage()
-        if (restoredData) {
-          setMessage(restoredData.messageText)
-          setImages(restoredData.images)
-          setDocuments(restoredData.documents)
-          setAudios(restoredData.audios)
-          return "full"
-        }
+        if (restoreComposerData(restoredData)) return "full"
 
         if (messageText.trim().length > 0) {
           setMessage(messageText)
@@ -3123,12 +3145,13 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Store rollback data IMMEDIATELY (before any async ops like upload)
       // This enables rollback even if user stops during upload phase
-      setRollbackData({
+      const rollbackData: RollbackData = {
         messageText,
         images: [...images()],
         documents: [...documents()],
         audios: [...audios()],
-      })
+      }
+      setRollbackData(rollbackData)
 
       try {
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -3310,6 +3333,11 @@ export default function SendMessage(props: SendMessageProps) {
           }
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
+            commandRollbackDataByTurnID.set(result.command.turnID, {
+              agentID: targetAgentID,
+              graphID: target.kgID,
+              data: rollbackData,
+            })
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)

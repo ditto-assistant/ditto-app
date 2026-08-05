@@ -4482,6 +4482,170 @@ describe("SendMessage", () => {
       )
     })
 
+    it("restores a command-backed prompt and attachments when stopped", async () => {
+      mockCommandProtocolEnabled[1](true)
+      const image = "data:image/png;base64,abc"
+      const document = createTestFile("notes.pdf", "application/pdf")
+      const audio = createTestFile("memo.mp3", "audio/mpeg")
+      mockMessage[1]("restore this command prompt")
+      mockImages[1]([image])
+      mockDocuments[1]([document])
+      mockAudios[1]([audio])
+      mockSocketExecuteCommand.mockImplementation(
+        async (command: {
+          name: string
+          payload: Record<string, unknown>
+        }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-command-stop",
+            messageID: "turn-command-stop",
+            disposition:
+              command.name === "turn.submit" ? "starting" : "canceled",
+            revision: 1,
+            message: queueRow({
+              id: "turn-command-stop",
+              messageID: "turn-command-stop",
+              clientMessageID: String(command.payload.clientMessageID ?? ""),
+              content: "restore this command prompt",
+              status: command.name === "turn.submit" ? "running" : "canceled",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+      })
+      expect(mockSocketExecuteCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          name: "turn.cancel",
+          target: expect.objectContaining({ graphID: "", threadID: "main" }),
+          payload: { turnID: "turn-command-stop" },
+        })
+      )
+      expect(mockCancelPrompt).not.toHaveBeenCalled()
+      expect(mockClearRemoteStream).toHaveBeenCalledWith("main", "", {
+        turnID: "turn-command-stop",
+      })
+      expect(mockMessage[0]()).toBe("restore this command prompt")
+      expect(mockImages[0]()).toEqual([image])
+      expect(mockDocuments[0]()).toEqual([document])
+      expect(mockAudios[0]()).toEqual([audio])
+      expect(mockSetIsWaitingForResponse).toHaveBeenLastCalledWith(false)
+      expect(toast.info).toHaveBeenCalledWith(
+        "Response stopped. Your message has been restored."
+      )
+    })
+
+    it("does not restore content for a command stream without a local snapshot", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockStreamingSessionId[1]("main")
+      mockIsWaitingForResponse[1](true)
+      mockChatQueueState = {
+        agentID: "main",
+        items: [
+          queueRow({
+            id: "remote-turn",
+            messageID: "remote-turn",
+            status: "running",
+          }),
+        ],
+      }
+      mockSocketExecuteCommand.mockResolvedValueOnce({
+        type: "command.ack",
+        data: {
+          turnID: "remote-turn",
+          messageID: "remote-turn",
+          disposition: "canceled",
+          revision: 1,
+          message: queueRow({
+            id: "remote-turn",
+            messageID: "remote-turn",
+            status: "canceled",
+          }),
+        },
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledWith(
+          expect.objectContaining({
+            name: "turn.cancel",
+            payload: { turnID: "remote-turn" },
+          })
+        )
+      })
+      expect(mockSetMessage).not.toHaveBeenCalled()
+      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
+    })
+
+    it("discards command rollback data when the stream finishes", async () => {
+      mockCommandProtocolEnabled[1](true)
+      mockMessage[1]("already completed prompt")
+      mockSocketExecuteCommand.mockImplementation(
+        async (command: {
+          name: string
+          payload: Record<string, unknown>
+        }) => ({
+          type: "command.ack",
+          data: {
+            turnID: "turn-command-complete",
+            messageID: "turn-command-complete",
+            disposition:
+              command.name === "turn.submit" ? "starting" : "canceled",
+            revision: 1,
+            message: queueRow({
+              id: "turn-command-complete",
+              messageID: "turn-command-complete",
+              clientMessageID: String(command.payload.clientMessageID ?? ""),
+              content: "already completed prompt",
+              status: command.name === "turn.submit" ? "running" : "canceled",
+            }),
+          },
+        })
+      )
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Send message"))
+      await waitFor(() => {
+        expect(screen.getByLabelText("Stop generation")).toBeInTheDocument()
+      })
+
+      emitSocketEvent({
+        type: "stream.done",
+        threadID: "main",
+        turnID: "turn-command-complete",
+      })
+      mockSetMessage.mockClear()
+      vi.mocked(toast.info).mockClear()
+
+      // A replayed start for the same backend turn must not resurrect the
+      // completed turn's local composer snapshot.
+      emitSocketEvent({
+        type: "stream.start",
+        threadID: "main",
+        turnID: "turn-command-complete",
+      })
+      fireEvent.click(screen.getByLabelText("Stop generation"))
+
+      await waitFor(() => {
+        expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(2)
+      })
+      expect(mockSetMessage).not.toHaveBeenCalled()
+      expect(toast.info).toHaveBeenCalledWith("Response generation stopped")
+    })
+
     it("includes uploaded images in the websocket optimistic user message", async () => {
       mockCommandProtocolEnabled[1](true)
       mockMessage[1]("describe this")
