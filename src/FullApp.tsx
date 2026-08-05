@@ -1,5 +1,5 @@
 import { Route, Router } from "@solidjs/router"
-import { Briefcase, Image, UserCheck } from "lucide-solid"
+import { Image, UserCheck } from "lucide-solid"
 import {
   Component,
   createEffect,
@@ -21,6 +21,7 @@ import AppSkeleton from "@/components/skeletons/AppSkeleton"
 import PageLoader from "@/components/ui/loading/PageLoader"
 import WhatsNew from "@/components/WhatsNew/WhatsNew"
 import LiveMode from "@/components/LiveMode"
+import ArtifactsModal from "@/components/ArtifactsModal"
 import FeedbackCommentModalHost from "@/components/chat-message/FeedbackCommentModalHost"
 import { BookmarkProvider } from "@/contexts/BookmarkContext"
 import { ComposeProvider } from "@/contexts/ComposeContext"
@@ -152,48 +153,7 @@ const modalRegistry: ModalRegistry = {
     component: () => <WhatsNew />,
   },
   [ModalId.artifacts]: {
-    component: () => {
-      const t = useT()
-      return (
-        <LazyShow
-          load={() => import("@/components/ArtifactsModal")}
-          cacheKey="artifacts-modal"
-          fallback={
-            <Modal
-              id={ModalId.artifacts}
-              title={t(msg("Files"))}
-              icon={<Briefcase class="h-5 w-5 text-primary" />}
-              initialSize={{ width: 1120, height: 760 }}
-              fullScreen={true}
-              mobileDock="top"
-              mobileDockSize="50dvh"
-              mobileDockBreakpoint="(max-width: 900px)"
-              dockBackgroundInteractive={true}
-              useGradientTitle={false}
-            >
-              <div class="flex flex-col gap-4 p-4 min-h-[400px]">
-                <div class="h-10 w-48 bg-muted/60 rounded animate-skeleton-pulse" />
-                <div class="flex gap-4 flex-1">
-                  <div class="w-48 space-y-2">
-                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                    <div class="h-8 bg-muted/60 rounded animate-skeleton-pulse" />
-                  </div>
-                  <div class="flex-1 grid grid-cols-2 gap-3">
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                    <div class="h-32 bg-muted/60 rounded-lg animate-skeleton-pulse" />
-                  </div>
-                </div>
-              </div>
-            </Modal>
-          }
-        >
-          {(ArtifactsModalComponent) => <ArtifactsModalComponent />}
-        </LazyShow>
-      )
-    },
+    component: () => <ArtifactsModal />,
   },
   [ModalId.newThread]: {
     component: () => <NewThreadModal />,

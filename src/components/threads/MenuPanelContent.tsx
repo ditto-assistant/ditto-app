@@ -2,14 +2,14 @@ import {
   ArrowLeft,
   Brain,
   Briefcase,
-  LucideIcon,
+  DittoAppIcon,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
   Settings,
   SquarePen,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { createSignal, For, Match, Show, Switch } from "solid-js"
 
 import { Portal } from "solid-js/web"
@@ -59,7 +59,7 @@ interface MenuPanelContentProps {
 
 interface SidebarAction {
   label: string
-  icon: LucideIcon
+  icon: DittoAppIcon
   onClick: () => void
   selected?: boolean
   disabled?: boolean
@@ -323,7 +323,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
 }
 
 interface SidebarIconButtonProps {
-  icon: LucideIcon
+  icon: DittoAppIcon
   label: string
   onClick: () => void
   buttonRef?: (el: HTMLButtonElement) => void

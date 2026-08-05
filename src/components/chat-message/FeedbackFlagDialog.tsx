@@ -1,4 +1,4 @@
-import { Flag } from "lucide-solid"
+import { Flag } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, For } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {

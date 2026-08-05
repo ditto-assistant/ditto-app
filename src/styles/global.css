@@ -14,6 +14,18 @@
   scrollbar-color: var(--scrollbar-thumb-color) var(--scrollbar-track-color);
 }
 
+/* Generative cards are operational surfaces, not entrance animations. Keep
+   every state and control immediately available, including future card kinds
+   registered through GenerativeCardRuntime. */
+.generative-card-runtime,
+.generative-card-runtime *,
+.generative-card-runtime *::before,
+.generative-card-runtime *::after {
+  animation: none !important;
+  scroll-behavior: auto !important;
+  transition: none !important;
+}
+
 *::-webkit-scrollbar {
   width: var(--scrollbar-width);
 }

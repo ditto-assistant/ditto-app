@@ -12,7 +12,7 @@ import {
   Plus,
   Trash2,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { useSearchParams } from "@solidjs/router"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {

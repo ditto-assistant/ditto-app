@@ -1,23 +1,28 @@
 import {
   type Component,
+  createMemo,
+  createSignal,
   For,
   lazy,
   Match,
   Show,
-  Suspense,
   Switch,
 } from "solid-js"
-import { ArrowLeft, Hash, Lightbulb, Network, Share2 } from "lucide-solid"
+import {
+  ArrowLeft,
+  Hash,
+  Lightbulb,
+  Network,
+  Share2,
+} from "@/components/v2/V2AppIcons"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import { DittoGlyph } from "@/components/brand"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
 import { SubjectBrowser } from "@/components/SubjectSurface"
 import { V2Icon } from "@/components/v2/V2Brand"
-import {
-  V2FileCategoryTabs,
-  V2StorageGroupSelector,
-} from "@/components/v2/V2FileDirectoryControls"
-import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
+import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import {
   type MemoriesTab,
   memoriesTab,
@@ -25,9 +30,8 @@ import {
   setMemoriesTab,
 } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
-import { useAuth } from "@/hooks/useAuth"
-import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import ErrorState from "@/components/ui/ErrorState"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -48,105 +52,174 @@ const TABS: ReadonlyArray<{
   { id: "insights", label: msg("Insights"), icon: Lightbulb },
 ]
 
-const V2MemoriesSubjects: Component<{
-  edgeCount: () => number
+function graphFileTitle(graph: AccessibleKnowledgeGraph): string {
+  if (graph.isMain) return "Your Graph"
+  return graph.name?.trim() || graph.alias.replace(/^@/, "")
+}
+
+const V2MemoriesDirectory: Component<{
   totalSubjects: () => number
 }> = (props) => {
-  const { user } = useAuth()
-  const isDesktop = useMediaQuery("(min-width: 960px)")
   const surfaces = useSurfaceCoordinator()
-  const initials = () =>
-    (user()?.displayName || user()?.email || "D")
-      .split(/\s+|@/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("")
+  const directory = useWorkspaceDirectory()
+  const [query, setQuery] = createSignal("")
+  const graphs = createMemo(() => {
+    const needle = query().trim().toLocaleLowerCase()
+    const items = needle
+      ? directory
+          .workspaces()
+          .filter((graph) =>
+            `${graphFileTitle(graph)} ${graph.alias} ${graph.companyName ?? ""}`
+              .toLocaleLowerCase()
+              .includes(needle)
+          )
+      : directory.workspaces()
+    return [...items].sort((left, right) => {
+      if (left.isMain !== right.isMain) return left.isMain ? -1 : 1
+      return graphFileTitle(left).localeCompare(graphFileTitle(right))
+    })
+  })
+
+  const graphDetail = (graph: AccessibleKnowledgeGraph): string => {
+    if (directory.activeWorkspace()?.alias === graph.alias) {
+      const total = props.totalSubjects()
+      return `${total} ${total === 1 ? "item" : "items"}`
+    }
+    if (graph.companyID) return graph.companyName || "Company graph"
+    if (!graph.canWrite) return "Shared graph"
+    return "Knowledge graph"
+  }
+
+  const openGraph = (graph: AccessibleKnowledgeGraph): void => {
+    directory.selectWorkspace(graph)
+    surfaces.openMemories("map")
+    track("memories", { action: "open_graph_file", alias: graph.alias })
+  }
+
+  const shareGraph = (graph: AccessibleKnowledgeGraph): void => {
+    directory.selectWorkspace(graph)
+    surfaces.openSettings("groups")
+    track("memories", { action: "share_graph_file", alias: graph.alias })
+  }
 
   return (
     <section
-      class="v2-depth-surface v2-memories-surface"
+      class="v2-depth-surface v2-memories-surface v2-memory-folder-surface"
       data-main-surface="memories"
     >
-      <Show when={!isDesktop()}>
-        <header class="v2-depth-header">
-          <button
-            type="button"
-            class="v2-file-avatar"
-            onClick={() => surfaces.openSettings("storage")}
-            aria-label="Open storage settings"
-          >
-            {initials()}
-          </button>
-          <button
-            type="button"
-            class="v2-memory-graph-button"
-            onClick={() => surfaces.openMemories("map")}
-            aria-label="Open graph"
-          >
-            <V2Icon name="graph" size={20} />
-            <span>Graph</span>
-          </button>
-        </header>
-      </Show>
+      <header class="v2-depth-header v2-memory-folder-header">
+        <V2ProfileMenu class="v2-file-avatar" label="Open profile menu" />
+        <span class="v2-memory-folder-title">
+          <small>Storage</small>
+          <strong>Memories</strong>
+        </span>
+        <button
+          type="button"
+          class="v2-icon-action"
+          onClick={() => surfaces.openFiles({ workspaceId: null })}
+          aria-label="Back to Storage"
+          title="Back to Storage"
+        >
+          <V2Icon name="back" />
+        </button>
+      </header>
 
-      <SubjectBrowser
-        v2
-        directoryOutsideDesktop
-        desktopFallback={() => (
-          <section
-            class="v2-memory-overview"
-            aria-label="Memory graph overview"
-          >
-            <header class="v2-memory-overview-header">
-              <span>
-                <strong>Memory graph</strong>
-                <small>
-                  {props.totalSubjects()}{" "}
-                  {props.totalSubjects() === 1 ? "subject" : "subjects"} ·{" "}
-                  {props.edgeCount()}{" "}
-                  {props.edgeCount() === 1 ? "connection" : "connections"}
-                </small>
-              </span>
-              <button
-                type="button"
-                onClick={() => surfaces.openMemories("map")}
-                aria-label="Open full graph"
-              >
-                <V2Icon name="graph" />
-                <span>Full graph</span>
+      <div class="v2-depth-scroll v2-memory-folder-scroll">
+        <label class="v2-search-field">
+          <V2Icon name="search" />
+          <input
+            type="search"
+            value={query()}
+            onInput={(event) => setQuery(event.currentTarget.value)}
+            placeholder="Search graphs"
+            aria-label="Search graphs"
+          />
+        </label>
+
+        <header class="v2-memory-folder-summary">
+          <div>
+            <h1>Knowledge graphs</h1>
+            <small>Open a graph to explore its connected memories.</small>
+          </div>
+          <span>
+            {directory.isPending()
+              ? "Loading"
+              : `${graphs().length} ${graphs().length === 1 ? "graph" : "graphs"}`}
+          </span>
+        </header>
+
+        <Switch>
+          <Match when={directory.isPending()}>
+            <div class="v2-memory-file-list" aria-label="Loading graphs">
+              <For each={[0, 1, 2]}>
+                {() => (
+                  <div class="v2-memory-file-skeleton" aria-hidden="true" />
+                )}
+              </For>
+            </div>
+          </Match>
+          <Match when={directory.error() && graphs().length === 0}>
+            <ErrorState
+              title="Couldn't load your graphs"
+              message="Check your connection and try opening Memories again."
+            />
+          </Match>
+          <Match when={graphs().length === 0}>
+            <div class="v2-memory-folder-empty">
+              <V2Icon name="graph" size={30} />
+              <strong>No graphs match that search.</strong>
+              <button type="button" onClick={() => setQuery("")}>
+                Clear search
               </button>
-            </header>
-            <div class="v2-memory-overview-map">
-              <MemoryMapView v2 compactSmallGraph />
             </div>
-          </section>
-        )}
-        onBack={() => setActiveSubject(null)}
-        listChrome={
-          <>
-            <Suspense
-              fallback={
-                <div class="v2-workspace-skeleton" aria-hidden="true" />
-              }
-            >
-              <V2WorkspaceStrip />
-            </Suspense>
-            <div class="v2-storage-navigation">
-              <V2StorageGroupSelector />
-              <V2FileCategoryTabs />
+          </Match>
+          <Match when={graphs().length > 0}>
+            <div class="v2-memory-file-list" aria-label="Knowledge graphs">
+              <For each={graphs()}>
+                {(graph) => (
+                  <article
+                    class="v2-memory-file-row"
+                    classList={{
+                      "is-current":
+                        directory.activeWorkspace()?.alias === graph.alias,
+                    }}
+                  >
+                    <button
+                      type="button"
+                      class="v2-memory-file-open"
+                      onClick={() => openGraph(graph)}
+                      aria-label={`Open ${graphFileTitle(graph)}`}
+                    >
+                      <span class="v2-graph-file-preview" aria-hidden="true">
+                        <span class="v2-graph-file-orbit is-wide" />
+                        <span class="v2-graph-file-orbit is-tall" />
+                        <span class="v2-graph-file-node is-one" />
+                        <span class="v2-graph-file-node is-two" />
+                        <span class="v2-graph-file-mark">
+                          <DittoGlyph face size={22} label="" />
+                        </span>
+                      </span>
+                      <span class="v2-person-copy">
+                        <strong>{graphFileTitle(graph)}</strong>
+                        <small>{graphDetail(graph)}</small>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      class="v2-memory-file-share"
+                      onClick={() => shareGraph(graph)}
+                      aria-label={`Share ${graphFileTitle(graph)}`}
+                      title={`Share ${graphFileTitle(graph)}`}
+                    >
+                      <Share2 />
+                    </button>
+                  </article>
+                )}
+              </For>
             </div>
-            <AtlasPipeline v2 />
-            <div class="v2-memory-directory-heading">
-              <strong>Memories</strong>
-              <small>
-                {props.totalSubjects()}{" "}
-                {props.totalSubjects() === 1 ? "subject" : "subjects"}
-              </small>
-            </div>
-          </>
-        }
-      />
+          </Match>
+        </Switch>
+      </div>
     </section>
   )
 }
@@ -357,8 +430,7 @@ const MemoriesSurface: Component = () => {
         </div>
       }
     >
-      <V2MemoriesSubjects
-        edgeCount={() => atlas.status()?.edgeCount ?? 0}
+      <V2MemoriesDirectory
         totalSubjects={() => atlas.status()?.totalSubjects ?? 0}
       />
     </Show>

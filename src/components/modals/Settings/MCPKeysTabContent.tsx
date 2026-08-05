@@ -5,7 +5,7 @@ import {
   Key,
   Plus,
   Trash2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createEffect,

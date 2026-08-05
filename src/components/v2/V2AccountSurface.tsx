@@ -1,23 +1,46 @@
-import { createMemo, createSignal, For, type JSX, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  type JSX,
+  on,
+  Show,
+} from "solid-js"
+import type { AgentArtifact } from "@/api/agentArtifacts"
+import {
+  getAgentDisplayName,
+  useAgentAccountsList,
+} from "@/hooks/useAgentAccounts"
+import {
+  ALL_AGENT_ARTIFACTS_ID,
+  useAgentArtifactsInfinite,
+} from "@/hooks/useAgentArtifacts"
+import { useGoogleStatus } from "@/hooks/useGoogleApps"
 import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import { V2Icon } from "@/components/v2/V2Brand"
+import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { useV2ShellNavigation } from "@/components/v2/V2ShellNavigationContext"
+import { v2Initials } from "@/components/v2/v2DisplayIdentity"
 import { useAuth } from "@/hooks/useAuth"
 import {
+  returnFromSettings,
+  settingsReturnSurface,
   settingsSurfaceTab,
   type SettingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import { useSlackStatus } from "@/hooks/useSlack"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
+import { formatDollarBalance } from "@/lib/billingFormat"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
 }
 
 export default function V2AccountSurface(props: V2AccountSurfaceProps) {
-  const [profileOpen, setProfileOpen] = createSignal(false)
   const navigation = useV2ShellNavigation()
 
   return (
@@ -30,17 +53,7 @@ export default function V2AccountSurface(props: V2AccountSurfaceProps) {
         />
       }
     >
-      <Show
-        when={profileOpen()}
-        fallback={
-          <V2AccountLanding
-            onOpenProfile={() => setProfileOpen(true)}
-            onOpenSettingsNavigation={navigation.openSidebar}
-          />
-        }
-      >
-        <V2PublicProfile onBack={() => setProfileOpen(false)} />
-      </Show>
+      <V2AccountLanding onOpenSettingsNavigation={navigation.openSidebar} />
     </Show>
   )
 }
@@ -81,8 +94,138 @@ function V2SettingsDetail(props: {
           <V2Icon name="sliders" />
         </button>
       </header>
-      <div class="v2-settings-detail">{props.settingsSurface}</div>
+      <div class="v2-settings-detail">
+        <Show
+          when={settingsSurfaceTab() === "usage"}
+          fallback={props.settingsSurface}
+        >
+          <V2UsageOverview settingsSurface={props.settingsSurface} />
+        </Show>
+      </div>
     </section>
+  )
+}
+
+function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
+  const profile = useUser()
+  const storage = useHippiusStorage()
+  const balance = createMemo(() =>
+    profile.isPending || profile.isLoading
+      ? "—"
+      : formatDollarBalance(profile.data?.balance)
+  )
+  const inferenceState = createMemo(() => {
+    if (profile.isPending || profile.isLoading) return "loading"
+    return (profile.data?.balance ?? 0) > 0 ? "available" : "empty"
+  })
+  const storageState = createMemo(() => {
+    if (storage.isPending || storage.isLoading) return "loading"
+    if (storage.isError) return "error"
+    if (!storage.data?.configured) return "off"
+    return storage.data.enabled ? "connected" : "paused"
+  })
+  const storageLabel = createMemo(() => {
+    switch (storageState()) {
+      case "loading":
+        return "Loading…"
+      case "error":
+        return "Unavailable"
+      case "off":
+        return "Not connected"
+      case "paused":
+        return "Connected · Paused"
+      case "connected":
+        return storage.data?.bucket || "Connected"
+    }
+  })
+  const storageConnectionCount = createMemo(() =>
+    storage.isPending || storage.isLoading || storage.isError
+      ? "—"
+      : storage.data?.configured
+        ? "1"
+        : "0"
+  )
+
+  return (
+    <div class="v2-usage-page">
+      <section class="v2-usage-overview" aria-labelledby="v2-usage-title">
+        <header>
+          <div>
+            <p>Account</p>
+            <h2 id="v2-usage-title">Usage overview</h2>
+          </div>
+          <span>Live account state</span>
+        </header>
+
+        <article class="v2-usage-card">
+          <div class="v2-usage-card-heading">
+            <span>
+              <strong>Inference</strong>
+              <small>Ditto-managed model balance</small>
+            </span>
+            <b>{balance()}</b>
+          </div>
+          <div
+            class="v2-usage-rail"
+            data-state={inferenceState()}
+            aria-label={`Inference balance ${balance()}`}
+          >
+            <span />
+          </div>
+          <div class="v2-usage-legend">
+            <span>
+              <strong>{balance()}</strong>
+              <small>Available</small>
+            </span>
+            <span>
+              <strong>—</strong>
+              <small>Used</small>
+            </span>
+            <span>
+              <strong>Open</strong>
+              <small>Limit</small>
+            </span>
+          </div>
+          <p>Detailed usage history isn’t available yet.</p>
+        </article>
+
+        <article class="v2-usage-card">
+          <div class="v2-usage-card-heading">
+            <span>
+              <strong>Storage</strong>
+              <small>Private DittoStorage connection</small>
+            </span>
+            <b>{storageLabel()}</b>
+          </div>
+          <div
+            class="v2-usage-rail"
+            data-state={storageState()}
+            aria-label={`Storage ${storageLabel()}`}
+          >
+            <span />
+          </div>
+          <div class="v2-usage-legend">
+            <span>
+              <strong>{storageConnectionCount()}</strong>
+              <small>Connected</small>
+            </span>
+            <span>
+              <strong>—</strong>
+              <small>Used</small>
+            </span>
+            <span>
+              <strong>—</strong>
+              <small>Quota</small>
+            </span>
+          </div>
+          <p>Storage totals aren’t available for this connection yet.</p>
+        </article>
+      </section>
+
+      <section class="v2-usage-settings" aria-label="Usage settings">
+        {props.settingsSurface}
+      </section>
+    </div>
   )
 }
 
@@ -100,29 +243,48 @@ function profileName(
   )
 }
 
-function initialsFor(value: string): string {
-  return value
-    .split(/\s+|@/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase())
-    .join("")
+interface ConnectedService {
+  id: string
+  label: string
+  detail: string
 }
 
-function V2AccountLanding(props: {
-  onOpenProfile: () => void
-  onOpenSettingsNavigation: () => void
-}) {
+function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
   const { user, signOut } = useAuth()
   const surfaces = useSurfaceCoordinator()
   const profile = useUser()
   const storage = useHippiusStorage()
+  const google = useGoogleStatus()
+  const slack = useSlackStatus()
+  const agentAccounts = useAgentAccountsList()
+  const { sessions } = useThreads()
+  const files = useV2FilesDirectory()
+  const sharedArtifactsQuery = useAgentArtifactsInfinite(
+    () => ALL_AGENT_ARTIFACTS_ID,
+    () => ({ compact: true }),
+    () => 100,
+    { allAgentIds: () => sessions().map((session) => session.id) }
+  )
   const name = createMemo(() => profileName(profile, user()?.displayName))
   const handle = createMemo(() =>
     profile.isPending || profile.isLoading
       ? ""
       : profile.data?.handle || profile.data?.username || ""
   )
+  const avatarURL = createMemo(() => {
+    if (profile.isPending || profile.isLoading) return user()?.photoURL || ""
+    return profile.data?.avatarURL || user()?.photoURL || ""
+  })
+  const [avatarFailed, setAvatarFailed] = createSignal(false)
+  createEffect(on(avatarURL, () => setAvatarFailed(false)))
+  const description = createMemo(() => {
+    if (profile.isPending || profile.isLoading) return ""
+    return profile.data?.profileDescription || ""
+  })
+  const profileLinks = createMemo(() => {
+    if (profile.isPending || profile.isLoading) return []
+    return profile.data?.profileLinks ?? []
+  })
   const plan = createMemo(() => {
     if (profile.isPending || profile.isLoading) return "Loading plan…"
     return profile.data?.subscriptionStatus === "active" ||
@@ -149,6 +311,81 @@ function V2AccountLanding(props: {
       (profile.data?.planTier ?? 0) > 0
     )
   })
+  const connectedServices = createMemo<ConnectedService[]>(() => {
+    const services: ConnectedService[] = []
+
+    if (!(slack.isPending || slack.isLoading) && slack.data?.connected) {
+      const installs = slack.data.installs ?? []
+      services.push({
+        id: "slack",
+        label: "Slack",
+        detail:
+          installs.length === 1
+            ? installs[0].teamName || "1 workspace"
+            : `${installs.length} workspaces`,
+      })
+    }
+
+    if (!(google.isPending || google.isLoading) && google.data?.isConnected) {
+      const accountCount = google.data.accounts.length
+      services.push({
+        id: "google",
+        label: "Google",
+        detail: `${accountCount} ${accountCount === 1 ? "account" : "accounts"}`,
+      })
+    }
+
+    if (
+      !(storage.isPending || storage.isLoading || storage.isError) &&
+      storage.data?.configured
+    ) {
+      services.push({
+        id: "storage",
+        label: "DittoStorage",
+        detail: storage.data.enabled
+          ? storage.data.bucket || "Connected"
+          : "Paused",
+      })
+    }
+
+    return services
+  })
+  const connectedAgents = createMemo(() => {
+    if (agentAccounts.isPending || agentAccounts.isLoading) return []
+    return (agentAccounts.data?.agents ?? []).filter(
+      (agent) => agent.status !== "revoked"
+    )
+  })
+  const sharedArtifacts = createMemo<AgentArtifact[]>(() => {
+    if (
+      sharedArtifactsQuery.isPending ||
+      sharedArtifactsQuery.isLoading ||
+      !user()?.uid
+    ) {
+      return []
+    }
+    return (sharedArtifactsQuery.data?.pages ?? [])
+      .flatMap((page) => page.items)
+      .filter(
+        (artifact) => !!artifact.userId && artifact.userId !== user()?.uid
+      )
+      .slice(0, 4)
+  })
+  const returnLabel = createMemo(() => {
+    switch (settingsReturnSurface()) {
+      case "friends":
+        return "Friends"
+      case "files":
+      case "memories":
+        return "Files"
+      case "search":
+        return "Search"
+      case "agent-tasks":
+        return "Tasks"
+      default:
+        return "Chats"
+    }
+  })
 
   const openSettingsTab = (tab: SettingsSurfaceTab): void => {
     surfaces.openSettings(tab)
@@ -173,11 +410,11 @@ function V2AccountLanding(props: {
         <button
           type="button"
           class="v2-header-back"
-          aria-label="Back to chats"
-          onClick={surfaces.openNewChat}
+          aria-label={`Back to ${returnLabel()}`}
+          onClick={returnFromSettings}
         >
           <V2Icon name="back" />
-          <span class="v2-header-back-label">Chats</span>
+          <span class="v2-header-back-label">{returnLabel()}</span>
         </button>
         <button
           type="button"
@@ -190,24 +427,152 @@ function V2AccountLanding(props: {
       </header>
 
       <div class="v2-depth-scroll v2-account-scroll">
-        <button
-          type="button"
-          class="v2-account-profile-card"
-          onClick={props.onOpenProfile}
+        <section class="v2-profile-card" aria-labelledby="v2-profile-name">
+          <div class="v2-profile-cover" aria-hidden="true" />
+          <div class="v2-profile-identity">
+            <span class="v2-profile-avatar">
+              <Show
+                when={avatarURL() && !avatarFailed()}
+                fallback={v2Initials(name() || user()?.email, "D")}
+              >
+                <img
+                  src={avatarURL()}
+                  alt=""
+                  onError={() => setAvatarFailed(true)}
+                />
+              </Show>
+            </span>
+            <h1 id="v2-profile-name">{name()}</h1>
+            <Show when={handle()}>
+              <p class="v2-profile-handle">@{handle()}</p>
+            </Show>
+            <Show when={description()}>
+              <p class="v2-profile-description">{description()}</p>
+            </Show>
+            <Show when={profileLinks().length > 0}>
+              <div class="v2-profile-links" aria-label="Profile links">
+                <For each={profileLinks()}>
+                  {(link) => (
+                    <a href={link.url} target="_blank" rel="noreferrer">
+                      {link.title}
+                    </a>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </div>
+        </section>
+
+        <section
+          class="v2-profile-section v2-profile-connections"
+          aria-labelledby="v2-connected-services"
         >
-          <span class="v2-account-avatar">
-            {initialsFor(name() || user()?.email || "D")}
-          </span>
-          <span class="v2-person-copy">
-            <strong>{name()}</strong>
-            <small>
-              {handle()
-                ? `@${handle()} · View public profile`
-                : "View public profile"}
-            </small>
-          </span>
-          <V2Icon name="forward" />
-        </button>
+          <header class="v2-profile-section-heading">
+            <h2 id="v2-connected-services">Connected services</h2>
+            <button type="button" onClick={() => openSettingsTab("apps")}>
+              Manage
+            </button>
+          </header>
+          <Show
+            when={connectedServices().length > 0}
+            fallback={
+              <p class="v2-profile-section-empty">No connected services.</p>
+            }
+          >
+            <div class="v2-profile-service-list">
+              <For each={connectedServices()}>
+                {(service) => (
+                  <button
+                    type="button"
+                    class="v2-profile-service-row"
+                    onClick={() => openSettingsTab("apps")}
+                  >
+                    <span class="v2-profile-service-mark" aria-hidden="true">
+                      {service.label.slice(0, 1)}
+                    </span>
+                    <span class="v2-person-copy">
+                      <strong>{service.label}</strong>
+                      <small>{service.detail}</small>
+                    </span>
+                    <V2Icon name="forward" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+        </section>
+
+        <Show when={connectedAgents().length > 0}>
+          <section
+            class="v2-profile-section v2-profile-agents"
+            aria-labelledby="v2-connected-agents"
+          >
+            <header class="v2-profile-section-heading">
+              <h2 id="v2-connected-agents">Connected agents</h2>
+              <button type="button" onClick={() => openSettingsTab("agents")}>
+                Manage
+              </button>
+            </header>
+            <div class="v2-profile-service-list">
+              <For each={connectedAgents()}>
+                {(agent) => (
+                  <button
+                    type="button"
+                    class="v2-profile-service-row"
+                    onClick={() => openSettingsTab("agents")}
+                  >
+                    <span class="v2-profile-service-mark" aria-hidden="true">
+                      {v2Initials(getAgentDisplayName(agent), "D")}
+                    </span>
+                    <span class="v2-person-copy">
+                      <strong>{getAgentDisplayName(agent)}</strong>
+                      <small>{agent.status}</small>
+                    </span>
+                    <V2Icon name="forward" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
+
+        <Show when={sharedArtifacts().length > 0}>
+          <section
+            class="v2-profile-section v2-profile-shared"
+            aria-labelledby="v2-shared-objects"
+          >
+            <header class="v2-profile-section-heading">
+              <h2 id="v2-shared-objects">Shared with you</h2>
+              <button
+                type="button"
+                onClick={() => {
+                  files.selectSourceFilter("shared-with-me")
+                  surfaces.openFiles({ workspaceId: null })
+                }}
+              >
+                View all
+              </button>
+            </header>
+            <div class="v2-profile-shared-grid">
+              <For each={sharedArtifacts()}>
+                {(artifact) => (
+                  <button
+                    type="button"
+                    class="v2-profile-shared-object"
+                    onClick={() => files.openArtifact(artifact)}
+                  >
+                    <V2Icon name="doc" />
+                    <span>
+                      {artifact.title ||
+                        artifact.originalFilename ||
+                        artifact.path}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+        </Show>
 
         <button
           type="button"
@@ -255,95 +620,6 @@ function V2AccountLanding(props: {
             <V2Icon name="forward" />
           </button>
         </div>
-      </div>
-    </section>
-  )
-}
-
-function V2PublicProfile(props: { onBack: () => void }) {
-  const { user } = useAuth()
-  const profile = useUser()
-  const { sessions } = useThreads()
-  const surfaces = useSurfaceCoordinator()
-  const [tab, setTab] = createSignal<"dittos" | "files" | "companies">("dittos")
-  const name = createMemo(() => profileName(profile, user()?.displayName))
-  const handle = createMemo(() =>
-    profile.isPending || profile.isLoading
-      ? ""
-      : profile.data?.handle || profile.data?.username || ""
-  )
-  const description = createMemo(() =>
-    profile.isPending || profile.isLoading
-      ? ""
-      : profile.data?.profileDescription || "No public bio yet."
-  )
-
-  return (
-    <section
-      class="v2-depth-surface v2-profile-surface"
-      data-main-surface="profile"
-    >
-      <header class="v2-depth-header">
-        <button type="button" class="v2-header-back" onClick={props.onBack}>
-          <V2Icon name="back" />
-          <span>Account</span>
-        </button>
-      </header>
-
-      <div class="v2-depth-scroll">
-        <div class="v2-profile-cover" />
-        <span class="v2-profile-avatar">
-          {initialsFor(name() || user()?.email || "D")}
-        </span>
-        <h2>{name()}</h2>
-        <Show when={handle()}>
-          <p class="v2-profile-handle">@{handle()}</p>
-        </Show>
-        <p class="v2-profile-description">{description()}</p>
-
-        <div class="v2-profile-tabs" role="tablist">
-          <For each={["dittos", "files", "companies"] as const}>
-            {(item) => (
-              <button
-                type="button"
-                role="tab"
-                aria-selected={tab() === item}
-                classList={{ "is-active": tab() === item }}
-                onClick={() => {
-                  setTab(item)
-                  if (item === "files")
-                    surfaces.openFiles({ workspaceId: null })
-                  if (item === "companies") surfaces.openSettings("companies")
-                }}
-              >
-                {item[0].toUpperCase() + item.slice(1)}
-              </button>
-            )}
-          </For>
-        </div>
-
-        <Show when={tab() === "dittos"}>
-          <div class="v2-profile-dittos">
-            <Show when={sessions().length === 0}>
-              <div class="v2-directory-state">No saved Dittos yet.</div>
-            </Show>
-            <For each={sessions().slice(0, 12)}>
-              {(session) => (
-                <button
-                  type="button"
-                  class="v2-search-result"
-                  onClick={() => surfaces.openThread(session.id)}
-                >
-                  <span class="v2-result-copy">
-                    <strong>{session.title || "Untitled Ditto"}</strong>
-                    <small>{session.type}</small>
-                  </span>
-                  <V2Icon name="forward" />
-                </button>
-              )}
-            </For>
-          </div>
-        </Show>
       </div>
     </section>
   )

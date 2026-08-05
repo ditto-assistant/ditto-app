@@ -12,14 +12,11 @@ import {
 
 export type V2FilesView = "list" | "create" | "editor"
 export type V2FileCategory = "docs" | "projects" | "images" | "audio"
-export type V2FilesKnowledgeDestination = "memories" | "graph"
-export type V2FilesDestination = V2FileCategory | V2FilesKnowledgeDestination
 export type V2FileSourceFilter =
   | "all"
   | "generated"
   | "shared-with-ditto"
   | "shared-with-me"
-export type V2StorageGroup = "files" | "memories"
 export type V2ProjectSummary = AgentProject & { agentId: string }
 
 export const V2_FILE_CATEGORIES: ReadonlyArray<{
@@ -32,14 +29,6 @@ export const V2_FILE_CATEGORIES: ReadonlyArray<{
   { id: "audio", label: "Audio" },
 ]
 
-export const V2_MEMORY_DESTINATIONS: ReadonlyArray<{
-  id: V2FilesKnowledgeDestination
-  label: string
-}> = [
-  { id: "memories", label: "Memories" },
-  { id: "graph", label: "Graphs" },
-]
-
 export const V2_FILE_SOURCE_FILTERS: ReadonlyArray<{
   id: Exclude<V2FileSourceFilter, "all">
   label: string
@@ -48,12 +37,6 @@ export const V2_FILE_SOURCE_FILTERS: ReadonlyArray<{
   { id: "shared-with-ditto", label: "Shared with Ditto" },
   { id: "shared-with-me", label: "Shared with me" },
 ]
-
-export function isV2FileCategory(
-  destination: V2FilesDestination
-): destination is V2FileCategory {
-  return V2_FILE_CATEGORIES.some((category) => category.id === destination)
-}
 
 export function v2ArtifactFiltersForCategory(
   category: V2FileCategory

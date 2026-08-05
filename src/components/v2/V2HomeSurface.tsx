@@ -1,5 +1,6 @@
 import { Show, Suspense } from "solid-js"
 import { V2Glyph } from "@/components/v2/V2Brand"
+import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -20,21 +21,30 @@ export default function V2HomeSurface() {
         </Suspense>
       </Show>
 
-      <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
-        <button
-          type="button"
-          class="v2-whats-next"
-          onClick={surfaces.openAgentTasks}
-        >
-          <span>What’s next</span>
-          <strong>
-            {runningJobCount()}{" "}
-            {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
-          </strong>
-          <small>
-            Open the real task queue without leaving this workspace behind.
-          </small>
-        </button>
+      <Show
+        when={isDesktop()}
+        fallback={
+          <div class="v2-mobile-chat-directory">
+            <V2ThreadList />
+          </div>
+        }
+      >
+        <Show when={runningJobCount() > 0} fallback={<V2ThreadEmptyState />}>
+          <button
+            type="button"
+            class="v2-whats-next"
+            onClick={surfaces.openAgentTasks}
+          >
+            <span>What’s next</span>
+            <strong>
+              {runningJobCount()}{" "}
+              {runningJobCount() === 1 ? "task is" : "tasks are"} in progress
+            </strong>
+            <small>
+              Open the real task queue without leaving this workspace behind.
+            </small>
+          </button>
+        </Show>
       </Show>
     </section>
   )
@@ -45,7 +55,9 @@ export function V2ThreadEmptyState() {
     <section class="v2-thread-zero" aria-label="Start a conversation">
       <div class="v2-thread-zero-compact">
         <div class="v2-thread-zero-copy">
-          <V2Glyph />
+          <span class="v2-thread-zero-avatar" aria-hidden="true">
+            <V2Glyph />
+          </span>
           <h2>What should Ditto work on?</h2>
           <p>
             Your conversation will appear here after you send the first message.

@@ -1,4 +1,4 @@
-import { ThumbsDown, ThumbsUp } from "lucide-solid"
+import { ThumbsDown, ThumbsUp } from "@/components/v2/V2AppIcons"
 import { Component, createSignal, Show } from "solid-js"
 import { FeedbackType } from "@/api/pairFeedback"
 import { Button } from "@/components/ui/button"

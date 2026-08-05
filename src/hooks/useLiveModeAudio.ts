@@ -1,5 +1,7 @@
 import { type Accessor, createSignal, onCleanup } from "solid-js"
 import type { MicVAD } from "@ricky0123/vad-web"
+import ortWasmModuleUrl from "onnxruntime-web/ort-wasm-simd-threaded.mjs?url"
+import ortWasmBinaryUrl from "onnxruntime-web/ort-wasm-simd-threaded.wasm?url"
 import { toast } from "sonner-solid"
 import { msg, useT } from "@/i18n"
 import { LiveModeVadGate, type LiveModeVadGateEvent } from "./liveModeVadGate"
@@ -171,6 +173,12 @@ export function useLiveModeAudio(): LiveModeAudio {
       startOnLoad: false,
       baseAssetPath: LIVE_MODE_VAD_ASSET_PATH,
       onnxWASMBasePath: LIVE_MODE_VAD_ASSET_PATH,
+      ortConfig: (ort) => {
+        ort.env.wasm.wasmPaths = {
+          mjs: ortWasmModuleUrl,
+          wasm: ortWasmBinaryUrl,
+        }
+      },
       positiveSpeechThreshold: 0.6,
       negativeSpeechThreshold: 0.45,
       redemptionMs: 600,

@@ -23,7 +23,7 @@ import {
   UserCircle,
   Users,
   Volume2,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { JSX } from "solid-js"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"

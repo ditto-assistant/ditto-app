@@ -1,4 +1,4 @@
-import { Check, Loader2, Play, Workflow, X } from "lucide-solid"
+import { Check, Loader2, Play, Workflow, X } from "@/components/v2/V2AppIcons"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import { z } from "zod"
 import { Button } from "@/components/ui/button"
@@ -24,13 +24,6 @@ export const RecipeRunProposalSchema = z.object({
 })
 
 export type RecipeRunProposal = z.infer<typeof RecipeRunProposalSchema>
-
-export function parseRecipeRunProposal(
-  value: unknown
-): RecipeRunProposal | null {
-  const result = RecipeRunProposalSchema.safeParse(value)
-  return result.success ? result.data : null
-}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/started status means the user already kicked off this run, so on a
@@ -131,7 +124,7 @@ export const RecipeRunProposalCard: Component<{
                     </>
                   }
                 >
-                  <Loader2 size={14} class="animate-spin" /> <T>Starting…</T>
+                  <Loader2 size={14} /> Starting…
                 </Show>
               </Button>
               <Button

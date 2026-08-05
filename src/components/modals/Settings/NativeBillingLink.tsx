@@ -1,4 +1,4 @@
-import { ExternalLink, Globe } from "lucide-solid"
+import { ExternalLink, Globe } from "@/components/v2/V2AppIcons"
 import { Component } from "solid-js"
 import { Button } from "@/components/ui/button"
 import {

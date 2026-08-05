@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight } from "lucide-solid"
+import { ChevronDown, ChevronRight } from "@/components/v2/V2AppIcons"
 import { type Component, createSignal, For, Show } from "solid-js"
 import type { AppResponse } from "@/api/appStore"
 import { Button } from "@/components/ui/button"

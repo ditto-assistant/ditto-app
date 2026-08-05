@@ -1,9 +1,10 @@
 /// <reference lib="dom" />
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConversationProvider,
+  resetPendingCommandMessagesForTesting,
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
@@ -92,6 +93,7 @@ function renderProvider() {
 }
 
 beforeEach(() => {
+  resetPendingCommandMessagesForTesting()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
   chatScrollMocks.capture.mockReset()
@@ -184,6 +186,107 @@ describe("memory deletion cache scope", () => {
 })
 
 describe("remote stream ingestion", () => {
+  it("shows a confirmed command turn before streaming without duplicating it", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Command question" }]
+
+    const pendingId = get().addCommandMessage(input, "main", "turn-command-1")
+
+    expect(pendingId).toBe("remote-turn-command-1")
+    await waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === pendingId)
+      ).toEqual([
+        expect.objectContaining({
+          id: pendingId,
+          input,
+          output: [],
+        }),
+      ])
+    })
+
+    get().startRemoteStream("main", "Command question", "", {
+      turnID: "turn-command-1",
+    })
+
+    expect(
+      get()
+        .messages()
+        .filter((message) => message.id === pendingId)
+    ).toHaveLength(1)
+    expect(get().streamingAssistant()!.pendingMessageId).toBe(pendingId)
+    get().clearRemoteStream("main")
+  })
+
+  it("keeps a confirmed command row across a provider remount", async () => {
+    const getBeforeRemount = renderProvider()
+    const input = [{ type: "text" as const, content: "Survive remount" }]
+    const pendingId = getBeforeRemount().addCommandMessage(
+      input,
+      "main",
+      "turn-remount-1"
+    )
+
+    queryClient.clear()
+    cleanup()
+
+    const getAfterRemount = renderProvider()
+    await waitFor(() => {
+      expect(
+        getAfterRemount()
+          .messages()
+          .filter((message) => message.id === pendingId)
+      ).toEqual([
+        expect.objectContaining({
+          id: pendingId,
+          input,
+        }),
+      ])
+    })
+
+    getAfterRemount().startRemoteStream("main", "Survive remount", "", {
+      turnID: "turn-remount-1",
+    })
+    getAfterRemount().clearRemoteStream("main")
+  })
+
+  it("keeps a confirmed command row when its stream ends without a durable pair", async () => {
+    const get = renderProvider()
+    const input = [{ type: "text" as const, content: "Keep failed send" }]
+    const pendingId = get().addCommandMessage(
+      input,
+      "main",
+      "turn-without-pair"
+    )
+
+    get().startRemoteStream("main", "Keep failed send", "", {
+      turnID: "turn-without-pair",
+    })
+    get().appendRemoteStream("main", "Partial reply", "", {
+      turnID: "turn-without-pair",
+    })
+    get().finishRemoteStream("main", "", "", {
+      turnID: "turn-without-pair",
+    })
+
+    expect(get().streamingAssistant()).toBeNull()
+    await waitFor(() => {
+      expect(
+        get()
+          .messages()
+          .filter((message) => message.id === pendingId)
+      ).toEqual([
+        expect.objectContaining({
+          id: pendingId,
+          input,
+          output: [{ type: "text", content: "Partial reply" }],
+        }),
+      ])
+    })
+  })
+
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
     const scrollSnapshot = { anchor: { messageId: "pair-visible" } }

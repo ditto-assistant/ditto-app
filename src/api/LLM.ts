@@ -492,62 +492,6 @@ export async function prompt(opts: {
       return text
     }
 
-    const onboardingTarget = [
-      "setup-deck",
-      "connect-chats",
-      "connect-files",
-      "connect-accounts",
-      "activate",
-      "notifications",
-      "unlock",
-      "confirm",
-      "welcome",
-    ].find((target) => inputText.toLowerCase().includes(`target ${target}`))
-    if (onboardingTarget) {
-      const toolCallID = `sim-ui-action-${Date.now()}`
-      const toolArgs = JSON.stringify({
-        action: "show_onboarding_step",
-        target: onboardingTarget,
-      })
-      const title = onboardingTarget
-        .split("-")
-        .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-        .join(" ")
-      const toolOutput = JSON.stringify({
-        kind: "ui_action",
-        title,
-        description: "Continue the V2 onboarding flow in this chat.",
-        action: {
-          type: "show_onboarding_step",
-          target: onboardingTarget,
-        },
-      })
-      const text = `I prepared the ${title.toLowerCase()} step without connecting a provider or changing your data.`
-
-      opts.onToolCalls?.([
-        { id: toolCallID, name: "ui_action", args: toolArgs },
-      ])
-      opts.onToolResult?.({ id: toolCallID, output: toolOutput })
-      opts.textCallback?.(text)
-
-      const memory = addSimulatorConversation(opts.sessionId, opts.input, text)
-      memory.output = [
-        {
-          type: "tool_call",
-          content: "",
-          toolCall: { id: toolCallID, name: "ui_action", args: toolArgs },
-        },
-        {
-          type: "tool_result",
-          content: "",
-          toolCallResponse: { id: toolCallID, output: toolOutput },
-        },
-        { type: "text", content: text },
-      ]
-      opts.onPairID?.(memory.id)
-      return text
-    }
-
     if (inputText.toLowerCase().includes("usage footer race")) {
       const pairId = `sim-usage-footer-${Date.now()}`
       const text =

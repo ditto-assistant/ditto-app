@@ -19,7 +19,7 @@ import {
  *   /chat/:threadId      chat surface, specific thread
  *   /friends             friends
  *   /files               files
- *   /files/memories      remembered subjects
+ *   /files/memories      Memories folder and graph files
  *   /files/graph         memory graph
  *   /files/insights      memory insights
  *   /search              universal search

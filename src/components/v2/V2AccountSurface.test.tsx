@@ -8,9 +8,15 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn(),
   settingsTab: "storage",
   openSidebar: vi.fn(),
+  returnFromSettings: vi.fn(),
+  openFiles: vi.fn(),
+  openArtifact: vi.fn(),
+  selectSourceFilter: vi.fn(),
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
+  returnFromSettings: mocks.returnFromSettings,
+  settingsReturnSurface: () => "files",
   settingsSurfaceTab: () => mocks.settingsTab,
 }))
 
@@ -20,6 +26,117 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
       if (tab) mocks.setSettingsSurfaceTab(tab)
       mocks.requestSettings()
     },
+    openFiles: mocks.openFiles,
+  }),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: () => ({
+      uid: "user-1",
+      email: "person@example.com",
+      displayName: "Person",
+      photoURL: null,
+    }),
+    signOut: vi.fn(),
+  }),
+}))
+
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ sessions: () => [] }),
+}))
+
+vi.mock("@/hooks/useUser", () => ({
+  useUser: () => ({
+    data: {
+      balance: 2_500_000_000,
+      firstName: "Alan",
+      lastName: "Gothard",
+      handle: "alan",
+      profileDescription: "Building useful tools.",
+      profileLinks: [{ title: "Website", url: "https://example.com" }],
+    },
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useHippiusStorage", () => ({
+  useHippiusStorage: () => ({
+    data: { configured: true, enabled: true, bucket: "private-files" },
+    isError: false,
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useGoogleApps", () => ({
+  useGoogleStatus: () => ({
+    data: {
+      isConnected: true,
+      accounts: [{ email: "person@gmail.com" }],
+    },
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useSlack", () => ({
+  useSlackStatus: () => ({
+    data: {
+      connected: true,
+      installs: [{ teamName: "Ditto Team" }],
+    },
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useAgentAccounts", () => ({
+  getAgentDisplayName: (agent: { agentCaller?: string }) =>
+    agent.agentCaller || "Agent",
+  useAgentAccountsList: () => ({
+    data: {
+      agents: [
+        {
+          id: "agent-1",
+          agentCaller: "Claude",
+          agentUserID: "claude",
+          status: "active",
+        },
+      ],
+    },
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  ALL_AGENT_ARTIFACTS_ID: "all",
+  useAgentArtifactsInfinite: () => ({
+    data: {
+      pages: [
+        {
+          items: [
+            {
+              id: "shared-1",
+              userId: "friend-1",
+              title: "Shared roadmap",
+              path: "roadmap.md",
+            },
+          ],
+        },
+      ],
+    },
+    isLoading: false,
+    isPending: false,
+  }),
+}))
+
+vi.mock("@/components/v2/V2FilesDirectory", () => ({
+  useV2FilesDirectory: () => ({
+    openArtifact: mocks.openArtifact,
+    selectSourceFilter: mocks.selectSourceFilter,
   }),
 }))
 
@@ -52,5 +169,95 @@ describe("V2AccountSurface", () => {
 
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("general")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
+  })
+
+  it("renders comment-aligned usage bars without inventing missing totals", () => {
+    mocks.settingsTab = "usage"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(
+      screen.getByRole("heading", { name: "Usage overview" })
+    ).toBeInTheDocument()
+    expect(screen.getAllByText("$2.50").length).toBeGreaterThan(0)
+    expect(screen.getByText("private-files")).toBeInTheDocument()
+    expect(
+      screen.getByText("Detailed usage history isn’t available yet.")
+    ).toBeInTheDocument()
+    expect(screen.getByText("Billing controls")).toBeInTheDocument()
+  })
+
+  it("returns Account to the surface that opened Settings", async () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    const back = screen.getByRole("button", { name: "Back to Files" })
+    expect(back).toHaveTextContent("Files")
+
+    await fireEvent.click(back)
+    expect(mocks.returnFromSettings).toHaveBeenCalledOnce()
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+  })
+
+  it("renders the real profile, connections, agents, and shared objects directly", () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(
+      screen.getByRole("heading", { name: "Alan Gothard" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("@alan")).toBeInTheDocument()
+    expect(screen.getByText("Building useful tools.")).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "Website" })).toHaveAttribute(
+      "href",
+      "https://example.com"
+    )
+    expect(screen.getByText("Ditto Team")).toBeInTheDocument()
+    expect(screen.getByText("1 account")).toBeInTheDocument()
+    expect(screen.getByText("Claude")).toBeInTheDocument()
+    expect(screen.getByText("Shared roadmap")).toBeInTheDocument()
+    expect(screen.queryByText(/view public profile/i)).not.toBeInTheDocument()
+  })
+
+  it("keeps connection and shared-object actions on their real routes", async () => {
+    mocks.settingsTab = "general"
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Account settings</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: /Slack/ }))
+    expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("apps")
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Shared roadmap/ })
+    )
+    expect(mocks.openArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "shared-1" })
+    )
   })
 })

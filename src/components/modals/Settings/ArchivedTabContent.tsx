@@ -1,4 +1,9 @@
-import { ArchiveRestore, LoaderCircle, Search, Trash2 } from "lucide-solid"
+import {
+  ArchiveRestore,
+  LoaderCircle,
+  Search,
+  Trash2,
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,

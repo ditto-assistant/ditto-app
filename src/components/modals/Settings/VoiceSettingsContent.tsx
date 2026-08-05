@@ -1,4 +1,10 @@
-import { Check, Loader2, Pause, Play, Volume2 } from "lucide-solid"
+import {
+  Check,
+  Loader2,
+  Pause,
+  Play,
+  Volume2,
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,

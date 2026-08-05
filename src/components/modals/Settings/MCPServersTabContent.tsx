@@ -10,7 +10,7 @@ import {
   Trash2,
   Unlink,
   X,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import {
   Component,
   createMemo,

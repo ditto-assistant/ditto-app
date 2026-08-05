@@ -9,7 +9,6 @@ import {
   Suspense,
   Switch,
 } from "solid-js"
-import { AudioLines } from "lucide-solid"
 import type {
   AgentArtifact,
   AgentArtifactAttachment,
@@ -17,17 +16,15 @@ import type {
 import type { ShareVisibility } from "@/api/artifactShares"
 import { friendDisplayName, friendshipCounterpart } from "@/api/friends"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
-import { V2Icon } from "@/components/v2/V2Brand"
+import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
-  formatV2FileUpdatedAt,
   V2FileCategoryTabs,
-  V2FileDirectoryRow,
   v2FileKind,
-  V2StorageGroupSelector,
 } from "@/components/v2/V2FileDirectoryControls"
+import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
-import { useAuth } from "@/hooks/useAuth"
 import {
   useAgentArtifactRead,
   useAgentArtifactShare,
@@ -41,26 +38,16 @@ import {
 import { useFriends } from "@/hooks/useFriends"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { artifactDisplayKind } from "@/lib/artifactTypes"
+import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
+import { artifactDisplayKind, isImageArtifact } from "@/lib/artifactTypes"
 import { parseCsv } from "@/lib/csvUtils"
+import type { V2FileCategory } from "@/components/v2/v2FilesState"
 
 export default function V2FilesSurface() {
   const isDesktop = useMediaQuery("(min-width: 960px)")
-  const { user } = useAuth()
   const directory = useV2FilesDirectory()
   const surfaces = useSurfaceCoordinator()
-
-  const initials = () =>
-    (user()?.displayName || user()?.email || "D")
-      .split(/\s+|@/)
-      .filter(Boolean)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("")
-
-  const openAccount = (): void => {
-    surfaces.openSettings("storage")
-  }
+  const workspaces = useWorkspaceDirectory()
 
   return (
     <section
@@ -69,16 +56,31 @@ export default function V2FilesSurface() {
     >
       <Switch>
         <Match when={directory.view() === "list"}>
-          <Show when={!isDesktop()} fallback={<V2FilesDesktopEmpty />}>
+          <Show
+            when={!isDesktop()}
+            fallback={
+              <V2FilesDesktopLanding
+                activeCategory={directory.category()}
+                category={directory.categoryLabel()}
+                itemCount={
+                  directory.category() === "projects"
+                    ? directory.projects().length
+                    : directory.artifacts().length
+                }
+                pending={directory.categoryPending()}
+                memoriesPending={workspaces.isPending()}
+                memoryGraphCount={workspaces.workspaces().length}
+                storageStatus={directory.storageDetail()}
+                onCreate={directory.showCreate}
+                onUpload={directory.openUploadPicker}
+                onSelectCategory={directory.selectCategory}
+                onOpenMemories={() => surfaces.openMemories("subjects")}
+                previewURL={storageFolderPreviewURL(directory.artifacts())}
+              />
+            }
+          >
             <header class="v2-depth-header">
-              <button
-                type="button"
-                class="v2-file-avatar"
-                onClick={openAccount}
-                aria-label="Open storage settings"
-              >
-                {initials()}
-              </button>
+              <V2ProfileMenu class="v2-file-avatar" label="Open profile menu" />
               <button
                 type="button"
                 class="v2-icon-action"
@@ -112,123 +114,56 @@ export default function V2FilesSurface() {
               </Suspense>
 
               <div class="v2-storage-navigation">
-                <V2StorageGroupSelector />
                 <V2FileCategoryTabs />
               </div>
 
-              <p class="v2-directory-letter">{directory.categoryLabel()}</p>
-              <div class="v2-file-list">
-                <Switch>
-                  <Match when={directory.categoryPending()}>
-                    <div class="v2-directory-state" role="status">
-                      Loading {directory.categoryLabel().toLowerCase()}…
-                    </div>
-                  </Match>
-                  <Match
-                    when={
-                      directory.categoryError() && directory.categoryEmpty()
-                    }
-                  >
-                    <div class="v2-directory-state is-error">
-                      {directory.categoryLabel()} could not be loaded.
-                    </div>
-                  </Match>
-                  <Match when={directory.categoryEmpty()}>
-                    <Show
-                      when={
-                        !directory.query().trim() &&
-                        directory.sourceFilter() === "all"
-                      }
-                      fallback={
-                        <div class="v2-directory-state">
-                          {directory.sourceFilterLabel()
-                            ? `No files match ${directory.sourceFilterLabel()}.`
-                            : "No matching files."}
-                        </div>
-                      }
-                    >
-                      <section class="v2-files-zero">
-                        <span aria-hidden="true">
-                          <V2Icon
-                            name={
-                              directory.category() === "projects"
-                                ? "folder"
-                                : directory.category() === "images"
-                                  ? "image"
-                                  : directory.category() === "audio"
-                                    ? "mic"
-                                    : "doc"
-                            }
-                          />
-                        </span>
-                        <h2>
-                          No {directory.categoryLabel().toLowerCase()} yet
-                        </h2>
-                        <p>
-                          {directory.category() === "projects"
-                            ? "Projects created by Ditto will appear here."
-                            : "Create a document, upload something, or connect a storage provider."}
-                        </p>
-                        <Show when={directory.category() !== "projects"}>
-                          <button type="button" onClick={directory.showCreate}>
-                            Add your first file
-                          </button>
-                        </Show>
-                      </section>
-                    </Show>
-                  </Match>
-                  <Match
-                    when={
-                      directory.category() === "projects" &&
-                      directory.projects().length > 0
-                    }
-                  >
-                    <For each={directory.projects()}>
-                      {(project) => (
-                        <V2FileDirectoryRow
-                          disabled={
-                            directory.openingProject() === project.projectDir
-                          }
-                          kind={project.projectType === "app" ? "APP" : "CODE"}
-                          title={project.name}
-                          detail={`${project.fileCount} ${
-                            project.fileCount === 1 ? "file" : "files"
+              <V2StorageFolders
+                activeCategory={directory.category()}
+                itemCount={
+                  directory.category() === "projects"
+                    ? directory.projects().length
+                    : directory.artifacts().length
+                }
+                pending={directory.categoryPending()}
+                memoriesPending={workspaces.isPending()}
+                memoryGraphCount={workspaces.workspaces().length}
+                previewURL={storageFolderPreviewURL(directory.artifacts())}
+                onSelect={directory.selectCategory}
+                onOpenMemories={() => surfaces.openMemories("subjects")}
+              />
+
+              <section
+                class="v2-storage-files-tray"
+                aria-labelledby="v2-storage-file-heading"
+              >
+                <header class="v2-storage-file-heading">
+                  <div>
+                    <h2 id="v2-storage-file-heading">
+                      {directory.categoryLabel()}
+                    </h2>
+                    <small>
+                      {directory.categoryPending()
+                        ? "Loading"
+                        : `${
+                            directory.category() === "projects"
+                              ? directory.projects().length
+                              : directory.artifacts().length
+                          } ${
+                            directory.category() === "projects" &&
+                            directory.projects().length === 1
+                              ? "project"
+                              : directory.category() === "projects"
+                                ? "projects"
+                                : directory.artifacts().length === 1
+                                  ? "file"
+                                  : "files"
                           }`}
-                          onClick={() => void directory.openProject(project)}
-                        />
-                      )}
-                    </For>
-                  </Match>
-                  <Match
-                    when={
-                      directory.category() !== "projects" &&
-                      directory.artifacts().length > 0
-                    }
-                  >
-                    <For each={directory.artifacts()}>
-                      {(artifact) => (
-                        <V2FileDirectoryRow
-                          kind={v2FileKind(artifact)}
-                          title={
-                            artifact.title ||
-                            artifact.originalFilename ||
-                            artifact.path
-                          }
-                          detail={formatV2FileUpdatedAt(
-                            artifact.updatedAt || artifact.createdAt
-                          )}
-                          onClick={() => directory.openArtifact(artifact)}
-                        />
-                      )}
-                    </For>
-                  </Match>
-                </Switch>
-              </div>
-              <Show when={directory.projectError()}>
-                <p class="v2-directory-state is-error" role="alert">
-                  {directory.projectError()}
-                </p>
-              </Show>
+                    </small>
+                  </div>
+                  <span>{directory.sourceFilterLabel() || "All files"}</span>
+                </header>
+                <V2FileDirectoryList variant="main" />
+              </section>
             </div>
           </Show>
         </Match>
@@ -254,16 +189,206 @@ export default function V2FilesSurface() {
   )
 }
 
-function V2FilesDesktopEmpty() {
+function V2FilesDesktopLanding(props: {
+  activeCategory: V2FileCategory
+  category: string
+  itemCount: number
+  pending: boolean
+  memoriesPending: boolean
+  memoryGraphCount: number
+  storageStatus: string
+  onCreate: () => void
+  onUpload: () => void
+  onSelectCategory: (category: V2FileCategory) => void
+  onOpenMemories: () => void
+  previewURL: string
+}) {
   return (
-    <section class="v2-desktop-owner-empty" aria-label="Files workspace">
-      <span aria-hidden="true">
-        <V2Icon name="folder" />
-      </span>
-      <h2>Select a file</h2>
-      <p>
-        The directory stays in the sidebar. Files open here for focused work.
-      </p>
+    <div class="v2-storage-overview" aria-label="Storage workspace">
+      <header class="v2-storage-overview-header">
+        <div>
+          <p>Storage</p>
+          <h1>Files and folders</h1>
+          <span>
+            Keep projects, documents, images, and audio close to the work they
+            belong to.
+          </span>
+        </div>
+        <div class="v2-storage-overview-actions">
+          <button type="button" onClick={props.onCreate}>
+            <V2Icon name="doc-plus" />
+            <span>Create</span>
+          </button>
+          <button type="button" onClick={props.onUpload}>
+            <V2Icon name="send" />
+            <span>Upload</span>
+          </button>
+        </div>
+      </header>
+
+      <V2StorageFolders
+        activeCategory={props.activeCategory}
+        itemCount={props.itemCount}
+        pending={props.pending}
+        memoriesPending={props.memoriesPending}
+        memoryGraphCount={props.memoryGraphCount}
+        previewURL={props.previewURL}
+        onSelect={props.onSelectCategory}
+        onOpenMemories={props.onOpenMemories}
+      />
+
+      <footer class="v2-storage-overview-status">
+        <div class="v2-storage-overview-selection">
+          <span aria-hidden="true">
+            <V2Icon
+              name={
+                props.activeCategory === "projects"
+                  ? "folder"
+                  : props.activeCategory === "images"
+                    ? "image"
+                    : props.activeCategory === "audio"
+                      ? "mic"
+                      : "doc"
+              }
+            />
+          </span>
+          <span>
+            <strong>{props.category}</strong>
+            <small>
+              {props.pending
+                ? "Loading files"
+                : `${props.itemCount} ${props.itemCount === 1 ? "item" : "items"}`}
+            </small>
+          </span>
+        </div>
+        <div class="v2-storage-overview-connection">
+          <span aria-hidden="true" />
+          <span>
+            <strong>{props.storageStatus}</strong>
+            <small>Storage connection</small>
+          </span>
+        </div>
+        <p>Choose a folder to browse its files.</p>
+      </footer>
+    </div>
+  )
+}
+
+type V2StorageFolderId = V2FileCategory | "memories"
+
+const V2_STORAGE_FOLDERS: ReadonlyArray<{
+  id: V2StorageFolderId
+  label: string
+  detail: string
+  icon: V2IconName
+  artIcon?: V2IconName
+}> = [
+  {
+    id: "memories",
+    label: "Memories",
+    detail: "Knowledge graphs",
+    icon: "folder",
+    artIcon: "graph",
+  },
+  {
+    id: "images",
+    label: "Images",
+    detail: "Photos and artwork",
+    icon: "image",
+  },
+  {
+    id: "projects",
+    label: "Projects",
+    detail: "Apps and sites",
+    icon: "folder",
+  },
+  { id: "docs", label: "Docs", detail: "Notes and documents", icon: "doc" },
+  { id: "audio", label: "Audio", detail: "Recordings and clips", icon: "mic" },
+]
+
+function storageFolderPreviewURL(artifacts: AgentArtifact[]): string {
+  const image = artifacts.find(
+    (artifact) =>
+      isImageArtifact(artifact) &&
+      Boolean(artifact.previewURL || artifact.fileURL || artifact.downloadURL)
+  )
+  return image
+    ? safeBrowserURL(image.previewURL || image.fileURL || image.downloadURL)
+    : ""
+}
+
+function V2StorageFolders(props: {
+  activeCategory: V2FileCategory
+  itemCount: number
+  pending: boolean
+  memoriesPending: boolean
+  memoryGraphCount: number
+  previewURL: string
+  onSelect: (category: V2FileCategory) => void
+  onOpenMemories: () => void
+}) {
+  return (
+    <section class="v2-storage-folders" aria-labelledby="v2-storage-folders">
+      <header>
+        <h2 id="v2-storage-folders">Folders</h2>
+        <small>
+          <span class="v2-storage-folders-mobile-hint">Swipe to browse</span>
+          <span class="v2-storage-folders-desktop-hint">
+            Choose a collection
+          </span>
+        </small>
+      </header>
+      <div class="v2-storage-folder-rail">
+        <For each={V2_STORAGE_FOLDERS}>
+          {(folder) => {
+            const active = () =>
+              folder.id !== "memories" && props.activeCategory === folder.id
+            const detail = () =>
+              folder.id === "memories"
+                ? props.memoriesPending
+                  ? "Loading graphs"
+                  : `${props.memoryGraphCount} ${
+                      props.memoryGraphCount === 1 ? "graph" : "graphs"
+                    }`
+                : active()
+                  ? props.pending
+                    ? "Loading items"
+                    : `${props.itemCount} ${props.itemCount === 1 ? "item" : "items"}`
+                  : folder.detail
+
+            return (
+              <button
+                type="button"
+                class={`v2-storage-folder is-${folder.id}`}
+                classList={{ "is-selected": active() }}
+                aria-label={`Open ${folder.label} folder`}
+                aria-pressed={active()}
+                onClick={() =>
+                  folder.id === "memories"
+                    ? props.onOpenMemories()
+                    : props.onSelect(folder.id)
+                }
+              >
+                <span class="v2-storage-folder-portrait" aria-hidden="true">
+                  <Show when={folder.id === "images" && props.previewURL}>
+                    <img src={props.previewURL} alt="" />
+                  </Show>
+                  <span class="v2-storage-folder-art">
+                    <V2Icon name={folder.artIcon ?? folder.icon} />
+                  </span>
+                </span>
+                <span class="v2-storage-folder-label">
+                  <V2Icon name={folder.icon} />
+                  <span>
+                    <strong>{folder.label}</strong>
+                    <small>{detail()}</small>
+                  </span>
+                </span>
+              </button>
+            )
+          }}
+        </For>
+      </div>
     </section>
   )
 }
@@ -634,7 +759,7 @@ function V2ArtifactPreview(props: {
       </Match>
       <Match when={props.displayKind === "audio" && !!openURL()}>
         <div class="v2-audio-preview">
-          <AudioLines aria-hidden="true" />
+          <V2Icon name="audio" />
           <strong>
             {props.artifact.title || props.artifact.originalFilename}
           </strong>

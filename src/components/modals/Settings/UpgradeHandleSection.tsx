@@ -1,4 +1,4 @@
-import { Building2, Lock } from "lucide-solid"
+import { Building2, Lock } from "@/components/v2/V2AppIcons"
 import { createMemo, createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import { Button } from "@/components/ui/button"

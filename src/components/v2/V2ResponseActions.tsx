@@ -1,13 +1,13 @@
 import { createSignal, createUniqueId, type JSX } from "solid-js"
 import {
-  IconCheck,
-  IconCopy,
-  IconEdit,
-  IconFlag,
-  IconMore,
-  IconThumbDown,
-  IconThumbUp,
-} from "@/components/brand"
+  Check,
+  Copy,
+  EllipsisVertical,
+  Flag,
+  Pencil,
+  ThumbsDown,
+  ThumbsUp,
+} from "@/components/v2/V2AppIcons"
 import { cn } from "@/lib/utils"
 
 export type V2ResponseActionIconName =
@@ -20,13 +20,13 @@ export type V2ResponseActionIconName =
   | "positive"
 
 const actionIcons = {
-  check: IconCheck,
-  copy: IconCopy,
-  edit: IconEdit,
-  flag: IconFlag,
-  more: IconMore,
-  negative: IconThumbDown,
-  positive: IconThumbUp,
+  check: Check,
+  copy: Copy,
+  edit: Pencil,
+  flag: Flag,
+  more: EllipsisVertical,
+  negative: ThumbsDown,
+  positive: ThumbsUp,
 }
 
 export function V2ResponseActions(props: {

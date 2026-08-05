@@ -784,10 +784,21 @@ describe("planStreamEvent", () => {
     })
     expect(
       planStreamEvent(
-        event({ type: "stream.error", topic: threadTopic(OWNER, "t-1") }),
+        event({
+          type: "stream.error",
+          topic: threadTopic(OWNER, "t-1"),
+          error:
+            'stream error: POST "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions": 400 Bad Request',
+        }),
         idle
       )
-    ).toEqual({ kind: "rehydrate", graphId: "", sessionId: "t-1" })
+    ).toEqual({
+      kind: "rehydrate",
+      graphId: "",
+      sessionId: "t-1",
+      errorMessage:
+        "**Ditto couldn’t get a reply from Gemini.** Your message was sent and is still in this chat. Try another model, or review your Google AI connection in Settings → Usage.",
+    })
   })
 
   it("still rehydrates a terminal frame even for the ACTIVE thread (no live stream kind)", () => {
@@ -796,10 +807,19 @@ describe("planStreamEvent", () => {
       graphId: "",
       sessionId: MAIN_SESSION_ID,
     })
-    expect(planStreamEvent(mainStream("stream.error"), viewingMain)).toEqual({
+    expect(
+      planStreamEvent(
+        mainStream("stream.error", {
+          error: "provider request failed",
+        }),
+        viewingMain
+      )
+    ).toEqual({
       kind: "rehydrate",
       graphId: "",
       sessionId: MAIN_SESSION_ID,
+      errorMessage:
+        "**Ditto couldn’t get a reply.** Your message was sent and is still in this chat. Try again, choose another model, or review the provider connection in Settings → Usage.",
     })
   })
 

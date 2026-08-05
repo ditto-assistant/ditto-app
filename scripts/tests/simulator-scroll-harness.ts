@@ -71,6 +71,7 @@ const VIEWPORTS = VIEWPORT_FILTER
   : ALL_VIEWPORTS
 
 const SHOULD_TRACE = !!process.env.SCROLL_HARNESS_TRACE
+const remountErrorsByPage = new WeakMap<Page, string[]>()
 const trace = (...args: unknown[]) => {
   if (SHOULD_TRACE) {
     console.error("[scroll-harness]", ...args)
@@ -445,8 +446,17 @@ async function runScenario(
     await waitForSimulator(page)
     trace(`${viewport}/${id}: openLongThread`)
     await openLongThread(page)
+    // Route/setup transitions happen before the invariant window. Scenarios
+    // start from a stable mounted conversation and must not remount from here.
+    remountErrorsByPage.set(page, [])
     trace(`${viewport}/${id}: run`)
     const metrics = (await fn()) ?? {}
+    const remountErrors = remountErrorsByPage.get(page) ?? []
+    if (remountErrors.length > 0) {
+      throw new Error(
+        `#main-content remounted ${remountErrors.length} time(s): ${remountErrors.join(" | ")}`
+      )
+    }
     trace(`${viewport}/${id}: pass`)
     return {
       id,
@@ -502,6 +512,11 @@ async function main() {
             return
           }
           console.error(`[${viewport.id}] ${message.text()}`)
+          if (message.text().includes("#main-content remounted")) {
+            const errors = remountErrorsByPage.get(nextPage) ?? []
+            errors.push(message.text())
+            remountErrorsByPage.set(nextPage, errors)
+          }
           if (
             SHOULD_TRACE &&
             message.text().includes("#main-content remounted")
@@ -664,6 +679,154 @@ async function main() {
             messageType: `${metrics.messageFontSize}/${metrics.messageLineHeight}`,
             dockHeight: metrics.dock.height,
           }
+        },
+      },
+      {
+        id: "v2-primary-dock-follows-persistent-composer",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return {
+              skipped: "desktop keeps primary navigation in the sidebar",
+            }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only command ordering" }
+          }
+
+          await page.evaluate(() => {
+            ;(
+              window as Window & { __v2PersistentComposer?: Element | null }
+            ).__v2PersistentComposer = document.querySelector(
+              'textarea[placeholder="Message Ditto"]'
+            )
+          })
+
+          const destinations = ["Storage", "Friends", "Search", "Chats"]
+          const surfaceMetrics: Record<
+            string,
+            { composerBottom: number; dockTop: number; gap: number }
+          > = {}
+
+          for (const destination of destinations) {
+            await page
+              .getByRole("button", { name: destination, exact: true })
+              .last()
+              .click()
+            const textarea = page.getByPlaceholder("Message Ditto")
+            await textarea.waitFor({ state: "visible", timeout: 45_000 })
+            await page.waitForTimeout(250)
+
+            const metrics = await page.evaluate(() => {
+              const form = document.querySelector(".composer-form-body")
+              const dock = document.querySelector(".v2-tab-bar")
+              const textarea = document.querySelector(
+                'textarea[placeholder="Message Ditto"]'
+              )
+              if (!form || !dock || !textarea) {
+                throw new Error("primary command stack is incomplete")
+              }
+              const formBox = form.getBoundingClientRect()
+              const dockBox = dock.getBoundingClientRect()
+              const original = (
+                window as Window & {
+                  __v2PersistentComposer?: Element | null
+                }
+              ).__v2PersistentComposer
+              return {
+                composerBottom: formBox.bottom,
+                dockTop: dockBox.top,
+                gap: dockBox.top - formBox.bottom,
+                sameComposer: textarea === original,
+                composerCount: document.querySelectorAll(
+                  'textarea[placeholder="Message Ditto"]'
+                ).length,
+              }
+            })
+
+            if (!metrics.sameComposer) {
+              throw new Error(
+                `composer remounted while navigating to ${destination}`
+              )
+            }
+            if (metrics.composerCount !== 1) {
+              throw new Error(
+                `${destination} rendered ${metrics.composerCount} composers`
+              )
+            }
+            if (metrics.gap < -1 || metrics.gap > 14) {
+              throw new Error(
+                `${destination} dock is ${metrics.gap.toFixed(1)}px from the composer instead of directly below it`
+              )
+            }
+
+            surfaceMetrics[destination] = {
+              composerBottom: metrics.composerBottom,
+              dockTop: metrics.dockTop,
+              gap: metrics.gap,
+            }
+          }
+
+          return surfaceMetrics
+        },
+      },
+      {
+        id: "v2-files-chat-stream-keeps-shell-mounted",
+        run: async () => {
+          if (viewport.id === "desktop") {
+            return { skipped: "mobile shell remount regression" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only shell invariant" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page.waitForFunction(
+            () => !document.querySelector(".messages-scroll-view")
+          )
+          await page.evaluate(() =>
+            window.__dittoSimulator!.openThread("sim-history-long")
+          )
+          await page
+            .locator('[data-message-id="sim-long-40"]')
+            .waitFor({ state: "attached", timeout: 45_000 })
+
+          const mainContent = await page
+            .locator("#main-content")
+            .elementHandle()
+          const textarea = await page
+            .getByPlaceholder("Message Ditto")
+            .elementHandle()
+          if (!mainContent || !textarea) {
+            throw new Error("shell identity nodes are missing")
+          }
+
+          await sendMessage(page, `surface-finalize ${viewport.id}`)
+          await page.getByPlaceholder("Message Ditto").focus()
+          await page
+            .getByText(/Simulator streamed response paragraph 1/)
+            .waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(1200)
+
+          const identity = await page.evaluate(
+            ({ main, composer }) => ({
+              sameMain: document.querySelector("#main-content") === main,
+              sameComposer:
+                document.querySelector(
+                  'textarea[placeholder="Message Ditto"]'
+                ) === composer,
+              focused: document.activeElement === composer,
+            }),
+            { main: mainContent, composer: textarea }
+          )
+          if (!identity.sameMain || !identity.sameComposer) {
+            throw new Error(
+              `shell identity changed: ${JSON.stringify(identity)}`
+            )
+          }
+          if (!identity.focused) {
+            throw new Error("composer lost focus during stream finalization")
+          }
+          return identity
         },
       },
       {
@@ -1194,10 +1357,12 @@ async function main() {
         },
       },
       {
-        id: "mobile-drawer-surface-thread-scrolls-to-bottom",
+        id: "mobile-chat-directory-surface-thread-scrolls-to-bottom",
         run: async () => {
           if (viewport.id === "desktop") {
-            return { skipped: "mobile drawer is not present on desktop" }
+            return {
+              skipped: "mobile chat directory is not present on desktop",
+            }
           }
           await setScrollFraction(page, 0.35)
           const isV2Shell =
@@ -1225,7 +1390,9 @@ async function main() {
             await page
               .locator(".messages-scroll-view")
               .waitFor({ state: "attached", timeout: 45_000 })
-            await page.getByRole("button", { name: "Open sidebar" }).click()
+            await page
+              .getByRole("region", { name: "Chats", exact: true })
+              .waitFor({ state: "visible", timeout: 45_000 })
           } else {
             await page.locator('button[aria-label="Open menu"]').last().click()
           }
@@ -1241,7 +1408,7 @@ async function main() {
           const after = await readScroll(page)
           if (!after.wasAtBottom && after.fractionFromTop < 0.85) {
             throw new Error(
-              `expected bottom after selecting thread from mobile drawer, got fraction ${after.fractionFromTop.toFixed(3)}`
+              `expected bottom after selecting thread from mobile chat directory, got fraction ${after.fractionFromTop.toFixed(3)}`
             )
           }
           return {

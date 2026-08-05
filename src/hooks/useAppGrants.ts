@@ -4,14 +4,14 @@ import {
   AtSign,
   BookOpen,
   Brain,
+  type DittoAppIconProps,
   FilePlus,
-  type LucideProps,
   Network,
   PencilLine,
   Shield,
   Trash2,
   User,
-} from "lucide-solid"
+} from "@/components/v2/V2AppIcons"
 import { toast } from "sonner-solid"
 import type { Component } from "solid-js"
 import {
@@ -130,7 +130,7 @@ export function scopeDescription(scope: string): string {
 }
 
 // Icon paired with a scope on the consent screen.
-export function scopeIcon(scope: string): Component<LucideProps> {
+export function scopeIcon(scope: string): Component<DittoAppIconProps> {
   switch (scope) {
     case "memories:read:main":
       return Brain

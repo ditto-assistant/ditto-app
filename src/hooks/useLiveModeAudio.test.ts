@@ -60,6 +60,10 @@ class MockAudioContext {
 
 type MockVadOptions = {
   submitUserSpeechOnPause: boolean
+  onnxWASMBasePath: string
+  ortConfig?: (ort: {
+    env: { wasm: { wasmPaths?: string | { mjs?: string; wasm?: string } } }
+  }) => void
   getStream: () => Promise<MediaStream>
   onFrameProcessed: (
     probabilities: unknown,
@@ -211,6 +215,28 @@ describe("useLiveModeAudio", () => {
         description: "Using continuous audio capture for this session.",
       }
     )
+  })
+
+  it("loads the ONNX runtime through Vite-managed asset URLs", async () => {
+    const getVadOptions = mockSuccessfulVad()
+    const audio = renderLiveModeAudio()
+
+    await audio().startCapture({ onAudioChunk: vi.fn() })
+
+    const ort: Parameters<NonNullable<MockVadOptions["ortConfig"]>>[0] = {
+      env: { wasm: {} },
+    }
+    getVadOptions().ortConfig?.(ort)
+
+    expect(getVadOptions().ortConfig).toBeTypeOf("function")
+    expect(ort.env.wasm.wasmPaths).toEqual({
+      mjs: expect.stringContaining("ort-wasm-simd-threaded.mjs"),
+      wasm: expect.stringContaining("ort-wasm-simd-threaded.wasm"),
+    })
+    expect(ort.env.wasm.wasmPaths).not.toEqual({
+      mjs: "/vad/ort-wasm-simd-threaded.mjs",
+      wasm: "/vad/ort-wasm-simd-threaded.wasm",
+    })
   })
 
   it("commits pending VAD speech when muted after speech start", async () => {
