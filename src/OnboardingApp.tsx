@@ -10,6 +10,7 @@ const OpenClawConnect = lazy(() => import("@/screens/OpenClawConnect"))
 const HermesConnect = lazy(() => import("@/screens/HermesConnect"))
 const ClaudeConnect = lazy(() => import("@/screens/ClaudeConnect"))
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
+const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 
 /**
  * Hard-reload fallback for routes that aren't part of this onboarding tree.
@@ -90,6 +91,19 @@ const OnboardingApp = () => (
         <Suspense fallback={<FullScreenSpinner />}>
           <AuthenticatedRoute>
             <SlackLinkScreen />
+          </AuthenticatedRoute>
+        </Suspense>
+      )}
+    />
+    {/* Same for Discord: the bot sends /connect/discord-link privately, so it is
+     * entered from outside the app and must resolve in this shell for the same
+     * reason as the Slack route above. */}
+    <Route
+      path="/connect/discord-link"
+      component={() => (
+        <Suspense fallback={<FullScreenSpinner />}>
+          <AuthenticatedRoute>
+            <DiscordLinkScreen />
           </AuthenticatedRoute>
         </Suspense>
       )}
