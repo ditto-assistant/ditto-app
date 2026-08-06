@@ -47,6 +47,7 @@ import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
+import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
@@ -250,6 +251,7 @@ const FullApp = () => {
                         <ModalProvider registry={modalRegistry}>
                           <BookmarkProvider>
                             <SimulatorSnapshotController />
+                            <TimezoneSync />
                             <MemoryLinkHandler />
                             <ComposeModal />
                             <Router>
