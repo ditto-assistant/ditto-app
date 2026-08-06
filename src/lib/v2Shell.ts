@@ -11,7 +11,7 @@ export interface V2DestinationDefinition {
 
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: "Chats", path: "/" },
-  { id: "files", label: "Storage", path: "/files" },
+  { id: "files", label: "Files", path: "/files" },
   { id: "friends", label: "Friends", path: "/friends" },
 ]
 

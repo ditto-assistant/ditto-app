@@ -38,7 +38,7 @@ const SEARCH_SCOPES: ReadonlyArray<{
     detail: "Files available in this workspace",
     filter: "files",
     icon: "folder",
-    label: "Storage",
+    label: "Files",
   },
 ]
 
