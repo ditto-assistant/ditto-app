@@ -183,7 +183,7 @@ describe("V2FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent("Meeting notes")
   })
 
-  it("filters real artifacts by how they entered Storage", async () => {
+  it("filters real artifacts by how they entered Files", async () => {
     render(() => (
       <V2FilesDirectoryProvider>
         <DirectoryHarness />

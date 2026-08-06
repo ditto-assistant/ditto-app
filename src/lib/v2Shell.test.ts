@@ -31,9 +31,13 @@ describe("V2 shell destination registry", () => {
       "friends",
     ])
     expect(
-      V2_DOCK_DESTINATIONS.find((destination) => destination.id === "files")
-        ?.label
-    ).toBe("Files")
+      V2_PRIMARY_DESTINATIONS.map((destination) => destination.label)
+    ).toEqual(["Chats", "Files", "Friends", "Search"])
+    expect(
+      V2_PRIMARY_DESTINATIONS.some(
+        (destination) => destination.label === "Storage"
+      )
+    ).toBe(false)
     expect(V2_SEARCH_DESTINATION.id).toBe("search")
   })
 
