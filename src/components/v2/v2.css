@@ -7882,6 +7882,10 @@ html:has(.v2-product-shell) .solid-grab-badge {
   }
 
   html:not(.dark) .v2-product-shell .v2-dock-cluster .v2-tab-button {
+    display: grid;
+    grid-template-rows: 24px 13px;
+    align-content: center;
+    justify-items: center;
     height: 55px;
     min-height: 55px;
     gap: 3px;
@@ -7961,66 +7965,6 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-navigation-icon {
     width: 22px;
     height: 22px;
-  }
-}
-
-@media (min-width: 390px) and (max-width: 959px) {
-  html:not(.dark)
-    .v2-product-shell
-    .v2-mobile-command-region
-    .v2-dock-cluster
-    .v2-tab-button:first-child {
-    --v2-dock-content-shift: 3.667px;
-    --v2-dock-selection-offset: 0px;
-  }
-
-  html:not(.dark)
-    .v2-product-shell
-    .v2-mobile-command-region
-    .v2-dock-cluster
-    .v2-tab-button:last-child {
-    --v2-dock-content-shift: -3.667px;
-    --v2-dock-selection-offset: -7.334px;
-  }
-
-  html:not(.dark)
-    .v2-product-shell
-    .v2-mobile-command-region
-    .v2-dock-cluster
-    .v2-tab-button.is-selected {
-    background: transparent;
-    box-shadow: none;
-  }
-
-  html:not(.dark)
-    .v2-product-shell
-    .v2-mobile-command-region
-    .v2-dock-cluster
-    .v2-tab-button.is-selected::before {
-    position: absolute;
-    z-index: 0;
-    top: 0;
-    left: var(--v2-dock-selection-offset, -3.667px);
-    width: 98px;
-    height: 55px;
-    border-radius: 27.5px;
-    background: linear-gradient(180deg, rgb(242 242 242), rgb(218 218 218));
-    box-shadow:
-      inset 0 1px 0 rgb(255 255 255 / 0.86),
-      inset 0 -1px 0 rgb(26 26 26 / 0.08);
-    content: "";
-    pointer-events: none;
-  }
-
-  html:not(.dark)
-    .v2-product-shell
-    .v2-mobile-command-region
-    .v2-dock-cluster
-    .v2-tab-button
-    > :is(.v2-navigation-icon, span) {
-    position: relative;
-    z-index: 1;
-    transform: translateX(var(--v2-dock-content-shift, 0px));
   }
 }
 
