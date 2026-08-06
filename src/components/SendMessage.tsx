@@ -1778,6 +1778,8 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldQueueSubmit() && composerHasText()) return "queue"
     return composerHasText() ? "ready" : "idle"
   }
+  const defaultComposerPlaceholder = (): string =>
+    isV2AppShell() ? "Talk to me… What’s up?" : "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -5301,11 +5303,11 @@ export default function SendMessage(props: SendMessageProps) {
                               count: activeQueuedCount(),
                             })
                           : isVisibleAgentStreaming()
-                            ? t(msg("Ditto is typing..."))
-                            : t(msg("Message Ditto"))
+                            ? "Ditto is typing..."
+                            : defaultComposerPlaceholder()
                       : isVisibleAgentStreaming() && !composerHasText()
-                        ? t(msg("Ditto is typing..."))
-                        : t(msg("Message Ditto"))
+                        ? "Ditto is typing..."
+                        : defaultComposerPlaceholder()
                   }
                   disabled={isUploading()}
                   class={textareaClass()}

@@ -7293,18 +7293,27 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     position: relative;
     z-index: 26;
     display: grid;
-    width: calc(100% - 8px);
+    --v2-composer-control: 48px;
+    width: 100%;
     flex: 0 0 auto;
     grid-template-rows: auto auto;
-    margin: 0 4px 4px;
+    margin: 0;
     overflow: visible;
-    border: 1px solid var(--v2-glass-line);
-    border-radius: 32px;
-    padding: 4px 6px calc(8px + env(safe-area-inset-bottom));
+    border: 0;
+    border-top: 1px solid var(--v2-glass-line);
+    border-radius: 36px 36px 0 0;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
     background:
-      linear-gradient(145deg, var(--v2-glass-sheen), transparent 46%),
-      var(--v2-glass-surface);
-    box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow);
+      linear-gradient(
+        180deg,
+        color-mix(in oklch, var(--v2-surface) 88%, white) 0%,
+        var(--v2-surface) 44%,
+        color-mix(in oklch, var(--v2-surface) 94%, var(--v2-raised)) 100%
+      ),
+      var(--v2-surface);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 82%, transparent),
+      0 -14px 36px rgb(0 0 0 / 0.14);
     -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
     backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
   }
@@ -7331,6 +7340,25 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     display: none;
   }
 
+  .v2-product-shell .v2-mobile-command-region .composer-message-box-row {
+    min-height: var(--v2-composer-control);
+    overflow: hidden;
+    border: 1px solid var(--v2-glass-line);
+    border-radius: var(--v2-radius-pill);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklch, var(--v2-surface) 90%, white) 0%,
+        var(--v2-surface) 58%,
+        color-mix(in oklch, var(--v2-surface) 92%, var(--v2-raised)) 100%
+      ),
+      var(--v2-surface);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 86%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 7%, transparent),
+      0 7px 18px rgb(0 0 0 / 0.08);
+  }
+
   .v2-product-shell .v2-mobile-command-region .v2-tab-bar,
   html:not(.dark) .v2-product-shell .v2-mobile-command-region .v2-tab-bar {
     width: 100%;
@@ -7340,7 +7368,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     margin: 0;
     grid-template-columns: minmax(0, 1fr) 56px;
     gap: 8px;
-    padding: 0 8px;
+    padding: 0;
     background: transparent;
   }
 }
@@ -7802,27 +7830,38 @@ html:has(.v2-product-shell) .solid-grab-badge {
 /* One mobile dock contract for every V2 destination. */
 @media (max-width: 959px) {
   html:not(.dark) .v2-product-shell .v2-tab-bar {
-    width: min(100%, 390px);
-    margin-inline: auto;
+    width: 100%;
+    margin: 0;
     grid-template-columns: minmax(0, 1fr) 56px;
     justify-content: center;
     min-height: calc(
       var(--v2-mobile-dock-height) + env(safe-area-inset-bottom)
     );
     gap: 8px;
-    padding: 0 12px env(safe-area-inset-bottom);
-    background: var(--v2-surface);
+    padding: 0;
+    background: transparent;
   }
 
   html:not(.dark)
     .v2-product-shell
     :is(.v2-dock-cluster, .v2-tab-button.is-detached-search) {
-    border-color: var(--v2-line);
+    border-color: var(--v2-glass-line);
     border-radius: 999px;
-    background: var(--v2-surface);
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in oklch, var(--v2-surface) 88%, white) 0%,
+        var(--v2-surface) 56%,
+        color-mix(in oklch, var(--v2-surface) 90%, var(--v2-raised)) 100%
+      ),
+      var(--v2-surface);
     color: var(--v2-ink);
-    box-shadow: none;
-    backdrop-filter: none;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.92),
+      inset 0 -1px 0 rgb(16 16 16 / 0.08),
+      0 8px 20px rgb(18 18 20 / 0.1);
+    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.12);
+    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.12);
   }
 
   html:not(.dark) .v2-product-shell .v2-dock-cluster {
@@ -7845,8 +7884,15 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-product-shell
     .v2-dock-cluster
     .v2-tab-button.is-selected {
-    background: var(--v2-raised);
+    background: linear-gradient(
+      180deg,
+      color-mix(in oklch, var(--v2-raised) 88%, white),
+      var(--v2-raised)
+    );
     color: var(--v2-ink);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.72),
+      0 5px 14px rgb(18 18 20 / 0.08);
   }
 
   html:not(.dark)
@@ -8811,20 +8857,38 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
 
 @media (max-width: 959px) {
   .v2-product-shell .composer-form-body {
-    border-color: var(--v2-glass-line);
-    background: var(--v2-glass-surface) !important;
-    box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow) !important;
-    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
-    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+    border-color: transparent;
+    background: transparent !important;
+    box-shadow: none !important;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
   }
 
   .v2-product-shell .composer-form-body::before {
+    display: none;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-dock-cluster,
+  .v2-product-shell .v2-mobile-command-region .v2-tab-button.is-detached-search,
+  .v2-product-shell .v2-mobile-command-region .v2-composer-plus-slot button {
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 72%, transparent),
+      inset 0 -1px 0 color-mix(in srgb, var(--v2-ink) 8%, transparent),
+      0 8px 20px rgb(0 0 0 / 0.1) !important;
+  }
+
+  .v2-product-shell .v2-mobile-command-region .v2-composer-send-slot button {
+    border: 1px solid color-mix(in srgb, white 16%, transparent) !important;
     background: linear-gradient(
-      145deg,
-      color-mix(in srgb, white 28%, transparent),
-      transparent 48%
-    );
-    box-shadow: inset 0 0 0 1px var(--v2-glass-line);
+      180deg,
+      color-mix(in oklch, var(--v2-ink) 82%, white),
+      var(--v2-ink)
+    ) !important;
+    color: var(--v2-surface) !important;
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.2),
+      inset 0 -1px 0 rgb(0 0 0 / 0.3),
+      0 8px 20px rgb(0 0 0 / 0.2) !important;
   }
 }
 
