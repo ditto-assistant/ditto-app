@@ -5276,35 +5276,52 @@ export default function SendMessage(props: SendMessageProps) {
                   (message text, upload/streaming flags), so it stays mounted —
                   and keeps focus + in-flight keystrokes — across ANY transient
                   suspend in the surrounding model/queue chrome. */}
-              <div
-                data-testid="composer-workspace-context"
-                class="mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
-                aria-live="polite"
-                id="composer-workspace-status"
+              {/* V2 already names the active workspace in the sidebar strip, so
+                  the steady-state "Workspace · <name>" line would be a second
+                  header inside the command band. Keep it for legacy, and in V2
+                  surface only an actionable reason (read-only workspace, queue
+                  unavailable) using V2's own status material. */}
+              <Show
+                when={
+                  !isV2AppShell() ||
+                  composerWriteBlockedReason() ||
+                  queueUnavailableReason()
+                }
               >
-                <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span class="shrink-0">
-                  <T>Workspace</T>
-                </span>
-                <span aria-hidden="true">·</span>
-                <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
-                  {composerWorkspaceLabel()}
-                </span>
-                <Show when={composerWriteBlockedReason()}>
-                  {(reason) => (
-                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                      · {reason()}
+                <div
+                  data-testid="composer-workspace-context"
+                  class={
+                    isV2AppShell()
+                      ? "v2-composer-status"
+                      : "mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
+                  }
+                  aria-live="polite"
+                  id="composer-workspace-status"
+                >
+                  <Show when={!isV2AppShell()}>
+                    <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    <span class="shrink-0">Workspace</span>
+                    <span aria-hidden="true">·</span>
+                    <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
+                      {composerWorkspaceLabel()}
                     </span>
-                  )}
-                </Show>
-                <Show when={queueUnavailableReason()}>
-                  {(reason) => (
-                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
-                      · {reason()}
-                    </span>
-                  )}
-                </Show>
-              </div>
+                  </Show>
+                  <Show when={composerWriteBlockedReason()}>
+                    {(reason) => (
+                      <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                        {isV2AppShell() ? reason() : `· ${reason()}`}
+                      </span>
+                    )}
+                  </Show>
+                  <Show when={queueUnavailableReason()}>
+                    {(reason) => (
+                      <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                        {isV2AppShell() ? reason() : `· ${reason()}`}
+                      </span>
+                    )}
+                  </Show>
+                </div>
+              </Show>
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
