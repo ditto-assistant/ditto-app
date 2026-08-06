@@ -1891,19 +1891,21 @@ describe("SendMessage", () => {
       renderSendMessage()
 
       const addControl = screen.getByLabelText("Add context or action")
+      const textarea = screen.getByTestId("message-textarea")
       const mediaIcon = addControl.querySelector("svg")
       const sendIcon = screen
         .getByLabelText("Send message")
         .querySelector("svg")
 
       expect(addControl).toHaveTextContent("Add")
+      expect(textarea).toHaveAttribute("placeholder", "Talk to me… What’s up?")
       expect(mediaIcon).toHaveClass("v2-icon")
       expect(mediaIcon?.querySelector("path")).toHaveAttribute(
         "d",
         "M37.4375 755.483H52.5625"
       )
       expect(sendIcon).toHaveClass("v2-icon")
-      expect(sendIcon).toHaveClass("lucide-arrow-up")
+      expect(sendIcon).toHaveAttribute("data-v2-utility-icon", "send")
       expect(sendIcon).toHaveAttribute("stroke-width", "1.75")
     })
 

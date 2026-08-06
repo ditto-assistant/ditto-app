@@ -175,6 +175,13 @@ The command composer remains attached to the bottom of the main canvas. The mobi
 
 ### Composer
 
+The mobile composer and dock sit inside one edge-to-edge bottom drawer. The
+drawer touches the left, right, and bottom viewport edges, has rounded upper
+corners only, and owns the bottom safe-area fill. It is not a floating pill.
+Its internal controls may use restrained neutral gradients, inset highlights,
+and layered soft shadows to reproduce the approved dimensional material; this
+depth never introduces arbitrary app-chrome color.
+
 The mobile composer is one horizontal command surface:
 
 - Left: 48 px circular plus target. It opens a sheet for camera, photos/video, file upload, audio/video recording, list/action creation, and approved model/harness choices.
