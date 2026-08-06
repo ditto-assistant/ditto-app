@@ -9,15 +9,15 @@ import {
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import {
-  V2_FILE_CATEGORIES,
+  V2_FILE_SORT_OPTIONS,
   V2_FILE_SOURCE_FILTERS,
-  type V2FileCategory,
-  type V2FileSourceFilter,
+  type V2FileSort,
 } from "@/components/v2/v2FilesState"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 
 export type {
   V2FileCategory,
+  V2FileSort,
   V2FileSourceFilter,
 } from "@/components/v2/v2FilesState"
 
@@ -41,78 +41,62 @@ export function formatV2FileUpdatedAt(value: string): string {
   return `Updated ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
 }
 
-export function V2FileCategoryTabs(props: {
-  class?: string
-  onSelect?: (destination: V2FileCategory) => void
-}) {
+export function formatV2FileUsedAt(value: number): string {
+  const date = new Date(value)
+  if (!value || Number.isNaN(date.getTime())) return "Recently used"
+  const elapsed = Date.now() - date.getTime()
+  if (elapsed < 60_000) return "Used just now"
+  if (elapsed < 3_600_000)
+    return `Used ${Math.max(1, Math.floor(elapsed / 60_000))} min ago`
+  if (elapsed < 86_400_000) return "Used today"
+  return `Used ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+}
+
+export function formatV2FileSize(sizeBytes: number): string {
+  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return "0 KB"
+  const units = ["B", "KB", "MB", "GB"] as const
+  const unitIndex = Math.min(
+    Math.floor(Math.log(sizeBytes) / Math.log(1024)),
+    units.length - 1
+  )
+  const value = sizeBytes / 1024 ** unitIndex
+  return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
+}
+
+export function V2FileFilterMenu(props: { class?: string }) {
   const directory = useV2FilesDirectory()
   const isDesktop = useMediaQuery("(min-width: 960px)")
-  const selectDestination = (destination: V2FileCategory): void => {
-    if (props.onSelect) {
-      props.onSelect(destination)
-      return
-    }
-    directory.selectCategory(destination)
-  }
-
   const sourceLabel = () =>
     V2_FILE_SOURCE_FILTERS.find(
       (source) => source.id === directory.sourceFilter()
-    )?.label
-  const filterSummary = () =>
-    sourceLabel()
-      ? `${directory.categoryLabel()} · ${sourceLabel()}`
-      : directory.categoryLabel()
-  const selectSource = (source: Exclude<V2FileSourceFilter, "all">): void => {
+    )?.label ?? "All files"
+  const sortLabel = () =>
+    V2_FILE_SORT_OPTIONS.find((option) => option.id === directory.sort())
+      ?.label ?? "Date"
+  const selectSource = (
+    source: (typeof V2_FILE_SOURCE_FILTERS)[number]["id"]
+  ): void => {
     directory.selectSourceFilter(
       directory.sourceFilter() === source ? "all" : source
     )
   }
+  const selectSort = (sort: V2FileSort): void => {
+    directory.selectSort(sort)
+  }
 
   return (
-    <Popover
-      gutter={8}
-      placement={isDesktop() ? "right-start" : "bottom-start"}
-    >
+    <Popover gutter={8} placement={isDesktop() ? "right-start" : "bottom-end"}>
       <PopoverTrigger
         class={`v2-file-filter-trigger ${props.class ?? ""}`}
-        aria-label={`Filter files: ${filterSummary()}`}
-        aria-pressed={directory.sourceFilter() !== "all"}
+        aria-label={`Filter and sort files. Source: ${sourceLabel()}. Sort: ${sortLabel()}`}
+        aria-pressed={
+          directory.sourceFilter() !== "all" || directory.sort() !== "date"
+        }
       >
         <V2Icon name="sliders" />
-        <span>Filter</span>
-        <small>{filterSummary()}</small>
       </PopoverTrigger>
       <PopoverPortal>
-        <PopoverContent class="v2-file-filter-popover v2-portal-scope">
-          <section class="v2-file-filter-section" aria-label="Type">
-            <header>
-              <strong>Type</strong>
-              <small>Choose one</small>
-            </header>
-            <div
-              class="v2-file-filter-type-grid"
-              role="radiogroup"
-              aria-label="File type"
-            >
-              <For each={V2_FILE_CATEGORIES}>
-                {(destination) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={directory.category() === destination.id}
-                    classList={{
-                      "is-selected": directory.category() === destination.id,
-                    }}
-                    onClick={() => selectDestination(destination.id)}
-                  >
-                    {destination.label}
-                  </button>
-                )}
-              </For>
-            </div>
-          </section>
-
+        <PopoverContent class="v2-file-filter-popover v2-floating-menu v2-portal-scope">
           <section class="v2-file-filter-section is-source" aria-label="Source">
             <header>
               <strong>Source</strong>
@@ -137,6 +121,34 @@ export function V2FileCategoryTabs(props: {
                     onClick={() => selectSource(source.id)}
                   >
                     <span>{source.label}</span>
+                    <V2Icon name="check" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+
+          <section class="v2-file-filter-section is-sort" aria-label="Sort by">
+            <header>
+              <strong>Sort by</strong>
+            </header>
+            <div
+              class="v2-file-filter-sort-list"
+              role="radiogroup"
+              aria-label="Sort files"
+            >
+              <For each={V2_FILE_SORT_OPTIONS}>
+                {(option) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    classList={{
+                      "is-selected": directory.sort() === option.id,
+                    }}
+                    aria-checked={directory.sort() === option.id}
+                    onClick={() => selectSort(option.id)}
+                  >
+                    <span>{option.label}</span>
                     <V2Icon name="check" />
                   </button>
                 )}

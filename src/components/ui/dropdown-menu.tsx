@@ -1,16 +1,12 @@
 import { DropdownMenu as DropdownMenuPrimitive } from "@kobalte/core/dropdown-menu"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-solid"
-import { ComponentProps, JSX, splitProps } from "solid-js"
+import { ComponentProps, splitProps } from "solid-js"
 
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { cn } from "@/lib/utils"
 
-function DropdownMenu(props: { children: JSX.Element; modal?: boolean }) {
-  return (
-    <DropdownMenuPrimitive modal={props.modal}>
-      {props.children}
-    </DropdownMenuPrimitive>
-  )
+function DropdownMenu(props: ComponentProps<typeof DropdownMenuPrimitive>) {
+  return <DropdownMenuPrimitive {...props} />
 }
 
 function DropdownMenuPortal(

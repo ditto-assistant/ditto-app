@@ -2,13 +2,15 @@ import { For, Match, Show, Switch } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
+  formatV2FileSize,
   formatV2FileUpdatedAt,
+  formatV2FileUsedAt,
   V2FileDirectoryRow,
   v2FileKind,
 } from "@/components/v2/V2FileDirectoryControls"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
-import { isImageArtifact } from "@/lib/artifactTypes"
+import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
 
 type V2FileDirectoryListProps = {
   variant: "main" | "sidebar"
@@ -17,9 +19,20 @@ type V2FileDirectoryListProps = {
 }
 
 function categoryIcon(category: V2FileCategory): V2IconName {
+  if (category === "recents") return "clock"
   if (category === "projects") return "folder"
   if (category === "images") return "image"
   if (category === "audio") return "mic"
+  return "doc"
+}
+
+function artifactIcon(
+  artifact: AgentArtifact,
+  category: V2FileCategory
+): V2IconName {
+  if (category !== "recents") return categoryIcon(category)
+  if (isImageArtifact(artifact)) return "image"
+  if (isAudioArtifact(artifact)) return "mic"
   return "doc"
 }
 
@@ -41,6 +54,8 @@ function artifactPreviewURL(artifact: AgentArtifact): string {
 }
 
 function emptyDescription(category: V2FileCategory): string {
+  if (category === "recents")
+    return "Files you open will appear here, newest first."
   if (category === "projects")
     return "Projects Ditto builds for you will appear here."
   if (category === "images")
@@ -84,6 +99,8 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     if (directory.sourceFilter() !== "all") return "filtered"
     return "empty"
   }
+  const canCreateInCategory = () =>
+    directory.category() !== "projects" && directory.category() !== "recents"
 
   return (
     <div
@@ -118,21 +135,19 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
               <button
                 type="button"
                 class="v2-sidebar-empty-action"
-                disabled={directory.category() === "projects"}
-                onClick={
-                  directory.category() === "projects" ? undefined : createFile
-                }
+                disabled={!canCreateInCategory()}
+                onClick={canCreateInCategory() ? createFile : undefined}
               >
                 <V2Icon name={categoryIcon(directory.category())} />
                 <span>
                   <strong>
-                    {directory.category() === "projects"
-                      ? "No projects yet"
+                    {!canCreateInCategory()
+                      ? `No ${directory.categoryLabel().toLowerCase()} yet`
                       : `Add ${directory.categoryLabel().toLowerCase()}`}
                   </strong>
                   <small>
-                    {directory.category() === "projects"
-                      ? "Ditto-created projects appear here"
+                    {!canCreateInCategory()
+                      ? emptyDescription(directory.category())
                       : "Create or upload into this workspace"}
                   </small>
                 </span>
@@ -145,7 +160,7 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
               </span>
               <h2>No {directory.categoryLabel().toLowerCase()} yet</h2>
               <p>{emptyDescription(directory.category())}</p>
-              <Show when={directory.category() !== "projects"}>
+              <Show when={canCreateInCategory()}>
                 <button type="button" onClick={createFile}>
                   Create or upload
                 </button>
@@ -179,15 +194,21 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
             {(artifact) => (
               <V2FileDirectoryRow
                 class={isSidebar() ? "is-sidebar" : undefined}
-                icon={categoryIcon(directory.category())}
+                icon={artifactIcon(artifact, directory.category())}
                 kind={v2FileKind(artifact)}
                 previewURL={
                   isSidebar() ? undefined : artifactPreviewURL(artifact)
                 }
                 title={artifactLabel(artifact)}
-                detail={formatV2FileUpdatedAt(
-                  artifact.updatedAt || artifact.createdAt
-                )}
+                detail={
+                  directory.sort() === "size"
+                    ? formatV2FileSize(artifact.sizeBytes)
+                    : directory.category() === "recents"
+                      ? formatV2FileUsedAt(directory.recentAccessedAt(artifact))
+                      : formatV2FileUpdatedAt(
+                          artifact.updatedAt || artifact.createdAt
+                        )
+                }
                 onClick={() => openArtifact(artifact)}
               />
             )}

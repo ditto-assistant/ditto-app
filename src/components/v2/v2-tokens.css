@@ -69,6 +69,15 @@
   --v2-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
   --v2-glass-shadow: 0 12px 30px rgb(0 0 0 / 0.22);
   --v2-glass-blur: 22px;
+  --v2-floating-menu-surface:
+    linear-gradient(180deg, rgb(255 255 255 / 0.11), transparent 52%),
+    rgb(34 34 38 / 0.88);
+  --v2-floating-menu-line: rgb(255 255 255 / 0.16);
+  --v2-floating-menu-shadow:
+    0 24px 64px rgb(0 0 0 / 0.34), 0 4px 14px rgb(0 0 0 / 0.2),
+    inset 0 1px 0 rgb(255 255 255 / 0.15),
+    inset 0 -1px 0 rgb(255 255 255 / 0.04);
+  --v2-floating-menu-blur: 34px;
 
   /* Shared geometry: one source for shell, directories, and command rails. */
   --v2-target-min: 44px;
@@ -156,6 +165,19 @@ html:not(.dark) :where(.v2-product-shell, .v2-portal-scope) {
   --v2-glass-sheen: rgb(255 255 255 / 0.62);
   --v2-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.78);
   --v2-glass-shadow: 0 12px 30px rgb(18 18 20 / 0.12);
+  --v2-floating-menu-surface:
+    linear-gradient(
+      145deg,
+      rgb(255 255 255 / 0.56),
+      rgb(224 227 233 / 0.3) 58%,
+      rgb(255 255 255 / 0.42)
+    ),
+    rgb(234 236 240 / 0.64);
+  --v2-floating-menu-line: rgb(255 255 255 / 0.72);
+  --v2-floating-menu-shadow:
+    0 24px 64px rgb(24 26 31 / 0.16), 0 4px 14px rgb(24 26 31 / 0.09),
+    0 0 0 0.5px rgb(24 26 31 / 0.1), inset 0 1px 0 rgb(255 255 255 / 0.96),
+    inset 0 -1px 0 rgb(255 255 255 / 0.34);
   --v2-message-sent: var(--v2-chat-card-raised);
   --v2-message-sent-ink: var(--v2-chat-card-ink);
   --v2-message-received: var(--v2-chat-card-surface);

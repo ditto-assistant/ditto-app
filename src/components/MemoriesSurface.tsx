@@ -1,7 +1,6 @@
 import {
   type Component,
   createMemo,
-  createSignal,
   For,
   lazy,
   Match,
@@ -61,28 +60,17 @@ const V2MemoriesDirectory: Component<{
 }> = (props) => {
   const surfaces = useSurfaceCoordinator()
   const directory = useWorkspaceDirectory()
-  const [query, setQuery] = createSignal("")
-  const graphs = createMemo(() => {
-    const needle = query().trim().toLocaleLowerCase()
-    const items = needle
-      ? directory
-          .workspaces()
-          .filter((graph) =>
-            `${graphFileTitle(graph)} ${graph.alias} ${graph.companyName ?? ""}`
-              .toLocaleLowerCase()
-              .includes(needle)
-          )
-      : directory.workspaces()
-    return [...items].sort((left, right) => {
+  const graphs = createMemo(() =>
+    [...directory.workspaces()].sort((left, right) => {
       if (left.isMain !== right.isMain) return left.isMain ? -1 : 1
       return graphFileTitle(left).localeCompare(graphFileTitle(right))
     })
-  })
+  )
 
   const graphDetail = (graph: AccessibleKnowledgeGraph): string => {
     if (directory.activeWorkspace()?.alias === graph.alias) {
       const total = props.totalSubjects()
-      return `${total} ${total === 1 ? "item" : "items"}`
+      return `${total} ${total === 1 ? "subject" : "subjects"}`
     }
     if (graph.companyID) return graph.companyName || "Company graph"
     if (!graph.canWrite) return "Shared graph"
@@ -124,17 +112,6 @@ const V2MemoriesDirectory: Component<{
       </header>
 
       <div class="v2-depth-scroll v2-memory-folder-scroll">
-        <label class="v2-search-field">
-          <V2Icon name="search" />
-          <input
-            type="search"
-            value={query()}
-            onInput={(event) => setQuery(event.currentTarget.value)}
-            placeholder="Search graphs"
-            aria-label="Search graphs"
-          />
-        </label>
-
         <header class="v2-memory-folder-summary">
           <div>
             <h1>Knowledge graphs</h1>
@@ -166,30 +143,28 @@ const V2MemoriesDirectory: Component<{
           <Match when={graphs().length === 0}>
             <div class="v2-memory-folder-empty">
               <V2Icon name="graph" size={30} />
-              <strong>No graphs match that search.</strong>
-              <button type="button" onClick={() => setQuery("")}>
-                Clear search
-              </button>
+              <strong>No knowledge graphs yet.</strong>
             </div>
           </Match>
           <Match when={graphs().length > 0}>
             <div class="v2-memory-file-list" aria-label="Knowledge graphs">
               <For each={graphs()}>
                 {(graph) => (
-                  <article
-                    class="v2-memory-file-row"
-                    classList={{
-                      "is-current":
-                        directory.activeWorkspace()?.alias === graph.alias,
-                    }}
-                  >
+                  <article class="v2-memory-file-row">
                     <button
                       type="button"
-                      class="v2-memory-file-open"
+                      class="v2-storage-folder v2-memory-file-open"
+                      classList={{
+                        "is-selected":
+                          directory.activeWorkspace()?.alias === graph.alias,
+                      }}
                       onClick={() => openGraph(graph)}
                       aria-label={`Open ${graphFileTitle(graph)}`}
                     >
-                      <span class="v2-graph-file-preview" aria-hidden="true">
+                      <span
+                        class="v2-storage-folder-portrait v2-graph-file-preview"
+                        aria-hidden="true"
+                      >
                         <span class="v2-graph-file-orbit is-wide" />
                         <span class="v2-graph-file-orbit is-tall" />
                         <span class="v2-graph-file-node is-one" />
@@ -198,9 +173,12 @@ const V2MemoriesDirectory: Component<{
                           <DittoGlyph face size={22} label="" />
                         </span>
                       </span>
-                      <span class="v2-person-copy">
-                        <strong>{graphFileTitle(graph)}</strong>
-                        <small>{graphDetail(graph)}</small>
+                      <span class="v2-storage-folder-label v2-memory-file-label">
+                        <V2Icon name="graph" />
+                        <span>
+                          <strong>{graphFileTitle(graph)}</strong>
+                          <small>{graphDetail(graph)}</small>
+                        </span>
                       </span>
                     </button>
                     <button

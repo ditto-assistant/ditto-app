@@ -5,10 +5,7 @@ import {
   friendshipCounterpart,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
-import {
-  type V2FileCategory,
-  V2FileCategoryTabs,
-} from "@/components/v2/V2FileDirectoryControls"
+import { V2FileFilterMenu } from "@/components/v2/V2FileDirectoryControls"
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
@@ -196,7 +193,11 @@ function V2FriendsSidebarContext(props: V2SidebarContextProps) {
   )
 
   const openView = (view: V2FriendsView): void => {
-    surfaces.openFriends(view)
+    if (view === "explore") {
+      surfaces.openSearch({ filter: "people", focus: true })
+    } else {
+      surfaces.openFriends(view)
+    }
     props.onNavigate?.()
   }
 
@@ -308,12 +309,6 @@ function V2FilesSidebarContext(props: V2SidebarContextProps) {
   const directory = useV2FilesDirectory()
   const surfaces = useSurfaceCoordinator()
 
-  const openDestination = (destination: V2FileCategory): void => {
-    directory.selectCategory(destination)
-    surfaces.openFiles({ workspaceId: null })
-    props.onNavigate?.()
-  }
-
   const createFile = (): void => {
     directory.showCreate()
     props.onNavigate?.()
@@ -339,21 +334,8 @@ function V2FilesSidebarContext(props: V2SidebarContextProps) {
 
       <Show when={mainSurface() === "files"}>
         <div class="v2-storage-navigation is-sidebar-navigation">
-          <V2FileCategoryTabs class="is-sidebar" onSelect={openDestination} />
+          <V2FileFilterMenu class="is-sidebar" />
         </div>
-      </Show>
-
-      <Show when={props.desktop && mainSurface() === "files"}>
-        <label class="v2-search-field v2-sidebar-search-field">
-          <V2Icon name="search" />
-          <input
-            type="search"
-            value={directory.query()}
-            onInput={(event) => directory.setQuery(event.currentTarget.value)}
-            placeholder="Search files"
-            aria-label="Search files"
-          />
-        </label>
       </Show>
 
       <Show
