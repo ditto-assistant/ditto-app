@@ -141,7 +141,7 @@ describe("MemoriesSurface V2 navigation", () => {
     render(() => <MemoriesSurface />)
 
     expect(
-      screen.getByRole("button", { name: "Back to Storage" })
+      screen.getByRole("button", { name: "Back to Files" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("navigation", { name: "Files or Memories" })

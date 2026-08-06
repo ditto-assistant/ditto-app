@@ -255,12 +255,12 @@ describe("V2SidebarContext", () => {
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
   })
 
-  it("populates Storage without the retired Files or Memories tab", async () => {
+  it("populates Files without a separate Memories tab", async () => {
     mocks.surface = "files"
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
 
     expect(
-      screen.getByRole("region", { name: "Storage sidebar" })
+      screen.getByRole("region", { name: "Files sidebar" })
     ).toBeInTheDocument()
     const filterButton = screen.getByRole("button", {
       name: "Filter files: Docs",
@@ -313,7 +313,7 @@ describe("V2SidebarContext", () => {
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
 
     expect(
-      screen.getByRole("region", { name: "Storage sidebar" })
+      screen.getByRole("region", { name: "Files sidebar" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("navigation", { name: "Files or Memories" })

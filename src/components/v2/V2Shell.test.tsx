@@ -199,7 +199,7 @@ describe("V2Shell desktop sidebar", () => {
 
     const expectedDestinations = [
       ["Chats", "chats"],
-      ["Storage", "files"],
+      ["Files", "files"],
       ["Friends", "friends"],
       ["Search", "search"],
     ] as const
@@ -213,7 +213,7 @@ describe("V2Shell desktop sidebar", () => {
     }
   })
 
-  it("keeps the shared mobile dock beside Storage contextual controls", () => {
+  it("keeps the shared mobile dock beside Files contextual controls", () => {
     mocks.isDesktop = false
     mocks.mainSurface = "files"
 
@@ -234,7 +234,7 @@ describe("V2Shell desktop sidebar", () => {
     ))
 
     expect(screen.getByRole("navigation", { name: "Primary" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "Storage" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Files" })).toBeInTheDocument()
     expect(screen.getByText("File actions")).toBeInTheDocument()
     expect(screen.getByText("Editor header")).toBeInTheDocument()
   })
@@ -289,7 +289,7 @@ describe("V2Shell desktop sidebar", () => {
     ).toBeInTheDocument()
     expect(drawerQueries.getByText("Settings control")).toBeInTheDocument()
 
-    for (const destination of ["Chats", "Storage", "Friends", "Search"]) {
+    for (const destination of ["Chats", "Files", "Friends", "Search"]) {
       expect(
         drawerQueries.getByRole("button", { name: destination })
       ).toBeInTheDocument()

@@ -113,7 +113,7 @@ describe("V2SearchSurface", () => {
     const expectedDestinations = [
       ["Search Chats", "Conversation titles and connected chats"],
       ["Search Friends", "Ditto profiles you can connect with"],
-      ["Search Storage", "Files available in this workspace"],
+      ["Search Files", "Files available in this workspace"],
     ] as const
 
     for (const [accessibleName, detail] of expectedDestinations) {

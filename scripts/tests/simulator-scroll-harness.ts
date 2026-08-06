@@ -738,7 +738,7 @@ async function main() {
             )
           })
 
-          const destinations = ["Storage", "Friends", "Search", "Chats"]
+          const destinations = ["Files", "Friends", "Search", "Chats"]
           const surfaceMetrics: Record<
             string,
             { composerBottom: number; dockTop: number; gap: number }
@@ -1417,7 +1417,7 @@ async function main() {
           if (isV2Shell) {
             await page.locator(".v2-header-back").click()
             await page
-              .getByRole("button", { name: "Storage", exact: true })
+              .getByRole("button", { name: "Files", exact: true })
               .last()
               .click()
           } else {

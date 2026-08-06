@@ -109,15 +109,15 @@ const V2MemoriesDirectory: Component<{
       <header class="v2-depth-header v2-memory-folder-header">
         <V2ProfileMenu class="v2-file-avatar" label="Open profile menu" />
         <span class="v2-memory-folder-title">
-          <small>Storage</small>
+          <small>Files</small>
           <strong>Memories</strong>
         </span>
         <button
           type="button"
           class="v2-icon-action"
           onClick={() => surfaces.openFiles({ workspaceId: null })}
-          aria-label="Back to Storage"
-          title="Back to Storage"
+          aria-label="Back to Files"
+          title="Back to Files"
         >
           <V2Icon name="back" />
         </button>
