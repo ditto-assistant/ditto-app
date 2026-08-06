@@ -7319,10 +7319,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     border: 0;
     border-radius: 20px 20px 0 0;
     padding: 12px 21px calc(20px + env(safe-area-inset-bottom));
-    background: var(--v2-surface);
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
+    border-top: 1px solid color-mix(in srgb, var(--v2-ink) 9%, transparent);
+    background: color-mix(in srgb, var(--v2-surface) 74%, transparent);
+    box-shadow: 0 -12px 36px rgb(18 20 24 / 0.06);
+    -webkit-backdrop-filter: blur(30px) saturate(1.24);
+    backdrop-filter: blur(30px) saturate(1.24);
   }
 
   .v2-product-shell .v2-primary-compose-shell {
@@ -7394,7 +7395,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   html:not(.dark) .v2-product-shell .v2-mobile-command-region {
-    background: #fff;
+    border-top-color: rgb(255 255 255 / 0.82);
+    background: rgb(250 250 252 / 0.72);
   }
 }
 
@@ -8707,9 +8709,12 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-share-options > button
   ):is(.is-selected, .is-active, [aria-current="page"], [aria-pressed="true"]) {
   border-color: transparent;
-  background: var(--v2-control-selected) !important;
+  background: var(--v2-kitchen-selected-surface) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.76),
+    0 1px 6px rgb(20 22 27 / 0.06),
+    0 0 0 0.5px rgb(20 22 27 / 0.07) !important;
 }
 
 /* The same destination control is rendered in the mobile dock and the desktop
@@ -8720,19 +8725,24 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-dock-cluster .v2-tab-button.is-selected,
     .v2-tab-button.is-detached-search.is-selected
   ) {
-  background: var(--v2-control-selected) !important;
+  background: var(--v2-kitchen-selected-surface) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: none !important;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.76),
+    0 1px 6px rgb(20 22 27 / 0.06),
+    0 0 0 0.5px rgb(20 22 27 / 0.07) !important;
 }
 
 /* The selected folder label is a selector, not a primary action. */
 :is(.v2-product-shell, .v2-portal-scope)
   .v2-storage-folder.is-selected
   .v2-storage-folder-label {
-  border-color: transparent;
-  background: var(--v2-control-selected) !important;
+  border-color: var(--v2-kitchen-line);
+  background: var(--v2-kitchen-selected-surface) !important;
   color: var(--v2-control-selected-ink) !important;
-  box-shadow: none;
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.76),
+    0 6px 20px rgb(20 22 27 / 0.07);
 }
 
 /* Standalone pills use the same border, radius, typography, and flat material
@@ -8824,12 +8834,10 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   background: var(--v2-control-selected) !important;
 }
 
-/* Shared SVG-derived control material -------------------------------------
-   The approved mobile dock is the visual contract for Ditto-owned controls:
-   molded neutral surfaces, one-pixel edges, centered content, and tonal
-   selection. Conversation cards and third-party artwork are intentionally
-   excluded. Keeping this block at the end of the cascade prevents older
-   surface-specific resets from creating a second control language. */
+/* Shared liquid-glass control material ------------------------------------
+   Ditto-owned controls use a thin translucent surface, a bright optical edge,
+   and restrained tonal selection. Conversation cards and third-party artwork
+   remain deliberately outside this material system. */
 :is(.v2-product-shell, .v2-portal-scope)
   :is(
     .v2-dock-cluster,
@@ -8840,6 +8848,9 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
     .v2-workspace-pill,
     .v2-workspace-switcher,
     .v2-search-filters,
+    .v2-editor-tools,
+    .v2-profile-tabs,
+    .v2-file-filter-type-grid,
     .v2-file-filter-trigger,
     .v2-icon-action,
     .v2-settings-trigger,
@@ -8857,8 +8868,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border-color: var(--v2-kitchen-line);
   background: var(--v2-kitchen-surface);
   box-shadow: var(--v2-kitchen-shadow);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
   transition:
     background var(--v2-motion-fast) var(--v2-ease-out-quart),
     box-shadow var(--v2-motion-fast) var(--v2-ease-out-quart),
@@ -8890,7 +8901,10 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   ) {
   background: var(--v2-kitchen-selected-surface);
   color: var(--v2-control-selected-ink);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.46);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.76),
+    0 1px 6px rgb(20 22 27 / 0.06),
+    0 0 0 0.5px rgb(20 22 27 / 0.07);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -8898,7 +8912,10 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border-color: transparent;
   background: var(--v2-kitchen-selected-surface);
   color: var(--v2-control-selected-ink);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.46);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.76),
+    0 1px 6px rgb(20 22 27 / 0.06),
+    0 0 0 0.5px rgb(20 22 27 / 0.07);
 }
 
 :is(.v2-product-shell, .v2-portal-scope)
@@ -8996,6 +9013,26 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border-radius: var(--v2-radius-pill);
 }
 
+/* Files content keeps its circular preview and list geometry, but the neutral
+   shells share the same thin glass depth instead of opaque gray plastic. */
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-storage-folder-portrait,
+    .v2-storage-folder-label,
+    .v2-storage-files-tray,
+    .v2-storage-overview-status
+  ) {
+  border-color: var(--v2-glass-line);
+  background: var(--v2-glass-surface);
+  box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow);
+  -webkit-backdrop-filter: blur(18px) saturate(1.16);
+  backdrop-filter: blur(18px) saturate(1.16);
+}
+
+:is(.v2-product-shell, .v2-portal-scope) .v2-storage-folder-art {
+  background: transparent;
+}
+
 :is(.v2-product-shell, .v2-portal-scope) .v2-text-action {
   border-radius: var(--v2-radius-pill);
   padding-inline: 16px;
@@ -9016,8 +9053,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border: 1px solid var(--v2-kitchen-line);
   background: var(--v2-kitchen-surface);
   box-shadow: var(--v2-kitchen-shadow);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
 }
 
 .v2-header-back:is(:hover, :focus-visible)::before,
@@ -9038,8 +9075,8 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
   border-color: var(--v2-kitchen-line) !important;
   background: var(--v2-kitchen-surface) !important;
   box-shadow: var(--v2-kitchen-shadow) !important;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
 }
 
 @media (max-width: 959px) {
