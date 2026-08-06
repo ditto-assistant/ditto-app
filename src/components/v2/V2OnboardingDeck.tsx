@@ -19,6 +19,7 @@ import {
   useSetDittoHandle,
   useUser,
 } from "@/hooks/useUser"
+import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { getCurrentMCPURL } from "@/lib/mcpUrls"
 import {
   isV2OnboardingCardResolved,
@@ -86,11 +87,9 @@ function ChatProviderMark(props: { provider: ChatProvider }) {
     >
       <Show
         when={props.provider === "slack"}
-        fallback={<span class="v2-onboarding-google-g">G</span>}
+        fallback={<SiGoogleColor class="v2-onboarding-provider-logo" />}
       >
-        <svg viewBox="0 0 24 24">
-          <path d="M8.8 3.5a2.1 2.1 0 1 1 0 4.2H6.7V5.6c0-1.2.9-2.1 2.1-2.1Zm0 5.3h5.3a2.1 2.1 0 1 1 0 4.2H8.8a2.1 2.1 0 1 1 0-4.2Zm11.7 2.1a2.1 2.1 0 1 1-4.2 0V8.8h2.1c1.2 0 2.1.9 2.1 2.1Zm-5.3 0v5.3a2.1 2.1 0 1 1-4.2 0v-5.3a2.1 2.1 0 1 1 4.2 0Zm-2.1 9.6a2.1 2.1 0 1 1 0-4.2h2.1v2.1c0 1.2-.9 2.1-2.1 2.1Zm-2.2-5.3H5.6a2.1 2.1 0 1 1 0-4.2h5.3a2.1 2.1 0 1 1 0 4.2ZM3.5 13.1a2.1 2.1 0 1 1 4.2 0v2.1H5.6c-1.2 0-2.1-.9-2.1-2.1Zm5.3-2.2V5.6a2.1 2.1 0 1 1 4.2 0v5.3a2.1 2.1 0 1 1-4.2 0Z" />
-        </svg>
+        <SiSlackColor class="v2-onboarding-provider-logo" />
       </Show>
     </span>
   )

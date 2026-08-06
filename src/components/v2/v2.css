@@ -1104,21 +1104,10 @@
   color: var(--v2-onboarding-ink);
 }
 
-.v2-onboarding-provider-mark[data-provider="slack"] {
-  background: #4a154b;
-  color: oklch(98% 0.005 265);
-}
-
-.v2-onboarding-provider-mark svg {
-  width: 23px;
-  height: 23px;
-  fill: currentColor;
-}
-
-.v2-onboarding-google-g {
-  color: #4285f4;
-  font-size: 22px;
-  font-weight: 750;
+.v2-onboarding-provider-logo {
+  width: 24px;
+  height: 24px;
+  flex: none;
 }
 
 .v2-onboarding-provider-copy {
@@ -8214,6 +8203,17 @@ html:has(.v2-product-shell) .solid-grab-badge {
   background: var(--v2-raised);
   font-size: 12px;
   font-weight: 780;
+}
+
+.v2-profile-service-brand-logo {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+
+.v2-profile-service-mark > .v2-icon {
+  width: 20px;
+  height: 20px;
 }
 
 .v2-profile-service-row > .v2-icon {
