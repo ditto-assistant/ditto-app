@@ -1,5 +1,6 @@
 import { type MainSurface, settingsReturnSurface } from "@/hooks/useHomeScreen"
 import type { PrimarySurfaceDestination } from "@/hooks/useSurfaceCoordinator"
+import { isNativePlatform } from "@/lib/platform"
 
 export type V2PrimaryDestination = PrimarySurfaceDestination
 
@@ -66,10 +67,11 @@ export type AppShellVariant = "legacy" | "v2"
 export const APP_SHELL_STORAGE_KEY = "ditto.appShell"
 
 /**
- * The V2 shell is opt-in while parity work is in progress. `?shell=legacy` is
- * the explicit escape hatch; `?shell=v2` lets a production-mode build (a PR
- * preview, or a local production build) render the new shell without changing
- * deployment configuration.
+ * The V2 shell is the default in local development, the simulator, and native
+ * iOS/Android builds. Hosted production builds remain opt-in while parity work
+ * is in progress. `?shell=legacy` is the explicit escape hatch; `?shell=v2`
+ * lets a production-mode web build (a PR preview, or a local production build)
+ * render the new shell without changing deployment configuration.
  *
  * The choice is remembered because the app does not preserve query strings
  * across its own navigations — the signed-out redirect to `/login` drops them,
@@ -78,16 +80,16 @@ export const APP_SHELL_STORAGE_KEY = "ditto.appShell"
  */
 export function resolveAppShellVariant(
   href: string,
-  localV2Default: boolean,
+  v2ByDefault: boolean,
   stored?: AppShellVariant | null
 ): AppShellVariant {
   const requested = new URL(href).searchParams.get("shell")
   if (requested === "legacy") return "legacy"
   if (requested === "v2") return "v2"
-  // Local V2 development must not be silently downgraded by a legacy choice
-  // remembered from an earlier review session. The explicit URL escape hatch
-  // above still allows `?shell=legacy` when legacy QA is intentional.
-  if (localV2Default) return "v2"
+  // A runtime that ships V2 by default must not be silently downgraded by a
+  // legacy choice remembered from an earlier QA session. The explicit URL
+  // escape hatch above still allows intentional legacy testing.
+  if (v2ByDefault) return "v2"
   if (stored === "legacy" || stored === "v2") return stored
   return "legacy"
 }
@@ -127,7 +129,9 @@ export function currentAppShellVariant(): AppShellVariant {
   persistRequestedAppShell(href)
   return resolveAppShellVariant(
     href,
-    import.meta.env.DEV || !!import.meta.env.VITE_SIMULATOR,
+    import.meta.env.DEV ||
+      !!import.meta.env.VITE_SIMULATOR ||
+      isNativePlatform(),
     readStoredAppShell()
   )
 }

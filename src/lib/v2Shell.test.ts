@@ -1,10 +1,21 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const platformMocks = vi.hoisted(() => ({
+  isNative: false,
+}))
+
+vi.mock("@/lib/platform", () => ({
+  isNativePlatform: () => platformMocks.isNative,
+}))
+
 import {
   requestSettings,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import {
+  APP_SHELL_STORAGE_KEY,
+  currentAppShellVariant,
   resolveAppShellVariant,
   shouldShowV2Composer,
   shouldShowV2Dock,
@@ -92,12 +103,34 @@ describe("V2 shell destination registry", () => {
   })
 })
 
-describe("local V2 shell selection", () => {
-  it("defaults to V2 only when the caller declares a local build", () => {
+describe("V2 shell selection", () => {
+  afterEach(() => {
+    platformMocks.isNative = false
+    window.localStorage.clear()
+    window.history.replaceState({}, "", "/")
+    vi.unstubAllEnvs()
+  })
+
+  it("defaults to V2 only when the caller declares a V2-default runtime", () => {
     expect(resolveAppShellVariant("http://localhost/", true)).toBe("v2")
     expect(resolveAppShellVariant("https://app.heydittto.com/", false)).toBe(
       "legacy"
     )
+  })
+
+  it("defaults native runtimes to V2 despite stale legacy state", () => {
+    expect(
+      resolveAppShellVariant("capacitor://localhost/", true, "legacy")
+    ).toBe("v2")
+  })
+
+  it("wires the native runtime into the application default", () => {
+    vi.stubEnv("DEV", false)
+    vi.stubEnv("VITE_SIMULATOR", "")
+    platformMocks.isNative = true
+    window.localStorage.setItem(APP_SHELL_STORAGE_KEY, "legacy")
+
+    expect(currentAppShellVariant()).toBe("v2")
   })
 
   it("supports explicit local preview and legacy fallback overrides", () => {
@@ -112,10 +145,13 @@ describe("local V2 shell selection", () => {
   // The app drops query strings across its own navigations (most visibly the
   // signed-out redirect to /login), so a remembered choice is what keeps a
   // reviewer in the shell they asked for after signing in.
-  it("remembers V2 for previews without letting stale legacy disable local V2", () => {
+  it("remembers preview choices without letting stale legacy disable V2 defaults", () => {
     expect(
       resolveAppShellVariant("https://preview.web.app/", false, "v2")
     ).toBe("v2")
+    expect(
+      resolveAppShellVariant("https://preview.web.app/", false, "legacy")
+    ).toBe("legacy")
     expect(
       resolveAppShellVariant("https://preview.web.app/", true, "legacy")
     ).toBe("v2")
