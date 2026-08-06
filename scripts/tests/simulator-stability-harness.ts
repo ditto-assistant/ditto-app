@@ -379,13 +379,12 @@ async function installStabilityProbe(page: Page) {
 
     const isComposerTextarea = (element: Element | null) =>
       element instanceof HTMLTextAreaElement &&
-      (element.matches("textarea[placeholder='Message Ditto']") ||
-        element.getAttribute("aria-label") === "Message Ditto")
+      element.matches("textarea[data-testid='chat-composer-textarea']")
     const containsComposerTextarea = (node: Node) =>
       node.nodeType === Node.ELEMENT_NODE &&
       (isComposerTextarea(node as Element) ||
         !!(node as Element).querySelector?.(
-          "textarea[placeholder='Message Ditto'], textarea[aria-label='Message Ditto']"
+          "textarea[data-testid='chat-composer-textarea']"
         ))
 
     HTMLTextAreaElement.prototype.focus = function focusWithProbe(...args) {
@@ -1006,7 +1005,7 @@ async function runComposerRefocusStability(page: Page) {
   await page.evaluate(() =>
     window.__dittoSimulator!.openThread("sim-history-long")
   )
-  const textarea = page.getByPlaceholder("Message Ditto")
+  const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await textarea.focus()
   await page.waitForTimeout(1_100)
@@ -1119,7 +1118,7 @@ async function runRepoMentionFocusStability(page: Page) {
 
 async function runNewChatSettingsReturnFocusStability(page: Page) {
   await page.evaluate(() => window.__dittoSimulator!.openNewChat())
-  const textarea = page.getByPlaceholder("Message Ditto")
+  const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
   await page.waitForTimeout(1_100)
   await textarea.focus()
@@ -1242,7 +1241,7 @@ async function newChatLayoutSnapshot(page: Page, label: string) {
       ".home-compose-shell, .chat-compose-boundary"
     ) as HTMLElement | null
     const textarea = document.querySelector(
-      "textarea[placeholder='Message Ditto'], textarea[aria-label='Message Ditto']"
+      "textarea[data-testid='chat-composer-textarea']"
     ) as HTMLElement | null
     const messagesList = document.querySelector(
       ".messages-list"
@@ -1433,7 +1432,7 @@ async function runMobileDrawerColdSettingsStability(page: Page) {
   })
   await backButton.waitFor({ state: "visible", timeout: 30_000 })
   await backButton.click()
-  await page.getByPlaceholder("Message Ditto").waitFor({
+  await page.getByTestId("chat-composer-textarea").waitFor({
     state: "visible",
     timeout: 30_000,
   })

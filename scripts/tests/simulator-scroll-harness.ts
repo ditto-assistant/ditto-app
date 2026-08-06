@@ -351,7 +351,7 @@ async function openImageGalleryThread(page: Page) {
 
 async function sendMessage(page: Page, text: string) {
   trace("sendMessage: waiting for textarea")
-  const textarea = page.getByPlaceholder("Message Ditto")
+  const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 45_000 })
   trace("sendMessage: filling textarea")
   await textarea.fill(text)
@@ -562,7 +562,7 @@ async function main() {
             return { skipped: "V2-only composer geometry" }
           }
 
-          const textarea = page.getByPlaceholder("Message Ditto")
+          const textarea = page.getByTestId("chat-composer-textarea")
           await textarea.waitFor({ state: "visible", timeout: 45_000 })
           const metrics = await page.evaluate(() => {
             const readBox = (element: Element | null) => {
@@ -578,7 +578,7 @@ async function main() {
             }
 
             const message = document.querySelector(
-              'textarea[placeholder="Message Ditto"]'
+              '[data-testid="chat-composer-textarea"]'
             )
             if (!message) throw new Error("composer field is missing")
             const messageStyle = getComputedStyle(message)
@@ -734,7 +734,7 @@ async function main() {
             ;(
               window as Window & { __v2PersistentComposer?: Element | null }
             ).__v2PersistentComposer = document.querySelector(
-              'textarea[placeholder="Message Ditto"]'
+              '[data-testid="chat-composer-textarea"]'
             )
           })
 
@@ -749,7 +749,7 @@ async function main() {
               .getByRole("button", { name: destination, exact: true })
               .last()
               .click()
-            const textarea = page.getByPlaceholder("Message Ditto")
+            const textarea = page.getByTestId("chat-composer-textarea")
             await textarea.waitFor({ state: "visible", timeout: 45_000 })
             await page.waitForTimeout(250)
 
@@ -760,7 +760,7 @@ async function main() {
               const form = document.querySelector(".composer-form-body")
               const dock = document.querySelector(".v2-tab-bar")
               const textarea = document.querySelector(
-                'textarea[placeholder="Message Ditto"]'
+                '[data-testid="chat-composer-textarea"]'
               )
               if (!commandRegion || !form || !dock || !textarea) {
                 throw new Error("primary command stack is incomplete")
@@ -778,7 +778,7 @@ async function main() {
                 gap: dockBox.top - formBox.bottom,
                 sameComposer: textarea === original,
                 composerCount: document.querySelectorAll(
-                  'textarea[placeholder="Message Ditto"]'
+                  '[data-testid="chat-composer-textarea"]'
                 ).length,
                 sameOwner:
                   commandRegion.contains(form) && commandRegion.contains(dock),
@@ -841,14 +841,14 @@ async function main() {
             .locator("#main-content")
             .elementHandle()
           const textarea = await page
-            .getByPlaceholder("Message Ditto")
+            .getByTestId("chat-composer-textarea")
             .elementHandle()
           if (!mainContent || !textarea) {
             throw new Error("shell identity nodes are missing")
           }
 
           await sendMessage(page, `surface-finalize ${viewport.id}`)
-          await page.getByPlaceholder("Message Ditto").focus()
+          await page.getByTestId("chat-composer-textarea").focus()
           await page
             .getByText(/Simulator streamed response paragraph 1/)
             .waitFor({ state: "visible", timeout: 45_000 })
@@ -859,7 +859,7 @@ async function main() {
               sameMain: document.querySelector("#main-content") === main,
               sameComposer:
                 document.querySelector(
-                  'textarea[placeholder="Message Ditto"]'
+                  '[data-testid="chat-composer-textarea"]'
                 ) === composer,
               focused: document.activeElement === composer,
             }),
