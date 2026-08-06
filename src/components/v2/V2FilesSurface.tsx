@@ -265,7 +265,7 @@ function V2FilesDesktopLanding(props: {
           <span aria-hidden="true" />
           <span>
             <strong>{props.storageStatus}</strong>
-            <small>Storage connection</small>
+            <small>DittoStorage connection</small>
           </span>
         </div>
         <p>Choose a folder to browse its files.</p>

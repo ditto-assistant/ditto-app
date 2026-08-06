@@ -184,11 +184,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
 
   const storageDetail = (): string => {
     if (storageQuery.isPending || storageQuery.isLoading)
-      return "Loading storage"
-    if (storageQuery.isError) return "Storage unavailable"
+      return "Checking DittoStorage"
+    if (storageQuery.isError) return "DittoStorage unavailable"
     if (!storageQuery.data?.configured) return "Not connected"
     if (!storageQuery.data.enabled) return "Connected, currently paused"
-    return storageQuery.data.bucket || "Connected storage"
+    return storageQuery.data.bucket || "DittoStorage connected"
   }
 
   const storageStatus = (): string => {

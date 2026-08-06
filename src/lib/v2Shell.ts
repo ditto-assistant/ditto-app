@@ -9,6 +9,8 @@ export interface V2DestinationDefinition {
   path: "/" | "/friends" | "/files" | "/search"
 }
 
+// Product-language invariant: the primary destination is Files. "Storage" is
+// reserved for provider, connection, quota, and Settings terminology.
 export const V2_DOCK_DESTINATIONS: readonly V2DestinationDefinition[] = [
   { id: "chats", label: "Chats", path: "/" },
   { id: "files", label: "Files", path: "/files" },
