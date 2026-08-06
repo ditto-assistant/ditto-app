@@ -916,6 +916,18 @@
   box-shadow: 0 16px 34px rgb(0 0 0 / 0.12);
   outline: none;
   touch-action: pan-y;
+  transform: translate3d(var(--v2-onboarding-swipe-x, 0), 0, 0);
+  will-change: auto;
+}
+
+.v2-onboarding-card.is-swiping {
+  cursor: grabbing;
+  user-select: none;
+  will-change: transform;
+}
+
+.v2-onboarding-card.is-pulled {
+  border-color: var(--v2-strong-line);
 }
 
 .v2-onboarding-card:focus-visible {
@@ -8655,4 +8667,137 @@ html:not(.dark) .v2-product-shell .v2-search-result-group {
 .v2-settings-detail [role="switch"][aria-checked="true"] {
   border-color: transparent !important;
   background: var(--v2-control-selected) !important;
+}
+
+/* Shared glass material ----------------------------------------------------
+   Glass belongs to app chrome and compact selectors, not conversation
+   content. Keeping this recipe at the end of the cascade also prevents older
+   light-mode resets from flattening the dock and composer independently. */
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(
+    .v2-dock-cluster,
+    .v2-tab-button.is-detached-search,
+    .v2-search-field,
+    .v2-segmented,
+    .v2-sidebar-segmented,
+    .v2-workspace-switcher,
+    .v2-file-filter-popover
+  ) {
+  border-color: var(--v2-glass-line);
+  background:
+    linear-gradient(145deg, var(--v2-glass-sheen), transparent 46%),
+    var(--v2-glass-surface);
+  box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+}
+
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-dock-cluster, .v2-segmented, .v2-sidebar-segmented)
+  :is(.v2-tab-button, button).is-selected,
+:is(.v2-product-shell, .v2-portal-scope)
+  :is(.v2-segmented, .v2-sidebar-segmented)
+  :is(button[aria-selected="true"], button[aria-pressed="true"]) {
+  background: var(--v2-glass-raised);
+  color: var(--v2-control-selected-ink);
+  box-shadow: var(--v2-glass-highlight);
+}
+
+.v2-shell-header {
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--v2-surface) 86%, transparent),
+    color-mix(in srgb, var(--v2-surface) 58%, transparent)
+  );
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
+}
+
+.v2-header-back::before,
+.v2-live-header-action {
+  border: 1px solid var(--v2-glass-line);
+  background:
+    linear-gradient(145deg, var(--v2-glass-sheen), transparent 52%),
+    var(--v2-glass-raised);
+  box-shadow:
+    var(--v2-glass-highlight),
+    0 8px 20px rgb(0 0 0 / 0.1);
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.2);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.2);
+}
+
+.v2-tab-bar {
+  background: transparent;
+}
+
+.v2-product-shell .v2-composer-plus-slot button {
+  border-color: var(--v2-glass-line) !important;
+  background:
+    linear-gradient(145deg, var(--v2-glass-sheen), transparent 52%),
+    var(--v2-glass-raised) !important;
+  box-shadow:
+    var(--v2-glass-highlight),
+    0 8px 20px rgb(0 0 0 / 0.1) !important;
+  -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.2);
+  backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.2);
+}
+
+@media (max-width: 959px) {
+  .v2-product-shell .composer-form-body {
+    border-color: var(--v2-glass-line);
+    background: var(--v2-glass-surface) !important;
+    box-shadow: var(--v2-glass-highlight), var(--v2-glass-shadow) !important;
+    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.22);
+  }
+
+  .v2-product-shell .composer-form-body::before {
+    background: linear-gradient(
+      145deg,
+      color-mix(in srgb, white 28%, transparent),
+      transparent 48%
+    );
+    box-shadow: inset 0 0 0 1px var(--v2-glass-line);
+  }
+}
+
+@media (min-width: 960px) {
+  .v2-product-shell {
+    background:
+      radial-gradient(
+        circle at 8% 4%,
+        color-mix(in srgb, var(--v2-ink) 5%, transparent),
+        transparent 34%
+      ),
+      radial-gradient(
+        circle at 92% 96%,
+        color-mix(in srgb, var(--v2-ink) 4%, transparent),
+        transparent 38%
+      ),
+      var(--v2-canvas);
+  }
+
+  .v2-desktop-sidebar,
+  .v2-shell-stage {
+    background: var(--v2-glass-surface);
+    box-shadow:
+      var(--v2-glass-highlight),
+      0 18px 44px rgb(0 0 0 / 0.08);
+    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.16);
+    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.16);
+  }
+
+  .v2-main-content {
+    background: transparent;
+  }
+
+  .v2-product-shell .composer-message-box-row textarea {
+    border-color: var(--v2-glass-line) !important;
+    background: var(--v2-glass-surface) !important;
+    box-shadow:
+      var(--v2-glass-highlight),
+      0 8px 20px rgb(0 0 0 / 0.08) !important;
+    -webkit-backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
+    backdrop-filter: blur(var(--v2-glass-blur)) saturate(1.18);
+  }
 }

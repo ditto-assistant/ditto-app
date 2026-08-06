@@ -31,6 +31,13 @@ import {
 type AgentChoice = "codex" | "claude"
 type ChatProvider = "google" | "slack"
 
+type CardSwipeGesture = {
+  intent: "pending" | "horizontal" | "vertical"
+  pointerId: number
+  startX: number
+  startY: number
+}
+
 export type V2OnboardingDeckProps = {
   setup: V2OnboardingSetup
 }
@@ -38,6 +45,29 @@ export type V2OnboardingDeckProps = {
 const AGENT_LABELS: Record<AgentChoice, string> = {
   codex: "Codex",
   claude: "Claude Code",
+}
+
+const CARD_SWIPE_COMMIT_PX = 72
+const CARD_SWIPE_INTENT_PX = 10
+const CARD_SWIPE_MAX_PREVIEW_PX = 144
+const CARD_INTERACTIVE_SELECTOR =
+  'a, button, input, select, textarea, [contenteditable="true"], [role="button"]'
+
+function isInteractiveCardTarget(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    Boolean(target.closest(CARD_INTERACTIVE_SELECTOR))
+  )
+}
+
+function cardSwipeIntent(
+  deltaX: number,
+  deltaY: number
+): CardSwipeGesture["intent"] {
+  if (Math.max(Math.abs(deltaX), Math.abs(deltaY)) < CARD_SWIPE_INTENT_PX) {
+    return "pending"
+  }
+  return Math.abs(deltaX) > Math.abs(deltaY) ? "horizontal" : "vertical"
 }
 
 function agentCommand(choice: AgentChoice): string {
@@ -86,7 +116,11 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
   const [handleDraft, setHandleDraft] = createSignal("")
   const [handleError, setHandleError] = createSignal("")
   const [claimedHandle, setClaimedHandle] = createSignal("")
-  let pointerStartX: number | null = null
+  const [pulledCardID, setPulledCardID] =
+    createSignal<V2OnboardingCardID | null>(null)
+  const [swipeOffsetX, setSwipeOffsetX] = createSignal(0)
+  const [isSwiping, setIsSwiping] = createSignal(false)
+  let swipeGesture: CardSwipeGesture | null = null
 
   const uid = () => auth.user()?.uid ?? ""
   const googlePending = () =>
@@ -134,6 +168,12 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     )
   })
   const currentCard = createMemo(() => remainingCards()[0])
+  const currentCardIsPulled = createMemo(
+    () => currentCard()?.id === pulledCardID()
+  )
+  const queuedCardCount = createMemo(() =>
+    Math.max(0, remainingCards().length - (currentCardIsPulled() ? 1 : 0))
+  )
   const backingLayerCount = createMemo(() =>
     Math.min(2, Math.max(0, remainingCards().length - 1))
   )
@@ -153,7 +193,20 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
 
   const dismissCurrentCard = () => {
     const card = currentCard()
-    if (card) resolveCard(card.id, "dismissed")
+    if (!card) return
+    if (pulledCardID() === card.id) setPulledCardID(null)
+    resolveCard(card.id, "dismissed")
+  }
+
+  const pullCurrentCard = (cardElement: HTMLElement) => {
+    const card = currentCard()
+    if (!card) return
+    setPulledCardID(card.id)
+    cardElement
+      .querySelector<HTMLElement>(
+        ".v2-onboarding-card-controls button:not(:disabled), .v2-onboarding-card-controls input:not(:disabled), .v2-onboarding-card-controls select:not(:disabled), .v2-onboarding-card-controls textarea:not(:disabled)"
+      )
+      ?.focus({ preventScroll: true })
   }
 
   // Existing account state is the authority. These effects merely persist the
@@ -269,34 +322,108 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
     }
   }
 
-  const handlePointerDown = (event: PointerEvent) => {
-    pointerStartX = event.clientX
-    ;(event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId)
+  const clearSwipeGesture = (
+    cardElement?: HTMLElement,
+    pointerId?: number
+  ): void => {
+    const capturedPointerId = pointerId ?? swipeGesture?.pointerId
+    swipeGesture = null
+    setSwipeOffsetX(0)
+    setIsSwiping(false)
+    if (
+      cardElement &&
+      capturedPointerId !== undefined &&
+      cardElement.hasPointerCapture?.(capturedPointerId)
+    ) {
+      cardElement.releasePointerCapture?.(capturedPointerId)
+    }
   }
 
-  const handlePointerUp = (event: PointerEvent) => {
-    if (pointerStartX === null) return
-    const delta = event.clientX - pointerStartX
-    pointerStartX = null
-    if (delta <= -72) dismissCurrentCard()
+  const handlePointerDown = (event: PointerEvent): void => {
+    if (
+      isInteractiveCardTarget(event.target) ||
+      (event.pointerType === "mouse" && event.button !== 0)
+    ) {
+      clearSwipeGesture()
+      return
+    }
+    swipeGesture = {
+      intent: "pending",
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+    }
+    setSwipeOffsetX(0)
+    setIsSwiping(false)
+  }
+
+  const handlePointerMove = (event: PointerEvent): void => {
+    const gesture = swipeGesture
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    const deltaX = event.clientX - gesture.startX
+    const deltaY = event.clientY - gesture.startY
+
+    if (gesture.intent === "pending") {
+      gesture.intent = cardSwipeIntent(deltaX, deltaY)
+      if (gesture.intent === "vertical") {
+        clearSwipeGesture()
+        return
+      }
+      if (gesture.intent === "pending") return
+
+      const cardElement = event.currentTarget as HTMLElement
+      try {
+        cardElement.setPointerCapture?.(event.pointerId)
+      } catch {
+        // Pointer capture is an enhancement; touch-action still protects pan-y.
+      }
+      setIsSwiping(true)
+    }
+
+    if (gesture.intent !== "horizontal") return
+    event.preventDefault()
+    setSwipeOffsetX(
+      Math.max(
+        -CARD_SWIPE_MAX_PREVIEW_PX,
+        Math.min(CARD_SWIPE_MAX_PREVIEW_PX, deltaX)
+      )
+    )
+  }
+
+  const handlePointerUp = (event: PointerEvent): void => {
+    const gesture = swipeGesture
+    if (!gesture || gesture.pointerId !== event.pointerId) return
+    const deltaX = event.clientX - gesture.startX
+    const deltaY = event.clientY - gesture.startY
+    const intent =
+      gesture.intent === "pending"
+        ? cardSwipeIntent(deltaX, deltaY)
+        : gesture.intent
+    const cardElement = event.currentTarget as HTMLElement
+    clearSwipeGesture(cardElement, event.pointerId)
+
+    if (intent !== "horizontal") return
+    if (deltaX <= -CARD_SWIPE_COMMIT_PX) {
+      dismissCurrentCard()
+      return
+    }
+    if (deltaX >= CARD_SWIPE_COMMIT_PX) pullCurrentCard(cardElement)
   }
 
   return (
     <Show when={currentCard()}>
       {(card) => (
         <section class="v2-onboarding" aria-label="New user setup">
-          <div class="v2-onboarding-count" aria-live="polite">
-            <span aria-hidden="true">▦</span>
-            <strong>
-              {remainingCards().length}{" "}
-              {remainingCards().length === 1 ? "Card" : "Cards"}
-            </strong>
-          </div>
+          <Show when={queuedCardCount() > 0}>
+            <div class="v2-onboarding-count" aria-live="polite">
+              <span aria-hidden="true">▦</span>
+              <strong>
+                {queuedCardCount()} {queuedCardCount() === 1 ? "Card" : "Cards"}
+              </strong>
+            </div>
+          </Show>
 
-          <div
-            class="v2-onboarding-deck"
-            data-remaining={remainingCards().length}
-          >
+          <div class="v2-onboarding-deck" data-remaining={queuedCardCount()}>
             <For each={Array.from({ length: backingLayerCount() })}>
               {(_, index) => (
                 <span
@@ -309,17 +436,32 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
 
             <article
               class="v2-onboarding-card"
+              classList={{
+                "is-pulled": currentCardIsPulled(),
+                "is-swiping": isSwiping(),
+              }}
               data-card-id={card().id}
+              data-card-state={currentCardIsPulled() ? "active" : "queued"}
+              style={`--v2-onboarding-swipe-x: ${swipeOffsetX()}px`}
               tabIndex={0}
               aria-describedby="v2-onboarding-gesture-help"
               onPointerDown={handlePointerDown}
+              onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
+              onPointerCancel={(event) =>
+                clearSwipeGesture(
+                  event.currentTarget as HTMLElement,
+                  event.pointerId
+                )
+              }
               onKeyDown={(event) => {
-                if (
-                  event.target === event.currentTarget &&
-                  event.key === "ArrowLeft"
-                ) {
+                if (event.target !== event.currentTarget) return
+                if (event.key === "ArrowLeft") {
+                  event.preventDefault()
                   dismissCurrentCard()
+                } else if (event.key === "ArrowRight") {
+                  event.preventDefault()
+                  pullCurrentCard(event.currentTarget)
                 }
               }}
             >
@@ -540,8 +682,9 @@ export default function V2OnboardingDeck(props: V2OnboardingDeckProps) {
           </div>
 
           <p id="v2-onboarding-gesture-help" class="sr-only">
-            This card is ready to use. Swipe left or press Left Arrow to dismiss
-            it.
+            Swipe right or press Right Arrow to pull this card into active work.
+            Swipe left or press Left Arrow to dismiss it. Vertical gestures
+            scroll the conversation.
           </p>
         </section>
       )}
