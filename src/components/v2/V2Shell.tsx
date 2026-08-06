@@ -250,7 +250,7 @@ function V2Sidebar(props: {
                   <V2Icon name="search" />
                   <span>
                     <strong>Search</strong>
-                    <small>Chats, friends, and storage</small>
+                    <small>Chats, friends, and files</small>
                   </span>
                   <V2Icon name="forward" />
                 </button>

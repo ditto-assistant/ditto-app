@@ -320,10 +320,10 @@ function V2FilesSidebarContext(props: V2SidebarContextProps) {
   }
 
   return (
-    <section class="v2-sidebar-section" aria-label="Storage sidebar">
+    <section class="v2-sidebar-section" aria-label="Files sidebar">
       <header class="v2-sidebar-section-header">
         <span>
-          <strong>Storage</strong>
+          <strong>Files</strong>
           <small>
             {mainSurface() === "memories"
               ? "Memories and knowledge graphs"
@@ -374,7 +374,7 @@ function V2FilesSidebarContext(props: V2SidebarContextProps) {
           <V2Icon name="folder" />
           <span>
             <strong>All folders</strong>
-            <small>Back to Storage</small>
+            <small>Back to Files</small>
           </span>
         </button>
       </Show>

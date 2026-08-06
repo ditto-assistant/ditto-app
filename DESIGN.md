@@ -11,7 +11,7 @@ platforms: mobile, tablet, desktop, light theme, dark theme
 
 Ditto V2 is a prompt-first communication surface in which conversation is the stable center and useful context appears around it. It should feel quiet, direct, native, and alive: a familiar message surface, a persistent command bar, and a finite stack of cards that asks for attention without becoming a dashboard.
 
-This document is the canonical build contract for the V2 shell, onboarding conversation, message bubbles, card deck, Chat, Storage, Friends, Search, Account, and Settings. When an implementation and this document conflict, fix the implementation unless a newer, explicitly approved design decision supersedes this contract.
+This document is the canonical build contract for the V2 shell, onboarding conversation, message bubbles, card deck, Chat, Files, Friends, Search, Account, and Settings. When an implementation and this document conflict, fix the implementation unless a newer, explicitly approved design decision supersedes this contract.
 
 ### Evidence hierarchy
 
@@ -31,7 +31,7 @@ Direct live Figma context and live comments were not available during this pass:
 ### Resolved conflicts
 
 - The shared mobile composer is persistent on all primary surfaces. List screens do not hide it.
-- The canonical primary-navigation names are **Chats**, **Storage**, **Friends**, and **Search**. Storage may retain `/files` as an internal route, but user-facing primary navigation does not say Files. This is an intentional product-language override: the accessible August 4 export and dock SVG visibly say `Chats`, `Files`, `Friends`, while the explicit product direction names the destination `Storage`.
+- The canonical primary-navigation names are **Chats**, **Files**, **Friends**, and **Search**. Files retains `/files` as its route. **Storage** is reserved for infrastructure, connection, quota, and settings language such as DittoStorage; it is not the name of the primary user-facing destination.
 - Account and Settings are entered through the profile/menu affordance; they are not a fifth dock destination. The composer and primary dock remain visible while these screens are open unless an explicit full-screen modal temporarily covers them.
 - The mobile dock layout box is exactly **58 px high**. The composer sits directly above it with a **2 px gap**.
 - A left swipe dismisses the current queued card. It does not save the entire deck, approve an action, reject an approval, or close onboarding.
@@ -43,7 +43,7 @@ Direct live Figma context and live comments were not available during this pass:
 
 ### Conversation is the home surface
 
-The user should always know where to speak to Ditto. The command composer is shared chrome, not a feature exclusive to Chat. In Chat it addresses the active conversation. On Storage, Friends, Search, Account, or Settings it begins a new Ditto turn with that surface as explicit context. It never silently posts into a previously selected unrelated thread.
+The user should always know where to speak to Ditto. The command composer is shared chrome, not a feature exclusive to Chat. In Chat it addresses the active conversation. On Files, Friends, Search, Account, or Settings it begins a new Ditto turn with that surface as explicit context. It never silently posts into a previously selected unrelated thread.
 
 ### One card, one identity
 
@@ -183,7 +183,7 @@ The mobile composer is one horizontal command surface:
 
 At the 402 px reference width the source asset places these at x = 21, 77, and 333 with 8 px gaps. Preserve that proportional rhythm at narrower widths; never shrink an interactive control below 44 px.
 
-The composer is persistent on **Chat, Storage, Friends, Search, Account, and Settings**. On non-Chat surfaces, submitting creates a new Ditto turn whose visible context label names the originating surface or selected item. The destination does not disappear before the user sees that context. Drafts are isolated by destination/conversation and restored when returning.
+The composer is persistent on **Chat, Files, Friends, Search, Account, and Settings**. On non-Chat surfaces, submitting creates a new Ditto turn whose visible context label names the originating surface or selected item. The destination does not disappear before the user sees that context. Drafts are isolated by destination/conversation and restored when returning.
 
 If the keyboard opens, the composer rides immediately above it and the dock may remain below only where the platform has room. It must not be duplicated inside the scroll view. Closing the keyboard restores the exact composer-over-dock stack.
 
@@ -191,10 +191,10 @@ If the keyboard opens, the composer rides immediately above it and the dock may 
 
 The dock is a 58 px layout box directly beneath the composer. It contains:
 
-- A grouped capsule for **Chats**, **Storage**, and **Friends**.
+- A grouped capsule for **Chats**, **Files**, and **Friends**.
 - A detached 52 × 52 px circular **Search** control centered inside the 58 px dock row.
 
-Use the exact vector geometry from `03 messagelist-bar-dock.svg` or the already-transcribed `V2KitchenIcons` source. Do not substitute generic Lucide chat, folder, people, microphone, or search icons. The source icon language is rounded 1.75 px strokes with round caps and joins; the microphone uses a 1.5 px stroke. Re-label the document icon as Storage without redrawing it.
+Use the exact vector geometry from `03 messagelist-bar-dock.svg` or the already-transcribed `V2KitchenIcons` source. Do not substitute generic Lucide chat, folder, people, microphone, or search icons. The source icon language is rounded 1.75 px strokes with round caps and joins; the microphone uses a 1.5 px stroke. Keep the document icon labeled **Files** without redrawing it.
 
 The selected destination gets a neutral filled pill inside the grouped capsule. Icon and label are both present. Selection is communicated through fill, contrast, and accessible current-page state, never color alone. The Search circle is detached by the same visual gap as the reference and gains its own selected surface when active.
 
@@ -229,7 +229,7 @@ Page 38 of `Ditto.pdf` is the canonical composition: four incoming welcome bubbl
 The initial copy structure is:
 
 1. A short welcome.
-2. A plain-language description of Ditto across chats, storage, and friends.
+2. A plain-language description of Ditto across chats, files, and friends.
 3. What Ditto can help the user handle.
 4. A concise setup invitation.
 
@@ -337,7 +337,7 @@ On success, the same card interior briefly becomes a result. It then settles int
 - A deep link to the resulting conversation, file, friend, setting, job, or connection.
 - Undo/revoke only when the underlying action truly supports it.
 
-The receipt preserves provenance. If a card came from Storage and initiated a chat turn, returning through the receipt restores Storage context and selection. Do not show “Message sent,” “Connected,” or “Approved” until the backend has verified that state.
+The receipt preserves provenance. If a card came from Files and initiated a chat turn, returning through the receipt restores Files context and selection. Do not show “Message sent,” “Connected,” or “Approved” until the backend has verified that state.
 
 ## 9. Destination specifications
 
@@ -345,9 +345,9 @@ The receipt preserves provenance. If a card came from Storage and initiated a ch
 
 Chat contains conversation list and conversation detail, including onboarding. Switching between them preserves the list scroll and conversation draft. The primary action is speaking or sending; source-specific calls/video appear only when supported. New chat is not a separate visual universe—it uses the same header, bubble, card, composer, and dock grammar.
 
-### Storage
+### Files
 
-Storage is the user-facing name for files, memories, and graph-backed content. The root heading is **Your Graph** when showing the active graph. It supports:
+Files is the user-facing home for files, memories, and graph-backed content. The root heading is **Your Graph** when showing the active graph. It supports:
 
 - Search.
 - Sort by name, date, or size.
@@ -358,7 +358,7 @@ Storage is the user-facing name for files, memories, and graph-backed content. T
 
 The list is canonical at narrow widths. Grid may appear when the viewport provides enough width; a 320 px device never becomes a tiny multi-column desktop grid. Folder color can identify a real content/source class, but selection and normal buttons remain neutral.
 
-Opening a file or memory keeps the Storage return path. Share, move, rename, delete, and graph access actions must state scope. A generated preview is clearly labeled as preview. Empty, loading, offline, denied, and error states all preserve the composer and dock.
+Opening a file or memory keeps the Files return path. Share, move, rename, delete, and graph access actions must state scope. A generated preview is clearly labeled as preview. Empty, loading, offline, denied, and error states all preserve the composer and dock.
 
 ### Friends
 
@@ -370,7 +370,7 @@ Friend profile uses a Public/Private segmented control only when the user can ch
 
 ### Search
 
-Search is a primary destination, not only a popover. It searches the active permission scope across Chat, Storage, Friends, cards/receipts, and supported settings. Before a query, show recent searches or helpful scope shortcuts only when real. Results are grouped by type with icon, primary label, context snippet, source, and modified time.
+Search is a primary destination, not only a popover. It searches the active permission scope across Chat, Files, Friends, cards/receipts, and supported settings. Before a query, show recent searches or helpful scope shortcuts only when real. Results are grouped by type with icon, primary label, context snippet, source, and modified time.
 
 Search selection opens the real destination and preserves the query/back stack. Keyboard focus starts in the search field when appropriate but must not steal focus from an active composer draft. No-result copy explains the current scope and offers a scope change. Loading and errors do not clear an existing result list.
 
@@ -430,7 +430,7 @@ Never claim:
 - Privacy, encryption, local-only storage, or audience scope that the product cannot prove.
 - A percentage improvement, unlimited plan, storage quota, or credit count without a real entitlement source.
 
-Keep names stable across navigation, headings, receipts, and copy: Chats, Storage, Friends, Search, Profile, Account, Settings. Internal legacy names do not leak into UI.
+Keep names stable across navigation, headings, receipts, and copy: Chats, Files, Friends, Search, Profile, Account, Settings. Internal legacy names do not leak into UI.
 
 ## 13. Verification matrix
 
@@ -444,7 +444,7 @@ Keep names stable across navigation, headings, receipts, and copy: Chats, Storag
 
 ### Required behavioral checks
 
-1. Navigate Chats → Storage → Friends → Search → Settings. The composer remains present on mobile, with the dock immediately beneath it at 58 px.
+1. Navigate Chats → Files → Friends → Search → Settings. The composer remains present on mobile, with the dock immediately beneath it at 58 px.
 2. Type a draft, change destination, and return. The correct draft and scroll position are restored.
 3. Open the keyboard. The composer stays above it and the last content row remains reachable.
 4. Drag a queued card less than 72 px. It returns without changing the count.
@@ -462,9 +462,9 @@ Keep names stable across navigation, headings, receipts, and copy: Chats, Storag
 ## 14. Non-negotiable acceptance criteria
 
 - The August 4 reference and exact dock/icon asset are visibly recognizable in the finished product.
-- The mobile composer persists on Chat, Storage, Friends, Search, Account, and Settings.
+- The mobile composer persists on Chat, Files, Friends, Search, Account, and Settings.
 - The mobile dock is exactly 58 px and follows the composer by 2 px.
-- Mobile primary destinations are Chats, Storage, Friends, and Search; Account/Settings come from profile/menu while retaining bottom chrome.
+- Mobile primary destinations are Chats, Files, Friends, and Search; Account/Settings come from profile/menu while retaining bottom chrome.
 - The app renders no fake device hardware.
 - Desktop uses the same component grammar, one sidebar, and no mobile-island imitation.
 - Onboarding begins as grouped incoming bubbles plus a finite five-card deck.

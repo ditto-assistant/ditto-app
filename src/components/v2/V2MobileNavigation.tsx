@@ -84,7 +84,7 @@ function destinationDescription(destination: V2PrimaryDestination): string {
     case "friends":
       return "People and shared context"
     case "files":
-      return "Storage, memories, and graphs"
+      return "Files, memories, and graphs"
     case "search":
       return "Find anything in this workspace"
   }

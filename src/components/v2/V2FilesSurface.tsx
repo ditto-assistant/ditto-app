@@ -204,10 +204,10 @@ function V2FilesDesktopLanding(props: {
   previewURL: string
 }) {
   return (
-    <div class="v2-storage-overview" aria-label="Storage workspace">
+    <div class="v2-storage-overview" aria-label="Files workspace">
       <header class="v2-storage-overview-header">
         <div>
-          <p>Storage</p>
+          <p>Files</p>
           <h1>Files and folders</h1>
           <span>
             Keep projects, documents, images, and audio close to the work they
