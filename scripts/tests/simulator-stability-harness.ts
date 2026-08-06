@@ -16,6 +16,11 @@ type ScenarioResult = {
   durationMs: number
   metrics?: Record<string, unknown>
   error?: string
+  // A scenario that reproduces a known, unfixed defect. It still runs and still
+  // prints its failure, but it does not fail the harness — so the defect stays
+  // visible in every CI log instead of being deleted or silently skipped. When
+  // the defect is fixed, delete the flag; the scenario then gates merges.
+  knownFailing?: string
 }
 
 type StabilitySnapshot = {
@@ -240,9 +245,17 @@ async function clearPersistedQueryCache(page: Page) {
   )
 }
 
-async function waitForSimulator(page: Page) {
+// The simulator defaults to the V2 shell, so every scenario states which shell
+// it exercises. Legacy is what production serves today and keeps its coverage;
+// V2 scenarios assert the same #main-content invariant against the new chrome.
+type ShellVariant = "legacy" | "v2"
+
+async function waitForSimulator(page: Page, shell: ShellVariant = "v2") {
   await prepareSimulatorContext(page)
-  await page.goto(SIMULATOR_URL, { waitUntil: "commit", timeout: 20_000 })
+  await page.goto(simulatorUrlWithSearch({ shell }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
   await page.waitForFunction(
     () =>
       !!window.__dittoSimulator && !!document.querySelector("#main-content"),
@@ -532,7 +545,25 @@ async function runComposerRefocusStability(page: Page) {
   return { composerFocusCalls: snapshot.composerFocusCalls }
 }
 
-async function runNewChatSettingsReturnFocusStability(page: Page) {
+// Each shell names the surface roots this scenario has to wait on. Legacy keys
+// off the Settings heading and `.new-chat-surface`; V2 keys off the
+// `data-main-surface` markers its own surfaces already carry.
+const SETTINGS_RETURN_TARGETS: Record<
+  ShellVariant,
+  { settings: string; home: string }
+> = {
+  legacy: {
+    settings: "[data-main-surface='settings']",
+    home: ".new-chat-surface",
+  },
+  v2: { settings: "[data-main-surface='account']", home: ".v2-home-surface" },
+}
+
+async function runNewChatSettingsReturnFocusStability(
+  page: Page,
+  shell: ShellVariant = "legacy"
+) {
+  const targets = SETTINGS_RETURN_TARGETS[shell]
   await page.evaluate(() => window.__dittoSimulator!.openNewChat())
   const textarea = page.getByTestId("chat-composer-textarea")
   await textarea.waitFor({ state: "visible", timeout: 30_000 })
@@ -545,7 +576,7 @@ async function runNewChatSettingsReturnFocusStability(page: Page) {
   })
 
   await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("general"))
-  await page.getByRole("heading", { name: /Account|Settings/i }).waitFor({
+  await page.locator(targets.settings).waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -554,8 +585,14 @@ async function runNewChatSettingsReturnFocusStability(page: Page) {
     window.__dittoStabilityProbe!.resetComposerMutationCount()
     window.__dittoStabilityProbe!.resetMainContentRemovalCount()
   })
-  await page.keyboard.press("Escape")
-  await page.locator(".new-chat-surface").waitFor({
+  // Legacy dismisses Settings with Escape; V2 makes the return explicit through
+  // the depth-surface back control.
+  if (shell === "legacy") {
+    await page.keyboard.press("Escape")
+  } else {
+    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  }
+  await page.locator(targets.home).waitFor({
     state: "visible",
     timeout: 30_000,
   })
@@ -671,10 +708,13 @@ async function runNewChatCompanyGraphRefreshLayoutStability(page: Page) {
     )
   }, COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE)
 
-  await page.goto(simulatorUrlWithSearch({ graph: "omniaura" }), {
-    waitUntil: "commit",
-    timeout: 20_000,
-  })
+  await page.goto(
+    simulatorUrlWithSearch({ graph: "omniaura", shell: "legacy" }),
+    {
+      waitUntil: "commit",
+      timeout: 20_000,
+    }
+  )
   await page.waitForFunction(
     () =>
       !!window.__dittoSimulator && !!document.querySelector("#main-content"),
@@ -735,7 +775,10 @@ async function runMobileDrawerColdSettingsStability(page: Page) {
   // Simulate a cold cache: wipe the persisted query cache, then hard-reload so
   // every query mounts in status:"pending" with no data.
   await clearPersistedQueryCache(page)
-  await page.goto(SIMULATOR_URL, { waitUntil: "commit", timeout: 20_000 })
+  await page.goto(simulatorUrlWithSearch({ shell: "legacy" }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
   await page.waitForFunction(
     () =>
       !!window.__dittoSimulator && !!document.querySelector("#main-content"),
@@ -818,16 +861,101 @@ async function runMobileDrawerColdSettingsStability(page: Page) {
   }
 }
 
+/**
+ * The V2 counterpart to the legacy mobile-drawer scenario. V2 replaces the
+ * hamburger + ThreadDrawer with a profile trigger and `.v2-mobile-sidebar`, but
+ * the invariant is identical: opening the drawer and walking cold Settings tabs
+ * must never remove `#main-content` (that remount is what loses scroll + focus
+ * across every surface at once).
+ */
+async function runV2MobileSidebarColdSettingsStability(page: Page) {
+  await clearPersistedQueryCache(page)
+  await page.goto(simulatorUrlWithSearch({ shell: "v2" }), {
+    waitUntil: "commit",
+    timeout: 20_000,
+  })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+
+  const isMobileLayout = await page.evaluate(
+    () => !matchMedia("(min-width: 960px)").matches
+  )
+  if (!isMobileLayout) {
+    throw new Error(
+      "expected the V2 mobile layout (viewport must be narrower than 960px)"
+    )
+  }
+
+  const profileTrigger = page.locator("button.v2-profile-menu-trigger")
+  const sidebar = page.locator(".v2-mobile-sidebar")
+
+  // Open the drawer while every query is still cold.
+  await profileTrigger.waitFor({ state: "visible", timeout: 30_000 })
+  await profileTrigger.click()
+  await sidebar.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForTimeout(700)
+
+  // Navigate a real destination from the drawer, which closes it.
+  await sidebar.locator("button.v2-sidebar-search-entry").click()
+  await page.locator("[data-main-surface='search']").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(700)
+
+  // Walk two cold Settings tabs, the step that previously suspended the
+  // app-wide boundary on a cold cache.
+  for (const tab of ["interface", "models"]) {
+    await page.evaluate(
+      (settingsTab) => window.__dittoSimulator!.openSettingsTab(settingsTab),
+      tab
+    )
+    // V2 renders the production Settings panel *inside* its own settings
+    // surface, so both carry data-main-surface="settings". Target the V2 root.
+    await page.locator(".v2-settings-surface").waitFor({
+      state: "visible",
+      timeout: 30_000,
+    })
+    await page.waitForTimeout(700)
+  }
+
+  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+  await page.getByTestId("chat-composer-textarea").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.waitForTimeout(900)
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+    isMobileLayout,
+  }
+}
+
 async function runScenario(
   page: Page,
   id: string,
   fn: () => Promise<Record<string, unknown> | void>,
-  options: { allowLocalNetworkFailures?: boolean } = {}
+  options: { allowLocalNetworkFailures?: boolean; shell?: ShellVariant } = {}
 ): Promise<ScenarioResult> {
   const started = Date.now()
   resetPageIssues(page)
   try {
-    await waitForSimulator(page)
+    await waitForSimulator(page, options.shell)
     await installStabilityProbe(page)
     const metrics = (await fn()) ?? {}
     const issues = describePageIssues(page, options)
@@ -877,6 +1005,10 @@ async function main() {
     // Opt-out for intentionally-offline scenarios only: skips the failed
     // localhost-request assertion (page errors still fail the scenario).
     allowLocalNetworkFailures?: boolean
+    // Which app shell the scenario drives. Legacy is what production serves
+    // today; V2 scenarios cover the same invariants on the new chrome.
+    shell?: ShellVariant
+    knownFailing?: string
     run: () => Promise<Record<string, unknown> | void>
   }> = [
     {
@@ -889,16 +1021,38 @@ async function main() {
     },
     {
       id: "new-chat-settings-return-keeps-composer-focus-stable",
-      run: () => runNewChatSettingsReturnFocusStability(page),
+      shell: "legacy",
+      run: () => runNewChatSettingsReturnFocusStability(page, "legacy"),
+    },
+    {
+      id: "v2-settings-return-keeps-composer-focus-stable",
+      shell: "v2",
+      run: () => runNewChatSettingsReturnFocusStability(page, "v2"),
     },
     {
       id: "new-chat-company-graph-refresh-keeps-home-layout",
+      shell: "legacy",
       run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
     },
     {
       id: "mobile-drawer-cold-settings-keeps-main-content",
       page: mobilePage,
+      shell: "legacy",
       run: () => runMobileDrawerColdSettingsStability(mobilePage),
+    },
+    {
+      id: "v2-mobile-sidebar-cold-settings-keeps-main-content",
+      page: mobilePage,
+      shell: "v2",
+      knownFailing:
+        "V2 primary-surface navigation remounts .main-layout (and with it " +
+        "#main-content). Reproduces with ?shell=v2 on a plain " +
+        "__dittoSimulator.openFilesSurface() call; the same call under " +
+        "?shell=legacy records zero removals. The app-wide Suspense fallback " +
+        "never paints, so this is a control-flow re-create above <Layout>, " +
+        "not a cold-query suspension. Must be fixed before V2 ships — it is " +
+        "the scroll+focus-loss regression class AGENTS.md is built around.",
+      run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
     },
   ].filter((scenario) => selected(scenario.id))
 
@@ -910,32 +1064,45 @@ async function main() {
 
   const results: ScenarioResult[] = []
   for (const scenario of scenarios) {
-    results.push(
-      await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
+    results.push({
+      ...(await runScenario(scenario.page ?? page, scenario.id, scenario.run, {
         allowLocalNetworkFailures: scenario.allowLocalNetworkFailures,
-      })
-    )
+        shell: scenario.shell,
+      })),
+      knownFailing: scenario.knownFailing,
+    })
   }
 
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
   await browser.close()
 
-  const passed = results.filter((result) => result.pass).length
+  const label = (result: ScenarioResult) =>
+    result.pass ? "PASS" : result.knownFailing ? "KNOWN-FAIL" : "FAIL"
+  const gating = results.filter((result) => !result.knownFailing)
+  const passed = gating.filter((result) => result.pass).length
   console.log("\nDitto Stability Harness Report")
   console.log("==============================")
   console.log(`URL: ${SIMULATOR_URL}`)
-  console.log(`Result: ${passed}/${results.length} passed\n`)
+  console.log(`Result: ${passed}/${gating.length} passed\n`)
   for (const result of results) {
-    console.log(
-      `${result.pass ? "PASS" : "FAIL"} ${result.id} (${result.durationMs}ms)`
-    )
+    console.log(`${label(result)} ${result.id} (${result.durationMs}ms)`)
+    if (result.knownFailing)
+      console.log(`     known defect: ${result.knownFailing}`)
     if (result.error) console.log(`     ${result.error}`)
     if (result.metrics) console.log(`     ${JSON.stringify(result.metrics)}`)
   }
+  const unexpectedPass = results.filter(
+    (result) => result.knownFailing && result.pass
+  )
+  for (const result of unexpectedPass) {
+    console.log(
+      `\nNOTE ${result.id} now passes — remove its knownFailing flag so it gates merges.`
+    )
+  }
   console.log("")
 
-  if (passed !== results.length) process.exitCode = 1
+  if (passed !== gating.length) process.exitCode = 1
 }
 
 main().catch((error) => {
