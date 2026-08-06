@@ -63,6 +63,7 @@ const SlackOAuthCallback = lazy(() => import("@/screens/SlackOAuthCallback"))
 const DiscordOAuthCallback = lazy(
   () => import("@/screens/DiscordOAuthCallback")
 )
+const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
@@ -342,6 +343,16 @@ const FullApp = () => {
                                     <Suspense fallback={<FullScreenSpinner />}>
                                       <AuthenticatedRoute>
                                         <SlackLinkScreen />
+                                      </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/connect/discord-link"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <AuthenticatedRoute>
+                                        <DiscordLinkScreen />
                                       </AuthenticatedRoute>
                                     </Suspense>
                                   )}
