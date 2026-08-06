@@ -27,6 +27,7 @@ import {
   Terminal,
 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
@@ -57,9 +58,13 @@ import {
 } from "@/api/starterPrompts"
 import { useComposeContext } from "@/contexts/ComposeContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  useAccessibleKnowledgeGraphs,
+  useSelectedKgWritable,
+} from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
 import { useUser } from "@/hooks/useUser"
 import {
@@ -192,6 +197,33 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
   const activeKgID = useActiveGraphKgID()
+  const accessibleGraphs = useAccessibleKnowledgeGraphs()
+  const companies = useCompanies()
+  // Moderation is an explicit company capability, not a synonym for canWrite.
+  // The accessible graph identifies its owning company; the company list gives
+  // the caller's role in that company. Cached query keys make these shared with
+  // the existing sender-attribution reads rather than additional requests.
+  const canModerateActiveGraph = createMemo(() => {
+    if (
+      accessibleGraphs.isLoading ||
+      accessibleGraphs.isPending ||
+      accessibleGraphs.status !== "success" ||
+      companies.isLoading ||
+      companies.isPending ||
+      companies.status !== "success"
+    ) {
+      return false
+    }
+    const graph = (
+      (accessibleGraphs.data?.knowledgeGraphs ??
+        []) as AccessibleKnowledgeGraph[]
+    ).find((candidate) => candidate.kgID === activeKgID())
+    if (!graph?.companyID) return false
+    const company = (companies.data?.companies ?? []).find(
+      (candidate) => candidate.id === graph.companyID
+    )
+    return company?.role === "owner" || company?.role === "admin"
+  })
   const liveMode = useLiveMode()
   // Guard the .data read: reading userQuery.data while the query is pending
   // suspends the nearest boundary (the app-wide AppSkeleton), and optional
@@ -776,6 +808,9 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                       streamingAssistant={streamingAssistant()}
                       userAvatarSrc={userAvatarSrc()}
                       resolveSender={resolveSenderTag()}
+                      actorUID={authUser()?.uid}
+                      kgID={activeKgID()}
+                      canModerate={canModerateActiveGraph()}
                       isStreaming={!!streamingAssistant()}
                       isSummarizing={liveMode.isSummarizing()}
                     />
@@ -980,14 +1015,15 @@ const FilesSurface: Component<{
             <DropdownMenu>
               <DropdownMenuTrigger
                 class={cn(
-                  "ml-1 flex h-8 shrink items-center gap-1.5 rounded-md border border-border bg-muted/20 px-2.5",
-                  "text-sm font-semibold text-foreground transition-colors hover:bg-muted/45",
+                  "ml-1 flex h-8 min-w-0 shrink items-center gap-1 overflow-hidden rounded-md border border-border bg-muted/20 px-2",
+                  "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
                   "focus:outline-none focus:ring-2 focus:ring-primary/35"
                 )}
                 aria-label="Filter files by conversation"
+                title={selectedWorkspaceName()}
               >
                 <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span class="truncate">{selectedWorkspaceName()}</span>
+                <span class="min-w-0 truncate">{selectedWorkspaceName()}</span>
                 <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
               </DropdownMenuTrigger>
               <DropdownMenuContent class="w-60">
@@ -1455,6 +1491,9 @@ interface MessagesListProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  actorUID?: string
+  kgID?: string
+  canModerate?: boolean
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -1727,6 +1766,9 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         streamingAssistant={props.streamingAssistant}
         userAvatarSrc={props.userAvatarSrc}
         resolveSender={props.resolveSender}
+        actorUID={props.actorUID}
+        kgID={props.kgID}
+        canModerate={props.canModerate}
         latestMessageId={latestMessageId()}
       />
       <Show when={props.isSummarizing}>
@@ -1790,6 +1832,9 @@ interface ServerMessagesProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  actorUID?: string
+  kgID?: string
+  canModerate?: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1805,6 +1850,9 @@ interface MessageRowProps {
   streamingAssistant: StreamingAssistant | null
   userAvatarSrc: string
   resolveSender: SenderResolver
+  actorUID?: string
+  kgID?: string
+  canModerate?: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1908,6 +1956,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isAgentSaved={isAgentSavedMemory()}
           userAvatarSrc={props.userAvatarSrc}
           senderTag={senderTag()}
+          authorUID={props.message.authorUID}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
           isLatestMessagePair={isLatestEditablePair()}
           menuProps={{
             id: props.message.id,
@@ -1934,6 +1986,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               source={props.message.source}
               feedbackType={props.message.feedbackType}
               feedbackComment={props.message.feedbackComment}
+              authorUID={props.message.authorUID}
+              actorUID={props.actorUID}
+              kgID={props.kgID}
+              canModerate={props.canModerate}
               menuProps={{
                 id: props.message.id,
               }}
@@ -1952,6 +2008,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           isUser={false}
           isOptimistic={true}
           imagePartial={props.streamingAssistant!.generatedImagePartial}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
           menuProps={{
             id: props.message.id,
           }}
@@ -1996,6 +2055,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           streamingAssistant={props.streamingAssistant}
           userAvatarSrc={props.userAvatarSrc}
           resolveSender={props.resolveSender}
+          actorUID={props.actorUID}
+          kgID={props.kgID}
+          canModerate={props.canModerate}
           latestMessageId={props.latestMessageId}
         />
       )}

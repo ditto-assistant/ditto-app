@@ -7,7 +7,6 @@ import {
 } from "@/hooks/activeGraphParam"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useCompanies } from "@/hooks/useCompanies"
-import { withCompanyMainGraphs } from "@/components/graphSwitcherGraphs"
 
 export type WorkspaceMode = "life" | "work"
 
@@ -45,10 +44,9 @@ export function useWorkspaceDirectory() {
       companies.isPending
     )
       return []
-    return withCompanyMainGraphs(
-      accessible.data?.knowledgeGraphs ?? [],
-      companies.data?.companies ?? []
-    )
+    // The accessible-graphs response is authoritative for access and already
+    // carries company main graphs, so it is not folded with guessed rows.
+    return [...(accessible.data?.knowledgeGraphs ?? [])]
   })
 
   const activeWorkspace = createMemo(() => {

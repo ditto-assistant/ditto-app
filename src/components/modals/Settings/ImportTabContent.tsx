@@ -7,6 +7,7 @@ import {
   Import,
   Loader2,
   RefreshCw,
+  ShieldCheck,
   Sparkles,
   UploadCloud,
 } from "@/components/v2/V2AppIcons"
@@ -43,9 +44,11 @@ import InsightReport from "@/components/InsightReport"
 import { useInsightReport } from "@/hooks/useInsightReport"
 import { requestMemories, requestSubjectView } from "@/hooks/useHomeScreen"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { activeGraphAlias } from "@/hooks/activeGraphParam"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
-import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import {
+  type ActiveGraphTarget,
+  activeGraphTargetMatches,
+  useActiveGraphState,
+} from "@/hooks/useActiveGraph"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
@@ -110,26 +113,22 @@ function extractPastedJSON(raw: string): string {
 
 export default function ImportTabContent() {
   const { showConfirmationDialog } = useConfirmationDialog()
-  // The v5 passport backend resolves ?kg as a FULL kg_id (user_memories_<uid> /
-  // app_<appID>_<uid>), NOT the short ?graph= alias — so pass useActiveGraphKgID()
-  // ("" for main, which the api helper omits). activeGraphAlias() stays for the
-  // display-name lookup only.
-  const activeKgID = useActiveGraphKgID()
-  // The graph the import lands in follows the active ?graph= selection. The API
-  // gets the full kgID (activeKgID above); here we resolve the alias only to
-  // surface the graph NAME so the user always knows which graph they're writing
-  // into. The post-commit insight panel re-keys on activeGraphAlias().
-  const accessibleGraphs = useAccessibleKnowledgeGraphs()
-  const activeGraph = createMemo(() => {
-    const list = accessibleGraphs.isPending
-      ? []
-      : (accessibleGraphs.data?.knowledgeGraphs ?? [])
-    return list.find((g) => g.alias === activeGraphAlias()) ?? null
-  })
-  const activeGraphName = createMemo(() => {
-    const g = activeGraph()
-    if (!g || g.isMain) return "your main memory"
-    return g.name || g.alias
+  // The v5 passport backend resolves ?kg as a FULL kg_id, not the short alias.
+  // ActiveGraphState keeps main distinct from a loading or invalid non-main
+  // alias, so neither upload nor commit can collapse an unknown target to main.
+  const activeGraph = useActiveGraphState()
+  const importBlockedReason = createMemo(() => {
+    const graph = activeGraph()
+    if (graph.status === "loading") {
+      return "Loading workspace details. Import stays disabled until the destination is confirmed."
+    }
+    if (graph.status === "missing") {
+      return "This workspace is unavailable or you no longer have access. Choose another workspace before importing."
+    }
+    if (!graph.canWrite) {
+      return `You have read-only access to ${graph.label}. Choose a writable workspace before importing.`
+    }
+    return null
   })
   const [vendorsResource] = createResource(async () => {
     const result = await listPassportVendors()
@@ -156,6 +155,7 @@ export default function ImportTabContent() {
   const [uploading, setUploading] = createSignal(false)
   const [committing, setCommitting] = createSignal(false)
   const [job, setJob] = createSignal<PassportJob | null>(null)
+  const [jobTarget, setJobTarget] = createSignal<ActiveGraphTarget | null>(null)
   const [errorMessage, setErrorMessage] = createSignal<string | null>(null)
   const [pasteJSON, setPasteJSON] = createSignal("")
   const [promptCopied, setPromptCopied] = createSignal(false)
@@ -264,6 +264,11 @@ export default function ImportTabContent() {
   }
 
   const handleUpload = async () => {
+    const graph = activeGraph()
+    if (!graph.ready || !graph.canWrite) {
+      toast.error(importBlockedReason() ?? "Choose a writable workspace first.")
+      return
+    }
     const vendor = selectedVendor()
     if (!isVendorEnabled(vendor)) {
       toast.error(
@@ -292,13 +297,19 @@ export default function ImportTabContent() {
       size_bytes: file.size,
     })
     try {
-      const result = await uploadPassportImport(vendor, file, activeKgID())
+      const target = {
+        alias: graph.alias,
+        kgID: graph.kgID,
+        label: graph.status === "main" ? "your main memory" : graph.label,
+      }
+      const result = await uploadPassportImport(vendor, file, target.kgID)
       if (result.err || !result.ok) {
         const msg = result.err?.message ?? "Unknown error"
         setErrorMessage(msg)
         toast.error("Upload failed: " + msg)
         return
       }
+      setJobTarget(target)
       setJob(result.ok)
       toast.success("Passport parsed — review the preview before committing.")
     } finally {
@@ -313,6 +324,17 @@ export default function ImportTabContent() {
   // endpoint + excludeSessions semantics; until then, commit imports
   // everything the user previewed.
   const runCommit = async (current: PassportJob) => {
+    const target = jobTarget()
+    if (!target) {
+      toast.error("The import destination was lost. Start the preview again.")
+      return
+    }
+    if (!activeGraphTargetMatches(target, activeGraph())) {
+      toast.error(
+        `This preview belongs to ${target.label}. Switch back to that workspace before importing.`
+      )
+      return
+    }
     setCommitting(true)
     setErrorMessage(null)
     track("passport", {
@@ -321,7 +343,7 @@ export default function ImportTabContent() {
       memories: current.counts.memories,
     })
     try {
-      const result = await commitPassportImport(current.id, {}, activeKgID())
+      const result = await commitPassportImport(current.id, {}, target.kgID)
       if (result.err || !result.ok) {
         const msg = result.err?.message ?? "Unknown error"
         setErrorMessage(msg)
@@ -336,9 +358,17 @@ export default function ImportTabContent() {
 
   const handleCommit = () => {
     const current = job()
-    if (!current) return
+    const target = jobTarget()
+    if (!current || !target) return
+    const graph = activeGraph()
+    if (!activeGraphTargetMatches(target, graph)) {
+      toast.error(
+        `This preview belongs to ${target.label}. Switch back to that workspace or cancel and preview again.`
+      )
+      return
+    }
     const total = current.counts.memories
-    const graphName = activeGraphName()
+    const graphName = target.label
     showConfirmationDialog({
       title: `Import into ${graphName}?`,
       content: `Ditto will write ${total} memories from this ${current.vendor} export into ${graphName}. Duplicate memories from a previous import of the same export are skipped automatically. This action cannot be undone — your workspace keeps a permanent copy.`,
@@ -352,6 +382,7 @@ export default function ImportTabContent() {
 
   const handleReset = () => {
     setJob(null)
+    setJobTarget(null)
     setSelectedFile(null)
     setErrorMessage(null)
     setPasteJSON("")
@@ -401,6 +432,21 @@ export default function ImportTabContent() {
             </span>
             <GraphSwitcher />
           </div>
+          <Show when={importBlockedReason()}>
+            {(reason) => (
+              <p
+                class="flex items-start gap-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm text-foreground"
+                role="status"
+                aria-live="polite"
+              >
+                <AlertTriangle
+                  class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                {reason()}
+              </p>
+            )}
+          </Show>
           <div class="grid gap-3 sm:grid-cols-[minmax(220px,260px)_1fr]">
             <label class="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
               Source
@@ -409,7 +455,7 @@ export default function ImportTabContent() {
                 onChange={(e) =>
                   setSelectedVendor(e.currentTarget.value as PassportVendorID)
                 }
-                disabled={uploading() || !!job()}
+                disabled={uploading() || !!job() || !!importBlockedReason()}
                 aria-label="Passport source vendor"
                 class="h-9 w-full rounded-md border bg-background px-2 text-sm text-foreground disabled:opacity-50"
               >
@@ -483,7 +529,7 @@ export default function ImportTabContent() {
                     placeholder='{"vendor":"paste","memories":[{"prompt":"...","response":"..."}]}'
                     value={pasteJSON()}
                     onInput={(e) => setPasteJSON(e.currentTarget.value)}
-                    disabled={uploading()}
+                    disabled={uploading() || !!importBlockedReason()}
                   />
                 </div>
               }
@@ -491,7 +537,11 @@ export default function ImportTabContent() {
               <FileDropzone
                 file={selectedFile()}
                 accept={currentVendorDetails().accept}
-                disabled={uploading() || !isVendorEnabled(selectedVendor())}
+                disabled={
+                  uploading() ||
+                  !!importBlockedReason() ||
+                  !isVendorEnabled(selectedVendor())
+                }
                 allowFolder={currentVendorDetails().supportsFolder}
                 zipName={`${selectedVendor()}-folder.zip`}
                 onSelect={handleFileSelect}
@@ -531,6 +581,7 @@ export default function ImportTabContent() {
                 onClick={handleUpload}
                 disabled={
                   uploading() ||
+                  !!importBlockedReason() ||
                   !isVendorEnabled(selectedVendor()) ||
                   (selectedVendor() === "paste"
                     ? !pasteJSON().trim()
@@ -560,6 +611,17 @@ export default function ImportTabContent() {
                 onCommit={handleCommit}
                 onReset={handleReset}
                 committing={committing()}
+                commitDisabled={
+                  !!importBlockedReason() ||
+                  !jobTarget() ||
+                  !activeGraphTargetMatches(jobTarget()!, activeGraph())
+                }
+                commitDisabledReason={
+                  jobTarget() &&
+                  !activeGraphTargetMatches(jobTarget()!, activeGraph())
+                    ? `This preview is locked to ${jobTarget()?.label}. Switch back to continue.`
+                    : (importBlockedReason() ?? undefined)
+                }
               />
             )}
           </Show>
@@ -829,6 +891,8 @@ function JobPanel(props: {
   onCommit: () => void
   onReset: () => void
   committing: boolean
+  commitDisabled: boolean
+  commitDisabledReason?: string
 }) {
   return (
     <div class="space-y-4">
@@ -843,7 +907,15 @@ function JobPanel(props: {
 
         <Match when={props.job.status === "preview_ready"}>
           <PreviewSummary job={props.job} />
+          <SecretFindingsNotice job={props.job} />
           <SessionSampleList samples={props.job.sample} />
+          <Show when={props.commitDisabledReason}>
+            {(reason) => (
+              <p class="text-sm text-foreground" role="status">
+                {reason()}
+              </p>
+            )}
+          </Show>
           <div class="flex flex-col gap-2 border-t pt-3 text-sm sm:flex-row sm:items-center sm:justify-between">
             <span class="text-xs text-muted-foreground">
               The full import covers {props.job.counts.memories} memories across{" "}
@@ -862,7 +934,7 @@ function JobPanel(props: {
               <Button
                 size="sm"
                 onClick={props.onCommit}
-                disabled={props.committing}
+                disabled={props.committing || props.commitDisabled}
               >
                 <Show
                   when={props.committing}
@@ -923,6 +995,60 @@ function PreviewSummary(props: { job: PassportJob }) {
       <Stat label="Subjects" value={props.job.counts.subjects} />
       <Stat label="Source" value={props.job.vendor} />
     </div>
+  )
+}
+
+/**
+ * Reports what the parse redacted.
+ *
+ * This matters most for agent session transcripts (Claude Code), which
+ * routinely capture `.env` reads and printed tokens the user never intended to
+ * store.
+ *
+ * The backend redacts during the parse, before the bundle is staged, so by the
+ * time this renders the matched spans are already `[REDACTED:<rule>]` in both
+ * the text and what gets embedded. So this is a NOTICE, not a decision point —
+ * worded to say what happened rather than to ask a question the UI cannot act
+ * on. It uses a neutral tone rather than a warning colour for the same reason:
+ * the risky state has already been handled.
+ *
+ * The rules are heuristics and do overfire (a security writeup full of example
+ * keys will match), which is why the copy names the escape hatch: the source
+ * file is untouched, so scrub and re-import if a redaction was wrong.
+ */
+function SecretFindingsNotice(props: { job: PassportJob }) {
+  const redacted = () => props.job.counts.flagged
+  return (
+    <Show when={redacted() > 0}>
+      <div
+        class="flex gap-3 rounded-md border bg-muted/50 p-3 text-sm"
+        role="status"
+      >
+        <ShieldCheck
+          class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <div class="space-y-1">
+          <p class="font-medium text-foreground">
+            Redacted possible secrets from {redacted()}{" "}
+            {redacted() === 1 ? "memory" : "memories"}
+          </p>
+          <p class="text-muted-foreground">
+            Ditto found text that looks like API keys, tokens, passwords, or
+            private keys and replaced it before storing anything. Agent
+            transcripts often capture these from{" "}
+            <code class="rounded bg-muted px-1 py-0.5 text-xs">.env</code> files
+            or command output without meaning to. The rest of each memory is
+            kept.
+          </p>
+          <p class="text-muted-foreground">
+            Ditto errs toward redacting, so it sometimes catches an example key
+            that was worth keeping. Your original file is untouched if you want
+            to edit it and import again.
+          </p>
+        </div>
+      </div>
+    </Show>
   )
 }
 

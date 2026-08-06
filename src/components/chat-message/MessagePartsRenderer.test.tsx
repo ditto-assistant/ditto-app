@@ -49,6 +49,8 @@ vi.mock("@/hooks/useSubjectViewer", () => ({
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationByKey: () => ({ data: undefined, isPending: false }),
   useCreateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useDeleteAutomation: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useSetAutomationEnabled: () => ({
     isPending: false,
     mutateAsync: vi.fn(),
@@ -57,6 +59,7 @@ vi.mock("@/hooks/useAutomations", () => ({
 
 vi.mock("@/hooks/useRecipes", () => ({
   useCreateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
+  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRecipeByKey: () => ({ data: undefined, isPending: false }),
   useRunRecipeNow: () => ({ isPending: false, mutateAsync: vi.fn() }),
 }))
@@ -317,7 +320,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     {
       name: "recipe",
       toolName: "create_recipe",
-      buttonName: /create recipe/i,
+      buttonName: /create workflow/i,
       proposal: {
         kind: "recipe_proposal",
         status: "awaiting_confirmation",

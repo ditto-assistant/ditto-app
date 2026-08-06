@@ -82,6 +82,11 @@ const pendingCommandScopeKey = (
   sessionID: string
 ): string => `${uid}\x00${graphID}\x00${sessionID}`
 
+// A cache-only scope used while a non-main alias is unresolved. Network reads
+// are disabled in this state; keeping it distinct from "" prevents stale or
+// inaccessible aliases from ever borrowing Personal Main cache entries.
+const UNRESOLVED_GRAPH_SCOPE = "__unresolved_graph_scope__"
+
 /**
  * Pick which pages the visible-message list should flatten.
  *
@@ -103,7 +108,7 @@ export function resolveVisibleMessagePages(
 }
 
 // Data needed to restore user input when stopping a stream
-interface RollbackData {
+export interface RollbackData {
   messageText: string
   images: Array<string | File>
   documents: File[]
@@ -269,13 +274,15 @@ interface ConversationContextType {
   ) => void
   /**
    * Begin live rendering a REMOTE (socket-driven) stream on the given session.
-   * The stream.start content supplies the queued user bubble until finalization.
+   * The optional optimistic input supplies the complete local user bubble while
+   * stream.start content remains the fallback for remote/replayed turns.
    */
   startRemoteStream: (
     sessionId: string,
     content: string,
     graphID?: string,
-    identity?: RemoteStreamIdentity
+    identity?: RemoteStreamIdentity,
+    optimisticInput?: PromptV2Content[]
   ) => void
   /** Append a streamed DELTA token to a session's remote streaming slot. */
   appendRemoteStream: (
@@ -497,20 +504,21 @@ const ConversationContext = createContext<ConversationContextType | null>(null)
 export function ConversationProvider(props: { children: JSX.Element }) {
   const { user, accountScopedStateVersion } = useAuth()
   const activeKgID = useActiveGraphKgID()
+  const activeConversationGraphID = () => activeKgID() ?? UNRESOLVED_GRAPH_SCOPE
   const queryClient = useQueryClient()
   const { activeThreadId, touchSession } = useThreads()
   const getConversationSessionId = (sessionId?: string | null) =>
     sessionId ?? "main"
   const getConversationStreamKey = (
     sessionId?: string | null,
-    graphID = activeKgID()
+    graphID = activeConversationGraphID()
   ) => `${graphID}\x00${getConversationSessionId(sessionId)}`
   const currentConversationSessionId = () => activeThreadId() ?? "main"
   const currentConversationScopeKey = () =>
     [
       accountScopedStateVersion(),
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentConversationSessionId(),
     ].join(":")
 
@@ -664,7 +672,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   }
 
   const hasActivePendingMessage = () =>
-    isSessionStreaming(activeThreadId() ?? "main", activeKgID())
+    isSessionStreaming(activeThreadId() ?? "main", activeConversationGraphID())
 
   // Signal-backed map for live streaming tool call args
   // Store proxy reactivity may not propagate through <For> + memo chains for deeply nested
@@ -702,7 +710,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // the active thread); when a background session streams it is not shown here.
   const streamingAssistant = (): StreamingAssistant | null => {
     const sessionId = activeThreadId() ?? "main"
-    const streamKey = getConversationStreamKey(sessionId, activeKgID())
+    const streamKey = getConversationStreamKey(
+      sessionId,
+      activeConversationGraphID()
+    )
     const slot = streamingStore.bySession[streamKey]
     if (!slot?.pendingMessageId) return null
     const isRemote = slot.pendingMessageId.startsWith("remote-")
@@ -810,7 +821,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const query = useInfiniteQuery<ConversationResponse>(() => ({
     queryKey: conversationKeys.list(
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentConversationSessionId()
     ),
     queryFn: async ({ pageParam }) => {
@@ -827,8 +838,12 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         params.set("session_id", sessionId)
       }
       // Scope the feed to the active graph ("" = main, sent as no param).
-      if (activeKgID()) {
-        params.set("kg", activeKgID())
+      const kgID = activeKgID()
+      if (kgID === undefined) {
+        throw new Error("Workspace scope is not resolved")
+      }
+      if (kgID) {
+        params.set("kg", kgID)
       }
       return fetchDittoAPIOrThrow(
         () => `/api/v2/users/${uid}/conversations?${params}`,
@@ -838,7 +853,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     initialPageParam: "",
     getNextPageParam: (lastPage: ConversationResponse) =>
       lastPage.nextCursor || undefined,
-    enabled: !!user()?.uid,
+    enabled: !!user()?.uid && activeKgID() !== undefined,
     staleTime: 5 * 60 * 1000, // 5 minutes - conversations don't update frequently
     maxPages: 10, // limits cache to ~50 conversations
     // Stale-while-revalidate: render the cached feed instantly (placeholderData),
@@ -883,7 +898,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     void queryClient.invalidateQueries({
       queryKey: conversationKeys.list(
         uid,
-        activeKgID(),
+        activeConversationGraphID(),
         currentConversationSessionId()
       ),
     })
@@ -925,7 +940,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     >(
       conversationKeys.list(
         user()?.uid ?? "",
-        activeKgID(),
+        activeConversationGraphID(),
         currentConversationSessionId()
       )
     )?.pages
@@ -985,7 +1000,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     pendingCommandRevision()
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentSessionId
     )
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
@@ -996,7 +1011,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     ]
     const slot =
       streamingStore.bySession[
-        getConversationStreamKey(currentSessionId, activeKgID())
+        getConversationStreamKey(currentSessionId, activeConversationGraphID())
       ]
     const pendingId = slot?.pendingMessageId
     if (!pendingId) return visibleItems
@@ -1027,7 +1042,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const currentSessionId = currentConversationSessionId()
     const commandScopeKey = pendingCommandScopeKey(
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentSessionId
     )
     const commandMessages = pendingCommandMessages.get(commandScopeKey) ?? []
@@ -1085,7 +1100,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       void queryClient.resetQueries({
         queryKey: conversationKeys.list(
           user()?.uid ?? "",
-          activeKgID(),
+          activeConversationGraphID(),
           activeThreadId() ?? "main"
         ),
       })
@@ -1111,8 +1126,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       const uid = user()?.uid
       if (!memoryId || !uid) return
 
-      queryClient.setQueryData(
-        conversationKeys.list(uid, activeKgID(), activeThreadId() ?? "main"),
+      const targetKgID = event.detail.kgID ?? activeConversationGraphID()
+      queryClient.setQueriesData(
+        { queryKey: ["conversations", uid, targetKgID] },
         (oldData: InfiniteData<ConversationResponse> | undefined) =>
           removeMemoryFromAllPages(oldData, memoryId)
       )
@@ -1140,7 +1156,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const timestamp = Date.now()
     const tempPairId = `pending-${timestamp}`
     const cacheSessionId = getConversationSessionId(sessionId)
-    const graphID = activeKgID()
+    const graphID = activeConversationGraphID()
     const streamKey = getConversationStreamKey(cacheSessionId, graphID)
 
     // Create the pending message with user input (stable) and empty output (streaming)
@@ -1212,7 +1228,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   ): string => {
     const pendingMessageId = `remote-${turnID}`
     const cacheSessionId = getConversationSessionId(sessionId)
-    const graphID = activeKgID()
+    const graphID = activeConversationGraphID()
     const timestamp = Date.now()
     const pendingMessage: Memory = {
       id: pendingMessageId,
@@ -1333,7 +1349,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (pendingId && key != null) {
       const scrollSnapshot = captureChatScrollState()
       const pendingSessionId = slot?.pendingSessionId ?? "main"
-      const pendingGraphID = slot?.pendingGraphID ?? activeKgID()
+      const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
       queryClient.setQueryData(
         conversationKeys.list(
           user()?.uid ?? "",
@@ -1438,7 +1454,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     const slot = key == null ? undefined : streamingStore.bySession[key]
     const pendingId = slot?.pendingMessageId ?? null
     const pendingSessionId = slot?.pendingSessionId ?? "main"
-    const pendingGraphID = slot?.pendingGraphID ?? activeKgID()
+    const pendingGraphID = slot?.pendingGraphID ?? activeConversationGraphID()
     const pendingInput = slot?.pendingInput ?? []
     const streamedOutput = slot?.output ?? []
 
@@ -1898,7 +1914,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!usage.pairID) return
     const queryKey = conversationKeys.list(
       user()?.uid ?? "",
-      activeKgID(),
+      activeConversationGraphID(),
       currentConversationSessionId()
     )
     let patched = false
@@ -2002,7 +2018,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // Refetch a single conversation feed (by resolved session id, "main" for the
   // default thread) in the active graph. Used to rehydrate a durable pair after
   // a background stream completes without a local optimistic finalize.
-  const invalidateConversation = (sessionId: string, graphID = activeKgID()) =>
+  const invalidateConversation = (
+    sessionId: string,
+    graphID = activeConversationGraphID()
+  ) =>
     queryClient.invalidateQueries({
       queryKey: conversationKeys.list(
         user()?.uid ?? "",
@@ -2023,7 +2042,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // keeps the scroll anchor via the two-phase temp-id → pair-id swap.)
   const completeOptimisticMessageWithoutPair = (
     sessionId: string,
-    graphID = activeKgID()
+    graphID = activeConversationGraphID()
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const slot = streamingStore.bySession[key]
@@ -2126,8 +2145,9 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const startRemoteStream = (
     sessionId: string,
     content: string,
-    graphID = activeKgID(),
-    identity: RemoteStreamIdentity = {}
+    graphID = activeConversationGraphID(),
+    identity: RemoteStreamIdentity = {},
+    optimisticInput?: PromptV2Content[]
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
     const existing = streamingStore.bySession[key]
@@ -2144,11 +2164,17 @@ export function ConversationProvider(props: { children: JSX.Element }) {
         : `remote-${stableRemoteID}`,
       pendingSessionId: getConversationSessionId(sessionId),
       pendingGraphID: graphID,
-      pendingInput: content
-        ? [{ type: "text", content }]
-        : existingRemote
-          ? existing.pendingInput
-          : [],
+      // A command-driven local send already has the complete uploaded input,
+      // including image/file parts. Keep that richer optimistic bubble when the
+      // backend's later stream.start echo carries only its text summary.
+      pendingInput:
+        optimisticInput && optimisticInput.length > 0
+          ? optimisticInput
+          : existingRemote && existing.pendingInput.length > 0
+            ? existing.pendingInput
+            : content
+              ? [{ type: "text", content }]
+              : [],
       // Remote slots are never treated as a local echo (isLocalEcho excludes
       // `remote-*` slots), so this id is unused for suppression; kept for shape.
       clientMessageID: "",
@@ -2175,7 +2201,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const appendRemoteStream = (
     sessionId: string,
     delta: string,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     if (!delta) return
@@ -2193,7 +2219,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const appendRemoteReasoning = (
     sessionId: string,
     delta: string,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     if (!delta) return
@@ -2211,7 +2237,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addRemoteSeedMemories = (
     sessionId: string,
     seedMemories: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     mutateStream(
@@ -2227,7 +2253,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
 
   const completeRemoteReasoning = (
     sessionId: string,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     mutateStream(
@@ -2249,7 +2275,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const flagRemoteInputForAndroidModeration = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const safety = androidExplicitContentSafetyFromPayload(data)
@@ -2270,7 +2296,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addRemoteToolCallProgress = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const record = remoteEventRecord(data)
@@ -2316,7 +2342,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addRemoteToolCallCompleted = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const record = remoteEventRecord(data)
@@ -2367,7 +2393,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const addRemoteToolResult = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const record = remoteEventRecord(data)
@@ -2412,7 +2438,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     content: string,
     title: string,
     metadata: Record<string, unknown> = {},
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     if (!id || !content) return
@@ -2459,7 +2485,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setRemoteImagePartial = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const record = remoteEventRecord(data)
@@ -2480,7 +2506,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setRemoteImageCompleted = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const record = remoteEventRecord(data)
@@ -2498,7 +2524,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const presentRemoteArtifact = (
     sessionId: string,
     data: unknown,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const record = remoteEventRecord(data)
@@ -2540,7 +2566,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setRemoteTokenUsage = (
     sessionId: string,
     usage: TokenUsage,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const content = JSON.stringify(usage)
@@ -2565,7 +2591,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const setRemotePairID = (
     sessionId: string,
     pairID: string,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     if (!pairID) return
@@ -2639,7 +2665,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   const finishRemoteStream = (
     sessionId: string,
     pairID = "",
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity,
     errorMessage = ""
   ) => {
@@ -2744,7 +2770,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
   // resume miss). Identity is optional for deliberate user-driven cleanup.
   const clearRemoteStream = (
     sessionId: string,
-    graphID = activeKgID(),
+    graphID = activeConversationGraphID(),
     identity?: RemoteStreamIdentity
   ) => {
     const key = getConversationStreamKey(sessionId, graphID)
@@ -2752,9 +2778,15 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     if (!remoteStreamMatches(slot, identity)) return
     const pendingMessageId = slot?.pendingMessageId ?? ""
     const output = slot?.output
+    const scrollSnapshot =
+      sessionId === currentConversationSessionId() &&
+      graphID === activeConversationGraphID()
+        ? captureChatScrollState()
+        : null
     clearRemoteStreamingArgs(key)
     clearSessionStream(key)
     finalizeCommandMessage(sessionId, graphID, pendingMessageId, "", output)
+    restoreReaderScrollAfterLayout(scrollSnapshot, { frames: 2 })
   }
 
   // Use accessor functions for query properties to maintain SolidJS reactivity.

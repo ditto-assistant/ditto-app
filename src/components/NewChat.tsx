@@ -1,14 +1,17 @@
 import { ArrowUpRight, Bot, ChevronDown } from "lucide-solid"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
+  on,
   onCleanup,
   onMount,
   Show,
 } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useComposeContext } from "@/contexts/ComposeContext"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { requestThreadView } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
@@ -28,12 +31,38 @@ const NewChat: Component = () => {
   const userQuery = useUser()
   const { sessions, setActiveThreadId } = useThreads()
   const { focusMainInput, registerBeforeSubmitCallback } = useComposeContext()
+  const activeGraph = useActiveGraphState()
   const [selectedAgentId, setSelectedAgentId] = createSignal<string | null>(
     null
   )
   // The agent picker reuses the QuickSearch palette (searchable), opened from
   // the "Send to" pill.
   const [pickerOpen, setPickerOpen] = createSignal(false)
+
+  const graphSelectionKey = () => {
+    const graph = activeGraph()
+    return `${graph.status}:${graph.alias}:${graph.kgID}`
+  }
+
+  // The new-chat surface persists while the active graph changes. A selected
+  // agent from graph A must never become the submit target in graph B, even
+  // while B's session query is still replacing cached A rows.
+  createEffect(
+    on(
+      graphSelectionKey,
+      () => {
+        setSelectedAgentId(null)
+        setPickerOpen(false)
+      },
+      { defer: true }
+    )
+  )
+
+  const selectedAgentIdForActiveGraph = createMemo(() => {
+    const id = selectedAgentId()
+    if (!id) return null
+    return sessions().some((session) => session.id === id) ? id : null
+  })
 
   const firstName = createMemo(() => {
     const profile =
@@ -55,7 +84,7 @@ const NewChat: Component = () => {
   })
 
   const selectedAgentName = createMemo(() => {
-    const agentId = selectedAgentId()
+    const agentId = selectedAgentIdForActiveGraph()
     if (!agentId) return "Main Agent"
     return (
       sessions().find((session) => session.id === agentId)?.title || "Untitled"
@@ -63,7 +92,7 @@ const NewChat: Component = () => {
   })
 
   const handleOpenSelectedAgent = () => {
-    const agentId = selectedAgentId()
+    const agentId = selectedAgentIdForActiveGraph()
     track("new_chat", {
       action: "open_agent_thread",
       agent: agentId ?? "main",
@@ -81,7 +110,7 @@ const NewChat: Component = () => {
 
   onMount(() => {
     registerBeforeSubmitCallback(() => {
-      return selectedAgentId()
+      return selectedAgentIdForActiveGraph()
     })
   })
 
@@ -90,7 +119,10 @@ const NewChat: Component = () => {
   })
 
   return (
-    <div class="new-chat-surface flex-1 flex items-start justify-center px-5 pb-10 pt-[calc(17vh+10px)] sm:px-6 sm:pt-[20vh]">
+    <div
+      class="new-chat-surface relative flex-1 flex items-start justify-center px-5 pb-10 sm:px-6"
+      data-has-agent-picker={hasNamedThreads() ? "true" : undefined}
+    >
       <div class="new-chat-content w-full max-w-4xl space-y-6">
         {/* Greeting */}
         <div class="new-chat-greeting flex flex-col items-center justify-center gap-4 text-center sm:flex-row sm:gap-5">

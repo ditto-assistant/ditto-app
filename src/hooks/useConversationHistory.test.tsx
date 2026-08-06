@@ -8,6 +8,7 @@ import {
   resolveVisibleMessagePages,
   useConversationHistory,
 } from "./useConversationHistory"
+import type { MemoryUpdatedEventDetail } from "@/lib/memoryEvents"
 
 // Keep module-scope firebase/network inert; the query feeds off the mock below.
 vi.mock("@/firebaseConfig", () => ({
@@ -38,15 +39,33 @@ vi.mock("./useThreads", () => ({
   }),
 }))
 
-// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
-vi.mock("@/lib/chat-scroll", () => ({
-  captureChatScrollState: () => null,
-  restoreChatScrollState: vi.fn(),
-  restoreReaderScrollAfterLayout: vi.fn(),
+const chatScrollMocks = vi.hoisted(() => ({
+  capture: vi.fn(() => null as unknown),
+  restore: vi.fn(),
 }))
 
+// chat-scroll pokes the DOM for anchor capture/restore — no-op it in jsdom.
+vi.mock("@/lib/chat-scroll", () => ({
+  captureChatScrollState: chatScrollMocks.capture,
+  restoreChatScrollState: vi.fn(),
+  restoreReaderScrollAfterLayout: chatScrollMocks.restore,
+}))
+
+const memoryEventMock = vi.hoisted(() => ({
+  handler: undefined as
+    | ((event: CustomEvent<MemoryUpdatedEventDetail>) => void)
+    | undefined,
+}))
 vi.mock("@/lib/memoryEvents", () => ({
-  onMemoryUpdated: () => () => {},
+  onMemoryUpdated: (
+    handler: (event: CustomEvent<MemoryUpdatedEventDetail>) => void
+  ) => {
+    memoryEventMock.handler = handler
+    return () => {
+      if (memoryEventMock.handler === handler)
+        memoryEventMock.handler = undefined
+    }
+  },
 }))
 
 vi.mock("@/api/LLM", () => ({
@@ -77,17 +96,93 @@ beforeEach(() => {
   resetPendingCommandMessagesForTesting()
   fetchMock.mockReset()
   fetchMock.mockResolvedValue({ items: [], nextCursor: "" })
+  chatScrollMocks.capture.mockReset()
+  chatScrollMocks.capture.mockReturnValue(null)
+  chatScrollMocks.restore.mockReset()
   queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
       mutations: { retry: false },
     },
   })
+  memoryEventMock.handler = undefined
 })
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+})
+
+describe("memory deletion cache scope", () => {
+  it("removes a deleted pair from every thread in the event graph only", () => {
+    renderProvider()
+    const deletedPair = {
+      id: "pair-delete",
+      input: [],
+      output: [],
+      timestamp: new Date(),
+      score: 0,
+      vector_distance: 0,
+      depth: 0,
+    }
+    const retainedPair = { ...deletedPair, id: "pair-retained" }
+    const pages = (items: (typeof deletedPair)[]) => ({
+      pages: [{ items, nextCursor: "" }],
+      pageParams: [""],
+    })
+
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_company", "thread-a"],
+      pages([deletedPair, retainedPair])
+    )
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_company", "thread-b"],
+      pages([deletedPair])
+    )
+    queryClient.setQueryData(
+      ["conversations", "user-1", "app_other", "thread-a"],
+      pages([deletedPair])
+    )
+
+    memoryEventMock.handler?.(
+      new CustomEvent("memoryUpdated", {
+        detail: {
+          memoryId: "pair-delete",
+          action: "deleted",
+          kgID: "app_company",
+        },
+      })
+    )
+
+    expect(
+      queryClient
+        .getQueryData<ReturnType<typeof pages>>([
+          "conversations",
+          "user-1",
+          "app_company",
+          "thread-a",
+        ])
+        ?.pages[0]?.items.map((item) => item.id)
+    ).toEqual(["pair-retained"])
+    expect(
+      queryClient.getQueryData<ReturnType<typeof pages>>([
+        "conversations",
+        "user-1",
+        "app_company",
+        "thread-b",
+      ])?.pages[0]?.items
+    ).toEqual([])
+    expect(
+      queryClient
+        .getQueryData<ReturnType<typeof pages>>([
+          "conversations",
+          "user-1",
+          "app_other",
+          "thread-a",
+        ])
+        ?.pages[0]?.items.map((item) => item.id)
+    ).toEqual(["pair-delete"])
+  })
 })
 
 describe("remote stream ingestion", () => {
@@ -194,6 +289,8 @@ describe("remote stream ingestion", () => {
 
   it("opens a live slot on start, appends deltas, and clears on terminal", async () => {
     const get = renderProvider()
+    const scrollSnapshot = { anchor: { messageId: "pair-visible" } }
+    chatScrollMocks.capture.mockReturnValue(scrollSnapshot)
 
     // start → a slot exists and renders through streamingAssistant()
     get().startRemoteStream("main", "Queued question")
@@ -278,6 +375,10 @@ describe("remote stream ingestion", () => {
     expect(get().streamingAssistant()).toBeNull()
     expect(get().isSessionStreaming("main")).toBe(false)
     expect(get().isAnySessionStreaming()).toBe(false)
+    expect(chatScrollMocks.capture).toHaveBeenCalledOnce()
+    expect(chatScrollMocks.restore).toHaveBeenCalledWith(scrollSnapshot, {
+      frames: 2,
+    })
     expect(
       get()
         .messages()
@@ -335,6 +436,37 @@ describe("remote stream ingestion", () => {
     expect(syntheticRow!.input).toEqual([
       { type: "text", content: "Queued question" },
     ])
+  })
+
+  it("keeps optimistic attachments when the stream.start echo only has text", () => {
+    const get = renderProvider()
+    const identity = { turnID: "turn-with-image" }
+    const optimisticInput = [
+      { type: "text" as const, content: "Describe this image" },
+      {
+        type: "image" as const,
+        content: "https://example.com/uploaded-image.png",
+      },
+    ]
+
+    get().startRemoteStream(
+      "main",
+      "Describe this image",
+      "",
+      identity,
+      optimisticInput
+    )
+    const pendingId = get().streamingAssistant()!.pendingMessageId
+
+    // The backend stream.start frame currently carries the prompt text, not the
+    // full attachment array. Its echo must not replace the richer local input.
+    get().startRemoteStream("main", "Describe this image", "", identity)
+
+    expect(
+      get()
+        .messages()
+        .find((message) => message.id === pendingId)?.input
+    ).toEqual(optimisticInput)
   })
 
   it("keeps three interleaved turns isolated and ignores late older frames", async () => {

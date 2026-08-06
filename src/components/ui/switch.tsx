@@ -11,13 +11,15 @@ const Switch: Component<{
   "aria-label"?: string
   children?: JSX.Element
 }> = (props) => {
+  // Kobalte focuses its absolutely positioned hidden input after a click.
+  // Anchor it here so focus cannot scroll an overflow-hidden app shell.
   return (
     <SwitchPrimitive
       checked={props.checked}
       onChange={props.onChange}
       disabled={props.disabled}
       aria-label={props["aria-label"]}
-      class={cn("inline-flex items-center", props.class)}
+      class={cn("relative inline-flex items-center", props.class)}
     >
       <SwitchPrimitive.Input />
       <SwitchPrimitive.Control

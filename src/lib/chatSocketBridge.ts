@@ -71,14 +71,18 @@ export function kgOwnerUid(kgID: string, selfUid: string): string {
 export function activeThreadChatTopic(
   kgID: string,
   selfUid: string,
-  activeThreadId: string | null
+  activeThreadId: string | null,
+  threadOwnerUID = ""
 ): string {
-  const ownerUid = activeThreadId ? kgOwnerUid(kgID, selfUid) : selfUid
+  const ownerUid = activeThreadId
+    ? threadOwnerUID || kgOwnerUid(kgID, selfUid)
+    : selfUid
   return threadTopic(ownerUid, activeThreadId ?? MAIN_SESSION_ID)
 }
 
 export interface ActiveThreadTopicGraph {
   kgID: string
+  threadOwnerUID?: string
   ready: boolean
 }
 
@@ -89,7 +93,12 @@ export function activeThreadChatTopicForGraph(
   activeThreadId: string | null
 ): string | null {
   if (!graph.ready) return null
-  return activeThreadChatTopic(graph.kgID, selfUid, activeThreadId)
+  return activeThreadChatTopic(
+    graph.kgID,
+    selfUid,
+    activeThreadId,
+    graph.threadOwnerUID
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -626,11 +635,12 @@ export function planStreamEvent(
 }
 
 // ---------------------------------------------------------------------------
-// Queue snapshots → ["chatQueue", agentID] cache
+// Queue snapshots → ["chatQueue", graphID, agentID] cache
 // ---------------------------------------------------------------------------
 
 /** Query key for a single agent's queued/running chat messages. */
-export const chatQueueKey = (agentID: string) => ["chatQueue", agentID] as const
+export const chatQueueKey = (graphID: string, agentID: string) =>
+  ["chatQueue", graphID, agentID] as const
 
 /**
  * The ["chatQueue", agentID] cache: the queued/running messages for one agent
@@ -838,6 +848,7 @@ function agentIDForEvent(event: ChatSocketEvent): string {
  * caller loops these and runs setQueryData(chatQueueKey(agentID), apply).
  */
 export interface QueueSnapshotPatch {
+  graphID: string
   agentID: string
   apply: (state: ChatQueueState | undefined) => ChatQueueState
 }
@@ -857,7 +868,11 @@ export function planQueueSnapshot(
       .map((raw) => ChatSocketEventSchema.safeParse(raw))
       .flatMap((parsed) => (parsed.success ? [parsed.data] : []))
     return [
-      { agentID, apply: (state) => applyQueueMessages(state, agentID, items) },
+      {
+        graphID: event.graphID,
+        agentID,
+        apply: (state) => applyQueueMessages(state, agentID, items),
+      },
     ]
   }
   if (event.type === "queue.summary.snapshot") {
@@ -867,6 +882,7 @@ export function planQueueSnapshot(
     const patches = summaries
       .filter((summary) => summary.agentID)
       .map((summary) => ({
+        graphID: summary.graphID,
         agentID: summary.agentID,
         apply: (state: ChatQueueState | undefined) =>
           applyQueueSummary(state, summary),
@@ -930,6 +946,7 @@ export function planQueueMessage(
   if (!agentID) return null
   return [
     {
+      graphID: event.graphID,
       agentID,
       apply: (state) => {
         const queueEvent = queueEventForState(state, event, status)

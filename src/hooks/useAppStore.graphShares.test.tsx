@@ -30,8 +30,22 @@ vi.mock("@/lib/fetch", () => ({
   ) => {
     const url =
       typeof urlOrBuilder === "function" ? urlOrBuilder("user-1") : urlOrBuilder
-    mocks.requestedUrls.push(url)
-    return new Response(JSON.stringify(mocks.responseFor(url)), {
+    const requestPath = url.startsWith("http") ? new URL(url).pathname : url
+    mocks.requestedUrls.push(requestPath)
+    return new Response(JSON.stringify(mocks.responseFor(requestPath)), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    })
+  },
+  fetchWithDittoHeadersForUser: async (
+    _user: unknown,
+    urlOrBuilder: string | ((userId: string) => string)
+  ) => {
+    const url =
+      typeof urlOrBuilder === "function" ? urlOrBuilder("user-1") : urlOrBuilder
+    const requestPath = url.startsWith("http") ? new URL(url).pathname : url
+    mocks.requestedUrls.push(requestPath)
+    return new Response(JSON.stringify(mocks.responseFor(requestPath)), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     })

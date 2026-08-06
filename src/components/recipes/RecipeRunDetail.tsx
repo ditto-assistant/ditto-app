@@ -3,12 +3,22 @@ import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { RecipeProposedAction, RecipeStepRun } from "@/api/recipes"
 import { Button } from "@/components/ui/button"
 import Spinner from "@/components/ui/Spinner"
-import { useRecipeRunDetail, useResolveRecipeAction } from "@/hooks/useRecipes"
+import {
+  useRecipe,
+  useRecipeRunDetail,
+  useResolveRecipeAction,
+} from "@/hooks/useRecipes"
 import {
   fmtCost,
   fmtDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
+import {
+  type CanvasHighlight,
+  RecipeCanvas,
+  recipeToCanvasEdges,
+  recipeToCanvasNodes,
+} from "./RecipeCanvas"
 
 /**
  * RecipeRunDetail makes one recipe run observable: overall status, usage, the
@@ -18,15 +28,53 @@ import {
  */
 export const RecipeRunDetail: Component<{
   runId: string
-  onBack: () => void
+  // Omitted when this is embedded inside another run's detail (a scheduled
+  // workflow's trigger run), which supplies its own back affordance.
+  onBack?: () => void
 }> = (props) => {
   const detail = useRecipeRunDetail(() => props.runId)
+  // Guard the key accessor: reading detail.data while the run is still pending
+  // suspends the whole Settings pane. Resolve the recipe id only once the run
+  // has loaded.
+  const recipe = useRecipe(() =>
+    detail.isSuccess ? detail.data?.recipeId : undefined
+  )
   const resolve = useResolveRecipeAction()
   const [resolvingId, setResolvingId] = createSignal<string | null>(null)
 
   const run = () => (detail.isPending ? undefined : detail.data)
   const steps = () => (detail.isPending ? [] : (detail.data?.stepRuns ?? []))
   const actions = () => (detail.isPending ? [] : (detail.data?.actions ?? []))
+
+  // Executed-path highlight over the recipe graph: which nodes ran (and how many
+  // times, for loops), which failed, and which edges the executor followed.
+  const highlight = createMemo<CanvasHighlight>(() => {
+    const done = new Set<string>()
+    const failed = new Set<string>()
+    const takenEdgeIds = new Set<string>()
+    const iterations: Record<string, number> = {}
+    for (const sr of steps()) {
+      if (!sr.stepId) continue
+      iterations[sr.stepId] = (iterations[sr.stepId] ?? 0) + 1
+      if (sr.status === "failed") failed.add(sr.stepId)
+      else if (sr.status !== "skipped") done.add(sr.stepId)
+      if (sr.edgeTaken) takenEdgeIds.add(sr.edgeTaken)
+    }
+    return {
+      doneNodeIds: done,
+      failedNodeIds: failed,
+      takenEdgeIds,
+      iterations,
+    }
+  })
+  // Guard on isSuccess before reading recipe.data — an unguarded read here
+  // suspends to the app-wide boundary while the recipe is still loading.
+  const canvasNodes = createMemo(() =>
+    recipe.isSuccess ? recipeToCanvasNodes(recipe.data) : []
+  )
+  const canvasEdges = createMemo(() =>
+    recipe.isSuccess ? recipeToCanvasEdges(recipe.data) : []
+  )
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")
   )
@@ -44,13 +92,15 @@ export const RecipeRunDetail: Component<{
 
   return (
     <div class="flex flex-col gap-4">
-      <button
-        type="button"
-        class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        onClick={props.onBack}
-      >
-        <ArrowLeft size={14} /> Back to recipe
-      </button>
+      <Show when={props.onBack}>
+        <button
+          type="button"
+          class="flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+          onClick={() => props.onBack?.()}
+        >
+          <ArrowLeft size={14} /> Back to workflow
+        </button>
+      </Show>
 
       <Show
         when={run()}
@@ -147,6 +197,19 @@ export const RecipeRunDetail: Component<{
                 )}
               </For>
             </div>
+          </section>
+        </Show>
+
+        {/* Flow — the same canvas as the editor, with the executed path lit up */}
+        <Show when={canvasNodes().length > 0}>
+          <section>
+            <h4 class="mb-1 text-sm font-medium">Flow</h4>
+            <RecipeCanvas
+              nodes={canvasNodes()}
+              edges={canvasEdges()}
+              highlight={highlight()}
+              readOnly
+            />
           </section>
         </Show>
 

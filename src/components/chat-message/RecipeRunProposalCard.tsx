@@ -15,11 +15,21 @@ export const RecipeRunProposalSchema = z.object({
   status: z.string(),
   recipeId: z.string(),
   recipeName: z.string(),
+  // Empty string is an explicit Personal Main scope. Missing legacy scope must
+  // remain distinguishable and fail closed rather than silently becoming Main.
+  kgId: z.string().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   context: z.unknown().optional(),
 })
 
 export type RecipeRunProposal = z.infer<typeof RecipeRunProposalSchema>
+
+export function parseRecipeRunProposal(
+  value: unknown
+): RecipeRunProposal | null {
+  const result = RecipeRunProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/started status means the user already kicked off this run, so on a
@@ -45,11 +55,17 @@ export const RecipeRunProposalCard: Component<{
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
 
   const onRun = async () => {
+    if (props.proposal.kgId === undefined) {
+      setState("error")
+      setErrorMsg("This legacy proposal has no verified workspace.")
+      return
+    }
     setState("running")
     try {
       await runNow.mutateAsync({
         id: props.proposal.recipeId,
-        context: props.proposal.context,
+        kgId: props.proposal.kgId,
+        inputs: props.proposal.context,
       })
       setState("started")
     } catch (e) {
@@ -91,7 +107,7 @@ export const RecipeRunProposalCard: Component<{
                 <span class="flex items-center gap-1 text-sm text-muted-foreground">
                   <Check size={14} />
                   {state() === "started"
-                    ? "Run started — see it in Settings → Recipes"
+                    ? "Run started — see it in Settings → Workflows"
                     : "Dismissed"}
                 </span>
               }

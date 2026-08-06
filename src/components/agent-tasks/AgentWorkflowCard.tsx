@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils"
 interface AgentWorkflowCardProps {
   workflow: AgentWorkflow
   selected?: boolean
+  canMutate: boolean
   onClick: () => void
   onCancel: (workflowId: string) => Promise<void>
 }
@@ -108,9 +109,7 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
   const subtaskCount = () => props.workflow.plan?.subTasks?.length ?? 0
   const isRunning = () => isWorkflowRunning(props.workflow.status)
 
-  const handleCancel = async (e: MouseEvent) => {
-    e.stopPropagation()
-    e.preventDefault()
+  const handleCancel = async () => {
     if (acting()) return
     setActing(true)
     try {
@@ -122,65 +121,60 @@ export function AgentWorkflowCard(props: AgentWorkflowCardProps) {
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={props.onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault()
-          props.onClick()
-        }
-      }}
       class={cn(
-        "group w-full cursor-pointer rounded-xl border border-white/[0.08] p-4 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
+        "group relative w-full rounded-xl border border-border/60 transition-colors",
         props.selected
-          ? "bg-white/[0.04] ring-1 ring-primary/50"
-          : "hover:bg-white/[0.03]"
+          ? "bg-primary/5 ring-1 ring-primary/50"
+          : "hover:bg-muted/30"
       )}
     >
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2">
-          <Layers class="h-3.5 w-3.5 text-blue-400" />
-          <WorkflowStatusBadge status={props.workflow.status} />
-        </div>
-        <div class="flex items-center gap-1.5">
-          <Show when={isRunning()}>
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={acting()}
-              class="flex h-6 w-6 items-center justify-center rounded-md text-amber-400 opacity-0 transition-all hover:bg-amber-400/15 group-hover:opacity-100"
-              title="Cancel workflow"
-            >
-              <StopCircle class="h-3.5 w-3.5" />
-            </button>
-          </Show>
+      <button
+        type="button"
+        onClick={props.onClick}
+        class="w-full rounded-xl p-4 pr-16 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2">
+            <Layers class="h-3.5 w-3.5 text-primary" />
+            <WorkflowStatusBadge status={props.workflow.status} />
+          </div>
           <span class="text-[11px] text-muted-foreground">
             {relativeTime(props.workflow.createdAt)}
           </span>
         </div>
-      </div>
-      <p class="mt-2 text-[13px] leading-snug text-foreground/85">
-        {truncate(props.workflow.goal)}
-      </p>
-      <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-        <span class="rounded-md bg-blue-400/10 px-1.5 py-0.5 font-medium text-blue-400">
-          Workflow
-        </span>
-        <Show when={subtaskCount() > 0}>
-          <span>
-            {subtaskCount()} sub-agent{subtaskCount() === 1 ? "" : "s"}
+        <p class="mt-2 text-[13px] leading-snug text-foreground/85">
+          {truncate(props.workflow.goal)}
+        </p>
+        <div class="mt-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+          <span class="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+            Workflow
           </span>
-        </Show>
-        <span>
-          <Show
-            when={props.workflow.actualMillicents > 0}
-            fallback={`est. ${formatCost(props.workflow.estimatedMillicents)}`}
-          >
-            {formatCost(props.workflow.actualMillicents)} spent
+          <Show when={subtaskCount() > 0}>
+            <span>
+              {subtaskCount()} sub-agent{subtaskCount() === 1 ? "" : "s"}
+            </span>
           </Show>
-        </span>
-      </div>
+          <span>
+            <Show
+              when={props.workflow.actualMillicents > 0}
+              fallback={`est. ${formatCost(props.workflow.estimatedMillicents)}`}
+            >
+              {formatCost(props.workflow.actualMillicents)} spent
+            </Show>
+          </span>
+        </div>
+      </button>
+      <Show when={isRunning() && props.canMutate}>
+        <button
+          type="button"
+          onClick={handleCancel}
+          disabled={acting()}
+          class="absolute right-2 top-2 flex h-11 w-11 items-center justify-center rounded-lg text-amber-500 opacity-70 transition-colors hover:bg-amber-500/15 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-40"
+          aria-label="Cancel workflow"
+        >
+          <StopCircle class="h-4 w-4" />
+        </button>
+      </Show>
     </div>
   )
 }

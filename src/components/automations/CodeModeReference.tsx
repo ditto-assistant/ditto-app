@@ -105,9 +105,8 @@ export const CodeModeReference: Component<{
             </Rule>
           </ul>
           <p class="text-xs leading-relaxed">
-            Code Mode powers script steps in automations and recipes, and
-            it&apos;s also how the chat agent calls tools at scale. Turn it on
-            for chat under{" "}
+            Code Mode powers script steps in workflows, and it&apos;s also how
+            the chat agent calls tools at scale. Turn it on for chat under{" "}
             <Strong>
               Settings → Apps → &ldquo;Use Code Mode for tools&rdquo;
             </Strong>

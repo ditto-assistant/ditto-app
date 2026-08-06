@@ -955,8 +955,8 @@ export const AutomationForm: Component<{
           {/* isPending must be checked BEFORE reading recipesList.data: a
               cold read here suspends the whole Settings surface. */}
           <Field
-            label="Recipe"
-            hint="Manage recipes in Settings → Recipes. Only enabled recipes run."
+            label="Workflow"
+            hint="Manage workflows in Settings → Workflows. Only enabled workflows run."
           >
             {(id) => (
               <Show

@@ -7,6 +7,9 @@ import {
   AutomationToolsResponseSchema,
 } from "@/api/automations"
 
+/** Scheduled/settings recipe runs are intentionally Personal Main only. */
+export const PERSONAL_MAIN_RECIPE_KG_ID = ""
+
 // Schemas mirror pkg/services/recipes/types.go (camelCase JSON tags). Recipes
 // are ordered multi-step flows; each step is agentic (an LLM goal) or script
 // (Code Mode), with each step's output threaded into later steps.
@@ -45,12 +48,40 @@ export const StepConditionSchema = z.object({
 })
 export type StepCondition = z.infer<typeof StepConditionSchema>
 
+// Node kinds. agentic/script run a step; router/fanout/subrecipe are control
+// nodes (Phase A graph model). A linear recipe uses only agentic/script + no
+// edges.
+export const NODE_KINDS = [
+  "agentic",
+  "script",
+  "router",
+  "fanout",
+  "subrecipe",
+] as const
+export type NodeKind = (typeof NODE_KINDS)[number]
+
+// Kind-specific config on a control node (recipe_steps.control). Only the fields
+// relevant to the node's kind are set.
+export const NodeControlSchema = z.object({
+  // fanout
+  sourceKey: z.string().optional(),
+  subGoal: z.string().optional(),
+  itemVar: z.string().optional(),
+  maxItems: z.number().optional(),
+  concurrency: z.number().optional(),
+  // subrecipe
+  recipeId: z.string().optional(),
+  inputMap: z.record(z.string(), z.string()).optional(),
+  outputMap: z.record(z.string(), z.string()).optional(),
+})
+export type NodeControl = z.infer<typeof NodeControlSchema>
+
 export const RecipeStepSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
   position: z.number(),
   name: z.string(),
-  kind: z.enum(["agentic", "script"]),
+  kind: z.enum(NODE_KINDS),
   goal: z.string().default(""),
   script: z.string().default(""),
   model: z.string().default(""),
@@ -65,6 +96,8 @@ export const RecipeStepSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().default(""),
   outputSchema: z.unknown().optional(),
+  // control is kind-specific config for control nodes (fanout/subrecipe).
+  control: NodeControlSchema.nullish().transform((v) => v ?? null),
   condition: StepConditionSchema.nullish().transform((v) => v ?? null),
   onError: z.enum(["stop", "continue"]).default("stop"),
   timeoutSeconds: z.number().default(180),
@@ -75,6 +108,41 @@ export const RecipeStepSchema = z.object({
   updatedAt: z.string(),
 })
 export type RecipeStep = z.infer<typeof RecipeStepSchema>
+
+// Typed control-flow edge between two nodes (empty edge set = linear chain).
+export const EDGE_KINDS = ["seq", "branch", "loop_back", "parallel"] as const
+export type EdgeKind = (typeof EDGE_KINDS)[number]
+
+export const RecipeEdgeSchema = z.object({
+  id: z.string().default(""),
+  recipeId: z.string().default(""),
+  fromStepId: z.string(),
+  toStepId: z.string(),
+  kind: z.enum(EDGE_KINDS).default("seq"),
+  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
+  ordinal: z.number().default(0),
+  maxIterations: z.number().default(0),
+})
+export type RecipeEdge = z.infer<typeof RecipeEdgeSchema>
+
+// A declared recipe input parameter — the recipe's callable signature.
+export const INPUT_TYPES = [
+  "string",
+  "number",
+  "boolean",
+  "object",
+  "array",
+] as const
+export type InputType = (typeof INPUT_TYPES)[number]
+
+export const InputParamSchema = z.object({
+  name: z.string(),
+  type: z.enum(INPUT_TYPES).default("string"),
+  required: z.boolean().default(false),
+  default: z.unknown().optional(),
+  description: z.string().default(""),
+})
+export type InputParam = z.infer<typeof InputParamSchema>
 
 export const RecipeSchema = z.object({
   id: z.string(),
@@ -90,6 +158,16 @@ export const RecipeSchema = z.object({
   // entirely (json:"steps,omitempty"), so accept absent/null and default to [].
   steps: z
     .array(RecipeStepSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  // Edges are attached on the detail view; empty = an implicit linear chain.
+  edges: z
+    .array(RecipeEdgeSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  // Declared input signature (typed params with defaults).
+  inputSchema: z
+    .array(InputParamSchema)
     .nullish()
     .transform((v) => v ?? []),
 })
@@ -123,6 +201,10 @@ export const RecipeStepRunSchema = z.object({
   outputTokens: z.number().default(0),
   costMillicents: z.number().default(0),
   toolCalls: z.number().default(0),
+  // iteration distinguishes loop-body passes (0 for a once-run node); edgeTaken
+  // is the id of the edge the executor followed out of this node (path highlight).
+  iteration: z.number().default(0),
+  edgeTaken: z.string().default(""),
   errorMessage: z.string().default(""),
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
@@ -156,16 +238,20 @@ export const RecipeRunSchema = z.object({
   id: z.string(),
   recipeId: z.string(),
   userId: z.string(),
+  kgId: z.string().default(""),
   status: z.enum([
     "pending",
     "running",
     "awaiting_approval",
+    "awaiting_child",
     "completed",
     "failed",
     "cancelled",
   ]),
   trigger: z.enum(["manual", "scheduled", "chat"]),
   context: z.unknown().optional(),
+  frontier: z.unknown().optional(),
+  parentRunId: z.string().default(""),
   currentStep: z.number().default(0),
   startedAt: z.string().nullable().optional(),
   finishedAt: z.string().nullable().optional(),
@@ -196,7 +282,10 @@ export const RecipeRunsResponseSchema = z.object({
 // WriteSpec is the create/update body (mirrors recipes.WriteSpec + StepSpec).
 export interface RecipeStepSpec {
   name: string
-  kind: "agentic" | "script"
+  kind: NodeKind
+  // key correlates edges to steps before persisted ids exist (edge from/to
+  // reference these). Optional for legacy linear recipes.
+  key?: string
   goal?: string
   script?: string
   model?: string
@@ -206,12 +295,24 @@ export interface RecipeStepSpec {
   inputMapping?: unknown
   outputKey?: string
   outputSchema?: unknown
+  // control is kind-specific config for control nodes (fanout/subrecipe).
+  control?: NodeControl | null
   condition?: StepCondition | null
   onError?: "stop" | "continue"
   timeoutSeconds?: number
   maxToolCalls?: number
   maxTurns?: number
   budgetMillicents?: number
+}
+
+// One typed edge in the write body. from/to reference step keys.
+export interface RecipeEdgeSpec {
+  from: string
+  to: string
+  kind?: EdgeKind
+  guard?: StepCondition | null
+  ordinal?: number
+  maxIterations?: number
 }
 
 export interface RecipeWriteSpec {
@@ -223,6 +324,10 @@ export interface RecipeWriteSpec {
   // to create/submit a live recipe.
   status?: "draft" | "active"
   steps: RecipeStepSpec[]
+  // Typed edges between steps; omit/empty for an implicit linear chain.
+  edges?: RecipeEdgeSpec[]
+  // Declared input signature (typed params with defaults).
+  inputSchema?: InputParam[]
   // Stable key stamped on Apply so a repeat create (e.g. clicking Apply twice, or
   // after a chat reload) is a server-side no-op returning the already-created
   // recipe instead of a duplicate.
@@ -303,12 +408,13 @@ export function deleteRecipe(
 export function runRecipeNow(
   userId: string,
   id: string,
-  context?: unknown
+  kgId: string,
+  inputs?: unknown
 ): Promise<Result<RecipeRun>> {
   return fetchDittoAPI(
-    `${base(userId)}/${encodeURIComponent(id)}/run-now`,
+    `${base(userId)}/${encodeURIComponent(id)}/run-now?kg=${encodeURIComponent(kgId)}`,
     RecipeRunSchema,
-    { method: "POST", body: context ? { context } : {} }
+    { method: "POST", body: inputs ? { inputs } : {} }
   )
 }
 
@@ -368,12 +474,28 @@ export function listRecipeTools(
 // Agentic recipe synthesis (POST .../recipes/synthesize): compile a plain-
 // language description into a full ordered recipe draft (steps synthesized +
 // script steps validated). Mirrors automationexec.RecipeSynthesis.
+// One synthesized edge; from/to reference step draft keys (mirrors
+// automationexec.RecipeEdgeDraft).
+export const RecipeEdgeDraftSchema = z.object({
+  from: z.string().default(""),
+  to: z.string().default(""),
+  kind: z.enum(EDGE_KINDS).default("seq"),
+  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
+  maxIterations: z.number().default(0),
+})
+export type RecipeEdgeDraft = z.infer<typeof RecipeEdgeDraftSchema>
+
 export const RecipeStepDraftSchema = z.object({
   name: z.string().default(""),
-  kind: z.enum(["agentic", "script"]).default("agentic"),
+  // key correlates a draft step to synthesized edges before persisted ids exist.
+  key: z.string().default(""),
+  // Synthesis can emit control nodes too (router/fanout); subrecipe is excluded.
+  kind: z.enum(["agentic", "script", "router", "fanout"]).default("agentic"),
   goal: z.string().default(""),
   script: z.string().default(""),
   outputKey: z.string().default(""),
+  // Kind-specific config (fanout: sourceKey/subGoal/maxItems/concurrency).
+  control: NodeControlSchema.nullish().transform((v) => v ?? null),
   allowedTools: z
     .array(z.string())
     .nullable()
@@ -391,6 +513,15 @@ export const RecipeSynthesisSchema = z.object({
   steps: z
     .array(RecipeStepDraftSchema)
     .nullable()
+    .transform((v) => v ?? []),
+  // Typed edges + declared inputs; empty = a linear recipe.
+  edges: z
+    .array(RecipeEdgeDraftSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  inputSchema: z
+    .array(InputParamSchema)
+    .nullish()
     .transform((v) => v ?? []),
   issues: z
     .array(

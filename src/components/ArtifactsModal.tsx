@@ -1,5 +1,6 @@
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
+import type { User } from "firebase/auth"
 import { html } from "@codemirror/lang-html"
 import { basicSetup } from "codemirror"
 import {
@@ -175,7 +176,55 @@ import {
   setRequestedEditWithDitto,
   useArtifactViewer,
 } from "@/hooks/useArtifactViewer"
-import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  type ActiveGraphState,
+  type ActiveGraphTarget,
+  activeGraphTargetMatches,
+  useActiveGraphKgID,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
+import {
+  activeShareOwnerHandle,
+  requiresPersonalShareHandle,
+} from "@/components/artifacts/artifactShareScope"
+
+export function artifactProjectActionAvailability(
+  graph: Pick<ActiveGraphState, "ready" | "canWrite">
+) {
+  const enabled = graph.ready && graph.canWrite
+  return {
+    newDocument: enabled,
+    rename: enabled,
+    delete: enabled,
+    publish: enabled,
+    takeOffline: enabled,
+    localEditor: enabled,
+    fileAssistant: enabled,
+  }
+}
+
+export function artifactRenameControlVisible(
+  actions: ReturnType<typeof artifactProjectActionAvailability>
+) {
+  return actions.rename
+}
+
+export function artifactAssistantComposerDisabled(
+  actions: ReturnType<typeof artifactProjectActionAvailability>,
+  busy: boolean
+) {
+  return !actions.fileAssistant || busy
+}
+
+export function resolvedArtifactReadKG(kgID: string | undefined): string {
+  if (kgID === undefined) {
+    throw new Error(
+      "Wait for the active workspace to load before opening files."
+    )
+  }
+  return kgID
+}
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -225,6 +274,7 @@ import {
   canRedoArtifactEdit,
   canUndoArtifactEdit,
   clearArtifactEditRedo,
+  createArtifactConflictReloadHistory,
   createArtifactEditHistory,
   pushArtifactEditSnapshot,
   redoArtifactEdit,
@@ -278,7 +328,6 @@ import {
   validateDocxFilename,
 } from "@/lib/docx"
 import { getErrorMessage, hasErrorStatus } from "@/types/errors"
-import { resolvedDocxWriteKgID } from "@/lib/docxProposalScope"
 
 type SavedItem = { id: string; artifact: AgentArtifact; timestamp: number }
 type ArtifactSourceFilter = "all" | "generated" | "uploaded"
@@ -297,7 +346,61 @@ type PendingArtifactAssistantEdit = {
   submittedRevision: number
   nextContent: string
   changes: string[]
+  recoveredConflict: boolean
 }
+
+export type ArtifactSaveOutcome =
+  | {
+      status: "saved"
+      artifactId: string
+      kgID: string
+      previousRevision: number
+      revision: number
+    }
+  | { status: "conflict"; artifactId: string; kgID: string; revision: number }
+  | { status: "skipped"; reason: string }
+
+export type ArtifactAssistantApplyOutcome =
+  | ({ status: "applied" } & Omit<
+      Extract<ArtifactSaveOutcome, { status: "saved" }>,
+      "status"
+    >)
+  | Exclude<ArtifactSaveOutcome, { status: "saved" }>
+
+export const classifyArtifactEditPlanRecovery = (
+  toolOutputs: string[],
+  submittedRevision: number,
+  planBaseRevision: number
+): "clean" | "recovered" | "unsafe-stale" => {
+  const sawRevisionConflict = toolOutputs.some((output) =>
+    /(?:"code"\s*:\s*"revision_conflict"|\brevision_conflict\b)/.test(output)
+  )
+  if (planBaseRevision !== submittedRevision) return "unsafe-stale"
+  return sawRevisionConflict ? "recovered" : "clean"
+}
+
+export const artifactAssistantApplyMessage = (
+  outcome: ArtifactAssistantApplyOutcome,
+  recoveredConflict: boolean
+) => {
+  if (outcome.status === "applied") {
+    return recoveredConflict
+      ? `Applied after refreshing revision ${outcome.previousRevision}; saved as revision ${outcome.revision}.`
+      : `Applied those changes (revision ${outcome.previousRevision} → ${outcome.revision}).`
+  }
+  if (outcome.status === "conflict") {
+    return "The file changed before the edit could be saved. Your draft is preserved; review the conflict before trying again."
+  }
+  return "Those changes were not applied because the file changed. Refresh and review a new proposal."
+}
+
+export const artifactAssistantApplyResolution = (
+  outcome: ArtifactAssistantApplyOutcome,
+  recoveredConflict: boolean
+) => ({
+  clearPending: outcome.status === "applied",
+  message: artifactAssistantApplyMessage(outcome, recoveredConflict),
+})
 type GeneratedPdfSourceRewrite = {
   artifactId: string
   baseRevision: number
@@ -465,6 +568,30 @@ const draftSignatureFor = (
     path: path.trim(),
     content,
   })
+
+export const reconcileArtifactEditorRead = (input: {
+  artifactChanged: boolean
+  draftSourceSignature: string
+  currentDraftSignature: string
+  nextSourceSignature: string
+  currentBaseRevision: number
+  nextRevision: number
+}) => {
+  const hasLocalDraftChanges =
+    !input.artifactChanged &&
+    !!input.draftSourceSignature &&
+    input.currentDraftSignature !== input.draftSourceSignature
+  const preserveLocalDraft =
+    hasLocalDraftChanges &&
+    input.currentDraftSignature !== input.nextSourceSignature
+  return {
+    hasLocalDraftChanges,
+    preserveLocalDraft,
+    baseRevision: preserveLocalDraft
+      ? input.currentBaseRevision
+      : input.nextRevision,
+  }
+}
 
 function extractHtmlFromCodeBlock(content: string): string {
   const match = content.match(/^```html?\s*\n([\s\S]*?)\n```\s*$/m)
@@ -1598,6 +1725,146 @@ const makeEmptyEditableElement = (tagName: string) => {
   return element
 }
 
+// Chromium inherits the active contenteditable block when it pastes plain
+// multiline text. After Cmd+A in a heading, that turns every pasted line into
+// another heading. Parse the clipboard as Markdown and splice top-level blocks
+// explicitly so the editor DOM and saved Markdown keep the same structure.
+export const insertMarkdownPaste = (
+  root: HTMLElement,
+  markdown: string
+): boolean => {
+  if (typeof window === "undefined" || markdown === "") return false
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return false
+  const range = selection.getRangeAt(0)
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return false
+  }
+
+  const template = document.createElement("template")
+  template.innerHTML = markdownToEditableHtml(markdown)
+  const pastedNodes = Array.from(template.content.childNodes)
+  if (pastedNodes.length === 0) return false
+
+  const fragmentHasContent = (fragment: DocumentFragment) => {
+    const container = document.createElement("div")
+    container.append(fragment.cloneNode(true))
+    return (
+      (container.textContent ?? "")
+        .replaceAll(inlineCaretBoundaryText, "")
+        .trim() !== "" ||
+      !!container.querySelector(
+        "figure,img,hr,table,input,pre,code,[data-markdown-link]"
+      )
+    )
+  }
+
+  const wholeEditorRange = document.createRange()
+  wholeEditorRange.selectNodeContents(root)
+  const beforeSelection = wholeEditorRange.cloneRange()
+  beforeSelection.setEnd(range.startContainer, range.startOffset)
+  const afterSelection = wholeEditorRange.cloneRange()
+  afterSelection.setStart(range.endContainer, range.endOffset)
+  const replacesEverything =
+    !fragmentHasContent(beforeSelection.cloneContents()) &&
+    !fragmentHasContent(afterSelection.cloneContents())
+
+  const lastPastedNode = pastedNodes.at(-1) ?? null
+  if (replacesEverything) {
+    root.replaceChildren(...pastedNodes)
+  } else if (range.startContainer === root && range.endContainer === root) {
+    range.deleteContents()
+    range.insertNode(template.content)
+  } else {
+    const topLevelChild = (node: Node) => {
+      let current: Node | null = node
+      while (current?.parentNode && current.parentNode !== root) {
+        current = current.parentNode
+      }
+      return current?.parentNode === root ? current : null
+    }
+    const startBlock = topLevelChild(range.startContainer)
+    const endBlock = topLevelChild(range.endContainer)
+    if (!(startBlock instanceof Element) || !(endBlock instanceof Element)) {
+      return false
+    }
+
+    const beforeBlockRange = document.createRange()
+    beforeBlockRange.selectNodeContents(startBlock)
+    beforeBlockRange.setEnd(range.startContainer, range.startOffset)
+    const beforeBlock = startBlock.cloneNode(false)
+    beforeBlock.appendChild(beforeBlockRange.cloneContents())
+
+    const afterBlockRange = document.createRange()
+    afterBlockRange.selectNodeContents(endBlock)
+    afterBlockRange.setStart(range.endContainer, range.endOffset)
+    const afterBlock = endBlock.cloneNode(false)
+    afterBlock.appendChild(afterBlockRange.cloneContents())
+
+    const selectedTopLevelNodes: Node[] = []
+    let selectedNode: Node | null = startBlock
+    while (selectedNode) {
+      selectedTopLevelNodes.push(selectedNode)
+      if (selectedNode === endBlock) break
+      selectedNode = selectedNode.nextSibling
+    }
+    if (selectedTopLevelNodes.at(-1) !== endBlock) return false
+
+    const replacementNodes: Node[] = []
+    const beforeFragment = document.createDocumentFragment()
+    beforeFragment.append(beforeBlock)
+    if (fragmentHasContent(beforeFragment)) replacementNodes.push(beforeBlock)
+    replacementNodes.push(...pastedNodes)
+    const afterFragment = document.createDocumentFragment()
+    afterFragment.append(afterBlock)
+    if (fragmentHasContent(afterFragment)) replacementNodes.push(afterBlock)
+
+    for (const node of replacementNodes) root.insertBefore(node, startBlock)
+    for (const node of selectedTopLevelNodes) root.removeChild(node)
+  }
+
+  if (lastPastedNode?.isConnected) {
+    const caret = document.createRange()
+    caret.setStartAfter(lastPastedNode)
+    caret.collapse(true)
+    selection.removeAllRanges()
+    selection.addRange(caret)
+  } else {
+    setCaretAtEnd(root)
+  }
+  root.normalize()
+  return true
+}
+
+const markdownPasteBlockPattern =
+  /^(?: {0,3}#{1,6}\s+| {0,3}(?:[-*+] |\d+\. |> ?|```)| {0,3}(?:[-*_][ \t]*){3,}$)/m
+
+const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
+  // Keep ordinary one-line paste native inside a paragraph. Multiline/block
+  // Markdown and whole-document replacement need the structured path above.
+  if (/\r?\n/.test(markdown) || markdownPasteBlockPattern.test(markdown)) {
+    return true
+  }
+  if (typeof window === "undefined") return false
+  const selection = window.getSelection()
+  if (!selection?.rangeCount) return false
+  const range = selection.getRangeAt(0)
+  if (
+    !root.contains(range.startContainer) ||
+    !root.contains(range.endContainer)
+  ) {
+    return false
+  }
+  const editorText = (root.textContent ?? "").replaceAll(
+    inlineCaretBoundaryText,
+    ""
+  )
+  return range.toString() === editorText
+}
+
 export const editableElementToMarkdown = (root: HTMLElement) => {
   const blocks: string[] = []
 
@@ -2072,6 +2339,16 @@ const MarkdownWysiwygEditor: Component<{
     props.setContent(nextContent)
   }
 
+  const handleMarkdownPaste = (event: ClipboardEvent) => {
+    if (!editorRef || !props.canEdit) return
+    const markdown = event.clipboardData?.getData("text/plain") ?? ""
+    if (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown)) return
+    if (!insertMarkdownPaste(editorRef, markdown)) return
+    event.preventDefault()
+    hydrateArtifactImages()
+    syncFromEditor()
+  }
+
   return (
     <div
       class="flex h-full min-h-0 cursor-text flex-col overflow-auto overscroll-contain bg-background px-5 pb-40 pt-4 sm:px-8 sm:pb-44 sm:pt-6"
@@ -2087,6 +2364,7 @@ const MarkdownWysiwygEditor: Component<{
         aria-label="Markdown artifact content"
         aria-multiline="true"
         spellcheck={true}
+        onPaste={handleMarkdownPaste}
         onInput={() => {
           if (applyMarkdownInputShortcut()) return
           if (applyInlineMarkdownShortcut()) return
@@ -2137,14 +2415,7 @@ const MarkdownWysiwygEditor: Component<{
         onKeyDown={(event) => {
           if (applyMarkdownShortcut(event)) return
           if (exitStructuredBlock(event)) return
-          if (
-            event.key.toLowerCase() === "s" &&
-            (event.metaKey || event.ctrlKey)
-          ) {
-            event.preventDefault()
-            syncFromEditor()
-            void props.onSave()
-          }
+          handleArtifactSaveShortcut(event, syncFromEditor, props.onSave)
         }}
         class={cn(
           "artifact-markdown-preview mx-auto min-h-full w-full max-w-3xl flex-1 cursor-text text-sm leading-6 outline-none after:block after:h-40 after:content-[''] lg:max-w-none sm:after:h-44",
@@ -2160,9 +2431,64 @@ const MarkdownWysiwygEditor: Component<{
   )
 }
 
+export const handleArtifactSaveShortcut = (
+  event: Pick<
+    KeyboardEvent,
+    "key" | "metaKey" | "ctrlKey" | "altKey" | "preventDefault"
+  >,
+  syncDraft: () => void,
+  save: () => void | Promise<void>
+): boolean => {
+  if (
+    event.altKey ||
+    event.key.toLowerCase() !== "s" ||
+    (!event.metaKey && !event.ctrlKey)
+  ) {
+    return false
+  }
+  event.preventDefault()
+  syncDraft()
+  void save()
+  return true
+}
+
+type ArtifactAssistantSubmissionContext = {
+  artifact: AgentArtifact
+  attachment?: AgentArtifactAttachment
+  target: ActiveGraphTarget
+  accountVersion: number
+  user: User
+}
+
+type ArtifactAssistantAttachmentFiles = {
+  images: File[]
+  documents: File[]
+  audios: File[]
+}
+
+export async function runArtifactAssistantSubmission<TContext, TAttachments>({
+  captureContext,
+  upload,
+  contextStillActive,
+  submit,
+}: {
+  captureContext: () => TContext | null
+  upload: (context: TContext) => Promise<TAttachments>
+  contextStillActive: (context: TContext) => boolean
+  submit: (context: TContext, attachments: TAttachments) => Promise<void>
+}): Promise<"submitted" | "unavailable" | "stale"> {
+  const context = captureContext()
+  if (!context) return "unavailable"
+  const attachments = await upload(context)
+  if (!contextStillActive(context)) return "stale"
+  await submit(context, attachments)
+  return "submitted"
+}
+
 const ArtifactChatBox: Component<{
   disabled: boolean
   isBusy: boolean
+  writeScopeKey: string
   compact?: boolean
   hasUnread?: boolean
   onOpenHistory?: () => void
@@ -2170,9 +2496,14 @@ const ArtifactChatBox: Component<{
   toggleComposerIcon?: JSX.Element
   toggleComposerLabel?: string
   toggleComposerTooltip?: string
+  captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
+  submissionContextStillActive: (
+    context: ArtifactAssistantSubmissionContext
+  ) => boolean
   onSubmit: (
     instruction: string,
-    attachments?: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
 }> = (props) => {
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
@@ -2182,6 +2513,7 @@ const ArtifactChatBox: Component<{
   const [audios, setAudios] = createSignal<File[]>([])
   const [isUploading, setIsUploading] = createSignal(false)
   const [uploadLabel, setUploadLabel] = createSignal("")
+  let activeUploadController: AbortController | null = null
   const inputIdPrefix = `artifact-assistant-${Math.random()
     .toString(36)
     .slice(2)}`
@@ -2195,6 +2527,24 @@ const ArtifactChatBox: Component<{
   createEffect(() => {
     const urls = imagePreviewUrls()
     onCleanup(() => urls.forEach((url) => URL.revokeObjectURL(url)))
+  })
+
+  createEffect(
+    on(
+      () => props.writeScopeKey,
+      () => {
+        activeUploadController?.abort(
+          new DOMException("Ditto changed during upload", "AbortError")
+        )
+        activeUploadController = null
+      },
+      { defer: true }
+    )
+  )
+  onCleanup(() => {
+    activeUploadController?.abort(
+      new DOMException("Artifact assistant closed", "AbortError")
+    )
   })
 
   const canSubmit = () =>
@@ -2263,22 +2613,33 @@ const ArtifactChatBox: Component<{
     }
   }
 
-  const uploadAttachments = async (): Promise<PromptV2Content[]> => {
+  const uploadAttachments = async (
+    files: ArtifactAssistantAttachmentFiles,
+    context: ArtifactAssistantSubmissionContext,
+    signal: AbortSignal
+  ): Promise<PromptV2Content[]> => {
     const attachmentInputs: PromptV2Content[] = []
-    if (attachmentCount() === 0) return attachmentInputs
+    if (
+      files.images.length + files.documents.length + files.audios.length ===
+      0
+    )
+      return attachmentInputs
 
     setIsUploading(true)
     try {
-      for (const [index, file] of images().entries()) {
+      for (const [index, file] of files.images.entries()) {
         setUploadLabel(file.name || `Image ${index + 1}`)
-        const url = await uploadImage(file)
+        const url = await uploadImage(file, { user: context.user, signal })
         if (url instanceof Error) throw url
         attachmentInputs.push({ type: "image", content: url })
       }
 
-      for (const [index, file] of documents().entries()) {
+      for (const [index, file] of files.documents.entries()) {
         setUploadLabel(file.name || `Document ${index + 1}`)
-        const result = await uploadFile(file, "gallery")
+        const result = await uploadFile(file, "gallery", {
+          user: context.user,
+          signal,
+        })
         if (result instanceof Error) throw result
         attachmentInputs.push({
           type: artifactAssistantDocumentContentTypeFor(
@@ -2290,9 +2651,12 @@ const ArtifactChatBox: Component<{
         })
       }
 
-      for (const [index, file] of audios().entries()) {
+      for (const [index, file] of files.audios.entries()) {
         setUploadLabel(file.name || `Audio ${index + 1}`)
-        const result = await uploadFile(file, "audio")
+        const result = await uploadFile(file, "audio", {
+          user: context.user,
+          signal,
+        })
         if (result instanceof Error) throw result
         attachmentInputs.push({
           type: result.contentType as PromptV2Content["type"],
@@ -2311,15 +2675,42 @@ const ArtifactChatBox: Component<{
   const submitInstruction = async () => {
     const value = instruction().trim()
     if (!canSubmit()) return
-    const attachments = await uploadAttachments()
-    setInstruction("")
-    setImages([])
-    setDocuments([])
-    setAudios([])
-    await props.onSubmit(
-      value || "Please use the attached files to help edit this document.",
-      attachments
+    const files = {
+      images: [...images()],
+      documents: [...documents()],
+      audios: [...audios()],
+    }
+    const controller = new AbortController()
+    activeUploadController?.abort(
+      new DOMException("A newer upload started", "AbortError")
     )
+    activeUploadController = controller
+    try {
+      const outcome = await runArtifactAssistantSubmission({
+        captureContext: props.captureSubmissionContext,
+        upload: (context) =>
+          uploadAttachments(files, context, controller.signal),
+        contextStillActive: props.submissionContextStillActive,
+        submit: (context, attachments) =>
+          props.onSubmit(
+            value ||
+              "Please use the attached files to help edit this document.",
+            attachments,
+            context
+          ),
+      })
+      if (outcome !== "submitted") return
+      setInstruction("")
+      setImages([])
+      setDocuments([])
+      setAudios([])
+    } catch (error) {
+      if (controller.signal.aborted) return
+      console.error("Failed to upload artifact assistant attachments:", error)
+      toast.error(getErrorMessage(error))
+    } finally {
+      if (activeUploadController === controller) activeUploadController = null
+    }
   }
 
   const handlePaste = (event: ClipboardEvent) => {
@@ -2786,6 +3177,7 @@ const ArtifactFloatingAssistant: Component<{
   open: boolean
   disabled: boolean
   isBusy: boolean
+  writeScopeKey: string
   pending: PendingArtifactAssistantEdit | null
   streamingParts: ContentV2[]
   streamingArgs: Accessor<Map<string, string>>
@@ -2798,9 +3190,14 @@ const ArtifactFloatingAssistant: Component<{
   onDismissUnread: () => void
   onApply: () => Promise<void>
   onDiscard: () => void
+  captureSubmissionContext: () => ArtifactAssistantSubmissionContext | null
+  submissionContextStillActive: (
+    context: ArtifactAssistantSubmissionContext
+  ) => boolean
   onSubmit: (
     instruction: string,
-    attachments?: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => Promise<void>
 }> = (props) => (
   <div class="pointer-events-none absolute inset-x-0 bottom-4 z-[70] flex justify-center px-4">
@@ -2889,9 +3286,12 @@ const ArtifactFloatingAssistant: Component<{
               compact
               disabled={props.disabled}
               isBusy={props.isBusy}
+              writeScopeKey={props.writeScopeKey}
               hasUnread={props.hasUnread}
               onOpenHistory={props.onOpenHistory}
               onToggleComposer={() => props.onOpenChange(false)}
+              captureSubmissionContext={props.captureSubmissionContext}
+              submissionContextStillActive={props.submissionContextStillActive}
               onSubmit={props.onSubmit}
             />
           </div>
@@ -3860,7 +4260,7 @@ const HippiusBucketArtifactViewer: Component<{
     }
   }
 
-  const publishAs = async (visibility: ShareVisibility) => {
+  const publishAs = async (visibility: ShareVisibility, handle?: string) => {
     const existingArtifact = actionArtifact()
     if (
       !canBeginHippiusPublish({
@@ -3877,6 +4277,7 @@ const HippiusBucketArtifactViewer: Component<{
         agentId: artifact.agentId,
         artifactId: artifact.id,
         visibility,
+        handle,
       })
       if (visibility === "public" && state.publicUrl) {
         await copyLink(state.publicUrl)
@@ -4040,6 +4441,13 @@ const HippiusBucketArtifactViewer: Component<{
                       visibility={share()?.visibility ?? ""}
                       publicUrl={share()?.publicUrl ?? ""}
                       shareId={share()?.shareId ?? ""}
+                      ownerType={share()?.ownerType}
+                      ownerName={share()?.ownerName}
+                      canonicalHandle={share()?.canonicalHandle}
+                      customHandle={share()?.customHandle}
+                      canManagePublicHandle={
+                        share()?.canManagePublicHandle ?? false
+                      }
                       onPublish={publishAs}
                       onUnpublish={unpublish}
                       onCopyLink={(url) => void copyLink(url)}
@@ -4861,8 +5269,40 @@ export const ArtifactsWorkspace: Component<{
   // assistant prompt to the active workspace, so a subscribed/shared graph reads
   // the OWNER's artifacts (read-only) just like SendMessage.
   const activeKgID = useActiveGraphKgID()
-  const { user: authUser } = useAuth()
+  const { user: authUser, accountScopedStateVersion } = useAuth()
   const activeGraph = useActiveGraphState()
+  const captureArtifactWriteTarget = (): ActiveGraphTarget | null => {
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      const graph = activeGraph()
+      toast.error(
+        graph.status === "loading"
+          ? "Wait for the active workspace to load before changing files."
+          : graph.status === "missing"
+            ? "This workspace is unavailable. Choose another workspace."
+            : "This workspace is read-only."
+      )
+    }
+    return target
+  }
+  const artifactWriteTargetStillActive = (target: ActiveGraphTarget) => {
+    if (activeGraphTargetMatches(target, activeGraph())) return true
+    toast.error(
+      `Workspace changed. Switch back to ${target.label} and try again.`
+    )
+    return false
+  }
+  const artifactWriteScopeKey = () => {
+    const graph = activeGraph()
+    return JSON.stringify([
+      accountScopedStateVersion(),
+      authUser()?.uid ?? "",
+      graph.status,
+      graph.alias,
+      graph.kgID,
+      graph.companyID ?? "",
+    ])
+  }
   const userQuery = useUser()
   const modal = useModal()
   const { viewMemoryBySourcePairID, isSourcePairLoading } = useMemoryViewer()
@@ -5022,6 +5462,7 @@ export const ArtifactsWorkspace: Component<{
   >(null)
   const [draftSourceSignature, setDraftSourceSignature] = createSignal("")
   const [lastSavedDraftSignature, setLastSavedDraftSignature] = createSignal("")
+  const [draftBaseRevision, setDraftBaseRevision] = createSignal(0)
   // Set when an autosave fails with a 409 revision conflict (someone else
   // saved a newer revision). While set, autosaves pause and the editor shows
   // a banner with explicit resolve actions instead of silently dropping the
@@ -5094,6 +5535,7 @@ export const ArtifactsWorkspace: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let newDocumentPathInputRef: HTMLInputElement | undefined
   let historyCommitTimeout: number | undefined
+  let artifactSaveInFlight = false
   let isApplyingEditHistory = false
 
   const usesTreeView = () => !shouldUseFlatArtifactList(filter())
@@ -5184,6 +5626,7 @@ export const ArtifactsWorkspace: Component<{
     project: ProjectGroup
   ): Promise<AgentArtifact[]> => {
     const targetAgentId = projectAgentId(project)
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const files: AgentArtifact[] = []
     let page = 1
     // Hard cap so a pathological response can never loop here.
@@ -5193,7 +5636,7 @@ export const ArtifactsWorkspace: Component<{
         page,
         pageSize: 1000,
         compact: true,
-        kg: activeKgID(),
+        kg: kgID,
       })
       files.push(...result.items)
       const loaded = files.length
@@ -5214,6 +5657,7 @@ export const ArtifactsWorkspace: Component<{
     project: ProjectGroup
   ): Promise<AgentArtifact | null> => {
     const targetAgentId = projectAgentId(project)
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const entrypointPath = `${project.projectDir}/${project.entrypoint}`
     // Fast path: the entrypoint at its canonical path (with/without the hidden
     // ".md" wrapper) — one request for the common, non-drifted case.
@@ -5223,7 +5667,7 @@ export const ArtifactsWorkspace: Component<{
         projectDir: project.projectDir,
         pageSize: 1,
         compact: true,
-        kg: activeKgID(),
+        kg: kgID,
       })
       if (result.items.length > 0) return result.items[0]
     }
@@ -5291,6 +5735,46 @@ export const ArtifactsWorkspace: Component<{
     }
     return listArtifact
   })
+  const captureArtifactAssistantSubmissionContext =
+    (): ArtifactAssistantSubmissionContext | null => {
+      const user = authUser()
+      const artifact = selectedArtifact()
+      const target = captureArtifactWriteTarget()
+      if (!user || !artifact || !target) return null
+      const attachment = selectedRead()?.attachment
+      return {
+        artifact: { ...artifact },
+        attachment: attachment ? { ...attachment } : undefined,
+        target,
+        accountVersion: accountScopedStateVersion(),
+        user,
+      }
+    }
+  const artifactAssistantSubmissionContextStillActive = (
+    context: ArtifactAssistantSubmissionContext
+  ) => {
+    const artifact = selectedArtifact()
+    if (
+      !artifact ||
+      artifact.id !== context.artifact.id ||
+      artifact.agentId !== context.artifact.agentId
+    ) {
+      toast.error("The selected file changed. Open it again and retry.")
+      return false
+    }
+    if (
+      authUser()?.uid !== context.user.uid ||
+      accountScopedStateVersion() !== context.accountVersion
+    ) {
+      toast.error("Account changed. Switch back and try again.")
+      return false
+    }
+    return artifactWriteTargetStillActive(context.target)
+  }
+  const artifactAssistantWriteScopeKey = () =>
+    `${artifactWriteScopeKey()}:${selectedArtifact()?.id ?? ""}:${
+      selectedArtifact()?.agentId ?? ""
+    }`
   const imageVersionArtifacts = createMemo(() => {
     const byId = new Map<string, AgentArtifact>()
     for (const artifact of loadedArtifacts()) {
@@ -5370,6 +5854,7 @@ export const ArtifactsWorkspace: Component<{
     agentId?: string
   }): Promise<string | undefined> => {
     if (!isValidArtifactID(link.id)) return undefined
+    const kgID = resolvedArtifactReadKG(activeKgID())
     const candidates = uniqueStrings([
       link.agentId,
       selectedArtifact()?.agentId,
@@ -5380,11 +5865,7 @@ export const ArtifactsWorkspace: Component<{
     let lastError: unknown
     for (const candidateAgentId of candidates) {
       try {
-        const result = await readAgentArtifact(
-          candidateAgentId,
-          link.id,
-          activeKgID()
-        )
+        const result = await readAgentArtifact(candidateAgentId, link.id, kgID)
         const url =
           getArtifactPreviewURL(result.artifact) ||
           getArtifactOpenURL(result.artifact)
@@ -5550,6 +6031,12 @@ export const ArtifactsWorkspace: Component<{
   // artifacts but must not publish/share them — they're another user's. Gate the
   // publish controls on graph writability (the backend also rejects the write).
   const isGraphWritable = useSelectedKgWritable()
+  const projectActionAvailability = () =>
+    artifactProjectActionAvailability(activeGraph())
+  createEffect(() => {
+    if (projectActionAvailability().rename) return
+    setEditingArtifactPath(false)
+  })
   const canPublishHere = (artifact: AgentArtifact) =>
     canPublishArtifact(artifact) && isGraphWritable()
 
@@ -5698,6 +6185,7 @@ export const ArtifactsWorkspace: Component<{
   })
 
   const openNewDocumentPrompt = (folderPath = "") => {
+    if (!isGraphWritable()) return
     const promptFolder = promptPathFromArtifactPath(folderPath)
     setFilter("markdown")
     setSelectedPathSuggestionIndex(0)
@@ -5737,7 +6225,7 @@ export const ArtifactsWorkspace: Component<{
   }
 
   const createDocumentFromPrompt = async () => {
-    if (createArtifact.isPending) return
+    if (!isGraphWritable() || createArtifact.isPending) return
     const path = artifactPathFromPromptPath(newDocumentPath())
     if (!path) {
       toast.error("Add a document path first")
@@ -6281,6 +6769,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(null)
       setDraftSourceSignature("")
       setLastSavedDraftSignature("")
+      setDraftBaseRevision(0)
       resetEditHistory(null)
       return
     }
@@ -6299,6 +6788,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(artifact.revision)
       resetEditHistory({
         artifactId: artifact.id,
         title: artifact.title,
@@ -6318,15 +6808,17 @@ export const ArtifactsWorkspace: Component<{
         read.content
       )
       const currentSignature = currentDraftSignature()
-      const hasLocalDraftChanges =
-        !artifactChanged &&
-        !!draftSourceSignature() &&
-        currentSignature !== draftSourceSignature()
-      if (hasLocalDraftChanges) {
-        if (currentSignature !== nextSourceSignature) {
-          return
-        }
-
+      const reconciliation = reconcileArtifactEditorRead({
+        artifactChanged,
+        draftSourceSignature: draftSourceSignature(),
+        currentDraftSignature: currentSignature,
+        nextSourceSignature,
+        currentBaseRevision: draftBaseRevision(),
+        nextRevision: read.revision,
+      })
+      if (reconciliation.preserveLocalDraft) return
+      setDraftBaseRevision(reconciliation.baseRevision)
+      if (reconciliation.hasLocalDraftChanges) {
         setDraftSourceArtifactId(artifact.id)
         setDraftSourceSignature(nextSourceSignature)
         setLastSavedDraftSignature(nextSourceSignature)
@@ -6377,6 +6869,7 @@ export const ArtifactsWorkspace: Component<{
       setDraftSourceArtifactId(artifact.id)
       setDraftSourceSignature(signature)
       setLastSavedDraftSignature(signature)
+      setDraftBaseRevision(artifact.revision)
       resetEditHistory({
         artifactId: artifact.id,
         title: artifact.title,
@@ -6498,69 +6991,113 @@ export const ArtifactsWorkspace: Component<{
   const handleSave = async (options?: {
     auto?: boolean
     baseRevision?: number
-  }) => {
+  }): Promise<ArtifactSaveOutcome> => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return { status: "skipped", reason: "unresolved-workspace" }
     const artifact = selectedArtifact()
     const read = selectedRead()
     const signature = currentDraftSignature()
-    if (!artifact || !read || readQuery.error || isSaving() || !isDirty())
-      return
+    if (
+      !artifact ||
+      !read ||
+      readQuery.error ||
+      isSaving() ||
+      artifactSaveInFlight ||
+      !isDirty()
+    )
+      return { status: "skipped", reason: "not-ready-or-not-dirty" }
     // While a revision conflict is unresolved, autosaves pause; the conflict
     // banner's explicit actions are the only way forward for silent saves.
-    if (options?.auto && saveConflict()) return
+    if (options?.auto && saveConflict())
+      return { status: "skipped", reason: "existing-conflict" }
     if (contentIsDirty() && read?.truncated) {
       toast.error("Cannot save a truncated artifact window")
-      return
+      return { status: "skipped", reason: "truncated" }
     }
 
+    artifactSaveInFlight = true
     try {
       const ownerAgentId = artifact.agentId || selectedArtifactAgentId()
       const nextPath = draftPath().trim()
       const nextTitle = titleFromPath(nextPath, draftTitle())
       const shouldSaveContent = contentIsDirty()
       const shouldSaveMetadata = metadataIsDirty()
-      const baseRevision = options?.baseRevision ?? read?.revision
+      const baseRevision = options?.baseRevision ?? draftBaseRevision()
+      let acknowledgedRevision = baseRevision
       if (shouldSaveContent) {
-        await updateContent.mutateAsync({
+        const updated = await updateContent.mutateAsync({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           content: draftContent(),
           path: shouldSaveMetadata ? nextPath : undefined,
           title: nextTitle,
           baseRevision,
+          kg: target.kgID,
           silent: options?.auto,
         })
+        acknowledgedRevision = updated.revision
       }
 
       if (shouldSaveMetadata && !shouldSaveContent) {
-        await renameArtifact.mutateAsync({
+        const updated = await renameArtifact.mutateAsync({
           agentId: ownerAgentId,
           artifactId: artifact.id,
           path: nextPath,
           title: nextTitle,
           baseRevision,
+          kg: target.kgID,
           silent: options?.auto,
         })
+        acknowledgedRevision = updated.revision
       }
 
+      if (
+        selectedArtifactId() !== artifact.id ||
+        !artifactWriteTargetStillActive(target)
+      ) {
+        return {
+          status: "saved",
+          artifactId: artifact.id,
+          kgID: target.kgID,
+          previousRevision: baseRevision,
+          revision: acknowledgedRevision,
+        }
+      }
+      setDraftBaseRevision((current) => Math.max(current, acknowledgedRevision))
       setLastSavedDraftSignature(signature)
       setSaveConflict(false)
       track("artifacts", { action: options?.auto ? "autosave" : "save" })
+      return {
+        status: "saved",
+        artifactId: artifact.id,
+        kgID: target.kgID,
+        previousRevision: baseRevision,
+        revision: acknowledgedRevision,
+      }
     } catch (error) {
-      if (hasErrorStatus(error, 409) && options?.auto) {
-        // A silent autosave hit a revision conflict: keep the local draft and
-        // surface a persistent banner instead of dropping the edits invisibly.
-        // (Manual saves already toast + refetch in the mutation's onError.)
+      if (hasErrorStatus(error, 409)) {
+        // Both autosave and Cmd/Ctrl+S preserve the local draft and expose the
+        // same explicit CAS resolution path. Manual saves also get the hook's
+        // toast and exact-KG refetch.
         setSaveConflict(true)
-        return
+        return {
+          status: "conflict",
+          artifactId: artifact.id,
+          kgID: target.kgID,
+          revision: options?.baseRevision ?? draftBaseRevision(),
+        }
       }
       console.error("Failed to save artifact:", error)
+      return { status: "skipped", reason: "save-failed" }
+    } finally {
+      artifactSaveInFlight = false
     }
   }
 
-  // "Reload their version": adopt the server's newer revision into the editor,
-  // discarding the local draft and clearing the conflict.
+  // Load the saved revision while preserving the local draft as redo.
   const resolveConflictReloadTheirs = async () => {
     try {
+      const recoverableDraft = currentEditSnapshot()
       const result = await readQuery.refetch()
       if (result.error) throw result.error
       const read = result.data
@@ -6581,21 +7118,30 @@ export const ArtifactsWorkspace: Component<{
         setDraftSourceArtifactId(read.artifact.id)
         setDraftSourceSignature(signature)
         setLastSavedDraftSignature(signature)
+        setDraftBaseRevision(read.revision)
         setSaveConflict(false)
       })
-      resetEditHistory({
+      const authoritative = {
         artifactId: read.artifact.id,
         title: read.artifact.title,
         path: read.artifact.path,
         content: read.content,
-      })
+      }
+      setEditHistory(
+        recoverableDraft?.artifactId === authoritative.artifactId
+          ? createArtifactConflictReloadHistory(authoritative, recoverableDraft)
+          : createArtifactEditHistory(authoritative)
+      )
+      if (recoverableDraft) {
+        toast.success("Saved version loaded. Redo restores your local edits.")
+      }
     } catch (error) {
       console.error("Failed to reload latest artifact version:", error)
       toast.error("Failed to load their version")
     }
   }
 
-  // "Keep mine (overwrite)": refetch to get the fresh revision, then save the
+  // "Keep my edits": refetch to get the fresh revision, then save the
   // local draft on top of it.
   const resolveConflictKeepMine = async () => {
     try {
@@ -6916,23 +7462,29 @@ ${instruction}`
     submittedArtifactId: string,
     submittedRevision: number,
     preparedContent?: string
-  ) => {
+  ): Promise<ArtifactAssistantApplyOutcome> => {
     const artifact = selectedArtifact()
     if (!artifact || artifact.id !== submittedArtifactId) {
       toast.error("That file changed before Ditto finished. Try again.")
-      return
+      return { status: "skipped", reason: "artifact-changed" }
     }
     if (plan.artifactId !== submittedArtifactId) {
       toast.error("Ditto returned an edit for a different file.")
-      return
+      return { status: "skipped", reason: "wrong-artifact" }
     }
     if (plan.baseRevision !== submittedRevision) {
       toast.error("Ditto edited an older file revision. Try again.")
-      return
+      return { status: "skipped", reason: "stale-plan" }
     }
     if (draftContent() !== submittedContent) {
       toast.error("The file changed while Ditto was editing. Try again.")
-      return
+      return { status: "skipped", reason: "dirty-draft" }
+    }
+    if (saveConflict()) {
+      toast.error(
+        "Resolve the current file conflict before applying this edit."
+      )
+      return { status: "skipped", reason: "existing-conflict" }
     }
 
     const nextContent =
@@ -6943,8 +7495,13 @@ ${instruction}`
     updateDraftContent(nextContent)
     setEditorRestoreToken((token) => token + 1)
     flushEditHistoryCommit()
-    await handleSave({ auto: true, baseRevision: plan.baseRevision })
+    const save = await handleSave({
+      auto: true,
+      baseRevision: plan.baseRevision,
+    })
+    if (save.status !== "saved") return save
     track("artifacts", { action: "assistant_edit" })
+    return { ...save, status: "applied" }
   }
 
   const applyGeneratedPdfSourceRewrite = async (
@@ -7003,19 +7560,21 @@ ${instruction}`
     if (!pending || artifactAssistantApplying()) return
     setArtifactAssistantApplying(true)
     try {
-      await applyAssistantEditPlan(
+      const outcome = await applyAssistantEditPlan(
         pending.plan,
         pending.submittedContent,
         pending.submittedArtifactId,
         pending.submittedRevision,
         pending.nextContent
       )
-      setPendingArtifactAssistantEdit(null)
-      appendArtifactAssistantMessage(
-        "assistant",
-        "Applied those changes.",
-        false
+      const resolution = artifactAssistantApplyResolution(
+        outcome,
+        pending.recoveredConflict
       )
+      if (resolution.clearPending) {
+        setPendingArtifactAssistantEdit(null)
+      }
+      appendArtifactAssistantMessage("assistant", resolution.message, false)
     } finally {
       setArtifactAssistantApplying(false)
     }
@@ -7164,15 +7723,16 @@ ${instruction}`
   }
 
   const submitImageArtifactAssistantInstruction = async (
-    artifact: AgentArtifact,
     instruction: string,
-    attachments: PromptV2Content[]
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
-    const attachment = selectedRead()?.attachment
+    const { artifact, attachment, target } = context
     const imageURL =
       getArtifactOpenURL(artifact, attachment) ||
       getArtifactPreviewURL(artifact, attachment)
     if (!imageURL || artifactAssistantBusy()) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
 
     setArtifactAssistantComposerOpen(true)
     setArtifactAssistantJobProposal(null)
@@ -7206,7 +7766,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || agentId(),
-        kgID: activeKgID(),
+        kgID: target.kgID,
         source: "artifact_image_edit",
         inputSummary: [
           {
@@ -7220,6 +7780,7 @@ ${instruction}`
         onToolCallCompleted: completeStreamingToolCall,
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       const reply = (responseText || responseChunks.join("")).trim()
       appendArtifactAssistantMessage(
         "assistant",
@@ -7238,35 +7799,31 @@ ${instruction}`
   }
 
   const submitDocxArtifactAssistantInstruction = async (
-    artifact: AgentArtifact,
     instruction: string,
-    _attachments: PromptV2Content[]
+    _attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
+    const { artifact, target, user } = context
     const session = getDocxSession(artifact.id)
     if (!session || artifactAssistantBusy()) {
       toast.error("The Word document is still opening. Try again in a moment.")
       return
     }
-    const userId = authUser()?.uid
-    const graph = activeGraph()
-    const kgID = resolvedDocxWriteKgID(graph)
-    if (!userId || kgID === undefined) {
-      toast.error("Wait for the active workspace to load before editing.")
-      return
-    }
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
     setArtifactAssistantComposerOpen(true)
     setArtifactAssistantJobProposal(null)
     appendArtifactAssistantMessage("user", instruction)
     setArtifactAssistantBusy(true)
     try {
-      const proposal = await createDocxEditProposal(userId, {
+      const proposal = await createDocxEditProposal(user.uid, {
         prompt: instruction,
         title: artifact.title,
         artifactId: artifact.id,
         path: artifact.path,
         baseRevision: session.revision,
-        kgID,
+        kgID: target.kgID,
       })
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       setArtifactAssistantJobProposal(proposal)
       appendArtifactAssistantMessage(
         "assistant",
@@ -7283,23 +7840,25 @@ ${instruction}`
 
   const submitArtifactAssistantInstruction = async (
     instruction: string,
-    attachments: PromptV2Content[] = []
+    attachments: PromptV2Content[],
+    context: ArtifactAssistantSubmissionContext
   ) => {
-    const artifact = selectedArtifact()
-    if (!artifact || artifactAssistantBusy()) return
-    if (isImageArtifact(artifact, selectedRead()?.attachment)) {
+    const { artifact, attachment, target } = context
+    if (artifactAssistantBusy()) return
+    if (!artifactAssistantSubmissionContextStillActive(context)) return
+    if (isImageArtifact(artifact, attachment)) {
       await submitImageArtifactAssistantInstruction(
-        artifact,
         instruction,
-        attachments
+        attachments,
+        context
       )
       return
     }
     if (isDocxArtifact(artifact)) {
       await submitDocxArtifactAssistantInstruction(
-        artifact,
         instruction,
-        attachments
+        attachments,
+        context
       )
       return
     }
@@ -7307,7 +7866,6 @@ ${instruction}`
     if (!read) return
     if (!canReadArtifactContent(artifact, draftContent()) || !artifact.editable)
       return
-
     setArtifactAssistantComposerOpen(true)
     setPendingArtifactAssistantEdit(null)
     const conversation = artifactAssistantMessages()
@@ -7346,7 +7904,7 @@ ${instruction}`
           ...attachments,
         ],
         sessionId: artifact.agentId || selectedArtifactAgentId(),
-        kgID: activeKgID(),
+        kgID: target.kgID,
         source: isGeneratedPdfArtifact(artifact)
           ? "artifact_pdf_source_edit"
           : "artifact_edit",
@@ -7363,6 +7921,7 @@ ${instruction}`
         onToolResult: (result) => toolOutputs.push(result.output),
         onArtifactPresented: handleArtifactAssistantArtifactPresented,
       })
+      if (!artifactAssistantSubmissionContextStillActive(context)) return
       if (isGeneratedPdfArtifact(artifact)) {
         const rewrite = parseGeneratedPdfSourceRewrite([
           ...toolOutputs,
@@ -7405,6 +7964,20 @@ ${instruction}`
         return
       }
       const rewrittenPlan = rewritePlanImageEmbeds(plan)
+      const recovery = classifyArtifactEditPlanRecovery(
+        toolOutputs,
+        submittedRevision,
+        rewrittenPlan.baseRevision
+      )
+      if (recovery === "unsafe-stale") {
+        appendArtifactAssistantMessage(
+          "assistant",
+          "The file changed while Ditto was preparing the edit. Nothing was applied; refresh and review a new proposal.",
+          false
+        )
+        toast.error("The proposed edit is based on a different file revision.")
+        return
+      }
       const nextContent = serializeArtifactMarkdown(
         applyArtifactEditPlan(
           parseArtifactMarkdown(submittedContent),
@@ -7417,6 +7990,7 @@ ${instruction}`
         submittedArtifactId,
         submittedRevision,
         nextContent,
+        recoveredConflict: recovery === "recovered",
         changes: describeArtifactAssistantChanges(
           submittedContent,
           rewrittenPlan
@@ -7426,7 +8000,10 @@ ${instruction}`
       setArtifactAssistantComposerOpen(true)
       appendArtifactAssistantMessage(
         "assistant",
-        rewrittenPlan.summary || "I prepared a structured edit for review."
+        rewrittenPlan.summary ||
+          (recovery === "recovered"
+            ? "I refreshed the file revision and prepared a structured edit for review."
+            : "I prepared a structured edit for review.")
       )
     } catch (error) {
       console.error("Failed to apply artifact assistant edit:", error)
@@ -7511,7 +8088,7 @@ ${instruction}`
   // files and those in known virtual folders may be deleted individually. Keep
   // this in sync with the desktop inline delete guard below.
   const canDeleteArtifactFile = (artifact: AgentArtifact) => {
-    if (isReaderMode()) return false
+    if (isReaderMode() || !projectActionAvailability().delete) return false
     const path = (selectedArtifact() ?? artifact).path
     if (!path.includes("/")) return true
     return [
@@ -7525,11 +8102,14 @@ ${instruction}`
   }
 
   const performDelete = async (artifact: AgentArtifact) => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     const scrollTop = currentListScrollTop()
     await deleteArtifact.mutateAsync({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
     })
+    if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
     setConfirmDeleteId(null)
     setSelectedArtifactId(null)
@@ -7548,6 +8128,8 @@ ${instruction}`
   }
 
   const handleDeleteFolder = async (target: ArtifactFolderTarget) => {
+    const writeTarget = captureArtifactWriteTarget()
+    if (!writeTarget) return
     const folderPath = target.path
     const targetAgentId = target.agentId
       ? normalizeArtifactAgentId(target.agentId)
@@ -7587,6 +8169,7 @@ ${instruction}`
     }
 
     for (const artifact of artifacts) {
+      if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
         deleted++
@@ -7617,6 +8200,8 @@ ${instruction}`
 
   const handleDeleteProject = async (project: ProjectGroup) => {
     if (deletingProjectKeys().has(project.key)) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     setDeletingProjectKeys((prev) => new Set(prev).add(project.key))
     try {
       const uid = authUser()?.uid
@@ -7639,8 +8224,9 @@ ${instruction}`
       const res = await deleteAgentProject(
         projectAgentId(project),
         project.projectDir,
-        activeKgID()
+        target.kgID
       )
+      if (!artifactWriteTargetStillActive(target)) return
       invalidateAllArtifactQueries()
       setSelectedArtifactId(null)
       setWorkspaceScreen("browser")
@@ -7834,8 +8420,11 @@ ${instruction}`
   const handleRedeployProject = async (projectDir: string) => {
     const uid = authUser()?.uid
     if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     try {
-      const result = await redeployAgentApp(uid, projectDir)
+      const result = await redeployAgentApp(uid, projectDir, target.kgID)
+      if (!artifactWriteTargetStillActive(target)) return
       toast.success(`Published! ${result.serviceUrl}`)
       invalidateAllArtifactQueries()
     } catch (err) {
@@ -7852,6 +8441,8 @@ ${instruction}`
   ) => {
     const uid = authUser()?.uid
     if (!uid) return
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     const match = serviceUrl.match(/(ditto-app-[a-f0-9]+)/)
     if (!match) {
       toast.error("Could not determine service name")
@@ -7859,6 +8450,7 @@ ${instruction}`
     }
     try {
       await deleteAgentApp(uid, match[1])
+      if (!artifactWriteTargetStillActive(target)) return
       toast.success("App taken offline")
       // Clear serviceUrl from cached artifact metadata so Live badge disappears
       queryClient.setQueriesData<
@@ -7890,6 +8482,8 @@ ${instruction}`
   }
 
   const currentHandle = createMemo<string>((previous) => {
+    const graphHandle = activeShareOwnerHandle(activeGraph(), "")
+    if (activeGraph().companyID) return graphHandle
     const user =
       userQuery.isLoading || userQuery.isPending ? undefined : userQuery.data
     if (!user) return previous ?? ""
@@ -7909,14 +8503,23 @@ ${instruction}`
 
   const publishArtifact = async (
     artifact: AgentArtifact,
-    options: { skipHandleCheck?: boolean; visibility?: ShareVisibility } = {}
+    options: {
+      skipHandleCheck?: boolean
+      visibility?: ShareVisibility
+      handle?: string
+    } = {}
   ): Promise<AgentArtifactShareState | null> => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return null
     if (!canPublishHere(artifact)) {
       toast.error("Public publishing for this file type is not ready yet")
       return null
     }
     const visibility = options.visibility
-    if (!options.skipHandleCheck && !currentHandle()) {
+    if (
+      !options.skipHandleCheck &&
+      requiresPersonalShareHandle(activeGraph(), currentHandle())
+    ) {
       setPendingPublishVisibility(visibility)
       setHandlePromptArtifactId(artifact.id)
       return null
@@ -7927,7 +8530,9 @@ ${instruction}`
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
         ...(visibility ? { visibility } : {}),
+        ...(options.handle ? { handle: options.handle } : {}),
       })
+      if (!artifactWriteTargetStillActive(target)) return null
       setHandlePromptArtifactId(null)
       setPendingPublishVisibility(undefined)
       if (visibility === "friends") {
@@ -7948,7 +8553,7 @@ ${instruction}`
       })
       return share
     } catch (error) {
-      if (hasErrorStatus(error, 403)) {
+      if (hasErrorStatus(error, 403) && !target.companyID) {
         setPendingPublishVisibility(visibility)
         setHandlePromptArtifactId(artifact.id)
         return null
@@ -7960,11 +8565,14 @@ ${instruction}`
   }
 
   const unpublishArtifact = async (artifact: AgentArtifact) => {
+    const target = captureArtifactWriteTarget()
+    if (!target) return
     try {
       await unpublishShare.mutateAsync({
         agentId: artifact.agentId || agentId(),
         artifactId: artifact.id,
       })
+      if (!artifactWriteTargetStillActive(target)) return
       setHandlePromptArtifactId(null)
       toast.success("Public link turned off")
       track("artifacts", {
@@ -7979,7 +8587,8 @@ ${instruction}`
 
   const publishArtifactAs = async (
     artifact: AgentArtifact,
-    visibility: ShareVisibility
+    visibility: ShareVisibility,
+    handle?: string
   ): Promise<AgentArtifactShareState | null> => {
     // For web apps with a live service URL, just copy the link
     const meta = artifact.metadata as Record<string, unknown> | undefined
@@ -7991,7 +8600,7 @@ ${instruction}`
       }
       return null
     }
-    return await publishArtifact(artifact, { visibility })
+    return await publishArtifact(artifact, { visibility, handle })
   }
 
   const handlePromptPopover = (artifact: AgentArtifact) => (
@@ -8064,16 +8673,18 @@ ${instruction}`
         <div class="artifact-file-column flex min-w-0 flex-1 flex-col overflow-hidden">
           <div class={cn("shrink-0 border-b border-border px-3 py-2.5")}>
             <div class="mb-2 flex w-full min-w-0 items-center gap-2">
-              <button
-                type="button"
-                onClick={() => openNewDocumentPrompt()}
-                class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label="New doc"
-                title={shortcuts.newDoc}
-              >
-                <FilePlus2 class="h-4 w-4" />
-                <span>New doc</span>
-              </button>
+              <Show when={isGraphWritable()}>
+                <button
+                  type="button"
+                  onClick={() => openNewDocumentPrompt()}
+                  class="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-md border border-construction-highlight/45 bg-primary px-3 text-xs font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label="New doc"
+                  title={shortcuts.newDoc}
+                >
+                  <FilePlus2 class="h-4 w-4" />
+                  <span>New doc</span>
+                </button>
+              </Show>
               <Show when={docxEnabled() && !isHippiusWorkspace()}>
                 <DocxImportButton
                   disabled={!isGraphWritable() || createArtifact.isPending}
@@ -8194,6 +8805,9 @@ ${instruction}`
                       onDeleteProject={handleDeleteProject}
                       onRedeployProject={handleRedeployProject}
                       onUnpublishProject={handleUnpublishProject}
+                      projectActionsDisabled={
+                        !projectActionAvailability().publish
+                      }
                       deletingProjects={deletingProjectKeys()}
                     />
                   </Match>
@@ -8238,15 +8852,24 @@ ${instruction}`
                       isExpanded={folderIsExpanded}
                       onToggle={toggleFolder}
                       onSelect={selectSavedItem}
-                      onRequestDeleteFolder={(target, name) =>
-                        setFolderDeleteTarget({ target, name })
+                      onRequestDeleteFolder={
+                        isGraphWritable()
+                          ? (target, name) =>
+                              setFolderDeleteTarget({ target, name })
+                          : undefined
                       }
-                      onRenameFolder={(target, name) =>
-                        openRenameFolder(target, name)
+                      onRenameFolder={
+                        isGraphWritable()
+                          ? (target, name) => openRenameFolder(target, name)
+                          : undefined
                       }
                       onFolderDetails={openFolderDetails}
-                      onRequestDeleteFile={setDeleteDialogArtifact}
-                      onRenameFile={openRenameFile}
+                      onRequestDeleteFile={
+                        isGraphWritable() ? setDeleteDialogArtifact : undefined
+                      }
+                      onRenameFile={
+                        isGraphWritable() ? openRenameFile : undefined
+                      }
                       onFileDetails={openFileDetails}
                       showAgentBadge={isAllConversationsList()}
                     />
@@ -8263,7 +8886,7 @@ ${instruction}`
           </div>
         </div>
       </div>
-      <Show when={newDocumentPromptOpen()}>
+      <Show when={newDocumentPromptOpen() && isGraphWritable()}>
         <div class="absolute inset-0 z-[80] flex items-start justify-center bg-background/85 px-3 pt-14">
           <form
             class="w-full max-w-xl overflow-hidden rounded-xl border border-border bg-popover text-popover-foreground shadow-surface"
@@ -8506,10 +9129,13 @@ ${instruction}`
             )
           }
           const artifactAssistantDisabled = () =>
-            (canReadArtifactContent(artifact, draftContent()) &&
-              readQuery.isLoading) ||
-            isSaving() ||
-            artifactAssistantApplying()
+            artifactAssistantComposerDisabled(
+              projectActionAvailability(),
+              (canReadArtifactContent(artifact, draftContent()) &&
+                readQuery.isLoading) ||
+                isSaving() ||
+                artifactAssistantApplying()
+            )
           const artifactBodyReadLoading = () =>
             readQuery.isLoading || (readQuery.isFetching && !selectedRead())
           const artifactAssistantEmptyText = () =>
@@ -8595,6 +9221,11 @@ ${instruction}`
                                     {artifact.path}
                                   </p>
                                 </Show>
+                                <Show when={artifact.createdByName}>
+                                  <p class="truncate text-[11px] leading-4 text-muted-foreground">
+                                    Created by {artifact.createdByName}
+                                  </p>
+                                </Show>
                               </div>
                             </Show>
                           }
@@ -8606,7 +9237,12 @@ ${instruction}`
                                 fallback={
                                   <Show
                                     when={
-                                      !isAppProjectArtifact(selectedArtifact()!)
+                                      !isAppProjectArtifact(
+                                        selectedArtifact()!
+                                      ) &&
+                                      artifactRenameControlVisible(
+                                        projectActionAvailability()
+                                      )
                                     }
                                     fallback={
                                       <span class="block min-h-9 max-w-full truncate px-2 py-1.5 font-mono text-sm font-semibold text-foreground">
@@ -8653,6 +9289,11 @@ ${instruction}`
                                   class="h-9 font-mono text-sm"
                                   aria-label="Artifact path"
                                 />
+                              </Show>
+                              <Show when={artifact.createdByName}>
+                                <p class="truncate px-2 text-[11px] leading-4 text-muted-foreground">
+                                  Created by {artifact.createdByName}
+                                </p>
                               </Show>
                             </div>
                             <Tooltip>
@@ -8776,10 +9417,24 @@ ${instruction}`
                                     }
                                     publicUrl={selectedPublicUrl()}
                                     shareId={selectedShare()?.shareId ?? ""}
+                                    ownerType={selectedShare()?.ownerType}
+                                    ownerName={selectedShare()?.ownerName}
+                                    canonicalHandle={
+                                      selectedShare()?.canonicalHandle
+                                    }
+                                    customHandle={selectedShare()?.customHandle}
+                                    canManagePublicHandle={
+                                      selectedShare()?.canManagePublicHandle ??
+                                      false
+                                    }
                                     copyOnTrigger={usesMobilePublishedCopyAction()}
                                     class="h-8 min-w-0 px-1 text-xs md:h-7 md:shrink-0 md:px-2"
-                                    onPublish={(visibility) =>
-                                      publishArtifactAs(artifact, visibility)
+                                    onPublish={(visibility, handle) =>
+                                      publishArtifactAs(
+                                        artifact,
+                                        visibility,
+                                        handle
+                                      )
                                     }
                                     onUnpublish={() =>
                                       unpublishArtifact(artifact)
@@ -8800,25 +9455,14 @@ ${instruction}`
                                         size="sm"
                                         variant="outline"
                                         class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                        onClick={async () => {
-                                          const uid = authUser()?.uid
-                                          if (!uid) return
-                                          try {
-                                            const result =
-                                              await redeployAgentApp(
-                                                uid,
-                                                project().projectDir
-                                              )
-                                            toast.success(
-                                              `Published! ${result.serviceUrl}`
-                                            )
-                                            invalidateAllArtifactQueries()
-                                          } catch (err) {
-                                            toast.error(
-                                              `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                            )
-                                          }
-                                        }}
+                                        disabled={
+                                          !projectActionAvailability().publish
+                                        }
+                                        onClick={() =>
+                                          void handleRedeployProject(
+                                            project().projectDir
+                                          )
+                                        }
                                       >
                                         <Globe class="h-4 w-4 text-muted-foreground" />
                                         <span class="hidden md:inline">
@@ -8860,25 +9504,15 @@ ${instruction}`
                                           </DropdownMenuTrigger>
                                           <DropdownMenuContent>
                                             <DropdownMenuItem
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                try {
-                                                  const result =
-                                                    await redeployAgentApp(
-                                                      uid,
-                                                      project().projectDir
-                                                    )
-                                                  toast.success(
-                                                    `Re-published! ${result.serviceUrl}`
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
+                                              disabled={
+                                                !projectActionAvailability()
+                                                  .publish
+                                              }
+                                              onSelect={() =>
+                                                void handleRedeployProject(
+                                                  project().projectDir
+                                                )
+                                              }
                                             >
                                               <RefreshCw class="h-4 w-4" />
                                               Publish changes
@@ -8886,33 +9520,16 @@ ${instruction}`
                                             <DropdownMenuSeparator />
                                             <DropdownMenuItem
                                               variant="destructive"
-                                              onSelect={async () => {
-                                                const uid = authUser()?.uid
-                                                if (!uid) return
-                                                const match = url().match(
-                                                  /(ditto-app-[a-f0-9]+)/
+                                              disabled={
+                                                !projectActionAvailability()
+                                                  .takeOffline
+                                              }
+                                              onSelect={() =>
+                                                void handleUnpublishProject(
+                                                  project().projectDir,
+                                                  url()
                                                 )
-                                                if (!match) {
-                                                  toast.error(
-                                                    "Could not extract service name from URL"
-                                                  )
-                                                  return
-                                                }
-                                                try {
-                                                  await deleteAgentApp(
-                                                    uid,
-                                                    match[1]
-                                                  )
-                                                  toast.success(
-                                                    "App taken offline"
-                                                  )
-                                                  invalidateAllArtifactQueries()
-                                                } catch (err) {
-                                                  toast.error(
-                                                    `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                  )
-                                                }
-                                              }}
+                                              }
                                             >
                                               <X class="h-4 w-4" />
                                               Take offline
@@ -8946,6 +9563,7 @@ ${instruction}`
                         <Show
                           when={
                             !isReaderMode() &&
+                            projectActionAvailability().delete &&
                             !(
                               (selectedArtifact() ?? artifact).path.includes(
                                 "/"
@@ -9263,13 +9881,27 @@ ${instruction}`
                                   visibility={selectedShare()?.visibility ?? ""}
                                   publicUrl={selectedPublicUrl()}
                                   shareId={selectedShare()?.shareId ?? ""}
+                                  ownerType={selectedShare()?.ownerType}
+                                  ownerName={selectedShare()?.ownerName}
+                                  canonicalHandle={
+                                    selectedShare()?.canonicalHandle
+                                  }
+                                  customHandle={selectedShare()?.customHandle}
+                                  canManagePublicHandle={
+                                    selectedShare()?.canManagePublicHandle ??
+                                    false
+                                  }
                                   copyOnTrigger={usesMobilePublishedCopyAction()}
                                   class={cn(
                                     "h-8 min-w-0 shrink-0 px-1.5 text-xs md:h-7 md:px-2",
                                     !canPublishHere(artifact) && "opacity-45"
                                   )}
-                                  onPublish={(visibility) =>
-                                    publishArtifactAs(artifact, visibility)
+                                  onPublish={(visibility, handle) =>
+                                    publishArtifactAs(
+                                      artifact,
+                                      visibility,
+                                      handle
+                                    )
                                   }
                                   onUnpublish={() =>
                                     unpublishArtifact(artifact)
@@ -9305,24 +9937,14 @@ ${instruction}`
                                       size="sm"
                                       variant="outline"
                                       class="h-8 min-w-0 px-2 text-xs md:h-7 border-muted-foreground/30 text-muted-foreground"
-                                      onClick={async () => {
-                                        const uid = authUser()?.uid
-                                        if (!uid) return
-                                        try {
-                                          const result = await redeployAgentApp(
-                                            uid,
-                                            project().projectDir
-                                          )
-                                          toast.success(
-                                            `Published! ${result.serviceUrl}`
-                                          )
-                                          invalidateAllArtifactQueries()
-                                        } catch (err) {
-                                          toast.error(
-                                            `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                          )
-                                        }
-                                      }}
+                                      disabled={
+                                        !projectActionAvailability().publish
+                                      }
+                                      onClick={() =>
+                                        void handleRedeployProject(
+                                          project().projectDir
+                                        )
+                                      }
                                     >
                                       <Globe class="h-4 w-4 text-muted-foreground" />
                                       <span class="hidden md:inline">
@@ -9364,25 +9986,15 @@ ${instruction}`
                                         </DropdownMenuTrigger>
                                         <DropdownMenuContent>
                                           <DropdownMenuItem
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              try {
-                                                const result =
-                                                  await redeployAgentApp(
-                                                    uid,
-                                                    project().projectDir
-                                                  )
-                                                toast.success(
-                                                  `Re-published! ${result.serviceUrl}`
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
+                                            disabled={
+                                              !projectActionAvailability()
+                                                .publish
+                                            }
+                                            onSelect={() =>
+                                              void handleRedeployProject(
+                                                project().projectDir
+                                              )
+                                            }
                                           >
                                             <RefreshCw class="h-4 w-4" />
                                             Publish changes
@@ -9390,33 +10002,16 @@ ${instruction}`
                                           <DropdownMenuSeparator />
                                           <DropdownMenuItem
                                             variant="destructive"
-                                            onSelect={async () => {
-                                              const uid = authUser()?.uid
-                                              if (!uid) return
-                                              const match = url().match(
-                                                /(ditto-app-[a-f0-9]+)/
+                                            disabled={
+                                              !projectActionAvailability()
+                                                .takeOffline
+                                            }
+                                            onSelect={() =>
+                                              void handleUnpublishProject(
+                                                project().projectDir,
+                                                url()
                                               )
-                                              if (!match) {
-                                                toast.error(
-                                                  "Could not extract service name from URL"
-                                                )
-                                                return
-                                              }
-                                              try {
-                                                await deleteAgentApp(
-                                                  uid,
-                                                  match[1]
-                                                )
-                                                toast.success(
-                                                  "App taken offline"
-                                                )
-                                                invalidateAllArtifactQueries()
-                                              } catch (err) {
-                                                toast.error(
-                                                  `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                                                )
-                                              }
-                                            }}
+                                            }
                                           >
                                             <X class="h-4 w-4" />
                                             Take offline
@@ -9523,6 +10118,7 @@ ${instruction}`
                       <Show
                         when={
                           !isReaderMode() &&
+                          isGraphWritable() &&
                           !(
                             (selectedArtifact() ?? artifact).path.includes(
                               "/"
@@ -9661,8 +10257,8 @@ ${instruction}`
               <Show when={saveConflict()}>
                 <div class="flex flex-wrap items-center gap-2 border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-xs text-amber-200">
                   <span class="min-w-0 flex-1">
-                    Someone saved a newer version of this file. Your latest
-                    edits are kept here but not saved yet.
+                    This file changed after your edit started. Your local edits
+                    are kept here but not saved yet.
                   </span>
                   <Button
                     size="sm"
@@ -9671,7 +10267,7 @@ ${instruction}`
                     disabled={isSaving() || readQuery.isFetching}
                     onClick={() => void resolveConflictReloadTheirs()}
                   >
-                    Reload their version
+                    Load saved version
                   </Button>
                   <Button
                     size="sm"
@@ -9680,7 +10276,7 @@ ${instruction}`
                     disabled={isSaving() || readQuery.isFetching}
                     onClick={() => void resolveConflictKeepMine()}
                   >
-                    Keep mine (overwrite)
+                    Keep my edits
                   </Button>
                 </div>
               </Show>
@@ -9715,7 +10311,9 @@ ${instruction}`
                       content={draftContent()}
                       attachment={selectedRead()?.attachment}
                       setContent={updateDraftContent}
-                      onSave={handleSave}
+                      onSave={async () => {
+                        await handleSave()
+                      }}
                       editorRestoreToken={editorRestoreToken()}
                       imageHydrationToken={artifactImageHydrationToken()}
                       editorFocusToken={editorFocusToken()}
@@ -9727,6 +10325,11 @@ ${instruction}`
                         setFilter("image_generation")
                         setSelectedArtifactId(version.id, version.agentId)
                       }}
+                      onRedeployProject={handleRedeployProject}
+                      onUnpublishProject={handleUnpublishProject}
+                      projectActionsDisabled={
+                        !projectActionAvailability().publish
+                      }
                       canEdit={
                         (artifact.editable ||
                           (docxEnabled() && isDocxArtifact(artifact))) &&
@@ -9749,6 +10352,7 @@ ${instruction}`
                         open={artifactAssistantComposerOpen()}
                         disabled={artifactAssistantDisabled()}
                         isBusy={artifactAssistantBusy()}
+                        writeScopeKey={artifactAssistantWriteScopeKey()}
                         pending={pendingArtifactAssistantEdit()}
                         jobProposal={artifactAssistantJobProposal()}
                         streamingParts={artifactAssistantStreamingParts()}
@@ -9771,11 +10375,22 @@ ${instruction}`
                         }
                         onApply={applyPendingArtifactAssistantEdit}
                         onDiscard={discardPendingArtifactAssistantEdit}
+                        captureSubmissionContext={
+                          captureArtifactAssistantSubmissionContext
+                        }
+                        submissionContextStillActive={
+                          artifactAssistantSubmissionContextStillActive
+                        }
                         onSubmit={submitArtifactAssistantInstruction}
                       />
                     </Show>
                   </div>
-                  <Show when={artifactAssistantAvailable()}>
+                  <Show
+                    when={
+                      artifactAssistantAvailable() &&
+                      projectActionAvailability().fileAssistant
+                    }
+                  >
                     <aside
                       class={cn(
                         "flex h-full shrink-0 flex-col overflow-hidden bg-background backdrop-blur transition-[width,min-width,opacity] duration-300 ease-in-out",
@@ -9868,6 +10483,7 @@ ${instruction}`
                         <ArtifactChatBox
                           disabled={artifactAssistantDisabled()}
                           isBusy={artifactAssistantBusy()}
+                          writeScopeKey={artifactAssistantWriteScopeKey()}
                           onToggleComposer={
                             !isWideViewport()
                               ? () => setArtifactAssistantOpen(false)
@@ -9876,6 +10492,12 @@ ${instruction}`
                           toggleComposerIcon={<X class="h-4 w-4" />}
                           toggleComposerLabel="Close Ditto chat"
                           toggleComposerTooltip="Close chat"
+                          captureSubmissionContext={
+                            captureArtifactAssistantSubmissionContext
+                          }
+                          submissionContextStillActive={
+                            artifactAssistantSubmissionContextStillActive
+                          }
                           onSubmit={submitArtifactAssistantInstruction}
                         />
                       </div>
@@ -11323,6 +11945,9 @@ const ArtifactBody: Component<{
   imageVersions?: AgentArtifact[]
   selectedImageVersionId?: string
   onSelectImageVersion?: (artifact: AgentArtifact) => void
+  onRedeployProject?: (projectDir: string) => Promise<void>
+  onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  projectActionsDisabled?: boolean
   twoPane: boolean
   readerMode?: boolean
   nativeBottomReachability?: boolean
@@ -11434,7 +12059,6 @@ const ArtifactBody: Component<{
       </Match>
       <Match when={displayKind() === "html"}>
         {(() => {
-          const { user: bodyAuthUser } = useAuth()
           // Memoize serviceUrl so iframe doesn't reload on every query refetch
           const serviceUrl = createMemo(() => {
             const m = props.artifact.metadata as
@@ -11474,100 +12098,41 @@ const ArtifactBody: Component<{
                           <ExternalLink class="h-4 w-4" />
                           Copy app URL
                         </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={async () => {
-                            const uid = bodyAuthUser()?.uid
-                            const projectDir = meta()?.projectDir as
-                              | string
-                              | undefined
-                            if (!uid || !projectDir) return
-                            try {
-                              const result = await redeployAgentApp(
-                                uid,
-                                projectDir
-                              )
-                              toast.success(`Published! ${result.serviceUrl}`)
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifacts"],
-                              })
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
-                            } catch (err) {
-                              toast.error(
-                                `Publish failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                              )
-                            }
-                          }}
-                        >
-                          <RefreshCw class="h-4 w-4" />
-                          Publish changes
-                        </DropdownMenuItem>
+                        <Show when={props.onRedeployProject}>
+                          <DropdownMenuItem
+                            disabled={props.projectActionsDisabled}
+                            onClick={() => {
+                              const projectDir = meta()?.projectDir as
+                                | string
+                                | undefined
+                              if (!projectDir) return
+                              void props.onRedeployProject!(projectDir)
+                            }}
+                          >
+                            <RefreshCw class="h-4 w-4" />
+                            Publish changes
+                          </DropdownMenuItem>
+                        </Show>
                         <DropdownMenuSeparator />
-                        <DropdownMenuItem
-                          variant="destructive"
-                          onClick={async () => {
-                            const uid = bodyAuthUser()?.uid
-                            if (!uid) return
-                            const match = serviceUrl()!.match(
-                              /(ditto-app-[a-f0-9]+)/
-                            )
-                            if (!match) return
-                            const pDir = meta()?.projectDir as
-                              | string
-                              | undefined
-                            try {
-                              await deleteAgentApp(uid, match[1])
-                              toast.success("App taken offline")
-                              // Clear serviceUrl from cache
-                              queryClient.setQueriesData<
-                                | AgentArtifactListResult
-                                | InfiniteData<AgentArtifactListResult>
-                              >(
-                                {
-                                  queryKey: ["agent-artifacts"],
-                                  exact: false,
-                                },
-                                (current) => {
-                                  if (!current) return current
-                                  const clear = (
-                                    page: AgentArtifactListResult
-                                  ) => ({
-                                    ...page,
-                                    items: page.items.map((a) => {
-                                      const m = a.metadata as
-                                        | Record<string, unknown>
-                                        | undefined
-                                      if (pDir && m?.projectDir !== pDir)
-                                        return a
-                                      if (!m?.serviceUrl) return a
-                                      const { serviceUrl: _removed, ...rest } =
-                                        m
-                                      return { ...a, metadata: rest }
-                                    }),
-                                  })
-                                  if ("pages" in current) {
-                                    return {
-                                      ...current,
-                                      pages: current.pages.map(clear),
-                                    }
-                                  }
-                                  return clear(current)
-                                }
+                        <Show when={props.onUnpublishProject}>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            disabled={props.projectActionsDisabled}
+                            onClick={() => {
+                              const projectDir = meta()?.projectDir as
+                                | string
+                                | undefined
+                              if (!projectDir || !serviceUrl()) return
+                              void props.onUnpublishProject!(
+                                projectDir,
+                                serviceUrl()!
                               )
-                              queryClient.invalidateQueries({
-                                queryKey: ["agent-artifact"],
-                              })
-                            } catch (err) {
-                              toast.error(
-                                `Failed: ${err instanceof Error ? err.message : "Unknown error"}`
-                              )
-                            }
-                          }}
-                        >
-                          <X class="h-4 w-4" />
-                          Take offline
-                        </DropdownMenuItem>
+                            }}
+                          >
+                            <X class="h-4 w-4" />
+                            Take offline
+                          </DropdownMenuItem>
+                        </Show>
                       </DropdownMenuContent>
                     </DropdownMenu>
                   </div>
@@ -11865,6 +12430,7 @@ function ProjectCardList(props: {
   onDeleteProject?: (project: ProjectGroup) => void
   onRedeployProject?: (projectDir: string) => Promise<void>
   onUnpublishProject?: (projectDir: string, serviceUrl: string) => Promise<void>
+  projectActionsDisabled?: boolean
   // Keys of projects whose deletion is in flight (owned by the parent so the
   // state survives list re-renders); their cards show a "Deleting…" status.
   deletingProjects?: ReadonlySet<string>
@@ -11943,6 +12509,7 @@ function ProjectCardList(props: {
   const handleDownloadZip = async (project: ProjectGroup) => {
     setDownloading(project.key)
     try {
+      const kgID = resolvedArtifactReadKG(activeKgID())
       const files = await props.loadProjectFiles(project)
       if (files.length === 0) {
         toast.error("No files found for this project")
@@ -11952,7 +12519,7 @@ function ProjectCardList(props: {
         projectName: project.name,
         projectDir: project.projectDir,
         artifacts: files,
-        kg: activeKgID(),
+        kg: kgID,
       })
       if (result.skipped > 0) {
         toast.warning(
@@ -12184,7 +12751,9 @@ function ProjectCardList(props: {
                     <Show when={props.onRedeployProject}>
                       <DropdownMenuItem
                         disabled={
-                          redeploying() !== null || unpublishing() !== null
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
                         }
                         onSelect={async () => {
                           setRedeploying(project.projectDir)
@@ -12203,7 +12772,9 @@ function ProjectCardList(props: {
                       <DropdownMenuItem
                         variant="destructive"
                         disabled={
-                          redeploying() !== null || unpublishing() !== null
+                          props.projectActionsDisabled ||
+                          redeploying() !== null ||
+                          unpublishing() !== null
                         }
                         onSelect={async () => {
                           setUnpublishing(project.projectDir)

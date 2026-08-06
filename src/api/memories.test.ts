@@ -140,6 +140,31 @@ describe("MemorySchema", () => {
     expect(result.timestamp).toBeInstanceOf(Date)
   })
 
+  it("accepts a failed turn's tokenUsage with execution.attempts: null", () => {
+    // A failed LLM turn (e.g. a BYOK provider credit error) serializes
+    // execution.attempts as null with totalAttempts: 0. This must not fail
+    // validation — one such pair would otherwise blank the whole thread.
+    const memory = makeMemory({
+      tokenUsage: {
+        model: "anthropic/claude-sonnet-5",
+        agentTurns: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        costCredits: 0,
+        billed: false,
+        costAvailable: false,
+        execution: {
+          requestedModel: "anthropic/claude-sonnet-5",
+          finalProvider: "anthropic-byok",
+          totalAttempts: 0,
+          attempts: null,
+        },
+      },
+    })
+    const result = MemorySchema.parse(memory)
+    expect(result.tokenUsage?.execution?.attempts).toEqual([])
+  })
+
   it("applies default 0 for score when missing", () => {
     const { score: _, ...memory } = makeMemory()
     const result = MemorySchema.parse(memory)

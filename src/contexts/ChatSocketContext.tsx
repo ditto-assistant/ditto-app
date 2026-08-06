@@ -46,6 +46,7 @@ import {
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { handleNotificationEvent } from "@/hooks/useNotifications"
 import { useThreads } from "@/hooks/useThreads"
 import {
   captureChatScrollState,
@@ -115,7 +116,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const scrollSnapshot = captureChatScrollState()
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.agentID),
+        chatQueueKey(patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
@@ -206,6 +207,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       // rest and gives a visible signal even when nothing is awaiting.
       if (event.type === "error") {
         surfaceChatError(event)
+        return
+      }
+      // Internal notifications (file shares, …) ride the user:<uid> topic.
+      // Push into the notifications store, bump the RED Files badge, and toast
+      // with a click-through to the shared file. The persistent "you got a
+      // file" chat bubble arrives separately as a normal message frame below.
+      if (event.type === "notification") {
+        handleNotificationEvent(event)
         return
       }
       if (event.type === "resume.miss" && event.threadID) {

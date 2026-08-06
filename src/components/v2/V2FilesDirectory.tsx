@@ -225,8 +225,16 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const openProject = async (project: V2ProjectSummary): Promise<void> => {
     setOpeningProject(project.projectDir)
     setProjectError("")
+    // main's useActiveGraphKgID reports undefined until the alias resolves;
+    // opening a project against an unresolved workspace would read the wrong graph.
+    const kgID = activeGraphKgID()
+    if (kgID === undefined) {
+      setOpeningProject(null)
+      setProjectError("Loading your workspace — try again in a moment.")
+      return
+    }
     try {
-      const artifact = await loadV2ProjectEntrypoint(project, activeGraphKgID())
+      const artifact = await loadV2ProjectEntrypoint(project, kgID)
       if (!artifact) {
         setProjectError(`${project.name} has no files to open.`)
         return

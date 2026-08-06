@@ -36,6 +36,8 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
 
   const costLabel = createMemo(() => {
     if (props.usage.byok) return "Billed by your provider"
+    if (props.usage.coveredByDitto)
+      return `${formatMessageCost(props.usage.coveredCostCredits)} covered by Ditto`
     if (!props.usage.billed) return "No Ditto charge"
     if (!props.usage.costAvailable) return "Cost unavailable"
     return formatMessageCost(props.usage.costCredits)
@@ -171,11 +173,21 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
             />
           </Show>
           <div class="flex items-baseline justify-between gap-3 border-t border-border/40 pt-1">
-            <span>Cost</span>
+            <span>
+              {props.usage.coveredByDitto ? "Would have cost" : "Cost"}
+            </span>
             <span class="tabular-nums font-medium text-muted-foreground">
-              {costLabel()}
+              {props.usage.coveredByDitto
+                ? formatMessageCost(props.usage.coveredCostCredits)
+                : costLabel()}
             </span>
           </div>
+          <Show when={props.usage.coveredByDitto}>
+            <div class="flex items-baseline justify-between gap-3 font-medium text-emerald-600 dark:text-emerald-400">
+              <span>You paid</span>
+              <span>$0 · Covered by Ditto</span>
+            </div>
+          </Show>
           <Show when={props.usage.agentTurns > 1}>
             <div class="text-muted-foreground/60">
               {props.usage.agentTurns} model calls, with input re-sent (and

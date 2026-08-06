@@ -35,6 +35,25 @@ type StabilitySnapshot = {
   composerBlurEvents: number
 }
 
+type SettingsAppsToggleSnapshot = {
+  mainContentStable: boolean
+  settingsPanelStable: boolean
+  appsContentStable: boolean
+  settingsPanelRemovals: number
+  appsContentRemovals: number
+}
+
+type SettingsAppsLayoutSnapshot = {
+  chatFeedScrollTop: number
+  settingsScrollTop: number
+  settingsSurfaceTop: number
+  settingsSurfaceBottom: number
+  appsHeight: number
+  appsScrollHeight: number
+  codeModeConnected: boolean
+  githubConnected: boolean
+}
+
 declare global {
   interface Window {
     __dittoStabilityProbe?: {
@@ -44,6 +63,10 @@ declare global {
       resetMainContentRemovalCount: () => void
       restoreFocus: () => void
       snapshot: () => StabilitySnapshot
+    }
+    __dittoSettingsAppsToggleProbe?: {
+      observer: MutationObserver
+      snapshot: () => SettingsAppsToggleSnapshot
     }
   }
 }
@@ -149,7 +172,11 @@ const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
       alias: "main",
       kgID: "user_memories_simulator",
       isMain: true,
+      isCompanyMain: false,
       appID: "",
+      graphSlug: "",
+      mode: "personal",
+      role: "owner",
       canRead: true,
       canWrite: true,
     },
@@ -157,10 +184,17 @@ const COMPANY_GRAPH_KNOWLEDGE_GRAPHS_RESPONSE = {
       alias: "omniaura",
       kgID: "app_omniaura_simulator",
       isMain: false,
+      isCompanyMain: true,
       appID: "omniaura",
+      graphSlug: "",
+      mode: "company",
+      role: "owner",
       name: "Omni Aura graph",
       canRead: true,
       canWrite: true,
+      companyID: "sim-company",
+      companySlug: "omniaura",
+      companyName: "Omni Aura",
     },
   ],
 }
@@ -444,6 +478,251 @@ async function stabilitySnapshot(page: Page): Promise<StabilitySnapshot> {
   return page.evaluate(() => window.__dittoStabilityProbe!.snapshot())
 }
 
+async function installSettingsAppsToggleProbe(page: Page) {
+  await page.evaluate(() => {
+    window.__dittoSettingsAppsToggleProbe?.observer.disconnect()
+
+    const root = document.getElementById("root")
+    const mainContent = document.getElementById("main-content")
+    const settingsPanel = document.querySelector(".settings-surface-panel")
+    const appsContent = document.querySelector(".settings-apps-content")
+    if (!root || !mainContent || !settingsPanel || !appsContent) {
+      throw new Error("Settings Apps probe targets are not mounted")
+    }
+
+    let settingsPanelRemovals = 0
+    let appsContentRemovals = 0
+    const removedTarget = (node: Node, target: Element) =>
+      node === target ||
+      (node.nodeType === Node.ELEMENT_NODE &&
+        (node as Element).contains(target))
+
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        for (const node of mutation.removedNodes) {
+          if (removedTarget(node, settingsPanel)) settingsPanelRemovals += 1
+          if (removedTarget(node, appsContent)) appsContentRemovals += 1
+        }
+      }
+    })
+    observer.observe(root, { childList: true, subtree: true })
+
+    window.__dittoSettingsAppsToggleProbe = {
+      observer,
+      snapshot: () => ({
+        mainContentStable:
+          document.getElementById("main-content") === mainContent,
+        settingsPanelStable:
+          document.querySelector(".settings-surface-panel") === settingsPanel,
+        appsContentStable:
+          document.querySelector(".settings-apps-content") === appsContent,
+        settingsPanelRemovals,
+        appsContentRemovals,
+      }),
+    }
+  })
+}
+
+async function settingsAppsToggleSnapshot(
+  page: Page
+): Promise<SettingsAppsToggleSnapshot> {
+  return page.evaluate(() => window.__dittoSettingsAppsToggleProbe!.snapshot())
+}
+
+async function settingsAppsLayoutSnapshot(
+  page: Page
+): Promise<SettingsAppsLayoutSnapshot> {
+  return page.evaluate(() => {
+    const chatFeed = document.querySelector(
+      ".chat-feed-container"
+    ) as HTMLElement | null
+    const settingsScroll = document.querySelector(
+      ".settings-surface-scroll"
+    ) as HTMLElement | null
+    const settingsSurface = document.querySelector(
+      ".settings-surface-content"
+    ) as HTMLElement | null
+    const appsContent = document.querySelector(
+      ".settings-apps-content"
+    ) as HTMLElement | null
+    const cards = Array.from(
+      document.querySelectorAll<HTMLElement>(
+        ".settings-apps-content > [data-slot='card']"
+      )
+    )
+    const cardNamed = (name: string) =>
+      cards.find(
+        (card) =>
+          card
+            .querySelector("[data-slot='card-title']")
+            ?.textContent?.trim() === name
+      )
+
+    if (!chatFeed || !settingsScroll || !settingsSurface || !appsContent) {
+      throw new Error("Settings Apps layout probe targets are not mounted")
+    }
+
+    const settingsRect = settingsSurface.getBoundingClientRect()
+    return {
+      chatFeedScrollTop: chatFeed.scrollTop,
+      settingsScrollTop: settingsScroll.scrollTop,
+      settingsSurfaceTop: settingsRect.top,
+      settingsSurfaceBottom: settingsRect.bottom,
+      appsHeight: appsContent.getBoundingClientRect().height,
+      appsScrollHeight: appsContent.scrollHeight,
+      codeModeConnected: cardNamed("Code Mode")?.isConnected ?? false,
+      githubConnected: cardNamed("GitHub")?.isConnected ?? false,
+    }
+  })
+}
+
+function assertSettingsAppsLayoutStable(
+  before: SettingsAppsLayoutSnapshot,
+  after: SettingsAppsLayoutSnapshot,
+  phase: string
+) {
+  const geometryDelta = Math.max(
+    Math.abs(after.settingsSurfaceTop - before.settingsSurfaceTop),
+    Math.abs(after.settingsSurfaceBottom - before.settingsSurfaceBottom),
+    Math.abs(after.appsHeight - before.appsHeight),
+    Math.abs(after.appsScrollHeight - before.appsScrollHeight)
+  )
+  const settingsScrollDelta = Math.abs(
+    after.settingsScrollTop - before.settingsScrollTop
+  )
+  if (
+    after.chatFeedScrollTop !== 0 ||
+    geometryDelta > 2 ||
+    settingsScrollDelta > 2 ||
+    !after.codeModeConnected ||
+    !after.githubConnected
+  ) {
+    throw new Error(
+      `Settings Apps layout shifted after Google toggle ${phase}: before=${JSON.stringify(before)} after=${JSON.stringify(after)}`
+    )
+  }
+}
+
+async function runSettingsAppsGoogleToggleStability(page: Page) {
+  await page.evaluate(() =>
+    window.__dittoStabilityProbe!.resetMainContentRemovalCount()
+  )
+  await page.evaluate(() => window.__dittoSimulator!.openSettingsTab("apps"))
+  await page.locator(".settings-apps-content").waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+  await page.getByText("maya@omniaura.ai", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 30_000,
+  })
+
+  const emptyCardCount = await page
+    .locator(".settings-apps-content > [data-slot='card']")
+    .evaluateAll(
+      (cards) => cards.filter((card) => !card.textContent?.trim()).length
+    )
+  if (emptyCardCount > 0) {
+    throw new Error(
+      `Settings Apps rendered ${emptyCardCount} empty top-level card(s)`
+    )
+  }
+
+  const gmailSwitch = page.locator('[role="group"][aria-label="Toggle Gmail"]')
+  const gmailToggle = gmailSwitch.locator('input[role="switch"]')
+  const gmailControl = gmailSwitch.locator('[id$="-control"]')
+  await gmailToggle.waitFor({ state: "attached", timeout: 30_000 })
+  if (await gmailToggle.isDisabled()) {
+    throw new Error("Gmail toggle is disabled in the connected simulator state")
+  }
+  if (await gmailToggle.isChecked()) {
+    throw new Error("Gmail toggle should start unchecked")
+  }
+
+  // Put the real Settings scroller at the Google controls while keeping the
+  // outer ChatFeed shell at zero. A switch click may focus Kobalte's visually
+  // hidden input, but that focus must never scroll the non-scrolling shell.
+  await page.evaluate(() => {
+    const settingsScroll = document.querySelector(
+      ".settings-surface-scroll"
+    ) as HTMLElement | null
+    const gmailControl = document.querySelector(
+      '[role="group"][aria-label="Toggle Gmail"] [id$="-control"]'
+    ) as HTMLElement | null
+    const chatFeed = document.querySelector(
+      ".chat-feed-container"
+    ) as HTMLElement | null
+    if (!settingsScroll || !gmailControl || !chatFeed) return
+
+    const scrollRect = settingsScroll.getBoundingClientRect()
+    const controlRect = gmailControl.getBoundingClientRect()
+    settingsScroll.scrollTop +=
+      controlRect.top - scrollRect.top - settingsScroll.clientHeight / 2
+    chatFeed.scrollTop = 0
+  })
+  await installSettingsAppsToggleProbe(page)
+  const beforeLayout = await settingsAppsLayoutSnapshot(page)
+
+  await gmailControl.click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          '[role="group"][aria-label="Toggle Gmail"] input[role="switch"]'
+        ) as HTMLInputElement | null
+      )?.checked === true,
+    undefined,
+    { timeout: 10_000 }
+  )
+  await page.getByText("1 active", { exact: true }).waitFor({
+    state: "visible",
+    timeout: 10_000,
+  })
+  const afterEnableLayout = await settingsAppsLayoutSnapshot(page)
+  assertSettingsAppsLayoutStable(beforeLayout, afterEnableLayout, "on")
+
+  await gmailControl.click()
+  await page.waitForFunction(
+    () =>
+      (
+        document.querySelector(
+          '[role="group"][aria-label="Toggle Gmail"] input[role="switch"]'
+        ) as HTMLInputElement | null
+      )?.checked === false,
+    undefined,
+    { timeout: 10_000 }
+  )
+  const afterDisableLayout = await settingsAppsLayoutSnapshot(page)
+  assertSettingsAppsLayoutStable(afterEnableLayout, afterDisableLayout, "off")
+
+  const appsSnapshot = await settingsAppsToggleSnapshot(page)
+  const shellSnapshot = await stabilitySnapshot(page)
+  if (
+    !appsSnapshot.mainContentStable ||
+    !appsSnapshot.settingsPanelStable ||
+    !appsSnapshot.appsContentStable ||
+    appsSnapshot.settingsPanelRemovals > 0 ||
+    appsSnapshot.appsContentRemovals > 0
+  ) {
+    throw new Error(
+      `Settings Apps DOM was replaced during Google toggle: ${JSON.stringify(appsSnapshot)}`
+    )
+  }
+  if (shellSnapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${shellSnapshot.mainContentRemovals} time(s); pending queries=${JSON.stringify(shellSnapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(shellSnapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    ...appsSnapshot,
+    chatFeedScrollTop: afterDisableLayout.chatFeedScrollTop,
+    settingsScrollTop: afterDisableLayout.settingsScrollTop,
+    mainContentRemovals: shellSnapshot.mainContentRemovals,
+    gmailEnabledAfterSecondToggle: await gmailToggle.isChecked(),
+  }
+}
+
 // The scenario originally exercised Settings -> Admin feature-flag rollout
 // inputs; #2001 moved staff admin controls out of Settings entirely, so it now
 // targets the Developer tab's query-backed app-creation form — same invariant:
@@ -636,6 +915,56 @@ async function runNewChatSettingsReturnFocusStability(
     composerAdditions: snapshot.composerAdditions,
     mainContentRemovals: snapshot.mainContentRemovals,
   }
+}
+
+async function runNewChatAgentPickerLayoutStability(page: Page) {
+  await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+
+  const chooseAgent = page.getByRole("button", { name: "Choose an agent" })
+  await chooseAgent.waitFor({ state: "visible", timeout: 30_000 })
+
+  const bounds = await page.evaluate(() => {
+    const picker = document.querySelector(
+      ".new-chat-send-to-pill"
+    ) as HTMLElement | null
+    const composer = document.querySelector(
+      ".home-compose-shell"
+    ) as HTMLElement | null
+    if (!picker || !composer) {
+      throw new Error("New Chat picker or floating composer is not mounted")
+    }
+
+    const pickerRect = picker.getBoundingClientRect()
+    const composerRect = composer.getBoundingClientRect()
+    return {
+      pickerBottom: pickerRect.bottom,
+      composerTop: composerRect.top,
+      gap: composerRect.top - pickerRect.bottom,
+    }
+  })
+
+  if (bounds.gap < 31 || bounds.gap > 33) {
+    throw new Error(
+      `New Chat agent picker lost its intended 32px composer gap: ${JSON.stringify(bounds)}`
+    )
+  }
+
+  await chooseAgent.click()
+  await page
+    .getByPlaceholder("Search agents and settings…")
+    .waitFor({ state: "visible", timeout: 10_000 })
+  await page.getByRole("button", { name: /Automation Proposal QA/ }).click()
+  await page.getByPlaceholder("Search agents and settings…").waitFor({
+    state: "hidden",
+    timeout: 10_000,
+  })
+
+  const selectedAgent = (await chooseAgent.textContent())?.trim() ?? ""
+  if (!selectedAgent.includes("Automation Proposal QA")) {
+    throw new Error(`Agent picker did not select a target: ${selectedAgent}`)
+  }
+
+  return { ...bounds, selectedAgent }
 }
 
 async function newChatLayoutSnapshot(page: Page, label: string) {
@@ -946,6 +1275,113 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+/**
+ * Settings > Models on a compact iPhone viewport. Mobile controls stay in
+ * touch-sized horizontal rows so the independently scrolling catalog keeps
+ * enough height to show several model families at once.
+ */
+async function runMobileModelsSettingsLayout(page: Page) {
+  const menuButton = page.locator("button[aria-label='Open menu']")
+  const drawer = page.locator("[data-thread-drawer-panel='true']")
+
+  await menuButton.waitFor({ state: "visible", timeout: 30_000 })
+  await menuButton.click()
+  await drawer.waitFor({ state: "visible", timeout: 30_000 })
+  await drawer.getByRole("button", { name: "Settings" }).click()
+
+  const modelsNavItem = drawer.getByRole("button", { name: "Models" })
+  await modelsNavItem.waitFor({ state: "visible", timeout: 30_000 })
+  await modelsNavItem.click()
+
+  const surface = page.locator(".settings-surface-scroll")
+  const modelRoot = surface.locator("[data-model-preferences='true']")
+  const list = modelRoot.locator("[data-model-list-scroll='true']")
+  await modelRoot.waitFor({ state: "visible", timeout: 30_000 })
+  await list.waitFor({ state: "visible", timeout: 30_000 })
+  await page.waitForFunction(
+    () =>
+      document.querySelectorAll(
+        "[data-model-list-scroll='true'] button[aria-label^='Select ']"
+      ).length >= 3,
+    undefined,
+    { timeout: 30_000 }
+  )
+  await page.waitForTimeout(250)
+
+  const layout = await modelRoot.evaluate((root) => {
+    const surfaceElement = root.closest<HTMLElement>(".settings-surface-scroll")
+    const listElement = root.querySelector<HTMLElement>(
+      "[data-model-list-scroll='true']"
+    )
+    const catalogScroller = root.querySelector<HTMLElement>(
+      "[data-provider-catalog-scroll='true']"
+    )
+    const quickFilters = root.querySelector<HTMLElement>(
+      "[data-model-quick-filters='true']"
+    )
+    if (!surfaceElement || !listElement || !catalogScroller || !quickFilters) {
+      throw new Error("Settings Models layout targets are not mounted")
+    }
+
+    const surfaceRect = surfaceElement.getBoundingClientRect()
+    const rootRect = root.getBoundingClientRect()
+    const listRect = listElement.getBoundingClientRect()
+    const rowButtons = Array.from(
+      listElement.querySelectorAll<HTMLElement>("button[aria-label^='Select ']")
+    )
+    const visibleRows = rowButtons.filter((button) => {
+      const rowRect = button.getBoundingClientRect()
+      return rowRect.bottom > listRect.top && rowRect.top < listRect.bottom
+    }).length
+
+    return {
+      surfaceHeight: surfaceRect.height,
+      rootTop: rootRect.top,
+      rootBottom: rootRect.bottom,
+      listHeight: listRect.height,
+      listOverflowY: getComputedStyle(listElement).overflowY,
+      visibleRows,
+      catalogScrollerHeight: catalogScroller.getBoundingClientRect().height,
+      catalogScrollWidth: catalogScroller.scrollWidth,
+      catalogClientWidth: catalogScroller.clientWidth,
+      quickFiltersHeight: quickFilters.getBoundingClientRect().height,
+      quickFiltersScrollWidth: quickFilters.scrollWidth,
+      quickFiltersClientWidth: quickFilters.clientWidth,
+    }
+  })
+
+  if (layout.listHeight < layout.surfaceHeight * 0.4) {
+    throw new Error(
+      `model list received too little viewport height: ${JSON.stringify(layout)}`
+    )
+  }
+  if (layout.visibleRows < 3) {
+    throw new Error(
+      `expected at least 3 visible model rows: ${JSON.stringify(layout)}`
+    )
+  }
+  if (layout.listOverflowY !== "auto" && layout.listOverflowY !== "scroll") {
+    throw new Error(
+      `model list is not independently scrollable: ${JSON.stringify(layout)}`
+    )
+  }
+  if (layout.catalogScrollerHeight > 52 || layout.quickFiltersHeight > 52) {
+    throw new Error(
+      `mobile model controls wrapped onto multiple rows: ${JSON.stringify(layout)}`
+    )
+  }
+  if (
+    layout.catalogScrollWidth <= layout.catalogClientWidth ||
+    layout.quickFiltersScrollWidth <= layout.quickFiltersClientWidth
+  ) {
+    throw new Error(
+      `mobile model controls are not horizontally scrollable: ${JSON.stringify(layout)}`
+    )
+  }
+
+  return layout
+}
+
 async function runScenario(
   page: Page,
   id: string,
@@ -992,7 +1428,20 @@ async function main() {
   const mobilePage = await browser.newPage({
     viewport: { width: 390, height: 844 },
   })
-  for (const target of [page, mobilePage]) {
+  const compactIOSPage = await browser.newPage({
+    viewport: { width: 375, height: 667 },
+    deviceScaleFactor: 2,
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1",
+  })
+  // Reproduces the medium-height tablet/PWA viewport where the independently
+  // positioned New Chat picker used to sit underneath the composer.
+  const compactPage = await browser.newPage({
+    viewport: { width: 1275, height: 567 },
+  })
+  for (const target of [page, mobilePage, compactIOSPage, compactPage]) {
     target.on("console", (message) => {
       if (message.type() === "error") console.error(message.text())
     })
@@ -1011,6 +1460,10 @@ async function main() {
     knownFailing?: string
     run: () => Promise<Record<string, unknown> | void>
   }> = [
+    {
+      id: "settings-apps-google-toggle-keeps-panel-shell",
+      run: () => runSettingsAppsGoogleToggleStability(page),
+    },
     {
       id: "settings-developer-refetch-preserves-shell-scroll-focus",
       run: () => runSettingsDeveloperStability(page),
@@ -1035,6 +1488,12 @@ async function main() {
       run: () => runNewChatCompanyGraphRefreshLayoutStability(page),
     },
     {
+      id: "new-chat-agent-picker-clears-composer",
+      shell: "legacy",
+      page: compactPage,
+      run: () => runNewChatAgentPickerLayoutStability(compactPage),
+    },
+    {
       id: "mobile-drawer-cold-settings-keeps-main-content",
       page: mobilePage,
       shell: "legacy",
@@ -1053,6 +1512,12 @@ async function main() {
         "not a cold-query suspension. Must be fixed before V2 ships — it is " +
         "the scroll+focus-loss regression class AGENTS.md is built around.",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+    },
+    {
+      id: "mobile-models-settings-preserves-list-height",
+      shell: "legacy",
+      page: compactIOSPage,
+      run: () => runMobileModelsSettingsLayout(compactIOSPage),
     },
   ].filter((scenario) => selected(scenario.id))
 
@@ -1075,6 +1540,8 @@ async function main() {
 
   await page.close().catch(() => undefined)
   await mobilePage.close().catch(() => undefined)
+  await compactIOSPage.close().catch(() => undefined)
+  await compactPage.close().catch(() => undefined)
   await browser.close()
 
   const label = (result: ScenarioResult) =>

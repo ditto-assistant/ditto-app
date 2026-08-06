@@ -27,6 +27,7 @@ const threadState = {
   streamingAssistant: false,
   streamingSessionId: null as string | null,
   mainSurface: "chat" as "chat" | "settings" | "new-chat" | "files",
+  writable: true,
 }
 
 vi.mock("lucide-solid", () => {
@@ -136,7 +137,11 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 // The write-gate reads useSelectedKgWritable (a useDittoQuery hook); mock it so
 // the sidebar renders without a QueryClient/Auth provider (writable by default).
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useSelectedKgWritable: () => () => true,
+  useSelectedKgWritable: () => () => threadState.writable,
+}))
+
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ kgID: "", ready: true }),
 }))
 
 vi.mock("@/hooks/useModal", () => ({
@@ -177,6 +182,7 @@ describe("ThreadSidebarContent", () => {
     threadState.streamingAssistant = false
     threadState.streamingSessionId = null
     threadState.mainSurface = "chat"
+    threadState.writable = true
     mockCreateOpenHandler.mockClear()
     mockOpenNewThread.mockClear()
     mockSetEditingSession.mockClear()
@@ -269,6 +275,46 @@ describe("ThreadSidebarContent", () => {
       screen.getByRole("button", { name: "New agent" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("hides every new-agent affordance for viewers while preserving agents", () => {
+    threadState.writable = false
+    threadState.sessions = [
+      {
+        id: "agent-1",
+        title: "Work",
+        type: "chat",
+        updatedAt: "2026-05-12T12:00:00.000Z",
+      },
+    ]
+
+    const expanded = renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(
+      screen.queryByRole("button", { name: "New agent" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+
+    expanded.unmount()
+    renderSidebar(() => (
+      <ThreadSidebarContent compact={true} persistent={true} />
+    ))
+
+    expect(
+      screen.queryByRole("button", { name: "New agent" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Work" })).toBeInTheDocument()
+  })
+
+  it("hides the empty-state new-agent button for viewers", () => {
+    threadState.writable = false
+
+    renderSidebar(() => <ThreadSidebarContent />)
+
+    expect(screen.getByText("No agents yet")).toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "New Agent" })
+    ).not.toBeInTheDocument()
   })
 
   it("replaces edit and delete with pin and archive actions", async () => {

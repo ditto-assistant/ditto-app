@@ -7,6 +7,7 @@ export const ARTIFACT_DETAIL_INITIAL_LINE_LIMIT = 5000
 
 export const AgentArtifactSchema = z.object({
   id: z.string(),
+  kgId: z.string().optional(),
   userId: z.string().optional().default(""),
   agentId: z.string(),
   path: z.string(),
@@ -29,9 +30,14 @@ export const AgentArtifactSchema = z.object({
   // The DittoCode run (agent job) that produced this artifact, when applicable.
   jobID: z.string().optional(),
   revision: z.number(),
+  previousRevision: z.number().optional(),
   editable: z.boolean(),
   sizeBytes: z.number(),
   totalLines: z.number(),
+  // Who created the artifact — surfaced in the viewer for shared/company docs so
+  // a member sees who added it. Backend-populated; optional for older responses.
+  createdByUid: z.string().optional(),
+  createdByName: z.string().optional(),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
 })

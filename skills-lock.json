@@ -109,11 +109,23 @@
       "skillPath": "skills/engineering/diagnose/SKILL.md",
       "computedHash": "15939a26f86edec2d4862042b8564e5a062cb81d04e047a0cea6305c8830b5f5"
     },
+    "github": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/github/SKILL.md",
+      "computedHash": "e7585946d9987219d0f8b6a4263b6fe17f1e240b1236f660653ee28418f67e45"
+    },
     "grill-me": {
       "source": "mattpocock/skills",
       "sourceType": "github",
       "skillPath": "skills/productivity/grill-me/SKILL.md",
       "computedHash": "784f0dbb7403b0f00324bce9a112f715342777a0daee7bbb7385f9c6f0a170ea"
+    },
+    "handle-review-comments": {
+      "source": "ditto-assistant/ditto-internal-skills",
+      "sourceType": "github",
+      "skillPath": "skills/handle-review-comments/SKILL.md",
+      "computedHash": "a0336a0c8924b5596583741b26d49c498019391f1dcf9c31da40a09de9c602b1"
     },
     "handoff": {
       "source": "mattpocock/skills",

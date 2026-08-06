@@ -40,6 +40,12 @@ export interface FormDraft<TSpec> {
   /** True while a draft save request is in flight. */
   saving: () => boolean
   /**
+   * The last autosave failure message, or null when the most recent save
+   * succeeded. Surfaced so the form can warn the user their progress isn't being
+   * persisted instead of failing silently.
+   */
+  lastError: () => string | null
+  /**
    * Immediately persist any pending edit instead of waiting out the debounce.
    * Called when the user leaves a field (focus-out) so autosave doesn't hinge on
    * the trailing debounce firing. No-op when nothing is pending.
@@ -72,6 +78,10 @@ export function useFormDraft<
   const { user } = useAuth()
   const [draftId, setDraftId] = createSignal<string | null>(null)
   const [saving, setSaving] = createSignal(false)
+  // Last autosave failure — null while saves are landing. Never let a failed
+  // draft save pass silently; the form surfaces this so the user knows their
+  // in-progress work isn't being persisted.
+  const [lastError, setLastError] = createSignal<string | null>(null)
   let disposed = false
 
   // Serialize writes: the first create must land (yielding an id) before any
@@ -105,15 +115,22 @@ export function useFormDraft<
     try {
       const body = { ...spec, status: "draft" } as TSpec
       const id = draftId()
-      if (id) {
-        await cfg.update(userId, id, body)
-      } else {
-        const res = await cfg.create(userId, body)
-        if (res.ok) {
-          setDraftId(res.ok.id)
-          cfg.onDraftCreated?.(res.ok.id)
-        }
+      // Check the Result: a failed create/update returns { err } rather than
+      // throwing, so discarding it here would drop the draft silently.
+      const res = id
+        ? await cfg.update(userId, id, body)
+        : await cfg.create(userId, body)
+      if (res.err) {
+        setLastError(res.err.message || "Couldn't save your draft.")
+        return
       }
+      setLastError(null)
+      if (!id && res.ok) {
+        setDraftId(res.ok.id)
+        cfg.onDraftCreated?.(res.ok.id)
+      }
+    } catch (e) {
+      setLastError(e instanceof Error ? e.message : "Couldn't save your draft.")
     } finally {
       setSaving(false)
     }
@@ -150,6 +167,7 @@ export function useFormDraft<
     draftId,
     setDraftId,
     saving,
+    lastError,
     flush,
     stop: async () => {
       disposed = true

@@ -417,7 +417,7 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
     tab: SettingsSurfaceTab
   }> = [
     { label: "Interface", tab: "preferences" },
-    { label: "Proactive Suggestions", tab: "automations" },
+    { label: "Proactive Suggestions", tab: "workflows" },
     { label: "Privacy rules", tab: "memory" },
     { label: "Connectors", tab: "apps" },
   ]

@@ -6,12 +6,43 @@ import {
   Workflow,
   X,
 } from "@/components/v2/V2AppIcons"
-import { Component, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  Component,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+} from "solid-js"
 import { z } from "zod"
-import type { RecipeWriteSpec } from "@/api/recipes"
+import {
+  EDGE_KINDS,
+  InputParamSchema,
+  NODE_KINDS,
+  NodeControlSchema,
+  type RecipeWriteSpec,
+  StepConditionSchema,
+} from "@/api/recipes"
 import { Button } from "@/components/ui/button"
+import { RecipeCanvas } from "@/components/recipes/RecipeCanvas"
 import { RecipeForm } from "@/components/recipes/RecipeForm"
-import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
+import {
+  isGraphSpec,
+  nodeSummary,
+  specToCanvas,
+} from "@/components/recipes/specCanvas"
+import {
+  useCreateRecipe,
+  useRecipeByKey,
+  useUpdateRecipe,
+} from "@/hooks/useRecipes"
+import {
+  useCreateAutomation,
+  useDeleteAutomation,
+  useUpdateAutomation,
+} from "@/hooks/useAutomations"
+import { planWorkflowSave } from "@/components/workflows/workflowSavePlan"
+import type { AutomationWriteSpec } from "@/api/automations"
 
 /**
  * RecipeApprovalProposalSchema mirrors the backend recipeProposal emitted by the
@@ -21,7 +52,11 @@ import { useCreateRecipe, useRecipeByKey } from "@/hooks/useRecipes"
  */
 const RecipeStepSpecSchema = z.object({
   name: z.string(),
-  kind: z.enum(["agentic", "script"]),
+  // Every node kind the graph engine executes, not just the two linear ones —
+  // a proposal may be a graph with router/fanout/subrecipe control nodes.
+  kind: z.enum(NODE_KINDS),
+  // key correlates edges to steps before persisted ids exist.
+  key: z.string().optional(),
   goal: z.string().optional(),
   script: z.string().optional(),
   model: z.string().optional(),
@@ -38,7 +73,26 @@ const RecipeStepSpecSchema = z.object({
   inputMapping: z.unknown().optional(),
   outputKey: z.string().optional(),
   outputSchema: z.unknown().optional(),
+  // control is kind-specific config for control nodes (fanout/subrecipe).
+  control: NodeControlSchema.nullish().transform((v) => v ?? null),
+  condition: StepConditionSchema.nullish().transform((v) => v ?? null),
   onError: z.enum(["stop", "continue"]).optional(),
+})
+
+// One typed control-flow edge. from/to reference step keys.
+const RecipeEdgeSpecSchema = z.object({
+  from: z.string(),
+  to: z.string(),
+  kind: z.enum(EDGE_KINDS).default("seq"),
+  guard: StepConditionSchema.nullish().transform((v) => v ?? null),
+  ordinal: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
+  maxIterations: z
+    .number()
+    .nullish()
+    .transform((v) => v ?? 0),
 })
 
 export const RecipeWriteSpecSchema = z.object({
@@ -50,12 +104,53 @@ export const RecipeWriteSpecSchema = z.object({
     .nullable()
     .optional()
     .transform((v) => v ?? []),
+  // Edges make the proposal graph-shaped; absent/empty = a linear chain. These
+  // MUST survive parsing — dropping them would silently flatten a branchy
+  // workflow into a straight line on Apply.
+  edges: z
+    .array(RecipeEdgeSpecSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+  inputSchema: z
+    .array(InputParamSchema)
+    .nullish()
+    .transform((v) => v ?? []),
+})
+
+/**
+ * A workflow runs manually or on a schedule, and the model proposes both halves
+ * on one card. When this is present, Apply creates the workflow AND the schedule
+ * row that triggers it — the same reconciliation the Workflows editor performs,
+ * so an in-chat scheduled workflow is indistinguishable from a hand-built one.
+ */
+const ProposalScheduleSchema = z.object({
+  runMode: z.enum(["cron", "once"]),
+  cronExpr: z.string().optional(),
+  runAt: z.string().optional(),
+  timezone: z.string().optional(),
+  summary: z.string().optional(),
 })
 
 export const RecipeApprovalProposalSchema = z.object({
-  kind: z.literal("recipe_proposal"),
+  // "recipe_update_proposal" is the same card editing a workflow that already
+  // exists: identical spec, but Apply PATCHes the recipeId instead of creating.
+  kind: z.enum(["recipe_proposal", "recipe_update_proposal"]),
   status: z.string(),
   spec: RecipeWriteSpecSchema,
+  schedule: ProposalScheduleSchema.nullable().optional(),
+  // Present only on an update proposal: the saved workflow being replaced.
+  recipeId: z.string().nullable().optional(),
+  // What the edit does to the workflow's schedule: "" leaves it exactly as it
+  // is, "set" applies `schedule`, "clear" makes it run on demand. Only an update
+  // carries this — on create, `schedule` alone says whether it is scheduled.
+  scheduleAction: z.enum(["", "set", "clear"]).nullish(),
+  // The row currently backing the schedule, so Apply knows whether to create,
+  // update, or delete it rather than guessing.
+  automationId: z.string().nullable().optional(),
+  // The tool-call id of an earlier proposal this one revises. Set when the user
+  // asked for a change before applying, so the thread keeps ONE live Apply
+  // button instead of stacking cards that each create a separate workflow.
+  supersedes: z.string().nullable().optional(),
   stepSummary: z.array(z.string()).nullable().optional(),
   implications: z.array(z.string()).nullable().optional(),
 })
@@ -63,6 +158,36 @@ export const RecipeApprovalProposalSchema = z.object({
 export type RecipeApprovalProposal = z.infer<
   typeof RecipeApprovalProposalSchema
 >
+
+export function parseRecipeApprovalProposal(
+  value: unknown
+): RecipeApprovalProposal | null {
+  const result = RecipeApprovalProposalSchema.safeParse(value)
+  return result.success ? result.data : null
+}
+
+// Superseded proposals: when the user asks for a change before applying, the
+// model re-proposes and names the earlier card via `supersedes`. That card must
+// stop offering Apply, or the thread ends up with two buttons that each create a
+// separate workflow.
+//
+// The two cards live in different messages, so this is a module-level registry
+// rather than component state. Tool-call ids are globally unique, so an entry
+// can never collide with another thread's card and nothing needs clearing on
+// thread switch — an id that was superseded stays superseded.
+const [supersededIds, setSupersededIds] = createSignal<ReadonlySet<string>>(
+  new Set()
+)
+
+function markSuperseded(id: string) {
+  if (supersededIds().has(id)) return
+  setSupersededIds((prev) => new Set<string>(prev).add(id))
+}
+
+/** Exposed for tests: forget every recorded supersede. */
+export function __resetSupersededProposals() {
+  setSupersededIds(new Set<string>())
+}
 
 // Backend proposals are emitted with status "awaiting_confirmation". A persisted
 // applied/committed status means the user already created this recipe, so on a
@@ -81,6 +206,24 @@ export const RecipeApprovalCard: Component<{
   idempotencyKey?: string
 }> = (props) => {
   const mutation = useCreateRecipe()
+  const updateMutation = useUpdateRecipe()
+  const createAutomation = useCreateAutomation()
+  const updateAutomation = useUpdateAutomation()
+  const deleteAutomation = useDeleteAutomation()
+  // An update proposal replaces a workflow that already exists; a create
+  // proposal makes a new one. Everything else about the card is identical.
+  const targetRecipeId = () => props.proposal.recipeId?.trim() || ""
+  const isUpdate = () => targetRecipeId() !== ""
+  // Register this card's supersede claim as soon as it renders, so the earlier
+  // card it replaces drops its Apply button.
+  createEffect(() => {
+    const prior = props.proposal.supersedes?.trim()
+    if (prior) markSuperseded(prior)
+  })
+  const isSuperseded = () => {
+    const own = props.idempotencyKey
+    return !!own && supersededIds().has(own)
+  }
   // The proposal seed is inert on reload (the backend never persists an applied
   // status), so treat it as one input and derive the real state below.
   const seededApplied = () =>
@@ -98,16 +241,22 @@ export const RecipeApprovalCard: Component<{
   // by-key lookup returns it and we render terminal instead of a fresh Apply
   // button. Gated so the fetch fires only when actually needed.
   const healEnabled = () =>
-    !!props.idempotencyKey && !seededApplied() && override() === null
+    !!props.idempotencyKey &&
+    !isUpdate() &&
+    !seededApplied() &&
+    override() === null
   const healed = useRecipeByKey(() => props.idempotencyKey, healEnabled)
 
   const state = createMemo<
-    "pending" | "applying" | "applied" | "cancelled" | "error"
+    "pending" | "applying" | "applied" | "cancelled" | "error" | "superseded"
   >(() => {
     const o = override()
     if (o) return o
     if (seededApplied()) return "applied"
     if (!healed.isPending && healed.data) return "applied"
+    // Only a still-pending card can be superseded: one the user already applied
+    // stays "applied", because the workflow it created really does exist.
+    if (isSuperseded()) return "superseded"
     return "pending"
   })
   const setState = setOverride
@@ -116,17 +265,118 @@ export const RecipeApprovalCard: Component<{
   const steps = createMemo(() => spec().steps ?? [])
   const summary = createMemo(() => props.proposal.stepSummary ?? [])
   const implications = createMemo(() => props.proposal.implications ?? [])
+  const inputs = createMemo(() => spec().inputSchema ?? [])
+  // A branchy/parallel/looping proposal is shown as a read-only canvas — the
+  // shape IS the information, and a numbered list cannot express it. A linear
+  // proposal stays a numbered list, which reads better and costs less.
+  const isGraph = createMemo(() => isGraphSpec(spec() as RecipeWriteSpec))
+  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
+  const schedule = () => props.proposal.schedule
+
+  // Mirrors WorkflowEditor.scheduleSpec: the schedule row is an automation in
+  // "recipe" execution mode pointing at the workflow it triggers.
+  const scheduleSpec = (
+    recipeId: string,
+    s: NonNullable<ReturnType<typeof schedule>>
+  ): AutomationWriteSpec => ({
+    name: spec().name,
+    executionMode: "recipe",
+    recipeId,
+    goal: "",
+    script: "",
+    triggerType: s.runMode,
+    cronExpr: s.runMode === "cron" ? (s.cronExpr ?? "") : "",
+    runAt: s.runMode === "once" && s.runAt ? s.runAt : null,
+    timezone: s.timezone || "UTC",
+  })
 
   const onApply = async () => {
     setState("applying")
     try {
       const key = props.idempotencyKey
       const body = spec() as RecipeWriteSpec
-      await mutation.mutateAsync(key ? { ...body, idempotencyKey: key } : body)
+      // An edit replaces a workflow that already exists, so there is nothing to
+      // make idempotent by key — the PATCH is idempotent by target. A repeat
+      // Apply just writes the same spec again.
+      const created = isUpdate()
+        ? await updateMutation.mutateAsync({ id: targetRecipeId(), spec: body })
+        : await mutation.mutateAsync(
+            key ? { ...body, idempotencyKey: key } : body
+          )
+      // The schedule is one property of the workflow, but it is stored as a
+      // separate row, so Apply reconciles it here. The steps are already saved,
+      // so a failure now would leave the workflow running on the wrong
+      // cadence — report that precisely rather than as a blanket failure, since
+      // otherwise it reads as if nothing was saved at all.
+      try {
+        await reconcileSchedule(created.id)
+      } catch (e) {
+        setState("error")
+        const detail = e instanceof Error ? e.message : "unknown error"
+        setErrorMsg(
+          isUpdate()
+            ? `Steps updated, but the schedule could not be changed: ${detail}. Adjust it in Settings → Workflows.`
+            : `Workflow created, but the schedule could not be set: ${detail}. Add it in Settings → Workflows.`
+        )
+        return
+      }
       setState("applied")
     } catch (e) {
       setState("error")
-      setErrorMsg(e instanceof Error ? e.message : "Failed to create recipe")
+      setErrorMsg(
+        e instanceof Error
+          ? e.message
+          : isUpdate()
+            ? "Failed to update workflow"
+            : "Failed to create workflow"
+      )
+    }
+  }
+
+  // scheduleLine states when the workflow will run AFTER this card is applied —
+  // including when an edit leaves the schedule untouched, which the user should
+  // still see rather than having to remember.
+  const scheduleLine = () => {
+    const s = schedule()
+    if (isUpdate() && (props.proposal.scheduleAction ?? "") === "clear") {
+      return "Will run only when you start it"
+    }
+    if (!s) return "Runs when you start it"
+    const summary = s.summary ?? "Runs on a schedule"
+    return isUpdate() && (props.proposal.scheduleAction ?? "") === ""
+      ? `${summary} (unchanged)`
+      : summary
+  }
+
+  // reconcileSchedule brings the workflow's trigger row in line with what the
+  // proposal asked for. On a CREATE the proposed schedule is the whole story. On
+  // an UPDATE the action decides: "" leaves the existing schedule alone (so an
+  // unrelated edit can never silently unschedule a daily workflow), "set"
+  // points it at the new cadence, "clear" removes it. planWorkflowSave is the
+  // same helper the Workflows editor uses, so both paths agree on whether that
+  // means create, update, or delete.
+  const reconcileSchedule = async (recipeId: string) => {
+    const action = props.proposal.scheduleAction ?? ""
+    if (isUpdate() && action === "") return
+    const s = schedule()
+    const wantsSchedule = isUpdate() ? action === "set" && !!s : !!s
+    const automationId = props.proposal.automationId?.trim() || ""
+    const plan = planWorkflowSave({ recipeId, automationId }, wantsSchedule)
+    switch (plan.automation) {
+      case "create":
+        if (s) await createAutomation.mutateAsync(scheduleSpec(recipeId, s))
+        break
+      case "update":
+        if (s) {
+          await updateAutomation.mutateAsync({
+            id: automationId,
+            spec: scheduleSpec(recipeId, s),
+          })
+        }
+        break
+      case "delete":
+        await deleteAutomation.mutateAsync(automationId)
+        break
     }
   }
 
@@ -154,10 +404,59 @@ export const RecipeApprovalCard: Component<{
             </Show>
             <p class="mt-1 text-xs text-muted-foreground">
               {steps().length} step{steps().length === 1 ? "" : "s"}
+              {" · "}
+              {scheduleLine()}
             </p>
 
+            {/* Declared inputs are the workflow's callable signature — show them
+                so it's clear what the user will be asked for on each run. */}
+            <Show when={inputs().length > 0}>
+              <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                <span class="text-xs text-muted-foreground">Inputs:</span>
+                <For each={inputs()}>
+                  {(p) => (
+                    <span
+                      class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                      title={p.description || undefined}
+                    >
+                      {p.name}
+                      <span class="opacity-60"> {p.type}</span>
+                      <Show when={p.required}>
+                        <span class="text-destructive" aria-label="required">
+                          {" "}
+                          *
+                        </span>
+                      </Show>
+                    </span>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Graph proposals render the flow itself, read-only: the user can
+                see the branches/loops before committing, and clicking Edit
+                below opens the same graph in the full editor. */}
+            <Show when={isGraph()}>
+              <div
+                class="mt-3 overflow-x-auto rounded-md border border-border bg-muted/30 p-2"
+                role="img"
+                aria-label={`Workflow diagram: ${canvas().nodes.length} steps, ${canvas().edges.length} connections`}
+              >
+                <RecipeCanvas
+                  nodes={canvas().nodes}
+                  edges={canvas().edges}
+                  density="compact"
+                  readOnly
+                />
+              </div>
+              <p class="mt-1.5 text-xs text-muted-foreground">
+                Click Edit to open this flow in the editor.
+              </p>
+            </Show>
+
             {/* Ordered step outline. Prefer the backend's summary lines; fall
-                back to the spec steps if absent. */}
+                back to the spec steps if absent. For a graph the summary lines
+                describe each step's routes, so they complement the canvas. */}
             <ol class="mt-2 flex flex-col gap-1.5">
               <Show
                 when={summary().length > 0}
@@ -174,7 +473,7 @@ export const RecipeApprovalCard: Component<{
                             {s.kind}
                           </span>
                           <p class="line-clamp-2 text-xs text-muted-foreground">
-                            {s.kind === "agentic" ? s.goal : s.script}
+                            {nodeSummary(s)}
                           </p>
                         </div>
                       </li>
@@ -210,11 +509,21 @@ export const RecipeApprovalCard: Component<{
 
             <div class="mt-3 flex gap-2" aria-live="polite">
               <Show
-                when={state() !== "applied" && state() !== "cancelled"}
+                when={
+                  state() !== "applied" &&
+                  state() !== "cancelled" &&
+                  state() !== "superseded"
+                }
                 fallback={
                   <span class="flex items-center gap-1 text-sm text-muted-foreground">
                     <Check size={14} />
-                    {state() === "applied" ? "Recipe created" : "Dismissed"}
+                    {state() === "applied"
+                      ? isUpdate()
+                        ? "Workflow updated"
+                        : "Workflow created"
+                      : state() === "superseded"
+                        ? "Replaced by a newer version below"
+                        : "Dismissed"}
                   </span>
                 }
               >
@@ -225,9 +534,18 @@ export const RecipeApprovalCard: Component<{
                 >
                   <Show
                     when={state() === "applying"}
-                    fallback={<>Create recipe</>}
+                    fallback={
+                      <>
+                        {isUpdate()
+                          ? "Update workflow"
+                          : schedule()
+                            ? "Create and schedule"
+                            : "Create workflow"}
+                      </>
+                    }
                   >
-                    <Loader2 size={14} /> Creating…
+                    <Loader2 size={14} class="animate-spin" />{" "}
+                    {isUpdate() ? "Updating…" : "Creating…"}
                   </Show>
                 </Button>
                 <Button

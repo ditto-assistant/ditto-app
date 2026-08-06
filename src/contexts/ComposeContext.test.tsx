@@ -1,16 +1,31 @@
-import { cleanup, render } from "@solidjs/testing-library"
+import { cleanup, render, waitFor } from "@solidjs/testing-library"
+import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ComposeProvider, useComposeContext } from "./ComposeContext"
 
 const promptStorageMock = vi.hoisted(() => ({
-  agentId: "main",
+  agentId: (() => "main") as () => string,
+  scopeKey: (() => '["main",""]') as () => string,
   promptData: undefined as { prompt?: string } | undefined,
   savePrompt: vi.fn(),
 }))
 
+const authMock = vi.hoisted(() => ({
+  user: (() => ({ uid: "user-a" })) as () => { uid: string } | null,
+  accountScopedStateVersion: (() => 0) as () => number,
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({
+    user: authMock.user,
+    accountScopedStateVersion: authMock.accountScopedStateVersion,
+  }),
+}))
+
 vi.mock("@/hooks/usePromptStorage", () => ({
   usePromptStorage: () => ({
-    agentId: () => promptStorageMock.agentId,
+    agentId: () => promptStorageMock.agentId(),
+    scopeKey: () => promptStorageMock.scopeKey(),
     get promptData() {
       return promptStorageMock.promptData
     },
@@ -40,9 +55,12 @@ function renderComposeProvider() {
 }
 
 beforeEach(() => {
-  promptStorageMock.agentId = "main"
+  promptStorageMock.agentId = () => "main"
+  promptStorageMock.scopeKey = () => '["main",""]'
   promptStorageMock.promptData = undefined
   promptStorageMock.savePrompt.mockClear()
+  authMock.user = () => ({ uid: "user-a" })
+  authMock.accountScopedStateVersion = () => 0
 })
 
 afterEach(() => {
@@ -164,6 +182,32 @@ describe("ComposeProvider message editing", () => {
     expect(compose().message()).toBe("new text")
   })
 
+  it("captures the concrete knowledge graph for a shared-message edit", () => {
+    const compose = renderComposeProvider()
+
+    compose().beginMessageEdit("pair-shared", "old text", "app_company_owner")
+
+    expect(compose().editingMessage()).toEqual({
+      pairID: "pair-shared",
+      originalText: "old text",
+      agentID: "main",
+      kgID: "app_company_owner",
+    })
+  })
+
+  it("captures the main knowledge graph sentinel for an edit", () => {
+    const compose = renderComposeProvider()
+
+    compose().beginMessageEdit("pair-main", "old text", "")
+
+    expect(compose().editingMessage()).toEqual({
+      pairID: "pair-main",
+      originalText: "old text",
+      agentID: "main",
+      kgID: "",
+    })
+  })
+
   it("ignores empty message edit requests", () => {
     const compose = renderComposeProvider()
 
@@ -171,5 +215,67 @@ describe("ComposeProvider message editing", () => {
 
     expect(compose().editingMessage()).toBeNull()
     expect(compose().message()).toBe("")
+  })
+})
+
+describe("ComposeProvider graph-scoped drafts", () => {
+  it("replaces a same-agent draft when the canonical graph changes", async () => {
+    const [scopeKey, setScopeKey] = createSignal('["main",""]')
+    promptStorageMock.scopeKey = scopeKey
+    promptStorageMock.promptData = { prompt: "personal draft" }
+    const compose = renderComposeProvider()
+
+    await waitFor(() => expect(compose().message()).toBe("personal draft"))
+    compose().setMessage("personal unsent text")
+
+    promptStorageMock.promptData = { prompt: "company draft" }
+    setScopeKey('["main","app_company_owner"]')
+
+    await waitFor(() => expect(compose().message()).toBe("company draft"))
+    expect(compose().message()).not.toContain("personal")
+  })
+
+  it("clears account A transient state and never restores it in B or A again", async () => {
+    const [scopeKey, setScopeKey] = createSignal('[0,"user-a","main",""]')
+    const [user, setUser] = createSignal<{ uid: string } | null>({
+      uid: "user-a",
+    })
+    const [accountVersion, setAccountVersion] = createSignal(0)
+    promptStorageMock.scopeKey = scopeKey
+    authMock.user = user
+    authMock.accountScopedStateVersion = accountVersion
+    const compose = renderComposeProvider()
+
+    compose().setMessage("A private draft")
+    compose().setImages([new File(["a"], "a-private.png")])
+    compose().setDocuments([new File(["a"], "a-private.pdf")])
+    compose().setAudios([new File(["a"], "a-private.wav")])
+    compose().setThreadWaiting("main", true)
+    compose().setIsWaitingForResponse(true)
+    compose().beginMessageEdit("pair-a", "A private edit")
+
+    promptStorageMock.promptData = { prompt: "B draft" }
+    setUser({ uid: "user-b" })
+    setAccountVersion(1)
+    setScopeKey('[1,"user-b","main",""]')
+
+    await waitFor(() => expect(compose().message()).toBe("B draft"))
+    expect(compose().images()).toEqual([])
+    expect(compose().documents()).toEqual([])
+    expect(compose().audios()).toEqual([])
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().isWaitingForResponse()).toBe(false)
+    expect(compose().isThreadWaiting("main")).toBe(false)
+
+    compose().setMessage("B private draft")
+    promptStorageMock.promptData = { prompt: "A restored server draft" }
+    setUser({ uid: "user-a" })
+    setAccountVersion(2)
+    setScopeKey('[2,"user-a","main",""]')
+
+    await waitFor(() =>
+      expect(compose().message()).toBe("A restored server draft")
+    )
+    expect(compose().message()).not.toContain("B private")
   })
 })

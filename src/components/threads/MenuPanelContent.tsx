@@ -37,6 +37,10 @@ import {
   settingsSurfaceTab,
 } from "@/hooks/useHomeScreen"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
+import {
+  markAllFileNotificationsRead,
+  useNotifications,
+} from "@/hooks/useNotifications"
 import { setRightSidebarOpen } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { getPlatformInfo } from "@/lib/platform"
@@ -58,7 +62,10 @@ interface SidebarAction {
   selected?: boolean
   disabled?: boolean
   disabledReason?: string
+  // Amber pill — running/pending agent jobs.
   badge?: number
+  // Red pill — unread internal notifications (e.g. shared files).
+  redBadge?: number
 }
 
 const { modKey } = getPlatformInfo()
@@ -70,6 +77,7 @@ const { modKey } = getPlatformInfo()
 export function MenuPanelContent(props: MenuPanelContentProps) {
   const { setActiveThreadId } = useThreads()
   const { count: runningJobCount } = useRunningJobCount()
+  const { fileNotificationsUnreadCount } = useNotifications()
 
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchAnchorRef, setQuickSearchAnchorRef] = createSignal<
@@ -110,6 +118,9 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
     track("artifacts", { action: "view", entry: "sidebar_nav" })
     setRightSidebarOpen(false)
     requestFiles({ workspaceId: null })
+    // Opening Files acknowledges any unread file-share notifications (clears the
+    // red badge). The toast action remains the precise per-file highlight path.
+    if (fileNotificationsUnreadCount() > 0) void markAllFileNotificationsRead()
     if (!props.persistent) props.onClose()
   }
 
@@ -137,6 +148,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openArtifacts,
       selected: mainSurface() === "files",
       badge: runningJobCount(),
+      redBadge: fileNotificationsUnreadCount(),
     },
     {
       label: "Memories",
@@ -144,7 +156,7 @@ export function MenuPanelContent(props: MenuPanelContentProps) {
       onClick: openMemories,
       selected: mainSurface() === "memories",
     },
-    // Automations now lives under Settings → Automations (reach it from there).
+    // Automations now lives under Settings → Workflows (reach it from there).
   ]
 
   const closeControl = () => {
@@ -304,6 +316,7 @@ interface SidebarIconButtonProps {
   disabled?: boolean
   disabledReason?: string
   badge?: number
+  redBadge?: number
 }
 
 function SettingsSidebarNav(props: {
@@ -328,7 +341,7 @@ function SettingsSidebarNav(props: {
   const sectionOrder: SettingsSection[] = [
     "Account",
     "Personalization",
-    "Memory & Groups",
+    "Memory & Dittos",
     "Workflows",
     "Integrations & Developer",
     "Advanced",
@@ -495,7 +508,9 @@ function DefaultSidebarNav(props: {
           creatable; hidden in the compact rail. */}
       <Show when={!props.compact}>
         <div class="shrink-0 border-b border-border px-2 py-2">
-          <GraphSwitcher />
+          <GraphSwitcher
+            onBeforeOpen={props.persistent ? undefined : props.onClose}
+          />
         </div>
       </Show>
 
@@ -511,7 +526,10 @@ function DefaultSidebarNav(props: {
             that sits above New chat, reusing its palette/open logic. */}
         <Show when={props.compact}>
           <div class="grid w-full place-items-center">
-            <GraphSwitcher collapsed />
+            <GraphSwitcher
+              collapsed
+              onBeforeOpen={props.persistent ? undefined : props.onClose}
+            />
           </div>
         </Show>
         <For each={props.actions}>
@@ -541,6 +559,11 @@ function DefaultSidebarNav(props: {
                     )}
                   />
                   <span class="flex-1 truncate">{action.label}</span>
+                  <Show when={action.redBadge && action.redBadge > 0}>
+                    <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-bold text-white">
+                      {action.redBadge}
+                    </span>
+                  </Show>
                   <Show when={action.badge && action.badge > 0}>
                     <span class="flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-1 text-[10px] font-bold text-white">
                       {action.badge}
@@ -557,6 +580,7 @@ function DefaultSidebarNav(props: {
                 disabled={action.disabled}
                 disabledReason={action.disabledReason}
                 badge={action.badge}
+                redBadge={action.redBadge}
               />
             </Show>
           )}
@@ -601,6 +625,11 @@ function SidebarIconButton(props: SidebarIconButtonProps) {
               props.selected && "text-primary"
             )}
           />
+          <Show when={props.redBadge && props.redBadge > 0}>
+            <span class="absolute -left-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-red-500 px-0.5 text-[9px] font-bold text-white">
+              {props.redBadge}
+            </span>
+          </Show>
           <Show when={props.badge && props.badge > 0}>
             <span class="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-amber-500/80 px-0.5 text-[9px] font-bold text-white">
               {props.badge}

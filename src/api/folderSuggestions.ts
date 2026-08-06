@@ -16,6 +16,7 @@ export const FolderSuggestionMemberSchema = z.object({
 
 export const FolderMergeSuggestionSchema = z.object({
   id: z.string(),
+  kgId: z.string().default(""),
   kind: z.string().optional().default("folder_merge"),
   suggestedName: z.string(),
   rationale: z.string().optional().default(""),
@@ -43,25 +44,39 @@ export type FolderMergeAcceptResult = z.infer<
 >
 
 const suggestionsPath = "/api/v5/artifact-folder-suggestions"
+const scopedSuggestionsPath = (kgId: string) =>
+  `${suggestionsPath}?kg=${encodeURIComponent(kgId)}`
+const scopedSuggestionActionPath = (
+  suggestionId: string,
+  action: "accept" | "dismiss",
+  kgId: string
+) =>
+  `${suggestionsPath}/${encodeURIComponent(suggestionId)}/${action}?kg=${encodeURIComponent(kgId)}`
 
-export function listFolderMergeSuggestions() {
+export function listFolderMergeSuggestions(kgId: string) {
   return fetchDittoAPIOrThrow(
-    suggestionsPath,
+    scopedSuggestionsPath(kgId),
     FolderMergeSuggestionsResponseSchema
   ).then((response) => response.suggestions)
 }
 
-export function acceptFolderMergeSuggestion(suggestionId: string) {
+export function acceptFolderMergeSuggestion(
+  suggestionId: string,
+  kgId: string
+) {
   return fetchDittoAPIOrThrow(
-    `${suggestionsPath}/${encodeURIComponent(suggestionId)}/accept`,
+    scopedSuggestionActionPath(suggestionId, "accept", kgId),
     FolderMergeAcceptResultSchema,
     { method: "POST" }
   )
 }
 
-export function dismissFolderMergeSuggestion(suggestionId: string) {
+export function dismissFolderMergeSuggestion(
+  suggestionId: string,
+  kgId: string
+) {
   return fetchDittoAPIOrThrow(
-    `${suggestionsPath}/${encodeURIComponent(suggestionId)}/dismiss`,
+    scopedSuggestionActionPath(suggestionId, "dismiss", kgId),
     FolderMergeSuggestionSchema,
     { method: "POST" }
   )

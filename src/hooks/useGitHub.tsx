@@ -13,6 +13,8 @@ import {
   exchangeGitHubCode,
   getGitHubAuthURL,
   getGitHubStatus,
+  GitHubReauthorizationRequiredError,
+  type GitHubStatus,
   listGitHubRepos,
 } from "@/api/github"
 import { useAuth } from "@/hooks/useAuth"
@@ -46,10 +48,31 @@ function resolveEnabled(enabled: UseGitHubReposOptions["enabled"]) {
 
 export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const status = useGitHubStatus()
   return createQuery(() => ({
     queryKey: ["github-repos", user()?.uid],
-    queryFn: () => listGitHubRepos(user()!.uid),
+    queryFn: async () => {
+      const uid = user()!.uid
+      try {
+        return await listGitHubRepos(uid)
+      } catch (err) {
+        if (err instanceof GitHubReauthorizationRequiredError) {
+          const queryKey = ["github-status", uid]
+          const current = queryClient.getQueryData<GitHubStatus>(queryKey)
+          if (current) {
+            queryClient.setQueryData<GitHubStatus>(queryKey, {
+              ...current,
+              connected: false,
+              reauthorizationRequired: true,
+            })
+          } else {
+            void queryClient.invalidateQueries({ queryKey })
+          }
+        }
+        throw err
+      }
+    },
     enabled:
       resolveEnabled(options.enabled) &&
       !!user()?.uid &&
@@ -64,6 +87,8 @@ export function useGitHubRepos(options: UseGitHubReposOptions = {}) {
     initialDataUpdatedAt: 0,
     placeholderData: [],
     staleTime: 60_000,
+    retry: (failureCount, err) =>
+      !(err instanceof GitHubReauthorizationRequiredError) && failureCount < 3,
   }))
 }
 

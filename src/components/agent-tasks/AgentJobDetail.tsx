@@ -48,6 +48,7 @@ import { harnessLabel } from "@/lib/harness"
 
 interface AgentJobDetailProps {
   job: AgentJob
+  canMutate: boolean
   onBack: () => void
   onApprove: (jobId: string) => Promise<void>
   /** Opens a delete confirmation; deletion + closing this view happen on confirm. */
@@ -151,7 +152,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
 
   const handlePauseResume = async () => {
     const uid = user()?.uid
-    if (!uid || acting()) return
+    if (!props.canMutate || !uid || acting()) return
     setActing(true)
     const next = !paused()
     try {
@@ -168,7 +169,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   const handleSend = async () => {
     const uid = user()?.uid
     const text = message().trim()
-    if (!uid || !text || sending() || !agentReady()) return
+    if (!props.canMutate || !uid || !text || sending() || !agentReady()) return
     setSending(true)
     try {
       await sendAgentJobMessage(
@@ -186,7 +187,11 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
     }
   }
 
-  const eventsQuery = useAgentJobEvents(() => props.job.id, isRunning)
+  const eventsQuery = useAgentJobEvents(
+    () => props.job.id,
+    () => props.job.kgId,
+    isRunning
+  )
   const docxArtifacts = useAgentJobArtifacts(
     () => props.job.id,
     () => isDocx() && props.job.status === "completed"
@@ -243,7 +248,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   )
 
   const handleApprove = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onApprove(props.job.id)
@@ -258,7 +263,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   const handleCancel = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       await props.onCancel(props.job.id)
@@ -268,7 +273,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
   }
 
   const handleDelete = async () => {
-    if (acting()) return
+    if (!props.canMutate || acting()) return
     setActing(true)
     try {
       // Opens the confirmation dialog and returns; the parent deletes and
@@ -330,7 +335,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
           {/* Durable, refresh-proof approve for a job stuck awaiting approval —
               the same gate the inline chat card offers, but server-backed so it
               survives reload / a lost chat card. */}
-          <Show when={isAwaitingApproval()}>
+          <Show when={props.canMutate && isAwaitingApproval()}>
             <button
               type="button"
               onClick={handleApprove}
@@ -341,7 +346,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               Approve &amp; run
             </button>
           </Show>
-          <Show when={isLive() && !isDocx()}>
+          <Show when={props.canMutate && isLive() && !isDocx()}>
             <button
               type="button"
               onClick={handlePauseResume}
@@ -354,7 +359,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               {paused() ? "Resume" : "Pause"}
             </button>
           </Show>
-          <Show when={isRunning() || isAwaitingApproval()}>
+          <Show when={props.canMutate && (isRunning() || isAwaitingApproval())}>
             <button
               type="button"
               onClick={handleCancel}
@@ -365,15 +370,17 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
               {isAwaitingApproval() ? "Cancel" : "Stop"}
             </button>
           </Show>
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={acting()}
-            class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-          >
-            <Trash2 class="h-3.5 w-3.5" />
-            Delete
-          </button>
+          <Show when={props.canMutate}>
+            <button
+              type="button"
+              onClick={handleDelete}
+              disabled={acting()}
+              class="flex min-h-11 items-center gap-1.5 rounded-lg border border-red-400/30 bg-red-400/10 px-3 text-[11px] font-medium text-red-400 transition-colors hover:bg-red-400/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            >
+              <Trash2 class="h-3.5 w-3.5" />
+              Delete
+            </button>
+          </Show>
         </div>
       </div>
 
@@ -527,7 +534,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
       </Show>
 
       {/* Chat message bar — pinned to the bottom for a running agent */}
-      <Show when={isLive() && !isDocx()}>
+      <Show when={props.canMutate && isLive() && !isDocx()}>
         <div class="sticky bottom-0 z-10 -mx-4 mt-auto border-t border-border bg-background/95 px-4 pb-4 pt-3 backdrop-blur">
           <div class="mx-auto flex max-w-3xl items-center gap-1.5">
             <button

@@ -19,6 +19,7 @@ vi.mock("@/hooks/useRecipes", () => ({
     isPending: false,
     mutateAsync: mocks.mutateAsync,
   }),
+  useUpdateRecipe: () => ({ isPending: false, mutateAsync: vi.fn() }),
   useRecipeByKey: () => ({
     get data() {
       return mocks.byKeyData
@@ -57,8 +58,15 @@ const proposal = {
         goal: "Summarize recent email",
         allowedTools: [],
         autoApproveTools: [],
+        control: null,
+        condition: null,
       },
     ],
+    // A linear proposal: no graph edges, no declared inputs. Both are required
+    // on the parsed shape (the schema defaults them), so a hand-built fixture
+    // must supply them.
+    edges: [],
+    inputSchema: [],
   },
   stepSummary: ["Summarize recent email"],
 }
@@ -70,7 +78,7 @@ describe("RecipeApprovalCard self-heal", () => {
     mocks.byKeyPending = false
   })
 
-  it("renders the Create recipe button before the proposal is applied", () => {
+  it("renders the Create workflow button before the proposal is applied", () => {
     render(
       withQuery(() => (
         <RecipeApprovalCard proposal={proposal} idempotencyKey="call-1" />
@@ -78,7 +86,7 @@ describe("RecipeApprovalCard self-heal", () => {
     )
 
     expect(
-      screen.getByRole("button", { name: /create recipe/i })
+      screen.getByRole("button", { name: /create workflow/i })
     ).toBeInTheDocument()
   })
 
@@ -90,7 +98,7 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
 
-    fireEvent.click(screen.getByRole("button", { name: /create recipe/i }))
+    fireEvent.click(screen.getByRole("button", { name: /create workflow/i }))
 
     await waitFor(() => expect(mocks.mutateAsync).toHaveBeenCalledTimes(1))
     expect(mocks.mutateAsync.mock.calls[0][0]).toEqual({
@@ -107,9 +115,9 @@ describe("RecipeApprovalCard self-heal", () => {
       ))
     )
 
-    expect(screen.getByText(/recipe created/i)).toBeInTheDocument()
+    expect(screen.getByText(/workflow created/i)).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: /create recipe/i })
+      screen.queryByRole("button", { name: /create workflow/i })
     ).not.toBeInTheDocument()
   })
 })

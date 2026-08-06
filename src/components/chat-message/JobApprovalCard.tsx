@@ -25,6 +25,7 @@ import { useFeature } from "@/hooks/useFeatures"
 import { FLAG_MULTI_HARNESS } from "@/api/features"
 import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import {
+  billingLabelForHarness,
   HARNESS_DITTO_CODE,
   HARNESSES,
   type HarnessId,
@@ -101,17 +102,11 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
   const isDocx = () => props.proposal.executionKind === "docx"
   const agentLabel = () => (isDocx() ? "DOCX Studio" : "Ditto Code")
   const legacyScope = useAgentJobScope(() =>
-    isDocx() && props.proposal.kgID === undefined
-      ? props.proposal.jobId
-      : undefined
+    props.proposal.kgID === undefined ? props.proposal.jobId : undefined
   )
   const proposalKgID = () =>
     props.proposal.kgID ??
-    (isDocx()
-      ? legacyScope.isSuccess
-        ? legacyScope.data?.kgID
-        : undefined
-      : activeGraph().kgID)
+    (legacyScope.isSuccess ? legacyScope.data?.kgID : undefined)
   const scopeReady = () => {
     const graph = activeGraph()
     const kgID = proposalKgID()
@@ -175,6 +170,13 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
     if (!isDispatched()) return harness()
     return (live.isPending ? undefined : live.data?.harness) || harness()
   })
+  // The "billing:" line: a BYO harness bills the user's own connected account,
+  // so the platform billingMode (e.g. ditto_tokens) is misleading — show the
+  // harness's own billing label instead. Ditto Code shows the humanized
+  // billingMode. Empty when there's nothing meaningful to show (#2098).
+  const billingText = createMemo(() =>
+    billingLabelForHarness(effectiveHarness(), props.proposal.billingMode)
+  )
   // The selected harness needs its account connected before it can run: the
   // card swaps Approve for a Configure action rather than blocking silently.
   const needsConfig = createMemo(
@@ -457,12 +459,10 @@ export const JobApprovalCard: Component<{ proposal: JobApprovalProposal }> = (
             {formatTimeout(props.proposal.timeoutSeconds)}
           </span>
         </span>
-        <Show when={props.proposal.billingMode}>
+        <Show when={billingText()}>
           <span>
             billing:{" "}
-            <span class="font-mono text-foreground">
-              {props.proposal.billingMode}
-            </span>
+            <span class="font-mono text-foreground">{billingText()}</span>
           </span>
         </Show>
       </div>

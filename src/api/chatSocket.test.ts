@@ -9,6 +9,7 @@ import {
   type ChatSocketTicket,
   type ChatWebSocketLike,
   createChatSocketClient,
+  enqueueChatMessageREST,
   listChatQueueSummariesREST,
   mintChatSocketTicket,
   newClientMessageID,
@@ -997,6 +998,35 @@ describe("createChatSocketClient", () => {
 })
 
 describe("REST fallbacks", () => {
+  it("sends the canonical kg on non-main queue writes", () => {
+    enqueueChatMessageREST(
+      "thread-1",
+      {
+        clientMessageID: "client-1",
+        content: "follow up",
+      },
+      "app_company_owner"
+    )
+
+    const endpoint = mocks.fetchDittoAPIOrThrow.mock
+      .calls[0]?.[0] as () => string
+    expect(endpoint()).toBe(
+      "/api/v5/agents/thread-1/chat/messages?kg=app_company_owner"
+    )
+  })
+
+  it("marks personal main as an explicit authoritative queue target", () => {
+    enqueueChatMessageREST(
+      "thread-1",
+      { clientMessageID: "client-main", content: "follow up" },
+      ""
+    )
+
+    const endpoint = mocks.fetchDittoAPIOrThrow.mock
+      .calls[0]?.[0] as () => string
+    expect(endpoint()).toBe("/api/v5/agents/thread-1/chat/messages?kg=")
+  })
+
   it("returns queue summaries from the REST endpoint", async () => {
     mocks.fetchDittoAPI.mockResolvedValue({
       ok: {

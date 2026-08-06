@@ -19,11 +19,14 @@ import {
   listFolderMergeSuggestions,
 } from "@/api/folderSuggestions"
 import { useAuth } from "@/hooks/useAuth"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { queryClient } from "@/lib/queryClient"
 import { cn } from "@/lib/utils"
 
 export const folderMergeSuggestionKeys = {
   all: ["folder-merge-suggestions"] as const,
+  graph: (userId: string, kgId: string) =>
+    ["folder-merge-suggestions", userId, kgId] as const,
 }
 
 // FolderMergeSuggestionsBanner surfaces the backend dreaming job's pending
@@ -34,14 +37,18 @@ export const folderMergeSuggestionKeys = {
 // buries that group for good.
 export const FolderMergeSuggestionsBanner: Component = () => {
   const { user: authUser } = useAuth()
+  const activeGraph = useActiveGraphState()
   const [busyId, setBusyId] = createSignal<string | null>(null)
   const [leavingId, setLeavingId] = createSignal<string | null>(null)
   const [collapsed, setCollapsed] = createSignal(false)
 
   const suggestionsQuery = useQuery(() => ({
-    queryKey: [...folderMergeSuggestionKeys.all, authUser()?.uid ?? ""],
-    queryFn: listFolderMergeSuggestions,
-    enabled: !!authUser()?.uid,
+    queryKey: folderMergeSuggestionKeys.graph(
+      authUser()?.uid ?? "",
+      activeGraph().kgID
+    ),
+    queryFn: () => listFolderMergeSuggestions(activeGraph().kgID),
+    enabled: !!authUser()?.uid && activeGraph().ready && activeGraph().canWrite,
     staleTime: 60_000,
     retry: 1,
   }))
@@ -60,7 +67,10 @@ export const FolderMergeSuggestionsBanner: Component = () => {
   const handleApprove = async (suggestion: FolderMergeSuggestion) => {
     setBusyId(suggestion.id)
     try {
-      const result = await acceptFolderMergeSuggestion(suggestion.id)
+      const result = await acceptFolderMergeSuggestion(
+        suggestion.id,
+        suggestion.kgId
+      )
       toast.success(
         suggestion.kind === "file_group"
           ? `Filed ${result.renamedFiles} ${result.renamedFiles === 1 ? "doc" : "docs"} into “${suggestion.suggestedName}”`
@@ -80,7 +90,7 @@ export const FolderMergeSuggestionsBanner: Component = () => {
   const handleDismiss = async (suggestion: FolderMergeSuggestion) => {
     setBusyId(suggestion.id)
     try {
-      await dismissFolderMergeSuggestion(suggestion.id)
+      await dismissFolderMergeSuggestion(suggestion.id, suggestion.kgId)
       await settle(suggestion.id)
     } catch (error) {
       toast.error(

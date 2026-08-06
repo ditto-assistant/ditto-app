@@ -80,7 +80,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "friends",
     category: "account",
     summary:
-      "Add friends and manage who you share memory and workspace access with.",
+      "Add friends and manage who you share memory and Ditto access with.",
     exampleQueries: ["how do I add a friend", "share my memories with someone"],
     howTo: ["Open Settings → Friends", "Add people and manage sharing"],
   },
@@ -88,14 +88,14 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     tab: "groups",
     category: "memory",
     summary:
-      "Create and manage groups, their access keys, and transfers between accounts.",
+      "Create and manage Dittos, their access keys, and transfers between accounts.",
     exampleQueries: [
       "how do I make a second group",
       "how do I make a second knowledge graph",
       "manage my group keys",
       "manage my graph keys",
     ],
-    howTo: ["Open Settings → Groups", "Create or manage groups"],
+    howTo: ["Open Settings → Dittos", "Create or manage Dittos"],
   },
   {
     tab: "usage",
@@ -179,39 +179,23 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     howTo: ["Open Settings → Ditto Code", "Pick a model and add instructions"],
   },
   {
-    tab: "automations",
+    tab: "workflows",
     category: "code",
     summary:
-      "Create and manage scheduled automations — recurring or one-time jobs (a goal Ditto pursues, a deterministic script, or a saved recipe) that run unattended on a cron schedule, with run history, budgets, and approval controls.",
+      "Create and manage workflows — a workflow is a unit of work Ditto runs for you (a goal it pursues, a deterministic Code Mode script, or a multi-step graph of steps), one time or on a schedule, with run history, budgets, and approval controls. Start simple and 'Make it multi-step' to build a graph when you need branching, loops, or parallel steps.",
     exampleQueries: [
       "run something every morning",
       "schedule a daily digest",
-      "manage my automations",
-      "why didn't my automation run",
-    ],
-    howTo: [
-      "Open Settings → Automations (or just ask in chat — Ditto proposes one for you to Apply)",
-      "Describe the job or pick a template; generate a draft from plain language if you like",
-      "Set the schedule (cron or one-time), review tools and limits, then create it",
-      "Watch runs, outputs, and any pending approvals on the same page",
-    ],
-  },
-  {
-    tab: "recipes",
-    category: "code",
-    summary:
-      "Build recipes — ordered multi-step flows that chain deterministic Code Mode scripts with agentic reasoning steps, thread outputs between steps, and gate steps with run-only-if conditions.",
-    exampleQueries: [
       "build a multi-step workflow",
       "chain steps together",
-      "manage my recipes",
-      "run a step only if something happened",
+      "manage my workflows",
+      "why didn't my workflow run",
     ],
     howTo: [
-      "Open Settings → Recipes (or ask in chat — Ditto proposes a recipe for you to Apply)",
-      "Add steps: script steps are free and deterministic, agentic steps reason with a model",
-      "Name each step's output and reference it downstream; add run-only-if conditions to skip steps or stop early",
-      "Run it manually, or schedule it by creating an automation that triggers the recipe",
+      "Open Settings → Workflows (or just ask in chat — Ditto proposes one for you to Apply)",
+      "Describe the job; set an optional schedule (cron or one-time), review tools and limits, then create it",
+      "Need multiple steps? Click 'Make it multi-step' to build a graph — script steps are free and deterministic, agentic steps reason with a model; thread each step's output downstream and gate steps with run-only-if conditions",
+      "Run it now or on its schedule; watch runs, outputs, and any pending approvals on the same page",
     ],
   },
   {
@@ -222,12 +206,12 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     exampleQueries: [
       "what tools can my scripts call",
       "code mode documentation",
-      "how do I write an automation script",
+      "how do I write a workflow script",
     ],
     howTo: [
       "Open Settings → Code Mode to browse the tool reference",
       "Each tool shows its exact call path, typed inputs, and returns",
-      "The same reference is available beside the script editors in Automations and Recipes",
+      "The same reference is available beside the script editors in Workflows",
     ],
   },
   {
@@ -473,7 +457,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     id: "agent.code-jobs",
     title: "Run code tasks (Ditto Code)",
     summary:
-      "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo.",
+      "Hand Ditto a coding task and it runs an autonomous agent job — refactor a folder, build an app, add tests, or audit a repo. Ask for a one-off and it runs once, for you to approve; ask for something repeatable or scheduled and Ditto puts the same coding agent inside a workflow instead, so it can re-run, run on a timer, or fan out across several agents at once.",
     category: "code",
     kind: "agent-tool",
     deepLink: "/settings/ditto-code",
@@ -482,38 +466,60 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "build me a web app",
       "add tests to my repo",
       "can you write and run code",
+      "run this code task every week",
     ],
     howTo: [
       "Ask in chat (e.g. 'refactor this folder') or open Tasks",
       "Describe the task; optionally pick a GitHub repo to work in",
       "Ditto returns an approval card with the plan and an estimated cost",
       "Click Approve to start it, then watch live progress in Tasks",
+      "For work that should repeat, run on a schedule, or split across several agents, ask for it as a workflow — the coding agent becomes one step of it",
     ],
-    keywords: ["coding", "agent", "refactor", "build app", "tests", "github"],
+    keywords: [
+      "coding",
+      "agent",
+      "refactor",
+      "build app",
+      "tests",
+      "github",
+      "one-off",
+    ],
   },
   {
     id: "agent.workflows",
-    title: "Run multi-agent workflows",
+    title: "Run a team of agents in parallel",
     summary:
-      "For bigger jobs Ditto can orchestrate several agents in parallel — e.g. a security + performance + correctness audit, or building schema + backend + frontend at once.",
+      "For bigger one-off jobs Ditto can dispatch several Ditto Code agents at once and merge their results — e.g. a security + performance + correctness audit, or building schema + backend + frontend together. This is a single parallel job on the Tasks surface: it runs once, now. The same parallel coding agents can instead be one step of a saved workflow when the work should be re-runnable or scheduled (see 'Build multi-step workflows'); the agents are identical, only what orchestrates them differs.",
     category: "code",
     kind: "agent-tool",
+    // Deliberately avoids the bare word "workflow" in its queries/keywords: that
+    // vocabulary belongs to the saved Workflows surface (agent.recipes), and two
+    // capabilities competing for the same phrasing makes capability search — and
+    // therefore Ditto's routing — ambiguous.
     exampleQueries: [
       "run a parallel audit",
       "build an app with multiple workers",
       "research this from several angles",
+      "use a team of agents on this",
     ],
-    howTo: ["Start an agent workflow from Tasks"],
-    keywords: ["parallel", "multi-agent", "orchestrate", "audit"],
+    howTo: ["Start a parallel agent job from the Tasks surface"],
+    keywords: [
+      "parallel",
+      "multi-agent",
+      "agent team",
+      "orchestrate",
+      "fan out",
+      "audit",
+    ],
   },
   {
     id: "agent.automations",
-    title: "Schedule automations",
+    title: "Run a workflow on a schedule",
     summary:
-      "Ask Ditto to run something on a schedule — a daily digest, a weekly report, a topic watch — and it drafts a scheduled automation you approve with one click. Runs happen unattended; destructive actions park for your approval.",
+      "A workflow can run when you start it or on a schedule — a daily digest, a weekly report, a topic watch. Ask in chat and Ditto drafts the whole thing, schedule included, for you to approve with one click. Runs happen unattended; destructive actions park for your approval.",
     category: "code",
     kind: "agent-tool",
-    deepLink: "/settings/automations",
+    deepLink: "/settings/workflows",
     exampleQueries: [
       "every morning summarize my memories",
       "check the news for me daily",
@@ -522,8 +528,8 @@ export const curatedCapabilities: AuthoredCapability[] = [
     ],
     howTo: [
       "Ask in chat (e.g. 'every weekday at 8, save me a briefing on X')",
-      "Ditto returns an automation proposal card — review the schedule and job",
-      "Click Apply to create it; manage runs on Settings → Automations",
+      "Ditto returns one workflow card with the steps AND the schedule on it",
+      "Click Apply to create and schedule it in one go; manage runs on Settings → Workflows",
       "Scripts run free per-run; agentic runs use a model you can pin and budget",
     ],
     keywords: [
@@ -537,22 +543,32 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "agent.recipes",
-    title: "Build multi-step recipes",
+    title: "Build multi-step workflows",
     summary:
-      "Ditto designs multi-step recipes from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, outputs thread between steps, and run-only-if conditions branch or stop the run.",
+      "Ditto designs multi-step workflows from a description: cheap deterministic script steps gather and shape data, a narrow agentic step reasons, and outputs thread between steps. Flows are not limited to a straight line — Ditto can branch on a condition, run steps in parallel and merge them, loop a bounded number of times, or fan a sub-goal out over a list, and it proposes the flow as a diagram you can inspect and edit before saving.",
     category: "code",
     kind: "agent-tool",
-    deepLink: "/settings/recipes",
+    deepLink: "/settings/workflows",
     exampleQueries: [
       "build a workflow that researches then reports",
       "gather data, summarize it, then save it",
       "make a pipeline with an approval step",
-      "design a recipe for me",
+      "design a multi-step workflow for me",
+      "branch depending on the result",
+      "retry that step until it succeeds",
+      "add a step to my morning digest",
+      "change that workflow to post to Slack instead",
+      "run my weekly report on Mondays instead",
+      "stop running that automatically",
     ],
     howTo: [
-      "Describe the whole flow in chat — Ditto proposes a recipe card to Apply",
-      "Or open Settings → Recipes and build/edit steps by hand (templates included)",
-      "Run it manually, or schedule it with an automation",
+      "Describe the whole flow in chat — Ditto proposes a workflow card to Apply",
+      "Branchy flows show as a diagram on the card; click Edit to adjust before applying",
+      "Ask for a change in chat and Ditto revises it — before applying, or later on a saved one — and shows the updated flow to approve",
+      "Say when it should run (or stop running) in the same breath — the schedule is part of the workflow, not a separate thing to manage",
+      "Steps can run real code via Ditto Code, including several coding agents in parallel that merge into one report",
+      "Or open Settings → Workflows and build/edit steps by hand (templates included)",
+      "Run it now or on a schedule — the schedule is a field on the workflow",
       "Each run shows per-step status, cost, outputs, and any skipped steps",
     ],
     keywords: [
@@ -562,13 +578,18 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "orchestration",
       "conditions",
       "steps",
+      "branch",
+      "loop",
+      "parallel steps",
+      "graph",
+      "dag",
     ],
   },
   {
     id: "about.code-mode",
     title: "How Code Mode works",
     summary:
-      "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in automations and recipes.",
+      "Code Mode lets Ditto call your tools from a small sandboxed JavaScript program instead of one-at-a-time tool calls — it searches your tool catalog on demand, chains many calls in one pass, and keeps prompts small even with hundreds of connected tools. It also powers script steps in workflows.",
     category: "about",
     kind: "concept",
     deepLink: "/settings/code-mode",
@@ -580,7 +601,7 @@ export const curatedCapabilities: AuthoredCapability[] = [
     howTo: [
       "Turn it on for chat under Settings → Apps → 'Use Code Mode for tools' (Ditto also switches automatically past ~40 connected tools)",
       "Browse the full tool reference at Settings → Code Mode",
-      "Automation and recipe script steps always run in the same sandbox — deterministic and free per run",
+      "Workflow script steps always run in the same sandbox — deterministic and free per run",
     ],
     keywords: ["code mode", "sandbox", "scripts", "tools", "scaling", "mcp"],
   },
@@ -1422,9 +1443,9 @@ export const curatedCapabilities: AuthoredCapability[] = [
   },
   {
     id: "about.sharing",
-    title: "How sharing & multiple workspaces work",
+    title: "How sharing and multiple Dittos work",
     summary:
-      "You can keep more than one workspace and share specific ones with friends or apps — each workspace is separate, so others see only what you've shared.",
+      "You can keep more than one Ditto and share specific ones with friends or apps. Each Ditto is separate, so others see only what you've shared.",
     category: "about",
     kind: "concept",
     exampleQueries: [
@@ -1434,9 +1455,9 @@ export const curatedCapabilities: AuthoredCapability[] = [
       "how do friends see my memories",
     ],
     howTo: [
-      "Your main workspace is private to you by default",
-      "Create additional workspaces for different contexts or to share",
-      "Grant a friend or app access to a specific workspace — they don't see your others",
+      "Your Main Ditto is private to you by default",
+      "Create additional Dittos for different contexts or to share",
+      "Grant a friend or app access to a specific Ditto — they don't see your others",
       "You can change or revoke that access at any time",
     ],
     keywords: [

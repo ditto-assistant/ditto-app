@@ -30,10 +30,11 @@ interface ChatQueueTransportBase {
   topic: string
   agentID: string
   allowRestFallback: boolean
-  graphID?: string
+  graphID: string
 }
 
 interface EnqueueChatQueueMessageOptions extends ChatQueueTransportBase {
+  graphID: string
   input: EnqueueChatMessageInput
   waitForSocketAck: (
     client: ChatSocketClient,
@@ -185,7 +186,7 @@ export async function enqueueChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await enqueueChatMessageREST(agentID, input)
+  const event = await enqueueChatMessageREST(agentID, input, options.graphID)
   return { event, command: null, transport: "rest" }
 }
 
@@ -219,7 +220,12 @@ export async function editChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await editQueuedChatMessageREST(agentID, messageID, input)
+  const event = await editQueuedChatMessageREST(
+    agentID,
+    messageID,
+    input,
+    options.graphID
+  )
   return { event, command: null, transport: "rest" }
 }
 
@@ -240,7 +246,7 @@ export async function cancelChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await cancelChatMessageREST(agentID, messageID)
+  const event = await cancelChatMessageREST(agentID, messageID, options.graphID)
   return { event, command: null, transport: "rest" }
 }
 
@@ -249,6 +255,7 @@ export async function claimChatQueueMessage({
   topic,
   agentID,
   allowRestFallback,
+  graphID,
 }: ClaimChatQueueMessageOptions): Promise<ChatQueueCommandResult> {
   if (shouldUseSocket(client, allowRestFallback)) {
     const sent = client.claim(topic)
@@ -258,7 +265,7 @@ export async function claimChatQueueMessage({
     throw unavailableError()
   }
 
-  const event = await claimChatMessageREST(agentID)
+  const event = await claimChatMessageREST(agentID, graphID)
   return { event, command: null, transport: "rest" }
 }
 
@@ -285,7 +292,7 @@ export async function steerChatQueueMessage(
     throw unavailableError()
   }
 
-  const event = await steerChatMessageREST(agentID, messageID)
+  const event = await steerChatMessageREST(agentID, messageID, options.graphID)
   return { event, command: null, transport: "rest" }
 }
 

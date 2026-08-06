@@ -7,8 +7,19 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 export const AccessibleKnowledgeGraphSchema = z.object({
   alias: z.string(),
   kgID: z.string(),
+  // Authoritative chat_threads.user_id namespace. Company Dittos use a stable
+  // graph_storage_* principal rather than the historical uid embedded in kgID.
+  threadOwnerUID: z.string().optional(),
   isMain: z.boolean().optional().default(false),
+  isCompanyMain: z.boolean().optional().default(false),
   appID: z.string().optional().default(""),
+  graphSlug: z.string().optional().default(""),
+  // Company-relative hierarchy path (for example, "ditto/subnet"). Older
+  // backends omit it, so picker helpers retain an alias-based compatibility
+  // fallback during rolling deploys.
+  graphPath: z.string().optional(),
+  mode: z.enum(["personal", "company", "shared"]),
+  role: z.enum(["owner", "admin", "editor", "viewer"]),
   canRead: z.boolean().optional().default(true),
   canWrite: z.boolean().optional().default(false),
   // A friendly label (the app/graph name) when known; the UI prefers it over

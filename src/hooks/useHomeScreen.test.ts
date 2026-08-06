@@ -74,6 +74,16 @@ describe("useHomeScreen settings navigation", () => {
     expect(normalizeSettingsSurfaceTab("unknown")).toBeNull()
   })
 
+  it("redirects the retired Automations + Recipes tabs to Workflows", () => {
+    // Consolidated into one "Workflows" tab; old deep links (incl. the in-chat
+    // Apply cards' /settings/... paths) must still resolve.
+    expect(normalizeSettingsSurfaceTab("automations")).toBe("workflows")
+    expect(normalizeSettingsSurfaceTab("recipes")).toBe("workflows")
+    expect(normalizeSettingsSurfaceTab("workflows")).toBe("workflows")
+    // Code Mode stays its own tab.
+    expect(normalizeSettingsSurfaceTab("code-mode")).toBe("code-mode")
+  })
+
   it("resolves the developer tab", () => {
     expect(normalizeSettingsSurfaceTab("developer")).toBe("developer")
   })

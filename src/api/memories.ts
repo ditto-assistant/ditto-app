@@ -132,8 +132,10 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       reasoningTokens: z.number().optional(),
       embeddingCharacters: z.number().optional(),
       costCredits: z.number(),
+      coveredCostCredits: z.number().optional(),
       billed: z.boolean(),
       costAvailable: z.boolean(),
+      coveredByDitto: z.boolean().optional(),
       byok: z.boolean().optional(),
       execution: z
         .object({
@@ -144,31 +146,38 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
           receiptID: z.string().optional(),
           receiptCost: z.number().optional(),
           totalAttempts: z.number(),
-          attempts: z.array(
-            z.object({
-              ordinal: z.number(),
-              routeKind: z.string(),
-              requestedModel: z.string(),
-              canonicalModel: z.string(),
-              providerModel: z.string().optional(),
-              provider: z.string(),
-              apiSurface: z.string().optional(),
-              reasoningEffort: z.string().optional(),
-              toolCapable: z.boolean().optional(),
-              toolUsed: z.boolean().optional(),
-              startedAt: z.string().optional(),
-              endedAt: z.string().optional(),
-              durationMs: z.number().optional(),
-              outcome: z.string(),
-              errorCategory: z.string().optional(),
-              errorCode: z.string().optional(),
-              errorStatus: z.number().optional(),
-              errorSummary: z.string().optional(),
-              fallbackReason: z.string().optional(),
-              preFirstToken: z.boolean().optional(),
-              finalBilled: z.boolean().optional(),
-              byok: z.boolean().optional(),
-            })
+          // A failed turn (totalAttempts: 0, e.g. a BYOK provider credit error)
+          // serializes `attempts` as null, which a bare z.array() rejects — and
+          // one unparseable pair fails the WHOLE conversations page, blanking the
+          // thread. Coerce null/undefined to [] so a failed turn can't blank it.
+          attempts: z.preprocess(
+            (v) => v ?? [],
+            z.array(
+              z.object({
+                ordinal: z.number(),
+                routeKind: z.string(),
+                requestedModel: z.string(),
+                canonicalModel: z.string(),
+                providerModel: z.string().optional(),
+                provider: z.string(),
+                apiSurface: z.string().optional(),
+                reasoningEffort: z.string().optional(),
+                toolCapable: z.boolean().optional(),
+                toolUsed: z.boolean().optional(),
+                startedAt: z.string().optional(),
+                endedAt: z.string().optional(),
+                durationMs: z.number().optional(),
+                outcome: z.string(),
+                errorCategory: z.string().optional(),
+                errorCode: z.string().optional(),
+                errorStatus: z.number().optional(),
+                errorSummary: z.string().optional(),
+                fallbackReason: z.string().optional(),
+                preFirstToken: z.boolean().optional(),
+                finalBilled: z.boolean().optional(),
+                byok: z.boolean().optional(),
+              })
+            )
           ),
         })
         .optional(),

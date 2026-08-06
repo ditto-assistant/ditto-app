@@ -1,6 +1,11 @@
+import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { App } from "@capacitor/app"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import {
+  activeGraphTargetMatches,
+  useActiveGraphState,
+  writableActiveGraphTarget,
+} from "@/hooks/useActiveGraph"
 import {
   AlertTriangle,
   AudioLines,
@@ -16,6 +21,7 @@ import {
   Layers,
   Loader2,
   Mic,
+  Network,
   Paperclip,
   Pencil,
   PhoneCall,
@@ -110,7 +116,10 @@ import { useFeature } from "@/hooks/useFeatures"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useThreads } from "@/hooks/useThreads"
 import { useCameraAvailability } from "@/hooks/useCameraAvailability"
-import { useConversationHistory } from "@/hooks/useConversationHistory"
+import {
+  type RollbackData,
+  useConversationHistory,
+} from "@/hooks/useConversationHistory"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useMediaViewer } from "@/hooks/useImageViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
@@ -237,11 +246,16 @@ interface QueuePauseRequest {
   promise: Promise<boolean>
 }
 
-const queuedPromptMetadata = (
+export const queuedPromptMetadata = (
   input: PromptV2Content[],
+  kgID: string,
   skipMemories = false
 ) => ({
   input,
+  // Explicitly persist the active workspace, including the empty Personal Main
+  // sentinel. Omitting main lets a reused queue shell inherit a stale company
+  // graph when the background worker reconstructs the prompt.
+  kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
 })
@@ -287,6 +301,15 @@ class MessageEditDeletionError extends Error {
   ) {
     super(message)
     this.name = "MessageEditDeletionError"
+  }
+}
+
+class WorkspaceChangedDuringSubmitError extends Error {
+  constructor() {
+    super(
+      "Workspace changed before the message was sent. Your draft was restored; review it and send again."
+    )
+    this.name = "WorkspaceChangedDuringSubmitError"
   }
 }
 
@@ -528,6 +551,16 @@ export default function SendMessage(props: SendMessageProps) {
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
   const activeKgID = () => activeGraph().kgID
+  const composerWorkspaceLabel = () =>
+    activeGraph().label ||
+    (activeGraph().status === "main" ? "Main memory" : activeGraph().alias)
+  const composerWriteBlockedReason = () => {
+    const graph = activeGraph()
+    if (graph.status === "loading") return "Workspace is still loading"
+    if (graph.status === "missing") return "Workspace is unavailable"
+    if (!graph.canWrite) return "Read-only workspace"
+    return null
+  }
   // images/documents/audios are provided by ComposeContext (not local signals)
   // so a composer remount — e.g. LayoutSelector swapping Mobile/Desktop layouts
   // on a viewport/scroll change — no longer discards pending attachments.
@@ -549,6 +582,18 @@ export default function SendMessage(props: SendMessageProps) {
   }
   const [modelSwitchReturnFocusTo, setModelSwitchReturnFocusTo] =
     createSignal<HTMLElement | null>(null)
+  const openModelSwitch = (
+    entry: "inline" | "keyboard_shortcut",
+    returnFocusTo: HTMLElement | null
+  ) => {
+    track("settings", {
+      action: "view",
+      context: "model",
+      entry,
+    })
+    setModelSwitchReturnFocusTo(returnFocusTo)
+    setIsModelSwitchOpen(true)
+  }
   const closeModelSwitch = () => {
     setIsModelSwitchOpen(false)
     const target = modelSwitchReturnFocusTo()
@@ -557,6 +602,19 @@ export default function SendMessage(props: SendMessageProps) {
       setModelSwitchReturnFocusTo(null)
     })
   }
+  createHotkey(
+    "Alt+M",
+    () => {
+      if (isUploading() || isModelSwitchOpen()) return
+
+      const activeElement = document.activeElement
+      openModelSwitch(
+        "keyboard_shortcut",
+        activeElement instanceof HTMLElement ? activeElement : null
+      )
+    },
+    { ignoreInputs: false }
+  )
   const [isDragOver, setIsDragOver] = createSignal(false)
   const [isInternalDragActive, setIsInternalDragActive] = createSignal(false)
   const [isVoiceRecording, setIsVoiceRecording] = createSignal(false)
@@ -567,6 +625,27 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
+  const commandRollbackDataByTurnID = new Map<
+    string,
+    { agentID: string; graphID: string; data: RollbackData }
+  >()
+
+  const restoreComposerData = (data: RollbackData | null): boolean => {
+    if (!data) return false
+    setMessage(data.messageText)
+    setImages(data.images)
+    setDocuments(data.documents)
+    setAudios(data.audios)
+    return true
+  }
+
+  onCleanup(() => commandRollbackDataByTurnID.clear())
+
+  // Submission is a DOM event boundary. Capture the value the user can see at
+  // that boundary instead of trusting a draft signal that may still reflect a
+  // prior graph while Solid finishes a graph/new-chat transition.
+  const currentComposerMessage = () =>
+    textAreaRef?.isConnected ? textAreaRef.value : message()
   const liveMode = useLiveMode()
   const preferences = useModelPreferences()
   const fusion = useFusionModels()
@@ -819,16 +898,30 @@ export default function SendMessage(props: SendMessageProps) {
     requestSettings()
   }
   const { user: authUser, isLoading: isAuthLoading } = useAuth()
-  const canUseThreadQueue = () => activeGraph().ready && !!authUser()?.uid
+  const canUseThreadQueue = () => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    return !!uid && graph.ready && graph.canWrite
+  }
+  const queueUnavailableReason = () => {
+    const uid = authUser()?.uid
+    const graph = activeGraph()
+    if (!uid || !graph.ready || graph.canWrite) {
+      return null
+    }
+    return "Queue controls require edit access to this workspace"
+  }
+  const requireQueueWriteTarget = () => {
+    if (canUseThreadQueue()) return true
+    toast.error("Queue controls require edit access to this workspace.")
+    return false
+  }
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
     createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
-  const { info: cameraInfo } = useCameraAvailability()
-  const hasCamera = () => cameraInfo().hasCamera
-  const { hasAudioInput } = useAudioInputAvailability()
   const isNativeApp = isNativePlatform()
   const isCompactViewport = useMediaQuery("(max-width: 767px)")
   const [composerWidth, setComposerWidth] = createSignal<number | null>(null)
@@ -836,6 +929,11 @@ export default function SendMessage(props: SendMessageProps) {
     () =>
       isCompactViewport() || (composerWidth() ?? Number.POSITIVE_INFINITY) < 470
   )
+  const { info: cameraInfo } = useCameraAvailability()
+  const hasCamera = () => isNativeApp || cameraInfo().hasCamera
+  const { hasAudioInput: hasDetectedAudioInput } = useAudioInputAvailability()
+  const hasAudioInput = () => isNativeApp || hasDetectedAudioInput()
+  // V2 narrows on composer width too, so this stays an accessor.
   const shouldUseCompactMediaControls = () =>
     isNativeApp || isMobile || isTablet || isCompactComposer()
   const isPhoneComposer = createMemo(() => isMobile && !isTablet)
@@ -1189,17 +1287,17 @@ export default function SendMessage(props: SendMessageProps) {
 
   // Per-agent queued/running messages, seeded from the REST chat-messages GET
   // and then patched in place by the ChatSocketProvider queue reducers (both
-  // write chatQueueKey(agentID)). Enable is RELAXED from the streaming-only gate
+  // write chatQueueKey(graphID, agentID)). Enable is RELAXED from the streaming-only gate
   // (#1845 starved the cache): a backlog can outlive the running turn, so keep
   // it visible BETWEEN turns. Fetch whenever the socket is healthy, while the
   // any prompt is busy, or once a queue is already known — so the visible
   // agent's panel can receive follow-ups while another agent is responding and
   // doesn't vanish the moment a turn finishes.
   const chatQueueQuery = useQuery(() => ({
-    queryKey: chatQueueKey(activeAgentId()),
+    queryKey: chatQueueKey(activeGraph().kgID, activeAgentId()),
     queryFn: () =>
-      listChatMessagesREST(activeAgentId()).then((history) =>
-        chatHistoryToQueueState(activeAgentId(), history)
+      listChatMessagesREST(activeAgentId(), activeGraph().kgID).then(
+        (history) => chatHistoryToQueueState(activeAgentId(), history)
       ),
     enabled:
       !!authUser()?.uid &&
@@ -1599,7 +1697,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (!patches) return
     for (const patch of patches) {
       queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(patch.agentID),
+        chatQueueKey(patch.graphID, patch.agentID),
         (old) => patch.apply(old)
       )
     }
@@ -1988,8 +2086,10 @@ export default function SendMessage(props: SendMessageProps) {
   const completeQueueRowLocally = (row: ChatSocketEvent, agentID: string) => {
     unmarkQueueRowLocallyRunning(row, agentID)
     markQueueRowLocallyCompleted(row, agentID)
-    queryClient.setQueryData<ChatQueueState>(chatQueueKey(agentID), (old) =>
-      applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
+    queryClient.setQueryData<ChatQueueState>(
+      chatQueueKey(row.graphID, agentID),
+      (old) =>
+        applyQueueMessageEvent(old, agentID, { ...row, status: "completed" })
     )
   }
 
@@ -2025,10 +2125,12 @@ export default function SendMessage(props: SendMessageProps) {
       }
       if (
         (event.type === "stream.done" || event.type === "stream.error") &&
-        eventTurnID &&
-        eventTurnID === activeCommandTurnID()
+        eventTurnID
       ) {
-        setActiveCommandTurnID("")
+        commandRollbackDataByTurnID.delete(eventTurnID)
+        if (eventTurnID === activeCommandTurnID()) {
+          setActiveCommandTurnID("")
+        }
       }
 
       const intent = promptStatusComposerIntent(event, {
@@ -2115,14 +2217,18 @@ export default function SendMessage(props: SendMessageProps) {
     ) {
       const runningRow = activeRunningMessages()[0]
       const turnID =
-        activeCommandTurnID() || (runningRow && queueRowID(runningRow))
+        (runningRow && queueRowID(runningRow)) || activeCommandTurnID()
       const topic = activeThreadTopic()
       if (!turnID || !topic) return
+      const activeAgentID = activeAgentId()
+      const activeGraphID = activeKgID()
+      const commandRollback = commandRollbackDataByTurnID.get(turnID)
+      commandRollbackDataByTurnID.delete(turnID)
       void cancelChatQueueMessage({
         client: chatSocket.client(),
         topic,
-        agentID: activeAgentId(),
-        graphID: activeKgID(),
+        agentID: activeAgentID,
+        graphID: activeGraphID,
         messageID: turnID,
         allowRestFallback: true,
       })
@@ -2134,22 +2240,26 @@ export default function SendMessage(props: SendMessageProps) {
               : "Failed to stop response"
           )
         })
-      clearRemoteStream(activeAgentId())
-      setThreadWaiting(activeAgentId(), false)
+      clearRemoteStream(activeAgentID, activeGraphID, { turnID })
+      setThreadWaiting(activeAgentID, false)
       setActiveCommandTurnID("")
       setIsWaitingForResponse(false)
-      toast.info("Response generation stopped")
+      if (
+        commandRollback?.agentID === activeAgentID &&
+        commandRollback.graphID === activeGraphID &&
+        restoreComposerData(commandRollback.data)
+      ) {
+        toast.info("Response stopped. Your message has been restored.")
+      } else {
+        toast.info("Response generation stopped")
+      }
       return
     }
     if (isWaitingForResponse()) {
       submitCancelled = true
       cancelPrompt()
       const restoredData = rollbackOptimisticMessage()
-      if (restoredData) {
-        setMessage(restoredData.messageText)
-        setImages(restoredData.images)
-        setDocuments(restoredData.documents)
-        setAudios(restoredData.audios)
+      if (restoreComposerData(restoredData)) {
         toast.info("Response stopped. Your message has been restored.")
       } else {
         toast.info("Response generation stopped")
@@ -2341,29 +2451,42 @@ export default function SendMessage(props: SendMessageProps) {
   // on web and REST-backed for native foreground reconnect/resume gaps. Content
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
-  const queueFollowupMessage = async (): Promise<ComposeSubmitReceipt> => {
+  const queueFollowupMessage = async (
+    messageText: string
+  ): Promise<ComposeSubmitReceipt> => {
     const userID = authUser()?.uid
     if (!userID) {
       toast.error("Please log in to send a message")
       return { status: "blocked", reason: "Please log in to send a message." }
     }
     if (
-      message() === "" &&
+      messageText === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
     )
       return { status: "blocked", reason: "There is no message to queue." }
-    const agentID = activeAgentId()
-    const topic = activeThreadTopic()
-    if (!topic) {
-      toast.info("Loading your graph — try again in a moment.")
+    // main's workspace-target validation, reported through V2's receipt.
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) {
+      toast.error(
+        "This workspace isn't writable yet. Switch workspaces or wait for it to finish loading."
+      )
       return {
         status: "blocked",
-        reason: "The active graph is still loading.",
+        reason: "This workspace isn't writable yet.",
       }
     }
-    const messageText = message()
+    const targetAgentID = activeAgentId()
+    const targetThreadID = activeThreadId()
+    const targetTopic = activeThreadTopic()
+    if (!targetTopic) {
+      toast.info("Loading your workspace — try again in a moment.")
+      return {
+        status: "blocked",
+        reason: "The active workspace is still loading.",
+      }
+    }
     try {
       const consentGranted = await ensureAIDataConsent("chat_send")
       if (!consentGranted) {
@@ -2378,7 +2501,7 @@ export default function SendMessage(props: SendMessageProps) {
           images: images(),
           documents: documents(),
           audios: audios(),
-          sessionId: agentID,
+          sessionId: targetThreadID ?? MAIN_SESSION_ID,
         })
       const hasAttachments =
         uploadedImageURIs.length > 0 ||
@@ -2409,18 +2532,30 @@ export default function SendMessage(props: SendMessageProps) {
       )
       const content =
         input.find((item) => item.type === "text")?.content ?? messageText
+      if (
+        !activeGraphTargetMatches(target, activeGraph()) ||
+        activeAgentId() !== targetAgentID ||
+        activeThreadId() !== targetThreadID ||
+        activeThreadTopic() !== targetTopic
+      ) {
+        throw new WorkspaceChangedDuringSubmitError()
+      }
       const clientMessageID = newClientMessageID()
       const result = await enqueueChatQueueMessage({
         client: chatSocket.client(),
-        topic,
-        agentID,
-        graphID: activeKgID(),
+        topic: targetTopic,
+        agentID: targetAgentID,
+        graphID: target.kgID,
         allowRestFallback: isNativeApp,
         waitForSocketAck: waitForEnqueueAck,
         input: {
           clientMessageID,
           content,
-          metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
+          metadata: queuedPromptMetadata(
+            input,
+            target.kgID,
+            !memoryRecallEnabled()
+          ),
         },
       })
       setMessage("")
@@ -2613,6 +2748,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const saveQueuedMessageEdit = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const content = editingQueueMessageText().trim()
     if (!content) {
       toast.error("Queued message can't be empty")
@@ -2652,6 +2788,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const cancelQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
     if (!topic) return
     const messageID = queueRowID(row)
@@ -2681,6 +2818,7 @@ export default function SendMessage(props: SendMessageProps) {
   // Interrupt the running turn and run THIS queued message now (the `steer`
   // verb). Only valid on a queued row; the running turn is preempted server-side.
   const promoteQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
     const messageID = queueRowID(row)
     if (!topic || !messageID) return
@@ -2705,6 +2843,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const steerQueuedMessage = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
     const topic = activeThreadTopic()
     if (!topic) return
     const agentID = activeAgentId()
@@ -2768,6 +2907,9 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const runQueuedMessageAsPrompt = async (row: ChatSocketEvent) => {
+    if (!requireQueueWriteTarget()) return
+    const target = writableActiveGraphTarget(activeGraph())
+    if (!target) return
     const topic = activeThreadTopic()
     if (!topic || submitInFlight || isPromptBusyForQueueing()) return
     const agentID = activeAgentId()
@@ -2783,6 +2925,7 @@ export default function SendMessage(props: SendMessageProps) {
         client: chatSocket.client(),
         topic,
         agentID,
+        graphID: target.kgID,
         // Force the authoritative REST path here. Claiming the top row marks
         // exactly one queued message as running server-side, preventing the
         // backend worker from draining later queued rows while this device
@@ -2797,6 +2940,9 @@ export default function SendMessage(props: SendMessageProps) {
       }
 
       if (submitCancelled) return
+      if (!activeGraphTargetMatches(target, activeGraph())) {
+        throw new WorkspaceChangedDuringSubmitError()
+      }
 
       const input = queuedPromptInput(claimedPromptRow)
       const messageText =
@@ -2824,7 +2970,7 @@ export default function SendMessage(props: SendMessageProps) {
       await prompt({
         input,
         sessionId: targetThreadId,
-        kgID: activeKgID(),
+        kgID: target.kgID,
         clientMessageID,
         textCallback: (chunk) => {
           updateOptimisticResponse(chunk)
@@ -2976,6 +3122,7 @@ export default function SendMessage(props: SendMessageProps) {
   })
 
   const refreshQueue = () => {
+    if (!requireQueueWriteTarget()) return
     const client = chatSocket.client()
     // Re-subscribe nudges the server to re-emit a fresh queue snapshot; the
     // refetch pulls the authoritative REST state in parallel.
@@ -3024,6 +3171,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (event?: Event): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    const submittedMessageText = currentComposerMessage()
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -3039,7 +3187,7 @@ export default function SendMessage(props: SendMessageProps) {
           reason: "Wait for the current response before saving this edit.",
         }
       }
-      return queueFollowupMessage()
+      return queueFollowupMessage(submittedMessageText)
     }
     if (submitInFlight) {
       return { status: "blocked", reason: "A message is already being sent." }
@@ -3049,7 +3197,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     if (
       messageEdit &&
-      message().trim() === "" &&
+      submittedMessageText.trim() === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -3060,7 +3208,7 @@ export default function SendMessage(props: SendMessageProps) {
       return { status: "blocked", reason: "Edited message cannot be empty." }
     }
     if (
-      message() === "" &&
+      submittedMessageText === "" &&
       images().length === 0 &&
       documents().length === 0 &&
       audios().length === 0
@@ -3094,9 +3242,12 @@ export default function SendMessage(props: SendMessageProps) {
     // MAIN graph instead of the company/dedicated graph they're viewing. Block
     // until the kgID is authoritative. (See useActiveGraph.ts tri-state note.)
     const graph = activeGraph()
-    if (!graph.ready) {
+    const target = writableActiveGraphTarget(graph)
+    if (!target) {
       if (graph.status === "loading") {
         toast.info("Loading your workspace — try again in a moment.")
+      } else if (graph.ready && !graph.canWrite) {
+        toast.error("This workspace is read-only. Switch workspaces to send.")
       } else {
         toast.error(
           "That workspace isn't available right now. Switch workspaces and try again."
@@ -3108,6 +3259,15 @@ export default function SendMessage(props: SendMessageProps) {
           graph.status === "loading"
             ? "The active graph is still loading."
             : "The active graph is unavailable.",
+      }
+    }
+    if (messageEdit?.kgID !== undefined && messageEdit.kgID !== graph.kgID) {
+      toast.error(
+        "This edit belongs to another workspace. Switch back before saving it."
+      )
+      return {
+        status: "blocked",
+        reason: "This edit belongs to another workspace.",
       }
     }
 
@@ -3127,7 +3287,9 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
 
-      const messageText = message()
+      // main captures the submitted text up front so a later composer edit
+      // cannot change what is sent; V2 renders that same text optimistically.
+      const messageText = submittedMessageText
       const displayMessageText = messageText
       const pendingThreadId = beforeSubmit()
       const targetThreadId =
@@ -3148,13 +3310,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const restoreInputAfterError = (): "full" | "text" | "none" => {
         const restoredData = rollbackOptimisticMessage()
-        if (restoredData) {
-          setMessage(restoredData.messageText)
-          setImages(restoredData.images)
-          setDocuments(restoredData.documents)
-          setAudios(restoredData.audios)
-          return "full"
-        }
+        if (restoreComposerData(restoredData)) return "full"
 
         if (messageText.trim().length > 0) {
           setMessage(messageText)
@@ -3166,12 +3322,13 @@ export default function SendMessage(props: SendMessageProps) {
 
       // Store rollback data IMMEDIATELY (before any async ops like upload)
       // This enables rollback even if user stops during upload phase
-      setRollbackData({
+      const rollbackData: RollbackData = {
         messageText,
         images: [...images()],
         documents: [...documents()],
         audios: [...audios()],
-      })
+      }
+      setRollbackData(rollbackData)
 
       try {
         const { uploadedImageURIs, uploadedDocURIs, uploadedAudioURIs } =
@@ -3188,10 +3345,20 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
+        // Consent and uploads may take seconds. Never consult the live kgID for
+        // the eventual write: either the captured target is still active, or
+        // abort before deleting an edited pair / clearing the draft / sending.
+        if (!activeGraphTargetMatches(target, activeGraph())) {
+          throw new WorkspaceChangedDuringSubmitError()
+        }
+
         if (messageEdit) {
           let result
           try {
-            result = await deleteConversation(messageEdit.pairID)
+            result =
+              messageEdit.kgID !== undefined
+                ? await deleteConversation(messageEdit.pairID, messageEdit.kgID)
+                : await deleteConversation(messageEdit.pairID)
           } catch {
             throw new MessageEditDeletionError()
           }
@@ -3210,6 +3377,9 @@ export default function SendMessage(props: SendMessageProps) {
           dispatchMemoryUpdated({
             memoryId: messageEdit.pairID,
             action: "deleted",
+            ...(messageEdit.kgID !== undefined
+              ? { kgID: messageEdit.kgID }
+              : {}),
           })
           messageEditDeleted = true
         }
@@ -3322,13 +3492,17 @@ export default function SendMessage(props: SendMessageProps) {
             client: chatSocket.client(),
             topic: targetTopic,
             agentID: targetAgentID,
-            graphID: activeKgID(),
+            graphID: target.kgID,
             allowRestFallback: true,
             waitForSocketAck: waitForEnqueueAck,
             input: {
               clientMessageID: interactiveClientMessageID,
               content,
-              metadata: queuedPromptMetadata(input, !memoryRecallEnabled()),
+              metadata: queuedPromptMetadata(
+                input,
+                target.kgID,
+                !memoryRecallEnabled()
+              ),
             },
           })
           if (!result.command) {
@@ -3341,12 +3515,23 @@ export default function SendMessage(props: SendMessageProps) {
           )
           applyQueueCommandEvent(result.event)
           if (result.command.disposition === "starting") {
+            commandRollbackDataByTurnID.set(result.command.turnID, {
+              agentID: targetAgentID,
+              graphID: target.kgID,
+              data: rollbackData,
+            })
             setActiveCommandTurnID(result.command.turnID)
             setThreadWaiting(targetAgentID, true)
             setIsWaitingForResponse(true)
-            startRemoteStream(targetAgentID, content, activeKgID(), {
-              turnID: result.command.turnID,
-            })
+            startRemoteStream(
+              targetAgentID,
+              content,
+              target.kgID,
+              {
+                turnID: result.command.turnID,
+              },
+              optimisticInput
+            )
           } else {
             toast.success("Queued for this agent")
           }
@@ -3363,7 +3548,7 @@ export default function SendMessage(props: SendMessageProps) {
         await prompt({
           input,
           sessionId: targetThreadId,
-          kgID: activeKgID(),
+          kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
           textCallback: (chunk) => {
@@ -3449,7 +3634,12 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
-        if (error instanceof MessageEditDeletionError) {
+        if (error instanceof WorkspaceChangedDuringSubmitError) {
+          toast.error(error.message)
+          restoreInputAfterError()
+          setIsLocalStreamActive(false)
+          setIsWaitingForResponse(false)
+        } else if (error instanceof MessageEditDeletionError) {
           toast.error(error.message)
           restoreInputAfterError()
           setIsLocalStreamActive(false)
@@ -4289,6 +4479,29 @@ export default function SendMessage(props: SendMessageProps) {
     scheduleTextareaFocusBurst()
   }
 
+  createHotkey(
+    "Alt+C",
+    () => {
+      const activeElement = document.activeElement
+      if (isEditableElement(activeElement)) return
+
+      const textarea = textAreaRef
+      if (
+        isUploading() ||
+        showSalesPitch() ||
+        !canFocusTextareaNode(textarea)
+      ) {
+        return
+      }
+
+      textarea.focus({ preventScroll: true })
+      if (!isIOS) {
+        requestAnimationFrame(scrollTextareaIntoView)
+      }
+    },
+    { ignoreInputs: true }
+  )
+
   const scheduleInitialDesktopTextareaFocus = () => {
     if (!shouldAutoFocusTextarea() || shouldUseMobileAutofocus()) return
     if (window.__dittoDesktopInitialComposerAutofocusDone) return
@@ -4545,7 +4758,7 @@ export default function SendMessage(props: SendMessageProps) {
                   ChatFeed boundary where it would tear down and remount the
                   textarea sibling below (dropping focus + keystrokes mid-type). */}
               <Suspense fallback={null}>
-                <Show when={activeQueuedCount() > 0}>
+                <Show when={canUseThreadQueue() && activeQueuedCount() > 0}>
                   <div
                     data-testid="chat-queue-panel"
                     class="mb-2 rounded-md border border-border bg-card/80 px-3 py-2 shadow-sm"
@@ -4823,6 +5036,33 @@ export default function SendMessage(props: SendMessageProps) {
                   (message text, upload/streaming flags), so it stays mounted —
                   and keeps focus + in-flight keystrokes — across ANY transient
                   suspend in the surrounding model/queue chrome. */}
+              <div
+                data-testid="composer-workspace-context"
+                class="mb-1.5 flex min-w-0 max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 overflow-hidden px-1 text-xs text-muted-foreground"
+                aria-live="polite"
+                id="composer-workspace-status"
+              >
+                <Network class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span class="shrink-0">Workspace</span>
+                <span aria-hidden="true">·</span>
+                <span class="min-w-0 max-w-[min(45vw,18rem)] truncate font-medium text-foreground">
+                  {composerWorkspaceLabel()}
+                </span>
+                <Show when={composerWriteBlockedReason()}>
+                  {(reason) => (
+                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                      · {reason()}
+                    </span>
+                  )}
+                </Show>
+                <Show when={queueUnavailableReason()}>
+                  {(reason) => (
+                    <span class="min-w-0 max-w-full truncate text-muted-foreground">
+                      · {reason()}
+                    </span>
+                  )}
+                </Show>
+              </div>
               <div class="composer-message-box-row relative w-full mb-2">
                 <RepoMentionPopover
                   query={mentionQuery()}
@@ -4840,10 +5080,13 @@ export default function SendMessage(props: SendMessageProps) {
                   // cannot identify the composer.
                   data-testid="chat-composer-textarea"
                   autofocus={shouldUseMobileAutofocus()}
+                  aria-keyshortcuts="Alt+C"
                   onKeyDown={handleKeyDown}
                   value={message()}
                   aria-describedby={
-                    editingMessage() ? "message-edit-status" : undefined
+                    editingMessage()
+                      ? "composer-workspace-status message-edit-status"
+                      : "composer-workspace-status"
                   }
                   onInput={handleTextareaChange}
                   onFocus={() => {
@@ -5286,16 +5529,11 @@ export default function SendMessage(props: SendMessageProps) {
                             <Button
                               variant="ghost"
                               onClick={(event) => {
-                                track("settings", {
-                                  action: "view",
-                                  context: "model",
-                                  entry: "inline",
-                                })
-                                setModelSwitchReturnFocusTo(event.currentTarget)
-                                setIsModelSwitchOpen(true)
+                                openModelSwitch("inline", event.currentTarget)
                               }}
                               disabled={isUploading()}
                               aria-label={currentModelAriaLabel()}
+                              aria-keyshortcuts="Alt+M"
                               class={cn(
                                 "h-10 min-w-0 justify-start gap-2 overflow-hidden rounded-full bg-card ring-1 ring-border shadow-sm shadow-surface hover:scale-105 hover:ring-primary hover:shadow-md transition-all disabled:opacity-50 disabled:cursor-not-allowed disabled:hover:scale-100",
                                 shouldAdaptPhoneModelButton()
@@ -5536,7 +5774,8 @@ export default function SendMessage(props: SendMessageProps) {
                               ) &&
                               (showSalesPitch() ||
                                 isUploading() ||
-                                isAuthLoading())
+                                isAuthLoading() ||
+                                !!composerWriteBlockedReason())
                             }
                             aria-label={
                               isVisibleAgentStreaming() && !composerHasText()
@@ -5545,11 +5784,13 @@ export default function SendMessage(props: SendMessageProps) {
                                   ? "Signing in..."
                                   : isUploading()
                                     ? "Uploading files..."
-                                    : shouldQueueSubmit()
-                                      ? "Queue message"
-                                      : editingMessage()
-                                        ? "Save message edit"
-                                        : "Send message"
+                                    : composerWriteBlockedReason()
+                                      ? `${composerWriteBlockedReason()}. Switch workspaces to send.`
+                                      : shouldQueueSubmit()
+                                        ? "Queue message"
+                                        : editingMessage()
+                                          ? "Save message edit"
+                                          : "Send message"
                             }
                             class={
                               isVisibleAgentStreaming() && !composerHasText()

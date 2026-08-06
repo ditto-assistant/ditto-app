@@ -7,7 +7,7 @@ import {
   GITHUB_CALLBACK_TARGET_MESSAGE_TYPE,
   GITHUB_NATIVE_HTTPS_CALLBACK_URL,
 } from "@/lib/githubOAuth"
-import { useGitHubOAuth } from "./useGitHub"
+import { useGitHubOAuth, useGitHubRepos } from "./useGitHub"
 
 const mocks = vi.hoisted(() => {
   const state = {
@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => {
   const removeBrowserNavigationListener = vi.fn(async () => {})
   const popupClose = vi.fn()
   const popupPostMessage = vi.fn()
+  class GitHubReauthorizationRequiredError extends Error {}
 
   return {
     state,
@@ -82,6 +83,8 @@ const mocks = vi.hoisted(() => {
       },
       dittoAccounts: [],
     })),
+    GitHubReauthorizationRequiredError,
+    listGitHubRepos: vi.fn(async () => []),
     disconnectGitHub: vi.fn(async () => {}),
     popupClose,
     popupPostMessage,
@@ -174,7 +177,8 @@ vi.mock("@/api/github", () => ({
   exchangeGitHubCode: mocks.exchangeGitHubCode,
   disconnectGitHub: mocks.disconnectGitHub,
   getGitHubStatus: mocks.getGitHubStatus,
-  listGitHubRepos: vi.fn(),
+  GitHubReauthorizationRequiredError: mocks.GitHubReauthorizationRequiredError,
+  listGitHubRepos: mocks.listGitHubRepos,
 }))
 
 describe("useGitHubOAuth", () => {
@@ -203,6 +207,7 @@ describe("useGitHubOAuth", () => {
     mocks.getGitHubAuthURL.mockClear()
     mocks.exchangeGitHubCode.mockClear()
     mocks.getGitHubStatus.mockClear()
+    mocks.listGitHubRepos.mockClear()
     mocks.disconnectGitHub.mockClear()
     mocks.popupClose.mockClear()
     mocks.popupPostMessage.mockClear()
@@ -235,6 +240,42 @@ describe("useGitHubOAuth", () => {
 
     return () => oauth
   }
+
+  function renderRepos() {
+    let repos!: ReturnType<typeof useGitHubRepos>
+
+    const Harness = () => {
+      repos = useGitHubRepos()
+      return null
+    }
+
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Harness />
+      </QueryClientProvider>
+    ))
+
+    return () => repos
+  }
+
+  it("marks cached GitHub status for reconnection on a repo auth failure", async () => {
+    mocks.listGitHubRepos.mockRejectedValueOnce(
+      new mocks.GitHubReauthorizationRequiredError()
+    )
+    const repos = renderRepos()
+
+    await waitFor(() => {
+      expect(repos().isError).toBe(true)
+    })
+    expect(queryClient.getQueryData(["github-status", "user-1"])).toMatchObject(
+      {
+        connected: false,
+        reauthorizationRequired: true,
+        connection: { githubLogin: "octocat" },
+      }
+    )
+    expect(mocks.listGitHubRepos).toHaveBeenCalledTimes(1)
+  })
 
   it("opens native GitHub OAuth with the hosted redirect URI", async () => {
     const oauth = renderOAuth()

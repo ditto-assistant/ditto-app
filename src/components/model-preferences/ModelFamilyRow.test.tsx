@@ -47,6 +47,42 @@ function model(
 describe("ModelFamilyRow", () => {
   afterEach(cleanup)
 
+  it("renders a full selection ring for keyboard-highlighted rows", () => {
+    const family = groupIntoFamilies([model("GPT-5.6 Luna", 1, 6)])[0]
+    const { container } = render(() => (
+      <ModelFamilyRow
+        family={family}
+        keyboardHighlighted
+        currentModelName={undefined}
+        recommendedModelName={undefined}
+        userTier={0}
+        isModelAccessible={() => true}
+        isPending={false}
+        pendingModel={undefined}
+        justSelected={null}
+        fusionEnabled={false}
+        isInFusion={() => false}
+        reasoningEffort=""
+        isStarred={() => false}
+        onToggleStar={() => undefined}
+        onReasoningChange={() => undefined}
+        onSelectPill={() => undefined}
+        onSelectDefault={() => undefined}
+        onLongPress={() => undefined}
+      />
+    ))
+
+    expect(container.firstElementChild).toHaveAttribute(
+      "data-keyboard-highlighted",
+      "true"
+    )
+    expect(container.firstElementChild).toHaveClass(
+      "border-primary/60",
+      "ring-2",
+      "ring-primary/50"
+    )
+  })
+
   it("renders price-sorted base variants and maps them through Pro mode", () => {
     const family = groupIntoFamilies([
       model("GPT-5.6 Sol", 3, 18),

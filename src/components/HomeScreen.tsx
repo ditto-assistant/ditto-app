@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, onMount, Show } from "solid-js"
+import { createEffect, createSignal, Match, onMount, Switch } from "solid-js"
 import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
@@ -11,7 +11,7 @@ import SendMessage from "@/components/SendMessage"
 import TopBar from "@/components/TopBar"
 import { Eye } from "@/components/v2/V2AppIcons"
 import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
-import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { ModalId as ModalIdEnum, useModal } from "@/hooks/useModal"
@@ -31,10 +31,10 @@ import { getUpdateState } from "@/lib/updateService"
 
 export default function HomeScreen() {
   const modal = useModal()
-  // When the active graph is read-only (a subscribed graph like @seby/@minos, or
-  // a viewer-role company graph) you can browse its Memories but not chat into it,
-  // so the composer is swapped for a view-only notice.
-  const isGraphWritable = useSelectedKgWritable()
+  // Keep unresolved access distinct from read-only access. Writes stay blocked
+  // until the workspace resolves, but the UI must not claim it is read-only
+  // while the authoritative permissions query is still pending.
+  const activeGraph = useActiveGraphState()
   const tosCheck = useTOSCheck()
   const showTOS = tosCheck.showTOS
   const setShowTOS = tosCheck.setShowTOS
@@ -227,9 +227,22 @@ export default function HomeScreen() {
             <ChatFeedErrorBoundary>
               <ChatFeed
                 sendMessage={
-                  <Show
-                    when={isGraphWritable()}
-                    fallback={
+                  <Switch>
+                    <Match when={activeGraph().status === "loading"}>
+                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                        <span>Loading workspace…</span>
+                      </div>
+                    </Match>
+                    <Match when={!activeGraph().ready}>
+                      <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
+                        <Eye class="h-4 w-4 shrink-0" />
+                        <span>
+                          This workspace is unavailable. Switch to another
+                          Workspace to chat.
+                        </span>
+                      </div>
+                    </Match>
+                    <Match when={!activeGraph().canWrite}>
                       <div class="flex w-full items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground">
                         <Eye class="h-4 w-4 shrink-0" />
                         <span>
@@ -238,17 +251,20 @@ export default function HomeScreen() {
                           Workspaces to chat.
                         </span>
                       </div>
-                    }
-                  >
-                    <div style={{ display: isCameraOpen() ? "none" : "block" }}>
-                      <SendMessage
-                        onCameraOpen={handleCameraOpen}
-                        onImageCapture={(handler) => {
-                          imageCaptureHandlerRef = handler
-                        }}
-                      />
-                    </div>
-                  </Show>
+                    </Match>
+                    <Match when={activeGraph().canWrite}>
+                      <div
+                        style={{ display: isCameraOpen() ? "none" : "block" }}
+                      >
+                        <SendMessage
+                          onCameraOpen={handleCameraOpen}
+                          onImageCapture={(handler) => {
+                            imageCaptureHandlerRef = handler
+                          }}
+                        />
+                      </div>
+                    </Match>
+                  </Switch>
                 }
               />
             </ChatFeedErrorBoundary>

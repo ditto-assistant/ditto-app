@@ -140,6 +140,20 @@ describe("activeThreadChatTopicForGraph", () => {
       threadTopic(OWNER, "external:minos-public-knowledge-graph-1-0-0-791e2647")
     )
   })
+
+  it("uses the authoritative storage principal for a company thread", () => {
+    expect(
+      activeThreadChatTopicForGraph(
+        {
+          kgID: `app_ditto_${OWNER}`,
+          threadOwnerUID: "graph_storage_company-ditto",
+          ready: true,
+        },
+        SELF,
+        "1784742179358"
+      )
+    ).toBe(threadTopic("graph_storage_company-ditto", "1784742179358"))
+  })
 })
 
 describe("promptStatusIsStreaming", () => {
@@ -1065,8 +1079,19 @@ describe("planStreamEvent", () => {
 })
 
 describe("chatQueueKey", () => {
-  it("keys per agent", () => {
-    expect(chatQueueKey("main")).toEqual(["chatQueue", "main"])
+  it("keys per graph and agent", () => {
+    expect(chatQueueKey("app_company_owner", "main")).toEqual([
+      "chatQueue",
+      "app_company_owner",
+      "main",
+    ])
+  })
+
+  it("keeps A to B to A queue caches isolated", () => {
+    const personal = chatQueueKey("", "main")
+    const company = chatQueueKey("app_company_owner", "main")
+    expect(company).not.toEqual(personal)
+    expect(chatQueueKey("", "main")).toEqual(personal)
   })
 })
 
@@ -1117,6 +1142,7 @@ describe("applyQueueMessages", () => {
 
   it("replaces items (snapshot is authoritative) and preserves lastActivityAt", () => {
     const prior = applyQueueSummary(undefined, {
+      graphID: "",
       agentID: "main",
       agentTitle: "Ditto",
       queuedCount: 5,
@@ -1140,6 +1166,7 @@ describe("applyQueueSummary", () => {
       event({ type: "message", id: "a", status: "queued" }),
     ])
     const result = applyQueueSummary(withItems, {
+      graphID: "",
       agentID: "main",
       agentTitle: "Ditto",
       queuedCount: 7,

@@ -36,6 +36,7 @@ import {
   simulatorAgentWorkflowById,
   simulatorAgentWorkflowList,
 } from "./simulatorAgentData"
+import { getSimulatorGoogleStatus } from "./mockGoogleState"
 
 export interface FetchDittoAPIOptions {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"
@@ -79,6 +80,11 @@ type SimulatorArtifactShare = {
   visibility: string
   publicUrl: string
   username: string
+  handle?: string
+  ownerType?: "user" | "company"
+  ownerId?: string
+  ownerName?: string
+  kgId?: string
   title: string
   contentType: string
   createdAt: string
@@ -1285,6 +1291,39 @@ const simulatorScopedInsightReport = {
   createdAt: simulatorTimestamp,
 }
 
+const simulatorStoreApps = [
+  {
+    appId: "sim-research-assistant",
+    name: "Research Assistant",
+    tagline: "Keep research organized across projects.",
+    description: "A simulator app with an isolated research workspace.",
+    iconUrl: "",
+    approvedAt: simulatorTimestamp,
+  },
+  {
+    appId: "sim-project-planner",
+    name: "Project Planner",
+    tagline: "Turn project context into clear next steps.",
+    description: "A simulator app with an isolated planning workspace.",
+    iconUrl: "",
+    approvedAt: simulatorTimestamp,
+  },
+]
+
+type SimulatorCrossAppGrant = {
+  id: number
+  granteeAppID: string
+  granterAppID: string
+  allowAll: boolean
+  scope: string
+  status: string
+  grantedAt: string
+  revokedAt: string | null
+}
+
+let simulatorCrossAppGrantCounter = 0
+let simulatorCrossAppGrants: SimulatorCrossAppGrant[] = []
+
 const handleSimulatorRequest = (
   path: string,
   options: FetchDittoAPIOptions
@@ -1443,6 +1482,33 @@ const handleSimulatorRequest = (
       return { handled: true, status: 204 }
     }
     return { handled: true, status: 200, body: { prompt: "" } }
+  }
+
+  // --- Notifications (useNotifications red Files badge) ---
+  // The shell reads the unread count on every render (MenuPanelContent), so
+  // without these mocks each scenario makes an unmocked local request and the
+  // stability harness fails. unread-count is matched before the bare list path.
+  if (
+    method === "GET" &&
+    path.startsWith("/api/v5/notifications/unread-count")
+  ) {
+    return { handled: true, status: 200, body: { count: 0 } }
+  }
+  if (method === "POST" && path.startsWith("/api/v5/notifications/read-all")) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  const notificationReadMatch = path.match(
+    /\/api\/v5\/notifications\/([^/?]+)\/read(?:\?|$)/
+  )
+  if (method === "POST" && notificationReadMatch) {
+    return {
+      handled: true,
+      status: 200,
+      body: { id: decodeURIComponent(notificationReadMatch[1]), read: true },
+    }
+  }
+  if (method === "GET" && path.startsWith("/api/v5/notifications")) {
+    return { handled: true, status: 200, body: { items: [] } }
   }
 
   // --- Agent tasks (jobs + workflows) success scenario ---
@@ -1986,9 +2052,8 @@ const handleSimulatorRequest = (
     }
   }
 
-  // Memories-tab KG selector data source. The simulator user has only their
-  // main KG plus one company graph fixture so graph-alias refreshes can exercise
-  // the same active-graph pending -> resolved transition as production previews.
+  // Memories-tab KG selector data source. Nested company fixtures keep the
+  // picker hierarchy and graph-alias pending -> resolved transition testable.
   if (method === "GET" && path === "/api/v5/knowledge-graphs") {
     return {
       handled: true,
@@ -1999,7 +2064,12 @@ const handleSimulatorRequest = (
             alias: "main",
             kgID: "user_memories_simulator",
             isMain: true,
+            isCompanyMain: false,
             appID: "",
+            graphSlug: "",
+            graphPath: "",
+            mode: "personal",
+            role: "owner",
             canRead: true,
             canWrite: true,
           },
@@ -2007,10 +2077,52 @@ const handleSimulatorRequest = (
             alias: "omniaura",
             kgID: "app_omniaura_simulator",
             isMain: false,
+            isCompanyMain: true,
             appID: "omniaura",
+            graphSlug: "",
+            graphPath: "",
+            mode: "company",
+            role: "owner",
             name: "Omni Aura graph",
             canRead: true,
             canWrite: true,
+            companyID: "sim-company",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
+          },
+          {
+            alias: "omniaura/ditto",
+            kgID: "app_ditto_simulator",
+            isMain: false,
+            isCompanyMain: false,
+            appID: "ditto",
+            graphSlug: "ditto",
+            graphPath: "ditto",
+            mode: "company",
+            role: "owner",
+            name: "ditto",
+            canRead: true,
+            canWrite: true,
+            companyID: "sim-company",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
+          },
+          {
+            alias: "omniaura/ditto/subnet",
+            kgID: "app_subnet_simulator",
+            isMain: false,
+            isCompanyMain: false,
+            appID: "subnet",
+            graphSlug: "subnet",
+            graphPath: "ditto/subnet",
+            mode: "company",
+            role: "owner",
+            name: "subnet",
+            canRead: true,
+            canWrite: true,
+            companyID: "sim-company",
+            companySlug: "omniaura",
+            companyName: "Omni Aura",
           },
         ],
       },
@@ -2173,13 +2285,76 @@ const handleSimulatorRequest = (
     }
   }
 
-  // App Store surfaces — the simulator has no apps/invites, so these render
-  // their empty states. The publish-request 404 = "never submitted".
+  // App Store surfaces. Two approved apps keep the cross-app workspace picker
+  // testable without depending on seeded backend data.
   if (method === "GET" && path === "/api/v5/apps") {
-    return { handled: true, status: 200, body: { apps: [] } }
+    return { handled: true, status: 200, body: { apps: simulatorStoreApps } }
   }
   if (method === "GET" && path === "/api/v5/app-invites") {
     return { handled: true, status: 200, body: { invites: [] } }
+  }
+  if (method === "GET" && path === "/api/v5/app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: [], pending: [], apps: [] },
+    }
+  }
+  if (
+    method === "POST" &&
+    /^\/api\/v5\/app-grants\/(?:approve|decline|revoke)$/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { ok: true } }
+  }
+  if (method === "GET" && path === "/api/v5/cross-app-grants") {
+    return {
+      handled: true,
+      status: 200,
+      body: { grants: simulatorCrossAppGrants },
+    }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+      scope?: string
+    }
+    const existing = simulatorCrossAppGrants.find(
+      (entry) =>
+        entry.status === "active" &&
+        entry.granteeAppID === body.granteeAppID &&
+        entry.granterAppID === (body.granterAppID ?? "")
+    )
+    if (existing) {
+      return { handled: true, status: 200, body: { grant: existing } }
+    }
+
+    const grant = {
+      id: ++simulatorCrossAppGrantCounter,
+      granteeAppID: body.granteeAppID ?? "",
+      granterAppID: body.granterAppID ?? "",
+      allowAll: !body.granterAppID,
+      scope: body.scope ?? "memories:read:app",
+      status: "active",
+      grantedAt: simulatorTimestamp,
+      revokedAt: null,
+    }
+    simulatorCrossAppGrants = [grant, ...simulatorCrossAppGrants]
+    return { handled: true, status: 200, body: { grant } }
+  }
+  if (method === "POST" && path === "/api/v5/cross-app-grants/revoke") {
+    const body = (options.body ?? {}) as {
+      granteeAppID?: string
+      granterAppID?: string
+    }
+    simulatorCrossAppGrants = simulatorCrossAppGrants.map((entry) =>
+      entry.status === "active" &&
+      entry.granteeAppID === body.granteeAppID &&
+      entry.granterAppID === (body.granterAppID ?? "")
+        ? { ...entry, status: "revoked", revokedAt: simulatorTimestamp }
+        : entry
+    )
+    return { handled: true, status: 200, body: { ok: true } }
   }
   if (method === "GET" && path === "/api/v5/features") {
     return {
@@ -2695,19 +2870,14 @@ const handleSimulatorRequest = (
     }
   }
 
-  if (/^\/api\/v4\/users\/[^/]+\/google\/status/.test(path)) {
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/google\/status$/.test(path)
+  ) {
     return {
       handled: true,
       status: 200,
-      body: {
-        isConnected: false,
-        gmailEnabled: false,
-        calendarEnabled: false,
-        docsEnabled: false,
-        sheetsEnabled: false,
-        gcpProjectId: null,
-        accounts: [],
-      },
+      body: getSimulatorGoogleStatus(),
     }
   }
 
@@ -3090,7 +3260,10 @@ const handleSimulatorRequest = (
 
   if (/^\/api\/v4\/users\/[^/]+\/friends(?:\?|$)/.test(path)) {
     if (method === "POST") {
-      const body = (options.body ?? {}) as { username?: string; email?: string }
+      const body = (options.body ?? {}) as {
+        username?: string
+        email?: string
+      }
       const username = (body.username ?? "").trim().toLowerCase()
       const email = (body.email ?? "").trim().toLowerCase()
       const target = simulatorFriendDirectory.find((user) =>
@@ -3099,7 +3272,11 @@ const handleSimulatorRequest = (
           : user.email.toLowerCase() === email
       )
       if (!target && !email) {
-        return { handled: true, status: 400, body: { error: "user not found" } }
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "user not found" },
+        }
       }
       const counterpart = target ? toSimulatorFriendUser(target) : null
       if (
@@ -3163,7 +3340,11 @@ const handleSimulatorRequest = (
         (user) => user.username.toLowerCase() === username
       )
       if (!target) {
-        return { handled: true, status: 400, body: { error: "user not found" } }
+        return {
+          handled: true,
+          status: 400,
+          body: { error: "user not found" },
+        }
       }
       const grant: SimulatorShareAccessGrant = {
         id: `sim-share-access-${++simulatorShareAccessIdCounter}`,

@@ -32,6 +32,7 @@
   --home-keyboard-action-gap: 6px;
   --home-keyboard-accessory-reserve: 44px;
   --home-send-to-message-gap: 14px;
+  --home-compose-top: min(clamp(23rem, 46vh, 31rem), calc(100% - 248px));
   --follow-button-bottom: 208px;
   display: flex;
   flex-direction: column; /* Normal flow: oldest at top, newest at bottom */
@@ -361,6 +362,31 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
   transition: opacity 200ms ease-in-out;
 }
 
+/* New Chat and its composer are separate stable subtrees, with the composer
+   intentionally taken out of flow. Anchor the greeting block to the same top
+   position as the composer so the controls read as one sequence at every
+   viewport height. The content-height variables match the rendered greeting
+   with and without the optional 50px agent picker. */
+.new-chat-surface {
+  --new-chat-content-height: 109px;
+  --new-chat-composer-gap: 32px;
+}
+
+.new-chat-surface[data-has-agent-picker="true"] {
+  --new-chat-content-height: 183px;
+}
+
+.new-chat-content {
+  position: absolute;
+  top: max(
+    0px,
+    calc(
+      var(--home-compose-top) - var(--new-chat-content-height) -
+        var(--new-chat-composer-gap)
+    )
+  );
+}
+
 .home-compose-shell > div > div {
   border-top: 0;
   background: transparent !important;
@@ -369,7 +395,7 @@ body.kb-open .messages-container.home-surface-active .messages-scroll-view {
 .home-compose-floating {
   position: absolute;
   left: 50%;
-  top: min(clamp(23rem, 46vh, 31rem), calc(100% - 248px));
+  top: var(--home-compose-top);
   transform: translateX(-50%);
   width: min(calc(100% - 48px), 46rem);
   z-index: 20;
@@ -442,13 +468,26 @@ body.kb-open .messages-container.home-surface-active .new-chat-surface {
 }
 
 body.kb-open .messages-container.home-surface-active .new-chat-content {
+  position: static;
+  top: auto;
   max-width: 46rem;
   margin-inline: auto;
 }
 
 @media (min-width: 640px) {
+  .messages-container {
+    --home-compose-top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
+  }
+
+  .new-chat-surface {
+    --new-chat-content-height: 72px;
+  }
+
+  .new-chat-surface[data-has-agent-picker="true"] {
+    --new-chat-content-height: 146px;
+  }
+
   .home-compose-floating {
-    top: min(clamp(24rem, 48vh, 32rem), calc(100% - 260px));
     width: min(calc(100% - 72px), 48rem);
   }
 
@@ -731,6 +770,10 @@ body.platform-native .settings-apps-content {
 
   .main-surface-header-files .main-surface-title {
     flex: 1;
+    /* The desktop rule caps this row at 45vw, which on a phone leaves the
+       conversation dropdown a few pixels wide. The mobile header is the full
+       width of the screen, so let the row use all of it. */
+    max-width: none;
   }
 
   .main-surface-files-search {

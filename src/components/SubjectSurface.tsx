@@ -663,7 +663,9 @@ const SubjectDetail: Component<{
       props.subject.id,
     ],
     queryFn: async () => {
-      const res = await fetchSubjectWithMemories(props.subject.id, activeKgID())
+      const kg = activeKgID()
+      if (kg === undefined) return []
+      const res = await fetchSubjectWithMemories(props.subject.id, kg)
       return res.memories.slice(0, MEMORY_LIMIT).map((m) => {
         const headline = getMemoryHeadline(m)
         const description = m.description.trim()
@@ -676,7 +678,7 @@ const SubjectDetail: Component<{
         }
       })
     },
-    enabled: !!user()?.uid && !!props.subject.id,
+    enabled: activeKgID() !== undefined && !!user()?.uid && !!props.subject.id,
     staleTime: FIVE_MINUTES_MS,
   }))
 
