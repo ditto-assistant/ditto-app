@@ -4835,6 +4835,10 @@ export default function SendMessage(props: SendMessageProps) {
                 />
                 <Textarea
                   ref={textAreaRef}
+                  // Stable handle for the simulator harnesses. The placeholder
+                  // is state-dependent (queue, streaming, shell variant), so it
+                  // cannot identify the composer.
+                  data-testid="chat-composer-textarea"
                   autofocus={shouldUseMobileAutofocus()}
                   onKeyDown={handleKeyDown}
                   value={message()}

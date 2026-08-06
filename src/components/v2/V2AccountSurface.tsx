@@ -179,7 +179,7 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
               <small>Available</small>
             </span>
             <span>
-              <strong>—</strong>
+              <strong aria-label="Not available">n/a</strong>
               <small>Used</small>
             </span>
             <span>
@@ -211,11 +211,11 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
               <small>Connected</small>
             </span>
             <span>
-              <strong>—</strong>
+              <strong aria-label="Not available">n/a</strong>
               <small>Used</small>
             </span>
             <span>
-              <strong>—</strong>
+              <strong aria-label="Not available">n/a</strong>
               <small>Quota</small>
             </span>
           </div>

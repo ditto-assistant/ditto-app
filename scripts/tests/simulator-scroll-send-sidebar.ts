@@ -487,7 +487,7 @@ async function main() {
     results.pagination = { beforePagination, afterPagination }
 
     const atBottomBeforeSend = await setScrollFraction(page, 1)
-    const textarea = page.getByPlaceholder("Message Ditto")
+    const textarea = page.getByTestId("chat-composer-textarea")
     await textarea.waitFor({ state: "visible", timeout: 45_000 })
     await textarea.fill(
       "Simulator scroll regression: stream, refetch, and open Files."
