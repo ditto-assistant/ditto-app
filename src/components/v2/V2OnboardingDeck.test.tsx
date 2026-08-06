@@ -127,6 +127,152 @@ describe("V2OnboardingDeck", () => {
     expect(screen.queryByText("Welcome to Ditto!")).not.toBeInTheDocument()
   })
 
+  it("keeps card controls clickable instead of capturing their pointer", async () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
+    const capturePointer = vi.fn()
+    card.setPointerCapture = capturePointer
+
+    const providerButton = screen.getByRole("button", {
+      name: "Select Google Workspace",
+    })
+    await fireEvent.pointerDown(providerButton, {
+      pointerId: 1,
+      clientX: 120,
+      clientY: 120,
+    })
+    await fireEvent.pointerUp(providerButton, {
+      pointerId: 1,
+      clientX: 120,
+      clientY: 120,
+    })
+    await fireEvent.click(providerButton)
+
+    expect(capturePointer).not.toHaveBeenCalled()
+    expect(providerButton).toHaveAttribute("aria-pressed", "true")
+  })
+
+  it("pulls right without resolving the card and focuses its first control", async () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
+
+    await fireEvent.pointerDown(card, {
+      pointerId: 2,
+      clientX: 90,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(card, {
+      pointerId: 2,
+      clientX: 185,
+      clientY: 104,
+    })
+    await fireEvent.pointerUp(card, {
+      pointerId: 2,
+      clientX: 185,
+      clientY: 104,
+    })
+
+    expect(card).toHaveAttribute("data-card-state", "active")
+    expect(screen.getByText("2 Cards")).toBeInTheDocument()
+    expect(screen.getByText("Connect Chats")).toBeInTheDocument()
+    expect(storedState()).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Select Google Workspace" })
+    ).toHaveFocus()
+  })
+
+  it("does not dismiss on a mostly vertical gesture", async () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
+
+    await fireEvent.pointerDown(card, {
+      pointerId: 3,
+      clientX: 210,
+      clientY: 80,
+    })
+    await fireEvent.pointerMove(card, {
+      pointerId: 3,
+      clientX: 125,
+      clientY: 210,
+    })
+    await fireEvent.pointerUp(card, {
+      pointerId: 3,
+      clientX: 125,
+      clientY: 210,
+    })
+
+    expect(
+      screen.getByRole("heading", { name: "Connect Chats" })
+    ).toBeInTheDocument()
+    expect(storedState()).toBeNull()
+  })
+
+  it("clears an interrupted swipe instead of dismissing on the next pointer up", async () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
+
+    await fireEvent.pointerDown(card, {
+      pointerId: 4,
+      clientX: 210,
+      clientY: 100,
+    })
+    await fireEvent.pointerCancel(card, { pointerId: 4 })
+    await fireEvent.pointerUp(card, {
+      pointerId: 4,
+      clientX: 90,
+      clientY: 100,
+    })
+
+    expect(
+      screen.getByRole("heading", { name: "Connect Chats" })
+    ).toBeInTheDocument()
+    expect(storedState()).toBeNull()
+  })
+
+  it("dismisses left and advances to the next card", async () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
+
+    await fireEvent.pointerDown(card, {
+      pointerId: 5,
+      clientX: 210,
+      clientY: 100,
+    })
+    await fireEvent.pointerMove(card, {
+      pointerId: 5,
+      clientX: 105,
+      clientY: 104,
+    })
+    await fireEvent.pointerUp(card, {
+      pointerId: 5,
+      clientX: 105,
+      clientY: 104,
+    })
+
+    expect(storedState().resolutions["connect-chats"]).toBe("dismissed")
+    expect(
+      screen.getByRole("heading", { name: "Connect Agents" })
+    ).toBeInTheDocument()
+    expect(screen.getByText("2 Cards")).toBeInTheDocument()
+  })
+
+  it("mirrors both swipe directions from the keyboard", async () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
+
+    card.focus()
+    await fireEvent.keyDown(card, { key: "ArrowRight" })
+    expect(card).toHaveAttribute("data-card-state", "active")
+    expect(screen.getByText("2 Cards")).toBeInTheDocument()
+
+    card.focus()
+    await fireEvent.keyDown(card, { key: "ArrowLeft" })
+    expect(storedState().resolutions["connect-chats"]).toBe("dismissed")
+    expect(
+      screen.getByRole("heading", { name: "Connect Agents" })
+    ).toBeInTheDocument()
+  })
+
   it("starts the real provider OAuth without pretending the card completed", async () => {
     render(() => <V2OnboardingDeck setup={setup} />)
 

@@ -38,12 +38,20 @@
   --v2-profile-grid: oklch(32% 0.006 265);
 
   /* Shared control vocabulary. The bottom dock is the canonical example:
-     quiet at rest, tonal when selected, and flat in every theme. */
+     quiet at rest and tonal when selected. Glass variables below provide one
+     material recipe for chrome without bleaching content or provider art. */
   --v2-control-rest: transparent;
   --v2-control-hover: color-mix(in oklch, var(--v2-raised) 72%, transparent);
   --v2-control-selected: var(--v2-raised);
   --v2-control-selected-ink: var(--v2-ink);
   --v2-control-border: var(--v2-line);
+  --v2-glass-surface: color-mix(in srgb, var(--v2-surface) 78%, transparent);
+  --v2-glass-raised: color-mix(in srgb, var(--v2-raised) 82%, transparent);
+  --v2-glass-line: color-mix(in srgb, var(--v2-ink) 14%, transparent);
+  --v2-glass-sheen: rgb(255 255 255 / 0.07);
+  --v2-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.08);
+  --v2-glass-shadow: 0 12px 30px rgb(0 0 0 / 0.22);
+  --v2-glass-blur: 22px;
 
   /* Shared geometry: one source for shell, directories, and command rails. */
   --v2-target-min: 44px;
@@ -108,6 +116,12 @@ html:not(.dark) :where(.v2-product-shell, .v2-portal-scope) {
   --v2-positive: oklch(84% 0.11 160);
   --v2-board-mist: oklch(93.5% 0.018 258);
   --v2-board-sunlight: oklch(94% 0.035 96);
+  --v2-glass-surface: color-mix(in srgb, var(--v2-surface) 68%, transparent);
+  --v2-glass-raised: color-mix(in srgb, var(--v2-raised) 72%, transparent);
+  --v2-glass-line: color-mix(in srgb, var(--v2-ink) 12%, transparent);
+  --v2-glass-sheen: rgb(255 255 255 / 0.62);
+  --v2-glass-highlight: inset 0 1px 0 rgb(255 255 255 / 0.78);
+  --v2-glass-shadow: 0 12px 30px rgb(18 18 20 / 0.12);
   --v2-message-sent: var(--v2-chat-card-raised);
   --v2-message-sent-ink: var(--v2-chat-card-ink);
   --v2-message-received: var(--v2-chat-card-surface);
