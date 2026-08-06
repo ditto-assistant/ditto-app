@@ -585,10 +585,20 @@ async function main() {
             const form = document.querySelector(".composer-form-body")
             if (!form) throw new Error("composer surface is missing")
             const formStyle = getComputedStyle(form)
+            const commandRegion = document.querySelector(
+              ".v2-mobile-command-region"
+            )
+            if (!commandRegion) {
+              throw new Error("monolithic command region is missing")
+            }
+            const commandRegionStyle = getComputedStyle(commandRegion)
             return {
               viewportWidth: window.innerWidth,
+              commandRegion: readBox(commandRegion),
+              commandRegionRadius: commandRegionStyle.borderRadius,
               form: readBox(form),
               formPadding: formStyle.padding,
+              formBackground: formStyle.backgroundColor,
               formGap: formStyle.gap,
               message: readBox(message),
               messagePadding: messageStyle.padding,
@@ -603,6 +613,9 @@ async function main() {
                 document.querySelector('button[aria-label="Send message"]')
               ),
               dock: readBox(document.querySelector(".v2-tab-bar")),
+              dockBackground: getComputedStyle(
+                document.querySelector(".v2-tab-bar")!
+              ).backgroundColor,
               search: readBox(
                 document.querySelector(".v2-tab-button.is-detached-search")
               ),
@@ -633,18 +646,41 @@ async function main() {
             }
           }
 
-          assertNear(metrics.form.left, 0, "composer left edge")
+          assertNear(metrics.commandRegion.left, 4, "command region left edge")
+          assertNear(
+            metrics.commandRegion.width,
+            metrics.viewportWidth - 8,
+            "command region width"
+          )
+          assertNear(metrics.form.left, metrics.dock.left, "command row left")
           assertNear(
             metrics.form.width,
-            metrics.viewportWidth,
-            "composer width"
+            metrics.dock.width,
+            "command row width"
           )
           assertNear(metrics.form.height, 56, "composer height")
           assertNear(metrics.message.height, 44, "message field height")
           assertNear(metrics.add.height, 44, "Add height")
           assertNear(metrics.send.height, 44, "Send height")
           assertNear(metrics.dock.height, 58, "dock height")
-          assertNear(metrics.search.width, 52, "search width")
+          if (metrics.search.width < 52 || metrics.search.width > 56) {
+            throw new Error(
+              `search width is ${metrics.search.width.toFixed(1)}px; command dock requires 52-56px`
+            )
+          }
+          if (metrics.commandRegionRadius !== "32px") {
+            throw new Error(
+              `command region radius is ${metrics.commandRegionRadius}; monolithic dock requires 32px`
+            )
+          }
+          if (
+            metrics.formBackground !== "rgba(0, 0, 0, 0)" ||
+            metrics.dockBackground !== "rgba(0, 0, 0, 0)"
+          ) {
+            throw new Error(
+              "composer and dock must stay transparent inside the shared command region"
+            )
+          }
           if (metrics.formPadding !== "4px 14px 8px") {
             throw new Error(
               `composer padding is ${metrics.formPadding}; onboarding simulator requires 4px 14px 8px`
@@ -675,6 +711,7 @@ async function main() {
             addCenter: metrics.add.center,
             sendCenter: metrics.send.center,
             maxCenterDelta,
+            commandRegion: `${metrics.commandRegion.width}×${metrics.commandRegion.height}`,
             composer: `${metrics.form.width}×${metrics.form.height}`,
             messageType: `${metrics.messageFontSize}/${metrics.messageLineHeight}`,
             dockHeight: metrics.dock.height,
@@ -717,12 +754,15 @@ async function main() {
             await page.waitForTimeout(250)
 
             const metrics = await page.evaluate(() => {
+              const commandRegion = document.querySelector(
+                ".v2-mobile-command-region"
+              )
               const form = document.querySelector(".composer-form-body")
               const dock = document.querySelector(".v2-tab-bar")
               const textarea = document.querySelector(
                 'textarea[placeholder="Message Ditto"]'
               )
-              if (!form || !dock || !textarea) {
+              if (!commandRegion || !form || !dock || !textarea) {
                 throw new Error("primary command stack is incomplete")
               }
               const formBox = form.getBoundingClientRect()
@@ -740,6 +780,8 @@ async function main() {
                 composerCount: document.querySelectorAll(
                   'textarea[placeholder="Message Ditto"]'
                 ).length,
+                sameOwner:
+                  commandRegion.contains(form) && commandRegion.contains(dock),
               }
             })
 
@@ -751,6 +793,11 @@ async function main() {
             if (metrics.composerCount !== 1) {
               throw new Error(
                 `${destination} rendered ${metrics.composerCount} composers`
+              )
+            }
+            if (!metrics.sameOwner) {
+              throw new Error(
+                `${destination} split the composer and dock across separate owners`
               )
             }
             if (metrics.gap < -1 || metrics.gap > 14) {

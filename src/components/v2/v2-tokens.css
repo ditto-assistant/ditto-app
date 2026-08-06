@@ -59,7 +59,7 @@
   --v2-composer-control: 44px;
   --v2-mobile-control: 44px;
   --v2-mobile-dock-height: 58px;
-  --v2-mobile-bottom-clearance: calc(116px + env(safe-area-inset-bottom));
+  --v2-mobile-bottom-clearance: calc(130px + env(safe-area-inset-bottom));
   --v2-mobile-folder-size: 143px;
   --v2-directory-row-min: 58px;
   --v2-command-inset: 14px;

@@ -6,6 +6,7 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
 import V2Shell from "./V2Shell"
 
@@ -185,7 +186,16 @@ describe("V2Shell desktop sidebar", () => {
     mocks.isDesktop = false
     mocks.mainSurface = "new-chat"
 
-    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
+    render(() => (
+      <V2Shell
+        chatFeed={
+          <div class="v2-mobile-command-region">
+            <div>Chat canvas</div>
+            <V2MobileNavigation />
+          </div>
+        }
+      />
+    ))
 
     const expectedDestinations = [
       ["Chats", "chats"],
@@ -210,10 +220,15 @@ describe("V2Shell desktop sidebar", () => {
     render(() => (
       <V2Shell
         chatFeed={
-          <div class="v2-files-surface">
-            <div class="v2-file-actions">File actions</div>
-            <div class="v2-editor-header">Editor header</div>
-          </div>
+          <>
+            <div class="v2-files-surface">
+              <div class="v2-file-actions">File actions</div>
+              <div class="v2-editor-header">Editor header</div>
+            </div>
+            <div class="v2-mobile-command-region">
+              <V2MobileNavigation />
+            </div>
+          </>
         }
       />
     ))
