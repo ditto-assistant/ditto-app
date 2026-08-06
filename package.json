@@ -104,6 +104,7 @@
     "graphology-layout-noverlap": "^0.4.2",
     "lucide-solid": "^0.564.0",
     "marked": "^18.0.0",
+    "onnxruntime-web": "^1.26.0",
     "pdfjs-dist": "^5.7.284",
     "perfect-debounce": "^2.1.0",
     "sigma": "^3.0.3",
