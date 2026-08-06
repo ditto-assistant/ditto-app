@@ -1,0 +1,91 @@
+import { For, Show } from "solid-js"
+import { V2KitchenNavigationIcon } from "@/components/v2/V2KitchenIcons"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import {
+  shouldShowV2Dock,
+  V2_DOCK_DESTINATIONS,
+  V2_PRIMARY_DESTINATIONS,
+  V2_SEARCH_DESTINATION,
+  v2DestinationForSurface,
+  type V2PrimaryDestination,
+} from "@/lib/v2Shell"
+
+export default function V2MobileNavigation() {
+  return (
+    <Show when={shouldShowV2Dock(mainSurface())}>
+      <nav class="v2-tab-bar" aria-label="Primary">
+        <div class="v2-dock-cluster">
+          <For each={V2_DOCK_DESTINATIONS}>
+            {(destination) => (
+              <V2DestinationButton destination={destination.id} compact />
+            )}
+          </For>
+        </div>
+        <V2DestinationButton
+          destination={V2_SEARCH_DESTINATION.id}
+          compact
+          detached
+        />
+      </nav>
+    </Show>
+  )
+}
+
+export function V2DestinationButton(props: {
+  destination: V2PrimaryDestination
+  compact?: boolean
+  detached?: boolean
+  onNavigate?: () => void
+}) {
+  const surfaces = useSurfaceCoordinator()
+  const selected = () =>
+    v2DestinationForSurface(mainSurface()) === props.destination
+  const definition = () =>
+    V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
+
+  const navigate = (): void => {
+    surfaces.openPrimary(props.destination)
+    props.onNavigate?.()
+  }
+
+  return (
+    <button
+      type="button"
+      class={props.compact ? "v2-tab-button" : "v2-sidebar-nav-button"}
+      classList={{
+        "is-selected": selected(),
+        "is-detached-search": !!props.detached,
+      }}
+      aria-current={selected() ? "page" : undefined}
+      aria-label={props.detached ? definition().label : undefined}
+      onClick={navigate}
+    >
+      <V2KitchenNavigationIcon
+        name={props.destination}
+        class="v2-navigation-icon"
+        data-v2-navigation-icon={props.destination}
+        aria-hidden="true"
+      />
+      <span>
+        <strong>{definition().label}</strong>
+        <Show when={!props.compact}>
+          <small>{destinationDescription(props.destination)}</small>
+        </Show>
+      </span>
+    </button>
+  )
+}
+
+function destinationDescription(destination: V2PrimaryDestination): string {
+  switch (destination) {
+    case "chats":
+      return "Conversations and decisions"
+    case "friends":
+      return "People and shared context"
+    case "files":
+      return "Storage, memories, and graphs"
+    case "search":
+      return "Find anything in this workspace"
+  }
+}

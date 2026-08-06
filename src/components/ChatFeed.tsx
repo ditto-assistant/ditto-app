@@ -157,6 +157,7 @@ import V2HomeSurface, {
   V2ThreadEmptyState,
 } from "@/components/v2/V2HomeSurface"
 import V2SearchSurface from "@/components/v2/V2SearchSurface"
+import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import {
   activateV2Onboarding,
@@ -166,7 +167,11 @@ import {
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
-import { isV2AppShell, shouldShowV2Composer } from "@/lib/v2Shell"
+import {
+  isV2AppShell,
+  shouldShowV2Composer,
+  shouldShowV2Dock,
+} from "@/lib/v2Shell"
 
 const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
   bucket.name?.trim() || bucket.bucket || "Hippius bucket"
@@ -965,18 +970,30 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
         </Switch>
       </div>
 
-      <Show when={isV2AppShell() && shouldShowV2Composer(mainSurface())}>
-        {/* The command composer is persistent across primary surfaces so Ditto
-            stays available without navigating away from the current work. */}
-        <div class="v2-primary-compose-shell">
-          <Suspense
-            fallback={
-              <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
-            }
-          >
-            {props.sendMessage}
-          </Suspense>
-        </div>
+      <Show
+        when={
+          isV2AppShell() &&
+          (shouldShowV2Composer(mainSurface()) ||
+            shouldShowV2Dock(mainSurface()))
+        }
+      >
+        {/* One stable command-region owner keeps the composer and primary dock
+            mounted together. The controls remain independent; the surrounding
+            surface is the single monolithic footer shown in the V2 reference. */}
+        <footer class="v2-mobile-command-region" aria-label="Ditto commands">
+          <Show when={shouldShowV2Composer(mainSurface())}>
+            <div class="v2-primary-compose-shell">
+              <Suspense
+                fallback={
+                  <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
+                }
+              >
+                {props.sendMessage}
+              </Suspense>
+            </div>
+          </Show>
+          <V2MobileNavigation />
+        </footer>
       </Show>
     </div>
   )

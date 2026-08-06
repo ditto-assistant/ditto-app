@@ -20,9 +20,9 @@ import V2ProfileMenu, {
 import V2SettingsButton from "@/components/v2/V2SettingsButton"
 import V2SidebarContext from "@/components/v2/V2SidebarContext"
 import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
+import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
-import { V2KitchenNavigationIcon } from "@/components/v2/V2KitchenIcons"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -32,14 +32,7 @@ import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import {
-  shouldShowV2Dock,
-  V2_DOCK_DESTINATIONS,
-  V2_PRIMARY_DESTINATIONS,
-  V2_SEARCH_DESTINATION,
-  v2DestinationForSurface,
-  type V2PrimaryDestination,
-} from "@/lib/v2Shell"
+import { V2_DOCK_DESTINATIONS, V2_SEARCH_DESTINATION } from "@/lib/v2Shell"
 import "./v2.css"
 
 interface V2ShellProps {
@@ -125,7 +118,6 @@ export default function V2Shell(props: V2ShellProps) {
           <main id="main-content" class="v2-main-content">
             {props.chatFeed}
           </main>
-          <V2MobileNavigation />
         </div>
 
         <Show when={!isDesktop() && sidebarOpen()}>
@@ -194,85 +186,6 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
       </button>
     </header>
   )
-}
-
-function V2MobileNavigation() {
-  return (
-    <Show when={shouldShowV2Dock(mainSurface())}>
-      <nav class="v2-tab-bar" aria-label="Primary">
-        <div class="v2-dock-cluster">
-          <For each={V2_DOCK_DESTINATIONS}>
-            {(destination) => (
-              <DestinationButton destination={destination.id} compact />
-            )}
-          </For>
-        </div>
-        <DestinationButton
-          destination={V2_SEARCH_DESTINATION.id}
-          compact
-          detached
-        />
-      </nav>
-    </Show>
-  )
-}
-
-function DestinationButton(props: {
-  destination: V2PrimaryDestination
-  compact?: boolean
-  detached?: boolean
-  onNavigate?: () => void
-}) {
-  const surfaces = useSurfaceCoordinator()
-  const selected = () =>
-    v2DestinationForSurface(mainSurface()) === props.destination
-  const definition = () =>
-    V2_PRIMARY_DESTINATIONS.find((item) => item.id === props.destination)!
-
-  const navigate = (): void => {
-    surfaces.openPrimary(props.destination)
-    props.onNavigate?.()
-  }
-
-  return (
-    <button
-      type="button"
-      class={props.compact ? "v2-tab-button" : "v2-sidebar-nav-button"}
-      classList={{
-        "is-selected": selected(),
-        "is-detached-search": !!props.detached,
-      }}
-      aria-current={selected() ? "page" : undefined}
-      aria-label={props.detached ? definition().label : undefined}
-      onClick={navigate}
-    >
-      <V2KitchenNavigationIcon
-        name={props.destination}
-        class="v2-navigation-icon"
-        data-v2-navigation-icon={props.destination}
-        aria-hidden="true"
-      />
-      <span>
-        <strong>{definition().label}</strong>
-        <Show when={!props.compact}>
-          <small>{destinationDescription(props.destination)}</small>
-        </Show>
-      </span>
-    </button>
-  )
-}
-
-function destinationDescription(destination: V2PrimaryDestination): string {
-  switch (destination) {
-    case "chats":
-      return "Conversations and decisions"
-    case "friends":
-      return "People and shared context"
-    case "files":
-      return "Storage, memories, and graphs"
-    case "search":
-      return "Find anything in this workspace"
-  }
 }
 
 function V2Sidebar(props: {
@@ -362,7 +275,7 @@ function V2Sidebar(props: {
           <div class="v2-dock-cluster">
             <For each={V2_DOCK_DESTINATIONS}>
               {(destination) => (
-                <DestinationButton
+                <V2DestinationButton
                   destination={destination.id}
                   compact
                   onNavigate={props.onNavigate}
@@ -370,7 +283,7 @@ function V2Sidebar(props: {
               )}
             </For>
           </div>
-          <DestinationButton
+          <V2DestinationButton
             destination={V2_SEARCH_DESTINATION.id}
             compact
             detached
