@@ -63,28 +63,71 @@ export function shouldShowV2Composer(_surface: MainSurface): boolean {
 
 export type AppShellVariant = "legacy" | "v2"
 
+export const APP_SHELL_STORAGE_KEY = "ditto.appShell"
+
 /**
- * The V2 shell is local-only while parity work is in progress. `?shell=legacy`
- * is the explicit escape hatch; `?shell=v2` lets a production-mode local build
- * render the new shell without changing deployment configuration.
+ * The V2 shell is opt-in while parity work is in progress. `?shell=legacy` is
+ * the explicit escape hatch; `?shell=v2` lets a production-mode build (a PR
+ * preview, or a local production build) render the new shell without changing
+ * deployment configuration.
+ *
+ * The choice is remembered because the app does not preserve query strings
+ * across its own navigations — the signed-out redirect to `/login` drops them,
+ * so a reviewer who opens `…/?shell=v2` and then signs in would otherwise land
+ * back in the legacy shell with no indication why.
  */
 export function resolveAppShellVariant(
   href: string,
-  localV2Default: boolean
+  localV2Default: boolean,
+  stored?: AppShellVariant | null
 ): AppShellVariant {
   const requested = new URL(href).searchParams.get("shell")
   if (requested === "legacy") return "legacy"
   if (requested === "v2") return "v2"
+  if (stored === "legacy" || stored === "v2") return stored
   return localV2Default ? "v2" : "legacy"
 }
 
-export function isV2AppShell(): boolean {
+function readStoredAppShell(): AppShellVariant | null {
+  if (typeof window === "undefined") return null
+  try {
+    const value = window.localStorage.getItem(APP_SHELL_STORAGE_KEY)
+    return value === "v2" || value === "legacy" ? value : null
+  } catch {
+    return null
+  }
+}
+
+// Persist only an explicit `?shell=` choice, so the default for everyone else
+// stays whatever the build decides rather than whatever they last happened to
+// render.
+function persistRequestedAppShell(href: string): void {
+  if (typeof window === "undefined") return
+  const requested = new URL(href).searchParams.get("shell")
+  if (requested !== "v2" && requested !== "legacy") return
+  try {
+    window.localStorage.setItem(APP_SHELL_STORAGE_KEY, requested)
+  } catch {
+    // A blocked/full localStorage only costs the reviewer the sticky choice.
+  }
+}
+
+/**
+ * The single resolver for "which shell is this session in". LayoutSelector and
+ * every `isV2AppShell()` caller must agree, or the shell gate and the surfaces
+ * inside it disagree about which chrome is mounted.
+ */
+export function currentAppShellVariant(): AppShellVariant {
   const href =
     typeof window === "undefined" ? "http://localhost/" : window.location.href
-  return (
-    resolveAppShellVariant(
-      href,
-      import.meta.env.DEV || !!import.meta.env.VITE_SIMULATOR
-    ) === "v2"
+  persistRequestedAppShell(href)
+  return resolveAppShellVariant(
+    href,
+    import.meta.env.DEV || !!import.meta.env.VITE_SIMULATOR,
+    readStoredAppShell()
   )
+}
+
+export function isV2AppShell(): boolean {
+  return currentAppShellVariant() === "v2"
 }
