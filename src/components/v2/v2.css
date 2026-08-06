@@ -6468,6 +6468,22 @@ html:not(.dark) .v2-portal-scope .v2-message-dialog .v2-message-dialog-primary {
   background: transparent !important;
 }
 
+/* Only rendered when the composer has an actionable reason to report (read-only
+   workspace, queue unavailable). The active workspace itself is named by the
+   sidebar strip, so this never carries steady-state chrome. */
+.v2-composer-status {
+  display: flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  padding: 0 var(--v2-command-inset, 12px) 6px;
+  font-size: 0.75rem;
+  line-height: 1.1rem;
+  color: var(--v2-text-muted, var(--muted-foreground));
+}
+
 .v2-product-shell .composer-form-body {
   display: grid !important;
   align-items: center;
