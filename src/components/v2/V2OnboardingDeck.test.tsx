@@ -127,6 +127,29 @@ describe("V2OnboardingDeck", () => {
     expect(screen.queryByText("Welcome to Ditto!")).not.toBeInTheDocument()
   })
 
+  it("renders provider brand artwork instead of text or monochrome fallbacks", () => {
+    const { container } = render(() => <V2OnboardingDeck setup={setup} />)
+    const googleMark = container.querySelector(
+      '.v2-onboarding-provider-mark[data-provider="google"]'
+    )
+    const slackMark = container.querySelector(
+      '.v2-onboarding-provider-mark[data-provider="slack"]'
+    )
+
+    expect(googleMark?.querySelector("svg")).toBeInTheDocument()
+    expect(
+      googleMark?.querySelector(".v2-onboarding-google-g")
+    ).not.toBeInTheDocument()
+    expect(
+      googleMark?.querySelector('path[fill="#4285F4"]')
+    ).toBeInTheDocument()
+    expect(slackMark?.querySelectorAll("svg path")).toHaveLength(4)
+    expect(slackMark?.querySelector('path[fill="#E01E5A"]')).toBeInTheDocument()
+    expect(slackMark?.querySelector('path[fill="#36C5F0"]')).toBeInTheDocument()
+    expect(slackMark?.querySelector('path[fill="#2EB67D"]')).toBeInTheDocument()
+    expect(slackMark?.querySelector('path[fill="#ECB22E"]')).toBeInTheDocument()
+  })
+
   it("keeps card controls clickable instead of capturing their pointer", async () => {
     const { container } = render(() => <V2OnboardingDeck setup={setup} />)
     const card = container.querySelector<HTMLElement>(".v2-onboarding-card")!
