@@ -35,6 +35,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
+import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 
 interface V2AccountSurfaceProps {
   settingsSurface: JSX.Element
@@ -247,6 +248,26 @@ interface ConnectedService {
   id: string
   label: string
   detail: string
+}
+
+function ConnectedServiceMark(props: { service: ConnectedService }) {
+  return (
+    <span class="v2-profile-service-mark" aria-hidden="true">
+      <Show
+        when={props.service.id === "slack"}
+        fallback={
+          <Show
+            when={props.service.id === "google"}
+            fallback={<V2Icon name="folder" />}
+          >
+            <SiGoogleColor class="v2-profile-service-brand-logo" />
+          </Show>
+        }
+      >
+        <SiSlackColor class="v2-profile-service-brand-logo" />
+      </Show>
+    </span>
+  )
 }
 
 function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
@@ -487,9 +508,7 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
                     class="v2-profile-service-row"
                     onClick={() => openSettingsTab("apps")}
                   >
-                    <span class="v2-profile-service-mark" aria-hidden="true">
-                      {service.label.slice(0, 1)}
-                    </span>
+                    <ConnectedServiceMark service={service} />
                     <span class="v2-person-copy">
                       <strong>{service.label}</strong>
                       <small>{service.detail}</small>
