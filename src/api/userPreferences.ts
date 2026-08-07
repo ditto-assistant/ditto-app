@@ -89,6 +89,7 @@ export const UserPreferencesUpdateSchema = z
         longTermMemoryChain: z.array(z.number()).optional(),
       })
       .optional(),
+    timezone: z.string().optional(),
   })
   .strict()
 
@@ -103,14 +104,7 @@ export type UserPreferencesUpdate = {
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   reasoningEffort?: ReasoningEffort
-  /**
-   * IANA timezone name (e.g. "America/New_York"). The server cuts day, week and
-   * month boundaries for memory search in this zone, so an absent one makes
-   * "yesterday" and per-day timelines wrong by up to a day for anyone not in
-   * UTC. Omit to leave the stored zone alone — the server treats an empty
-   * string as keep-unchanged, so a client that cannot resolve a zone must not
-   * send one rather than blanking out a good value.
-   */
+  /** IANA timezone name. Omit to leave the stored zone unchanged. */
   timezone?: string
 }
 
