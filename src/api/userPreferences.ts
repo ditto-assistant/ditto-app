@@ -89,6 +89,7 @@ export const UserPreferencesUpdateSchema = z
         longTermMemoryChain: z.array(z.number()).optional(),
       })
       .optional(),
+    timezone: z.string().optional(),
   })
   .strict()
 
@@ -103,6 +104,8 @@ export type UserPreferencesUpdate = {
   voice?: Partial<VoicePreferences>
   dittoCode?: DittoCodePreferences
   reasoningEffort?: ReasoningEffort
+  /** IANA timezone name. Omit to leave the stored zone unchanged. */
+  timezone?: string
 }
 
 export type ReasoningEffort =
