@@ -1,14 +1,7 @@
 import {
   Bookmark,
   BookmarkCheck,
-  Check,
-  Copy,
-  EllipsisVertical,
-  Flag,
   Loader2,
-  Pencil,
-  ThumbsDown,
-  ThumbsUp,
   Trash,
   Volume2,
 } from "@/components/v2/V2AppIcons"
@@ -33,7 +26,6 @@ import { useReadAloud } from "@/hooks/useReadAloud"
 import { track } from "@/lib/analytics"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { cn } from "@/lib/utils"
-import { isV2AppShell } from "@/lib/v2Shell"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { openFeedbackCommentDialog } from "./FeedbackCommentModalHost"
 import FeedbackFlagDialog from "./FeedbackFlagDialog"
@@ -183,16 +175,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
           onClick={handleCopy}
           aria-label={copied() ? "Copied!" : "Copy message"}
         >
-          <Show
-            when={isV2AppShell()}
-            fallback={
-              <Show when={copied()} fallback={<Copy class="h-5 w-5" />}>
-                <Check class="h-5 w-5" />
-              </Show>
-            }
-          >
-            <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
-          </Show>
+          <V2ResponseActionIcon name={copied() ? "check" : "copy"} />
         </Button>
 
         {/* Edit button - only for the latest user message pair. Starts a
@@ -207,9 +190,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic}
             aria-label="Edit message"
           >
-            <Show when={isV2AppShell()} fallback={<Pencil class="h-5 w-5" />}>
-              <V2ResponseActionIcon name="edit" />
-            </Show>
+            <V2ResponseActionIcon name="edit" />
           </Button>
         </Show>
 
@@ -233,19 +214,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 : "Like response"
             }
           >
-            <Show
-              when={isV2AppShell()}
-              fallback={
-                <ThumbsUp
-                  class={cn(
-                    "h-5 w-5 transition-all",
-                    feedback.feedbackType() === "like" && "fill-current"
-                  )}
-                />
-              }
-            >
-              <V2ResponseActionIcon name="positive" />
-            </Show>
+            <V2ResponseActionIcon name="positive" />
           </Button>
           <Button
             variant="ghost"
@@ -263,19 +232,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
                 : "Dislike response"
             }
           >
-            <Show
-              when={isV2AppShell()}
-              fallback={
-                <ThumbsDown
-                  class={cn(
-                    "h-5 w-5 transition-all",
-                    feedback.feedbackType() === "dislike" && "fill-current"
-                  )}
-                />
-              }
-            >
-              <V2ResponseActionIcon name="negative" />
-            </Show>
+            <V2ResponseActionIcon name="negative" />
           </Button>
           <Button
             variant="ghost"
@@ -291,9 +248,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic || feedback.isSubmitting()}
             aria-label="Report response"
           >
-            <Show when={isV2AppShell()} fallback={<Flag class="h-5 w-5" />}>
-              <V2ResponseActionIcon name="flag" />
-            </Show>
+            <V2ResponseActionIcon name="flag" />
           </Button>
         </Show>
 
@@ -307,12 +262,7 @@ const MessageActions: Component<MessageActionsProps> = (props) => {
             disabled={props.isOptimistic}
             aria-label="More actions"
           >
-            <Show
-              when={isV2AppShell()}
-              fallback={<EllipsisVertical class="h-5 w-5" />}
-            >
-              <V2ResponseActionIcon name="more" />
-            </Show>
+            <V2ResponseActionIcon name="more" />
           </DropdownMenuTrigger>
           <DropdownMenuContent
             align={props.isUser ? "end" : "start"}

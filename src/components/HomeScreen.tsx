@@ -4,13 +4,12 @@ import { toast } from "sonner-solid"
 import ChatFeed from "@/components/ChatFeed"
 import { ChatFeedErrorBoundary } from "@/components/ChatFeedErrorBoundary"
 import FreeUsernamePrompt from "@/components/FreeUsernamePrompt"
-import LayoutSelector from "@/components/LayoutSelector"
 import CameraModal from "@/components/modals/CameraModal"
 import OnboardingConsentDialog from "@/components/OnboardingConsentDialog"
 import SendMessage from "@/components/SendMessage"
-import TopBar from "@/components/TopBar"
 import { Eye } from "@/components/v2/V2AppIcons"
 import { V2FilesDirectoryProvider } from "@/components/v2/V2FilesDirectory"
+import V2Shell from "@/components/v2/V2Shell"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
@@ -221,8 +220,7 @@ export default function HomeScreen() {
   return (
     <>
       <V2FilesDirectoryProvider>
-        <LayoutSelector
-          topBar={<TopBar />}
+        <V2Shell
           chatFeed={
             <ChatFeedErrorBoundary>
               <ChatFeed

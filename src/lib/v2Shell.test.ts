@@ -5,7 +5,8 @@ import {
   setMainSurface,
 } from "@/hooks/useHomeScreen"
 import {
-  resolveAppShellVariant,
+  clearLegacyAppShellPreference,
+  LEGACY_APP_SHELL_STORAGE_KEY,
   shouldShowV2Composer,
   shouldShowV2Dock,
   V2_DOCK_DESTINATIONS,
@@ -92,56 +93,39 @@ describe("V2 shell destination registry", () => {
   })
 })
 
-describe("local V2 shell selection", () => {
-  it("defaults to V2 only when the caller declares a local build", () => {
-    expect(resolveAppShellVariant("http://localhost/", true)).toBe("v2")
-    expect(resolveAppShellVariant("https://app.heydittto.com/", false)).toBe(
-      "legacy"
-    )
+// The `?shell=` selector is gone: V2 is the only shell. Links people already
+// pasted around still carry the param, so the contract we care about now is
+// that nothing reads it and no stored pin can send anyone somewhere else.
+describe("retired app shell selector", () => {
+  afterEach(() => {
+    window.localStorage.clear()
   })
 
-  it("supports explicit local preview and legacy fallback overrides", () => {
-    expect(resolveAppShellVariant("http://localhost/?shell=legacy", true)).toBe(
-      "legacy"
-    )
-    expect(resolveAppShellVariant("http://localhost/?shell=v2", false)).toBe(
-      "v2"
-    )
+  it("exposes no shell-variant resolver for callers to branch on", async () => {
+    const shellModule = await import("./v2Shell")
+    expect(shellModule).not.toHaveProperty("resolveAppShellVariant")
+    expect(shellModule).not.toHaveProperty("currentAppShellVariant")
+    expect(shellModule).not.toHaveProperty("isV2AppShell")
   })
 
-  // The app drops query strings across its own navigations (most visibly the
-  // signed-out redirect to /login), so a remembered choice is what keeps a
-  // reviewer in the shell they asked for after signing in.
-  it("remembers a stored choice when the URL carries no shell param", () => {
-    expect(
-      resolveAppShellVariant("https://preview.web.app/", false, "v2")
-    ).toBe("v2")
-    expect(
-      resolveAppShellVariant("https://preview.web.app/", true, "legacy")
-    ).toBe("legacy")
+  it("clears a legacy pin left behind by the old selector", () => {
+    window.localStorage.setItem(LEGACY_APP_SHELL_STORAGE_KEY, "legacy")
+
+    clearLegacyAppShellPreference()
+
+    expect(window.localStorage.getItem(LEGACY_APP_SHELL_STORAGE_KEY)).toBeNull()
   })
 
-  it("lets an explicit param override the stored choice", () => {
-    expect(
-      resolveAppShellVariant(
-        "https://preview.web.app/?shell=legacy",
-        false,
-        "v2"
-      )
-    ).toBe("legacy")
-    expect(
-      resolveAppShellVariant(
-        "https://preview.web.app/?shell=v2",
-        false,
-        "legacy"
-      )
-    ).toBe("v2")
-  })
+  it("stays silent when localStorage is unavailable", () => {
+    const getItem = window.localStorage.getItem
+    const removeItem = window.localStorage.removeItem
+    window.localStorage.removeItem = () => {
+      throw new Error("blocked")
+    }
 
-  it("falls back to the build default when nothing is stored", () => {
-    expect(
-      resolveAppShellVariant("https://preview.web.app/", false, null)
-    ).toBe("legacy")
-    expect(resolveAppShellVariant("http://localhost/", true, null)).toBe("v2")
+    expect(() => clearLegacyAppShellPreference()).not.toThrow()
+
+    window.localStorage.getItem = getItem
+    window.localStorage.removeItem = removeItem
   })
 })

@@ -104,10 +104,6 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
   }),
 }))
 
-vi.mock("@/lib/v2Shell", () => ({
-  isV2AppShell: () => true,
-}))
-
 function DirectoryHarness() {
   const directory = useV2FilesDirectory()
   return (
