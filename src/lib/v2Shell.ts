@@ -84,8 +84,12 @@ export function resolveAppShellVariant(
   const requested = new URL(href).searchParams.get("shell")
   if (requested === "legacy") return "legacy"
   if (requested === "v2") return "v2"
+  // Local V2 development must not be silently downgraded by a legacy choice
+  // remembered from an earlier review session. The explicit URL escape hatch
+  // above still allows `?shell=legacy` when legacy QA is intentional.
+  if (localV2Default) return "v2"
   if (stored === "legacy" || stored === "v2") return stored
-  return localV2Default ? "v2" : "legacy"
+  return "legacy"
 }
 
 function readStoredAppShell(): AppShellVariant | null {

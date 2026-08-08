@@ -24,6 +24,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal, type JSX } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -1855,7 +1856,7 @@ describe("SendMessage", () => {
         .querySelector("svg")
 
       expect(addControl).toHaveTextContent("Add")
-      expect(textarea).toHaveAttribute("placeholder", "Talk to me… What’s up?")
+      expect(textarea).toHaveAttribute("placeholder", "Message Ditto")
       expect(mediaIcon).toHaveClass("v2-icon")
       expect(mediaIcon?.querySelector("path")).toHaveAttribute(
         "d",
@@ -1866,7 +1867,7 @@ describe("SendMessage", () => {
       expect(sendIcon).toHaveAttribute("stroke-width", "1.75")
     })
 
-    it("restructures the V2 composer from starters into live context", () => {
+    it("opens the V2 composer directly into live context", () => {
       mockV2AppShell = true
 
       renderSendMessage()
@@ -1877,18 +1878,37 @@ describe("SendMessage", () => {
 
       fireEvent.focus(textarea)
 
-      expect(deck).toHaveAttribute("data-layout", "suggestions")
-      expect(screen.getByRole("button", { name: "Plan" })).toBeEnabled()
+      expect(deck).toHaveAttribute("data-layout", "context")
+      const contextDeck = within(deck as HTMLElement)
+      expect(
+        contextDeck.queryByRole("button", { name: "Plan" })
+      ).not.toBeInTheDocument()
+      expect(
+        contextDeck.getByRole("button", { name: "Memory recall on" })
+      ).toBeEnabled()
+      expect(
+        contextDeck.getByRole("button", {
+          name: "Claude Sonnet 4, reasoning Auto",
+        })
+      ).toBeEnabled()
+    })
 
-      fireEvent.click(screen.getByRole("button", { name: "Plan" }))
+    it("keeps the V2 context shelf open while its model menu owns focus", () => {
+      mockV2AppShell = true
 
-      expect(mockSetMessage).toHaveBeenCalledWith(
-        "Help me plan the next steps for what I am working on."
-      )
+      renderSendMessage()
+
+      const textarea = screen.getByTestId("message-textarea")
+      const deck = document.querySelector(".v2-composer-context-deck")
+
+      fireEvent.focus(textarea)
+      fireEvent.click(screen.getByText("Choose model"))
+      fireEvent.blur(textarea)
+
       expect(deck).toHaveAttribute("data-layout", "context")
       expect(
-        screen.getByRole("button", {
-          name: "Claude Sonnet 4, reasoning Auto",
+        within(deck as HTMLElement).getByRole("button", {
+          name: "Memory recall on",
         })
       ).toBeEnabled()
     })

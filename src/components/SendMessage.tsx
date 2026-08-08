@@ -220,21 +220,6 @@ const QUEUE_DRAG_HOLD_DELAY_MS = 180
 const QUEUE_DRAG_MOVE_THRESHOLD_PX = 4
 const QUEUE_DRAG_SETTLE_MS = 200
 
-const V2_COMPOSER_STARTERS = [
-  {
-    label: "Plan",
-    prompt: "Help me plan the next steps for what I am working on.",
-  },
-  {
-    label: "Remember",
-    prompt: "Find what I have told you before that is relevant to this.",
-  },
-  {
-    label: "Draft",
-    prompt: "Help me draft a clear message about this.",
-  },
-] as const
-
 interface QueueDragRowLayout {
   height: number
   top: number
@@ -725,6 +710,7 @@ export default function SendMessage(props: SendMessageProps) {
   }>({ value: null })
   const uploadProgress = () => uploadProgressStore.value
   const [isModelSwitchOpen, setIsModelSwitchOpen] = createSignal(false)
+  const [isV2ContextMenuOpen, setIsV2ContextMenuOpen] = createSignal(false)
   const [memoryRecallEnabled, setMemoryRecallEnabled] = createSignal(
     readMemoryRecallPreference()
   )
@@ -1435,13 +1421,15 @@ export default function SendMessage(props: SendMessageProps) {
         isAnySessionStreaming())
   )
   const composerHasText = () => message().trim().length > 0
-  const v2ComposerLayout = createMemo<"idle" | "suggestions" | "context">(
-    () => {
-      if (!isV2AppShell()) return "idle"
-      if (composerHasText()) return "context"
-      return isTextareaFocused() ? "suggestions" : "idle"
-    }
-  )
+  const v2ComposerLayout = createMemo<"idle" | "context">(() => {
+    if (!isV2AppShell()) return "idle"
+    return composerHasText() ||
+      isTextareaFocused() ||
+      isV2ContextMenuOpen() ||
+      isModelSwitchOpen()
+      ? "context"
+      : "idle"
+  })
 
   // Latches true once we know the active agent has a queue, so the fetch gate
   // can keep the panel alive between turns even if the socket briefly degrades.
@@ -1778,8 +1766,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (shouldQueueSubmit() && composerHasText()) return "queue"
     return composerHasText() ? "ready" : "idle"
   }
-  const defaultComposerPlaceholder = (): string =>
-    isV2AppShell() ? "Talk to me… What’s up?" : "Message Ditto"
+  const defaultComposerPlaceholder = (): string => "Message Ditto"
   // Keep the local "running" override until the authoritative row disappears.
   // That protects native run-now from stale REST/socket snapshots that replay
   // the row as queued even after prompt.status has already moved the composer
@@ -5360,48 +5347,6 @@ export default function SendMessage(props: SendMessageProps) {
                     aria-hidden={v2ComposerLayout() === "idle"}
                   >
                     <div
-                      class="v2-composer-deck-panel v2-composer-suggestion-panel"
-                      data-active={
-                        v2ComposerLayout() === "suggestions" ? "true" : "false"
-                      }
-                      aria-hidden={v2ComposerLayout() !== "suggestions"}
-                    >
-                      <span class="v2-composer-deck-label">Try</span>
-                      <div
-                        class="v2-composer-starters"
-                        role="list"
-                        aria-label="Starter prompts"
-                      >
-                        <For each={V2_COMPOSER_STARTERS}>
-                          {(starter) => (
-                            <span role="listitem">
-                              <button
-                                type="button"
-                                class="v2-composer-starter"
-                                tabIndex={
-                                  v2ComposerLayout() === "suggestions" ? 0 : -1
-                                }
-                                disabled={
-                                  v2ComposerLayout() !== "suggestions" ||
-                                  isUploading()
-                                }
-                                onClick={() => {
-                                  setMessage(starter.prompt)
-                                  scheduleMentionTextareaFocus({
-                                    force: true,
-                                    caretPosition: starter.prompt.length,
-                                  })
-                                }}
-                              >
-                                {starter.label}
-                              </button>
-                            </span>
-                          )}
-                        </For>
-                      </div>
-                    </div>
-
-                    <div
                       class="v2-composer-deck-panel v2-composer-context-panel"
                       data-active={
                         v2ComposerLayout() === "context" ? "true" : "false"
@@ -5429,7 +5374,10 @@ export default function SendMessage(props: SendMessageProps) {
                         </span>
                       </button>
 
-                      <DropdownMenu>
+                      <DropdownMenu
+                        open={isV2ContextMenuOpen()}
+                        onOpenChange={setIsV2ContextMenuOpen}
+                      >
                         <DropdownMenuTrigger
                           ref={v2ModelContextTriggerRef}
                           class="v2-composer-context-chip v2-composer-model-chip"
@@ -5450,7 +5398,7 @@ export default function SendMessage(props: SendMessageProps) {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent
                           align="start"
-                          class="v2-composer-context-menu v2-portal-scope"
+                          class="v2-composer-context-menu v2-floating-menu v2-portal-scope"
                         >
                           <div class="v2-composer-context-menu-label">
                             Model context
@@ -5484,7 +5432,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 {currentReasoningLabel()}
                               </span>
                             </DropdownMenuSubTrigger>
-                            <DropdownMenuSubContent class="v2-composer-context-submenu v2-portal-scope">
+                            <DropdownMenuSubContent class="v2-composer-context-submenu v2-floating-menu v2-portal-scope">
                               <div class="v2-composer-context-menu-label">
                                 Reasoning effort
                               </div>
@@ -5601,7 +5549,7 @@ export default function SendMessage(props: SendMessageProps) {
                             align="start"
                             class={
                               isV2AppShell()
-                                ? "v2-composer-action-menu v2-portal-scope"
+                                ? "v2-composer-action-menu v2-floating-menu v2-portal-scope"
                                 : undefined
                             }
                           >

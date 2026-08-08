@@ -147,13 +147,19 @@ describe("MemoriesSurface V2 navigation", () => {
       screen.queryByRole("navigation", { name: "Files or Memories" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("searchbox", { name: "Search graphs" })
-    ).toBeInTheDocument()
+      screen.queryByRole("searchbox", { name: "Search graphs" })
+    ).not.toBeInTheDocument()
     expect(
       screen.getByRole("heading", { name: "Knowledge graphs" })
     ).toBeInTheDocument()
 
     const graphButton = screen.getByRole("button", { name: "Open Your Graph" })
+    expect(
+      graphButton.querySelector(".v2-storage-folder-portrait")
+    ).toBeInTheDocument()
+    expect(
+      graphButton.querySelector(".v2-storage-folder-label")
+    ).toBeInTheDocument()
     await fireEvent.click(graphButton)
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(mainGraph)
@@ -166,7 +172,7 @@ describe("MemoriesSurface V2 navigation", () => {
 
     expect(screen.getByText("Your Graph")).toBeInTheDocument()
     expect(screen.getByText("Team Graph")).toBeInTheDocument()
-    expect(screen.getByText("1 item")).toBeInTheDocument()
+    expect(screen.getByText("1 subject")).toBeInTheDocument()
 
     await fireEvent.click(
       screen.getByRole("button", { name: "Share Team Graph" })

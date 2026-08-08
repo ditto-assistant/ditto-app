@@ -19,6 +19,7 @@ export type V2IconName =
   | "chat"
   | "check"
   | "close"
+  | "clock"
   | "copy"
   | "doc"
   | "doc-plus"
@@ -140,6 +141,13 @@ function V2UtilityIcon(
         return <path d="m5 12.5 4.2 4.2L19 7" />
       case "close":
         return <path d="M6 6l12 12M18 6 6 18" />
+      case "clock":
+        return (
+          <>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M12 7.5V12l3.2 2" />
+          </>
+        )
       case "copy":
         return (
           <>
