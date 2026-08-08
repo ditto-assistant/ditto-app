@@ -728,6 +728,34 @@ describe("Schema integration", () => {
       expect(seed.lexicalRank).toBe(1)
     })
 
+    it("keeps the matched snippet and term count", () => {
+      const memory = makeMemory({
+        seedMemories: [
+          makeSeedMemory({
+            retrievedBy: "hybrid",
+            lexicalSnippet: "the \ue000Kubernetes\ue001 rollback",
+            lexicalTerms: 2,
+          }),
+        ],
+      })
+      const seed = MemorySchema.parse(memory).seedMemories![0]
+      expect(seed.lexicalSnippet).toContain("\ue000")
+      expect(seed.lexicalTerms).toBe(2)
+    })
+
+    it("keeps arm provenance on a search result itself", () => {
+      const result = MemorySchema.parse({
+        ...makeMemory(),
+        retrievedBy: "lexical",
+        lexicalSnippet: "an \ue000exact\ue001 term",
+        lexicalRank: 2,
+        lexicalTerms: 1,
+      })
+      expect(result.retrievedBy).toBe("lexical")
+      expect(result.lexicalRank).toBe(2)
+      expect(result.lexicalSnippet).toContain("exact")
+    })
+
     it("rejects an unknown retrievedBy arm", () => {
       const result = MemorySchema.safeParse({
         ...makeMemory(),

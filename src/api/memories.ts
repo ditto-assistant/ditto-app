@@ -78,6 +78,11 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
+  // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
+  retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+  lexicalSnippet: z.string().optional(),
+  lexicalRank: z.number().optional(),
+  lexicalTerms: z.number().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -107,6 +112,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         lexicalScore: z.number().optional(),
         vectorRank: z.number().optional(),
         lexicalRank: z.number().optional(),
+        lexicalSnippet: z.string().optional(),
+        lexicalTerms: z.number().optional(),
       })
     )
     .optional(),

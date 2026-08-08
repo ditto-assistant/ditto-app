@@ -29,6 +29,8 @@ const SingleMemorySchema = z.object({
         lexicalScore: z.number().optional(),
         vectorRank: z.number().optional(),
         lexicalRank: z.number().optional(),
+        lexicalSnippet: z.string().optional(),
+        lexicalTerms: z.number().optional(),
       })
     )
     .optional(),
