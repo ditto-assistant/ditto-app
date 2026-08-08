@@ -100,6 +100,13 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         crossEncoderScore: z.number().optional(),
         rankBefore: z.number().optional(),
         rankAfter: z.number().optional(),
+        // Which candidate arm found this memory (semantic / keyword / both) and
+        // its position in each. Unknown keys are stripped by zod, so a field
+        // missing here never reaches the retrieval panel.
+        retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+        lexicalScore: z.number().optional(),
+        vectorRank: z.number().optional(),
+        lexicalRank: z.number().optional(),
       })
     )
     .optional(),
@@ -119,6 +126,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       v2Scale: z.number().optional(),
       variant: z.string().optional(),
       reranked: z.boolean().optional(),
+      hybrid: z.boolean().optional(),
+      lexicalHits: z.number().optional(),
     })
     .optional(),
   tokenUsage: z
