@@ -211,6 +211,10 @@ interface ConversationContextType {
       crossEncoderScore?: number
       rankBefore?: number
       rankAfter?: number
+      retrievedBy?: "vector" | "lexical" | "hybrid"
+      lexicalScore?: number
+      vectorRank?: number
+      lexicalRank?: number
     }>
     retrieval?: {
       w1Similarity: number
@@ -218,6 +222,8 @@ interface ConversationContextType {
       w3Frequency: number
       predictedIntent: string
       reranked?: boolean
+      hybrid?: boolean
+      lexicalHits?: number
     }
   }) => void
   cancelPrompt: () => Promise<boolean>
@@ -1692,6 +1698,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       crossEncoderScore?: number
       rankBefore?: number
       rankAfter?: number
+      retrievedBy?: "vector" | "lexical" | "hybrid"
+      lexicalScore?: number
+      vectorRank?: number
+      lexicalRank?: number
     }>
     retrieval?: {
       w1Similarity: number
@@ -1699,6 +1709,8 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       w3Frequency: number
       predictedIntent: string
       reranked?: boolean
+      hybrid?: boolean
+      lexicalHits?: number
     }
   }) => {
     mutateActiveStream((state) => {

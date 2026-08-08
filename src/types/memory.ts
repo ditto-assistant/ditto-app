@@ -93,6 +93,14 @@ export interface Memory {
     crossEncoderScore?: number
     rankBefore?: number
     rankAfter?: number
+    // Which candidate arm surfaced this memory — "vector" (semantic embedding
+    // search), "lexical" (full-text keyword search), or "hybrid" (both) — with
+    // its 1-based position in each arm. lexicalScore is a raw ts_rank: an
+    // ordering, not a 0-1 relevance.
+    retrievedBy?: "vector" | "lexical" | "hybrid"
+    lexicalScore?: number
+    vectorRank?: number
+    lexicalRank?: number
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -101,6 +109,10 @@ export interface Memory {
     predictedIntent: string
     // True when the cross-encoder reordered the candidate pool
     reranked?: boolean
+    // True when the keyword (full-text) arm ran and was fused with the
+    // semantic one; lexicalHits is how many recalled memories it surfaced.
+    hybrid?: boolean
+    lexicalHits?: number
   }
   // Persisted per-message token/cost snapshot (same shape as the chat.usage
   // SSE event) — populated by the conversations endpoint for pairs saved after
