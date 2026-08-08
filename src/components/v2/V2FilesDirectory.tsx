@@ -1,6 +1,7 @@
 import {
   type Accessor,
   createContext,
+  createMemo,
   createSignal,
   type JSX,
   useContext,
@@ -14,9 +15,12 @@ import {
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
   type V2FileCategory,
+  type V2FileSort,
   type V2FileSourceFilter,
   type V2FilesView,
   type V2ProjectSummary,
+  v2SortArtifacts,
+  v2SortProjects,
 } from "@/components/v2/v2FilesState"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import {
@@ -30,6 +34,13 @@ import { mainSurface } from "@/hooks/useHomeScreen"
 import { useAuth } from "@/hooks/useAuth"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
+import {
+  readV2RecentFiles,
+  recordV2RecentFile,
+  v2RecentFileAccessedAt,
+  v2RecentFileKey,
+  v2SortRecentArtifacts,
+} from "@/lib/v2RecentFiles"
 import { isV2AppShell } from "@/lib/v2Shell"
 
 interface V2FilesDirectory {
@@ -37,6 +48,7 @@ interface V2FilesDirectory {
   category: Accessor<V2FileCategory>
   sourceFilter: Accessor<V2FileSourceFilter>
   sourceFilterLabel: Accessor<string>
+  sort: Accessor<V2FileSort>
   selectedArtifact: Accessor<AgentArtifact | null>
   query: Accessor<string>
   setQuery: (value: string) => void
@@ -55,6 +67,8 @@ interface V2FilesDirectory {
   showCreate: () => void
   selectCategory: (category: V2FileCategory) => void
   selectSourceFilter: (source: V2FileSourceFilter) => void
+  selectSort: (sort: V2FileSort) => void
+  recentAccessedAt: (artifact: AgentArtifact) => number
   openArtifact: (artifact: AgentArtifact) => void
   openProject: (project: V2ProjectSummary) => Promise<void>
   createDocument: () => Promise<void>
@@ -78,11 +92,13 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [category, setCategory] = createSignal<V2FileCategory>("docs")
   const [sourceFilter, setSourceFilter] =
     createSignal<V2FileSourceFilter>("all")
+  const [sort, setSort] = createSignal<V2FileSort>("date")
   const [selectedArtifact, setSelectedArtifact] =
     createSignal<AgentArtifact | null>(null)
   const [query, setQuery] = createSignal("")
   const [openingProject, setOpeningProject] = createSignal<string | null>(null)
   const [projectError, setProjectError] = createSignal("")
+  const [recentRevision, setRecentRevision] = createSignal(0)
   let uploadInputRef: HTMLInputElement | undefined
 
   const { sessions } = useThreads()
@@ -93,11 +109,17 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const storageQuery = useHippiusStorage(directoryActive)
   const createArtifact = useCreateAgentArtifact()
   const allAgentIds = () => sessions().map((session) => session.id)
+  const recentFiles = createMemo(() => {
+    recentRevision()
+    const userId = user()?.uid
+    const kgID = activeGraphKgID()
+    return userId && kgID !== undefined ? readV2RecentFiles(userId, kgID) : []
+  })
 
   const artifactsQuery = useAgentArtifactsInfinite(
     () => ALL_AGENT_ARTIFACTS_ID,
     () => v2ArtifactFiltersForCategory(category()),
-    () => (category() === "docs" ? 1000 : 100),
+    () => (category() === "docs" || category() === "recents" ? 1000 : 100),
     {
       allAgentIds,
       enabled: () => directoryActive() && category() !== "projects",
@@ -121,9 +143,19 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     ) {
       return []
     }
-    return (artifactsQuery.data?.pages ?? [])
+    const entries = recentFiles()
+    const recentKeys =
+      category() === "recents"
+        ? new Set(
+            entries.map((entry) => `${entry.agentId}:${entry.artifactId}`)
+          )
+        : null
+    const matchingArtifacts = (artifactsQuery.data?.pages ?? [])
       .flatMap((page) => page.items)
       .filter((artifact) => v2ArtifactMatchesCategory(artifact, category()))
+      .filter(
+        (artifact) => !recentKeys || recentKeys.has(v2RecentFileKey(artifact))
+      )
       .filter((artifact) =>
         v2ArtifactMatchesSource(artifact, sourceFilter(), user()?.uid ?? "")
       )
@@ -134,6 +166,9 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             .join(" ")
         )
       )
+    return category() === "recents" && sort() === "date"
+      ? v2SortRecentArtifacts(matchingArtifacts, entries)
+      : v2SortArtifacts(matchingArtifacts, sort())
   }
 
   const projects = (): V2ProjectSummary[] => {
@@ -145,7 +180,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     ) {
       return []
     }
-    return [...(projectsQuery.data ?? [])]
+    const matchingProjects = [...(projectsQuery.data ?? [])]
       .filter(() => sourceFilter() === "all" || sourceFilter() === "generated")
       .filter((project) =>
         matchesQuery(
@@ -159,11 +194,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             .join(" ")
         )
       )
-      .sort(
-        (left, right) =>
-          (Date.parse(right.updatedAt || right.createdAt || "") || 0) -
-          (Date.parse(left.updatedAt || left.createdAt || "") || 0)
-      )
+    return v2SortProjects(matchingProjects, sort())
   }
 
   const categoryPending = () =>
@@ -214,7 +245,16 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     setView("list")
   }
 
+  const recentAccessedAt = (artifact: AgentArtifact): number =>
+    v2RecentFileAccessedAt(artifact, recentFiles())
+
   const openArtifact = (artifact: AgentArtifact): void => {
+    const userId = user()?.uid
+    const kgID = activeGraphKgID()
+    if (userId && kgID !== undefined) {
+      recordV2RecentFile(userId, kgID, artifact)
+      setRecentRevision((revision) => revision + 1)
+    }
     setSelectedArtifact(artifact)
     setView("editor")
     surfaces.openFiles({
@@ -302,6 +342,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         category,
         sourceFilter,
         sourceFilterLabel,
+        sort,
         selectedArtifact,
         query,
         setQuery,
@@ -320,6 +361,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         showCreate,
         selectCategory,
         selectSourceFilter: setSourceFilter,
+        selectSort: setSort,
+        recentAccessedAt,
         openArtifact,
         openProject,
         createDocument,

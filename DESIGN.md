@@ -182,10 +182,14 @@ Its internal controls may use restrained neutral gradients, inset highlights,
 and layered soft shadows to reproduce the approved dimensional material; this
 depth never introduces arbitrary app-chrome color.
 
+When context or model controls are available, they occupy an additional row
+inside this same drawer and the drawer extends upward to contain them. They do
+not float above the composer as a separate shelf, card, or overlapping panel.
+
 The mobile composer is one horizontal command surface:
 
 - Left: 48 px circular plus target. It opens a sheet for camera, photos/video, file upload, audio/video recording, list/action creation, and approved model/harness choices.
-- Center: a flexible 48 px pill with the placeholder **“Talk to me… What’s up?”** Use a true ellipsis in product copy. It accepts text and expands vertically only while editing, without covering the last content row.
+- Center: a flexible 48 px pill with the placeholder **“Message Ditto”**. It accepts text and expands vertically only while editing, without covering the last content row.
 - Right: 48 px black/ink circular microphone when empty. When text is sendable, the right control may become an explicit send control while retaining the same target.
 
 At the 402 px reference width the source asset places these at x = 21, 77, and 333 with 8 px gaps. Preserve that proportional rhythm at narrower widths; never shrink an interactive control below 44 px.
@@ -214,6 +218,8 @@ Mobile headers are one row. A root screen shows the Ditto/profile mark or curren
 The profile trigger opens a sheet or drawer with **Profile**, **Settings**, and **Log out**. Destructive or sign-out actions are visually separated. Settings uses the established three-slider icon with square-dot knobs, not a generic gear. Menu actions use verbs and always name destructive consequences.
 
 Use semantic HTML and accessible names even where the visual is icon-only. Every icon-only target is at least 44 × 44 px. Focus rings are visible in both themes. Popovers return focus to their trigger; drawers trap focus while open; back and Escape close only the topmost transient layer.
+
+Workspace choice strips render only when the user has at least two real choices at that level. Life/Work is absent when only one mode exists, and workspace names are absent when the active mode contains only one workspace. Two or three short choices size to their content and center themselves. A strip expands only when its content needs the available width, then scrolls horizontally without shrinking its targets.
 
 ## 7. Chat and onboarding
 

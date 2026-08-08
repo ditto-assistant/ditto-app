@@ -29,7 +29,6 @@ import {
   Network,
   Orbit,
   Plus,
-  Search,
   Workflow,
   X,
 } from "lucide-solid"
@@ -1346,19 +1345,6 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
     setMemoriesTab("subjects")
   }
 
-  const focusTopMatch = () => {
-    const top = filteredNodes()[0]
-    if (!sigma || !top) return
-    const pos = sigma.getNodeDisplayData(top.id)
-    if (!pos) return
-    sigma
-      .getCamera()
-      .animate(
-        { x: pos.x, y: pos.y, ratio: 0.45 },
-        { duration: prefersReducedMotion() ? 0 : 400 }
-      )
-  }
-
   // Spotlight a topic region from the legend — drives the very same cluster
   // highlight (node fill + territory blob) as hovering the cluster on the canvas,
   // since the reducers and territory draw both read `hoveredRegion` (region rank).
@@ -1388,29 +1374,6 @@ const MemoryMapView: Component<MemoryMapViewProps> = (props) => {
     >
       {/* Toolbar */}
       <div class="v2-memory-map-toolbar flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-        <div class="relative min-w-0 flex-1 sm:max-w-xs">
-          <Search class="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="search"
-            value={query()}
-            onInput={(e) => setQuery(e.currentTarget.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") focusTopMatch()
-            }}
-            placeholder={t(msg("Search subjects…"))}
-            aria-label={t(msg("Search subjects"))}
-            class="h-8 w-full rounded-md border border-border bg-background pl-7 pr-16 text-sm focus:outline-none focus:ring-2 focus:ring-primary/35"
-          />
-          <Show when={query().trim()}>
-            <span class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">
-              <Plural
-                n={filteredNodes().length}
-                one="1 match"
-                other="{n} matches"
-              />
-            </span>
-          </Show>
-        </div>
         <div class="hidden flex-1 sm:block" />
         <Show when={(data()?.nodes.length ?? 0) > 0}>
           <span class="hidden items-center gap-2 whitespace-nowrap text-xs text-muted-foreground md:flex">

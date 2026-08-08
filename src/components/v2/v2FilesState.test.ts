@@ -5,6 +5,8 @@ import {
   v2ArtifactMatchesCategory,
   v2ArtifactMatchesSource,
   type V2ProjectSummary,
+  v2SortArtifacts,
+  v2SortProjects,
 } from "./v2FilesState"
 
 const mocks = vi.hoisted(() => ({
@@ -78,6 +80,22 @@ describe("V2 Files shared state", () => {
     ).toBe(true)
   })
 
+  it("allows every opened file type except bookmarks into Recents", () => {
+    expect(v2ArtifactMatchesCategory(artifact(), "recents")).toBe(true)
+    expect(
+      v2ArtifactMatchesCategory(
+        artifact({ metadata: { projectDir: "pizza-app" } }),
+        "recents"
+      )
+    ).toBe(true)
+    expect(
+      v2ArtifactMatchesCategory(
+        artifact({ artifactType: "bookmark" }),
+        "recents"
+      )
+    ).toBe(false)
+  })
+
   it("classifies generated, user-shared, and received artifacts", () => {
     const generated = artifact({ sourcePairID: "pair-1" })
     const sharedWithDitto = artifact({
@@ -99,6 +117,76 @@ describe("V2 Files shared state", () => {
     expect(v2ArtifactMatchesSource(sharedWithMe, "generated", "user-1")).toBe(
       false
     )
+  })
+
+  it("sorts Files like an OS directory", () => {
+    const alpha = artifact({
+      id: "alpha",
+      title: "Alpha",
+      sizeBytes: 20,
+      updatedAt: "2026-07-22T12:00:00Z",
+    })
+    const bravo = artifact({
+      id: "bravo",
+      title: "Bravo",
+      sizeBytes: 100,
+      updatedAt: "2026-07-20T12:00:00Z",
+    })
+    const charlie = artifact({
+      id: "charlie",
+      title: "Charlie",
+      sizeBytes: 50,
+      updatedAt: "2026-07-24T12:00:00Z",
+    })
+
+    expect(v2SortArtifacts([charlie, bravo, alpha], "name")).toEqual([
+      alpha,
+      bravo,
+      charlie,
+    ])
+    expect(v2SortArtifacts([alpha, bravo, charlie], "date")).toEqual([
+      charlie,
+      alpha,
+      bravo,
+    ])
+    expect(v2SortArtifacts([alpha, bravo, charlie], "size")).toEqual([
+      bravo,
+      charlie,
+      alpha,
+    ])
+
+    const projects: V2ProjectSummary[] = [
+      {
+        agentId: "main",
+        projectDir: "small",
+        name: "Alpha project",
+        description: "",
+        projectType: "app",
+        entrypoint: "index.html",
+        repos: [],
+        serviceURL: "",
+        fileCount: 2,
+        hasBackend: false,
+        createdAt: "2026-07-20T12:00:00Z",
+        updatedAt: "2026-07-20T12:00:00Z",
+      },
+      {
+        agentId: "main",
+        projectDir: "large",
+        name: "Bravo project",
+        description: "",
+        projectType: "app",
+        entrypoint: "index.html",
+        repos: [],
+        serviceURL: "",
+        fileCount: 20,
+        hasBackend: false,
+        createdAt: "2026-07-22T12:00:00Z",
+        updatedAt: "2026-07-22T12:00:00Z",
+      },
+    ]
+
+    expect(v2SortProjects(projects, "size")).toEqual([projects[1], projects[0]])
   })
 
   it("opens a project entrypoint in the active graph", async () => {
