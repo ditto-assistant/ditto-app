@@ -351,24 +351,25 @@ describe("V2 desktop content ownership", () => {
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     await fireEvent.click(profileTrigger)
 
-    const drawer = await screen.findByRole("dialog", {
+    const sidebar = await screen.findByRole("dialog", {
       name: "Account and workspace sidebar",
     })
-    const drawerQueries = within(drawer)
+    const sidebarQueries = within(sidebar)
     expect(
-      drawerQueries.getByRole("button", { name: "Open Account settings" })
-    ).toBeInTheDocument()
-    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("region", { name: "Chats" })
+      sidebarQueries.getByRole("button", { name: "Open Account settings" })
     ).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("button", {
+      sidebarQueries.getByRole("button", { name: "Open Interface settings" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.getByRole("button", {
         name: "Open usage. Balance $2.50",
       })
     ).toBeInTheDocument()
-    expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
-    expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
+    expect(sidebarQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+    expect(
+      sidebarQueries.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
   })
 
   it("keeps search controls in the sidebar and results in the main pane", () => {

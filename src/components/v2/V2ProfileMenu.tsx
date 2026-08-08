@@ -10,9 +10,7 @@ interface V2ProfileMenuProps {
 }
 
 /**
- * The profile circle is the single entry point into the V2 navigation drawer.
- * Account actions live inside that drawer so the trigger never opens a competing
- * popover with a second copy of Profile, Settings, usage, and sign-out controls.
+ * The profile circle is the single mobile entry point into the V2 sidebar.
  */
 export default function V2ProfileMenu(props: V2ProfileMenuProps) {
   const navigation = useV2ShellNavigation()

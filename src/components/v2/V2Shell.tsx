@@ -360,6 +360,7 @@ function ProfileButton(props: {
 
 function V2MobileSidebar(props: { onClose: () => void }) {
   let panelRef: HTMLDivElement | undefined
+  const isSettingsDirectory = () => mainSurface() === "settings"
   const setPanelRef = (element: HTMLDivElement): void => {
     panelRef = element
   }
@@ -377,6 +378,7 @@ function V2MobileSidebar(props: { onClose: () => void }) {
     <Portal mount={getInteractiveOverlayRoot()}>
       <div
         class="v2-sidebar-overlay v2-portal-scope"
+        classList={{ "is-global-sidebar": !isSettingsDirectory() }}
         data-modal-root="true"
         data-modal-z-index="120"
       >
@@ -384,19 +386,138 @@ function V2MobileSidebar(props: { onClose: () => void }) {
           type="button"
           class="v2-sidebar-scrim"
           onClick={props.onClose}
-          aria-label="Close sidebar"
+          aria-label={
+            isSettingsDirectory()
+              ? "Close settings navigation"
+              : "Close sidebar"
+          }
         />
         <div
           ref={setPanelRef}
           class="v2-mobile-sidebar"
+          classList={{
+            "is-settings-directory": isSettingsDirectory(),
+            "is-utility-sidebar": !isSettingsDirectory(),
+          }}
           role="dialog"
           aria-modal="true"
-          aria-label="Account and workspace sidebar"
+          aria-label={
+            isSettingsDirectory()
+              ? "Settings navigation"
+              : "Account and workspace sidebar"
+          }
           tabindex="-1"
         >
-          <V2Sidebar onNavigate={props.onClose} />
+          <Show
+            when={isSettingsDirectory()}
+            fallback={<V2MobileUtilitySidebar onClose={props.onClose} />}
+          >
+            <V2MobileSettingsDirectory onClose={props.onClose} />
+          </Show>
         </div>
       </div>
     </Portal>
+  )
+}
+
+function V2MobileUtilitySidebar(props: { onClose: () => void }) {
+  const profile = useUser()
+  const surfaces = useSurfaceCoordinator()
+  const balance = createMemo(() =>
+    profile.isPending || profile.isLoading
+      ? "—"
+      : formatDollarBalance(profile.data?.balance)
+  )
+  const openSettings = (
+    tab: Parameters<ReturnType<typeof useSurfaceCoordinator>["openSettings"]>[0]
+  ): void => {
+    surfaces.openSettings(tab)
+    props.onClose()
+  }
+
+  return (
+    <div class="v2-mobile-utility-sidebar">
+      <header class="v2-mobile-utility-header">
+        <span>Menu</span>
+        <button
+          type="button"
+          class="v2-sidebar-close"
+          onClick={props.onClose}
+          aria-label="Close sidebar"
+        >
+          <V2Icon name="close" />
+        </button>
+      </header>
+
+      <Suspense
+        fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+      >
+        <V2WorkspaceStrip />
+      </Suspense>
+
+      <nav class="v2-mobile-utility-list" aria-label="Account menu">
+        <button
+          type="button"
+          class="v2-mobile-utility-row"
+          onClick={() => openSettings("general")}
+          aria-label="Open Account settings"
+        >
+          <V2Icon name="user" />
+          <span>Account</span>
+          <V2Icon name="forward" />
+        </button>
+
+        <button
+          type="button"
+          class="v2-mobile-utility-row"
+          onClick={() => openSettings("preferences")}
+          aria-label="Open Interface settings"
+        >
+          <V2Icon name="sliders" />
+          <span>Interface</span>
+          <V2Icon name="forward" />
+        </button>
+
+        <button
+          type="button"
+          class="v2-mobile-utility-row"
+          onClick={() => openSettings("usage")}
+          aria-label={`Open usage. Balance ${balance()}`}
+        >
+          <V2Icon name="bolt" />
+          <span>Usage</span>
+          <strong>{balance()}</strong>
+        </button>
+      </nav>
+    </div>
+  )
+}
+
+function V2MobileSettingsDirectory(props: { onClose: () => void }) {
+  return (
+    <div class="v2-mobile-settings-directory">
+      <header class="v2-mobile-settings-header">
+        <span>Settings</span>
+        <button
+          type="button"
+          class="v2-sidebar-close"
+          onClick={props.onClose}
+          aria-label="Close settings navigation"
+        >
+          <V2Icon name="close" />
+        </button>
+      </header>
+      <div class="v2-mobile-settings-body">
+        <Suspense
+          fallback={
+            <div class="v2-sidebar-state" role="status">
+              Loading settings…
+            </div>
+          }
+        >
+          <V2SidebarContext onNavigate={props.onClose} />
+        </Suspense>
+      </div>
+    </div>
   )
 }

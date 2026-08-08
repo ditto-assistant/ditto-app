@@ -1,10 +1,4 @@
-import {
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import V2MobileNavigation from "./V2MobileNavigation"
 import V2ProfileMenu from "./V2ProfileMenu"
@@ -258,7 +252,7 @@ describe("V2Shell desktop sidebar", () => {
     ).toHaveLength(1)
   })
 
-  it("opens one real navigation drawer from the mobile profile circle", async () => {
+  it("opens a functional sidebar from the mobile profile circle", async () => {
     mocks.isDesktop = false
     mocks.mainSurface = "new-chat"
 
@@ -272,65 +266,28 @@ describe("V2Shell desktop sidebar", () => {
 
     await fireEvent.click(profileTrigger)
 
-    const drawer = await screen.findByRole("dialog", {
+    const sidebar = await screen.findByRole("dialog", {
       name: "Account and workspace sidebar",
     })
-    const drawerQueries = within(drawer)
-    expect(drawerQueries.getByText("Alan")).toBeInTheDocument()
-    expect(drawerQueries.getByText("@alan")).toBeInTheDocument()
+    const sidebarQueries = within(sidebar)
     expect(
-      drawerQueries.getByRole("region", { name: "Chats" })
+      sidebarQueries.getByRole("button", { name: "Open Account settings" })
     ).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("button", { name: "Search Ditto" })
+      sidebarQueries.getByRole("button", { name: "Open Interface settings" })
     ).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("button", { name: "Open Account settings" })
-    ).toBeInTheDocument()
-    expect(drawerQueries.getByText("Settings control")).toBeInTheDocument()
-
-    for (const destination of ["Chats", "Files", "Friends", "Search"]) {
-      expect(
-        drawerQueries.getByRole("button", { name: destination })
-      ).toBeInTheDocument()
-    }
-
-    await fireEvent.click(
-      drawerQueries.getByRole("button", { name: "Search Ditto" })
-    )
-    expect(mocks.openPrimary).toHaveBeenCalledWith("search")
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-  })
-
-  it("routes Account and Settings from the drawer and closes it", async () => {
-    mocks.isDesktop = false
-    mocks.mainSurface = "new-chat"
-
-    render(() => <V2Shell chatFeed={<div>Chat canvas</div>} />)
-
-    const openDrawer = async () => {
-      await fireEvent.click(
-        screen.getByRole("button", { name: "Open profile menu" })
-      )
-      return screen.findByRole("dialog", {
-        name: "Account and workspace sidebar",
+      sidebarQueries.getByRole("button", {
+        name: "Open usage. Balance $2.50",
       })
-    }
-
-    let drawer = await openDrawer()
-    await fireEvent.click(
-      within(drawer).getByRole("button", { name: "Open Account settings" })
-    )
-    expect(mocks.openSettings).toHaveBeenCalledWith("general")
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
-
-    drawer = await openDrawer()
-    await fireEvent.click(within(drawer).getByText("Settings control"))
-    expect(mocks.openSettings).toHaveBeenCalledWith()
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    ).toBeInTheDocument()
+    expect(sidebarQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+    expect(
+      sidebarQueries.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
   })
 
-  it("keeps the mobile drawer on the real chat directory outside Chats", async () => {
+  it("opens the same global sidebar from surface profile triggers", async () => {
     mocks.isDesktop = false
     mocks.mainSurface = "friends"
 
@@ -341,13 +298,11 @@ describe("V2Shell desktop sidebar", () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Open surface profile menu" })
     )
-    const drawer = await screen.findByRole("dialog", {
-      name: "Account and workspace sidebar",
-    })
     expect(
-      within(drawer).getByRole("region", { name: "Chats" })
+      await screen.findByRole("dialog", {
+        name: "Account and workspace sidebar",
+      })
     ).toBeInTheDocument()
-    expect(within(drawer).queryByText("Sidebar context")).toBeNull()
   })
 
   it("shows contextual Settings sections instead of chats in the mobile drawer", async () => {
@@ -362,7 +317,7 @@ describe("V2Shell desktop sidebar", () => {
       screen.getByRole("button", { name: "Open settings navigation" })
     )
     const drawer = await screen.findByRole("dialog", {
-      name: "Account and workspace sidebar",
+      name: "Settings navigation",
     })
     const drawerQueries = within(drawer)
 
@@ -370,6 +325,9 @@ describe("V2Shell desktop sidebar", () => {
       drawerQueries.getByRole("region", { name: "Settings sections" })
     ).toBeInTheDocument()
     expect(drawerQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+    expect(
+      drawerQueries.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
     expect(
       drawerQueries.queryByRole("button", { name: "Search Ditto" })
     ).toBeNull()
