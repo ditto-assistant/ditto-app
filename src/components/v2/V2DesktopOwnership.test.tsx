@@ -196,12 +196,14 @@ vi.mock("./V2FilesDirectory", () => ({
     storageDetail: () => "Not connected",
     storageStatus: () => "DittoStorage not connected",
     sourceFilter: () => "all",
+    sort: () => "date",
     sourceFilterLabel: () => "",
     createPending: () => false,
     showList: vi.fn(),
     showCreate: vi.fn(),
     selectCategory: vi.fn(),
     selectSourceFilter: vi.fn(),
+    selectSort: vi.fn(),
     openArtifact: mocks.openFileArtifact,
     openProject: vi.fn(),
     createDocument: vi.fn(),
@@ -273,6 +275,9 @@ describe("V2 desktop content ownership", () => {
       screen.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
     expect(
+      screen.getByRole("button", { name: "Open Recents folder" })
+    ).toBeInTheDocument()
+    expect(
       screen.getByRole("button", { name: "Open Memories folder" })
     ).toBeInTheDocument()
     expect(
@@ -283,8 +288,8 @@ describe("V2 desktop content ownership", () => {
       within(main).queryByRole("searchbox", { name: "Search files" })
     ).not.toBeInTheDocument()
     expect(
-      screen.getByRole("searchbox", { name: "Search files" })
-    ).toBeInTheDocument()
+      screen.queryByRole("searchbox", { name: "Search files" })
+    ).not.toBeInTheDocument()
     expect(
       within(main).queryByRole("navigation", { name: "File categories" })
     ).not.toBeInTheDocument()
@@ -293,12 +298,14 @@ describe("V2 desktop content ownership", () => {
   it("restores the real workspace selector on the mobile Files surface", async () => {
     mocks.isDesktop.mockReturnValue(false)
 
-    render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
+    const { container } = render(() => (
+      <V2Shell chatFeed={<V2FilesSurface />} />
+    ))
 
     expect(screen.getByText("Workspace switcher")).toBeInTheDocument()
     expect(screen.queryByText("DittoStorage")).not.toBeInTheDocument()
     const filterButton = screen.getByRole("button", {
-      name: "Filter files: Docs",
+      name: "Filter and sort files. Source: All files. Sort: Date",
     })
     expect(
       screen
@@ -318,6 +325,22 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toHaveAttribute("aria-pressed", "true")
+    expect(
+      screen.getByRole("region", { name: "Folders carousel" })
+    ).toHaveAttribute("aria-roledescription", "carousel")
+    expect(container.querySelectorAll("[data-v2-folder-copy]")).toHaveLength(18)
+    expect(
+      screen
+        .getAllByRole("button", { name: /Open .+ folder/ })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual([
+      "Open Recents folder",
+      "Open Memories folder",
+      "Open Images folder",
+      "Open Audio folder",
+      "Open Docs folder",
+      "Open Projects folder",
+    ])
     const filesHeading = screen.getByRole("heading", { name: "Docs" })
     expect(filesHeading.closest(".v2-storage-files-tray")).toBeInTheDocument()
     expect(screen.getByText("All files")).toBeInTheDocument()

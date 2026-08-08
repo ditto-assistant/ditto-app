@@ -11,7 +11,13 @@ import {
 } from "@/lib/artifactTypes"
 
 export type V2FilesView = "list" | "create" | "editor"
-export type V2FileCategory = "docs" | "projects" | "images" | "audio"
+export type V2FileCategory =
+  | "recents"
+  | "docs"
+  | "projects"
+  | "images"
+  | "audio"
+export type V2FileSort = "name" | "date" | "size"
 export type V2FileSourceFilter =
   | "all"
   | "generated"
@@ -23,6 +29,7 @@ export const V2_FILE_CATEGORIES: ReadonlyArray<{
   id: V2FileCategory
   label: string
 }> = [
+  { id: "recents", label: "Recents" },
   { id: "docs", label: "Docs" },
   { id: "projects", label: "Projects" },
   { id: "images", label: "Images" },
@@ -38,6 +45,15 @@ export const V2_FILE_SOURCE_FILTERS: ReadonlyArray<{
   { id: "shared-with-me", label: "Shared with me" },
 ]
 
+export const V2_FILE_SORT_OPTIONS: ReadonlyArray<{
+  id: V2FileSort
+  label: string
+}> = [
+  { id: "name", label: "A–Z" },
+  { id: "date", label: "Date" },
+  { id: "size", label: "Size" },
+]
+
 export function v2ArtifactFiltersForCategory(
   category: V2FileCategory
 ): AgentArtifactListFilters {
@@ -46,6 +62,7 @@ export function v2ArtifactFiltersForCategory(
       return { kind: "image" }
     case "audio":
       return { kind: "audio" }
+    case "recents":
     case "docs":
     case "projects":
       return { compact: true }
@@ -62,6 +79,7 @@ export function v2ArtifactMatchesCategory(
   category: V2FileCategory
 ): boolean {
   if (category === "projects") return false
+  if (category === "recents") return !isBookmarkArtifact(artifact)
   if (projectDirForArtifact(artifact)) return false
   if (category === "images") return isImageArtifact(artifact)
   if (category === "audio") return isAudioArtifact(artifact)
@@ -90,6 +108,48 @@ export function v2ArtifactMatchesSource(
     typeof artifact.sourceUserContentID === "number"
   if (source === "shared-with-ditto") return sharedWithDitto
   return !sharedWithDitto
+}
+
+function compareFileNames(left: string, right: string): number {
+  return left.localeCompare(right, undefined, {
+    numeric: true,
+    sensitivity: "base",
+  })
+}
+
+function artifactName(artifact: AgentArtifact): string {
+  return artifact.title || artifact.originalFilename || artifact.path
+}
+
+function artifactTimestamp(artifact: AgentArtifact): number {
+  return Date.parse(artifact.updatedAt || artifact.createdAt || "") || 0
+}
+
+function projectTimestamp(project: V2ProjectSummary): number {
+  return Date.parse(project.updatedAt || project.createdAt || "") || 0
+}
+
+export function v2SortArtifacts(
+  artifacts: AgentArtifact[],
+  sort: V2FileSort
+): AgentArtifact[] {
+  return [...artifacts].sort((left, right) => {
+    if (sort === "name")
+      return compareFileNames(artifactName(left), artifactName(right))
+    if (sort === "size") return right.sizeBytes - left.sizeBytes
+    return artifactTimestamp(right) - artifactTimestamp(left)
+  })
+}
+
+export function v2SortProjects(
+  projects: V2ProjectSummary[],
+  sort: V2FileSort
+): V2ProjectSummary[] {
+  return [...projects].sort((left, right) => {
+    if (sort === "name") return compareFileNames(left.name, right.name)
+    if (sort === "size") return right.fileCount - left.fileCount
+    return projectTimestamp(right) - projectTimestamp(left)
+  })
 }
 
 function basename(value: string): string {

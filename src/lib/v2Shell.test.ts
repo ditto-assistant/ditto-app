@@ -112,13 +112,13 @@ describe("local V2 shell selection", () => {
   // The app drops query strings across its own navigations (most visibly the
   // signed-out redirect to /login), so a remembered choice is what keeps a
   // reviewer in the shell they asked for after signing in.
-  it("remembers a stored choice when the URL carries no shell param", () => {
+  it("remembers V2 for previews without letting stale legacy disable local V2", () => {
     expect(
       resolveAppShellVariant("https://preview.web.app/", false, "v2")
     ).toBe("v2")
     expect(
       resolveAppShellVariant("https://preview.web.app/", true, "legacy")
-    ).toBe("legacy")
+    ).toBe("v2")
   })
 
   it("lets an explicit param override the stored choice", () => {

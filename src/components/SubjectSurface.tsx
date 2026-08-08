@@ -337,24 +337,9 @@ const SubjectList: Component<{
           </div>
         }
       >
-        <div class="v2-memory-directory-controls">
-          <label
-            class={cn(
-              "v2-search-field",
-              props.sidebar && "v2-sidebar-search-field"
-            )}
-          >
-            <V2Icon name="search" />
-            <input
-              type="search"
-              placeholder="Search memories"
-              value={filterText()}
-              onInput={(event) => setFilterText(event.currentTarget.value)}
-              aria-label="Search memories"
-            />
-          </label>
-          {props.chrome}
-        </div>
+        <Show when={props.chrome}>
+          <div class="v2-memory-directory-controls">{props.chrome}</div>
+        </Show>
       </Show>
 
       <div
