@@ -65,6 +65,11 @@ interface SeedMemory {
   lexicalScore?: number
   vectorRank?: number
   lexicalRank?: number
+  // The matched span from the keyword arm. Matched terms are wrapped in
+  // U+E000/U+E001 rather than markup, so this string is rendered by splitting on
+  // those sentinels — it can never carry HTML into the DOM.
+  lexicalSnippet?: string
+  lexicalTerms?: number
 }
 
 interface RetrievalInfo {
@@ -119,6 +124,8 @@ interface MemoryNodeData {
   lexicalScore?: number
   vectorRank?: number
   lexicalRank?: number
+  lexicalSnippet?: string
+  lexicalTerms?: number
   children: string[]
 }
 
@@ -243,6 +250,49 @@ function RetrievalSourceChip(props: {
         </span>
       </Match>
     </Switch>
+  )
+}
+
+/**
+ * The matched span from the keyword search, with each matched term wrapped in
+ * U+E000/U+E001. Splitting on those private-use code points and building the
+ * elements here means the snippet is always rendered as text — Postgres never
+ * hands us markup, and none can be injected through memory content.
+ */
+const HIGHLIGHT_START = "\ue000"
+const HIGHLIGHT_STOP = "\ue001"
+
+function MatchedSnippet(props: { snippet: string }) {
+  const segments = () => {
+    const out: Array<{ text: string; matched: boolean }> = []
+    for (const chunk of props.snippet.split(HIGHLIGHT_START)) {
+      const stop = chunk.indexOf(HIGHLIGHT_STOP)
+      if (stop === -1) {
+        out.push({ text: chunk, matched: false })
+        continue
+      }
+      out.push({ text: chunk.slice(0, stop), matched: true })
+      out.push({
+        text: chunk.slice(stop + HIGHLIGHT_STOP.length),
+        matched: false,
+      })
+    }
+    return out.filter((segment) => segment.text !== "")
+  }
+  return (
+    <span>
+      <For each={segments()}>
+        {(segment) =>
+          segment.matched ? (
+            <mark class="bg-cyan-200/70 dark:bg-cyan-700/50 text-cyan-900 dark:text-cyan-100 rounded-[2px] px-0.5">
+              {segment.text}
+            </mark>
+          ) : (
+            <span>{segment.text}</span>
+          )
+        }
+      </For>
+    </span>
   )
 }
 
@@ -496,13 +546,26 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                   />
                 </div>
               </Show>
-              {/* Keyword-arm position. Worth its own line because a
-                  keyword-only memory has no composite score and therefore no
-                  score bars at all — this is the only number explaining it. */}
+              {/* What the keyword search actually matched. A keyword-only
+                  memory has no composite score and therefore no score bars, so
+                  this line is the whole explanation for why it was recalled —
+                  the matched span when we have it, the rank otherwise. */}
               <Show when={(nodeData().lexicalRank ?? 0) > 0}>
-                <div class="mt-1 pl-5 flex items-center gap-1 text-[10px] text-cyan-700 dark:text-cyan-400">
-                  <Search size={10} class="shrink-0" />
-                  <span>Keyword match #{nodeData().lexicalRank}</span>
+                <div class="mt-1 pl-5 flex items-start gap-1 text-[10px] text-cyan-700 dark:text-cyan-400">
+                  <Search size={10} class="shrink-0 mt-[2px]" />
+                  <span class="min-w-0">
+                    <Show
+                      when={nodeData().lexicalSnippet}
+                      fallback={<>Keyword match #{nodeData().lexicalRank}</>}
+                    >
+                      {(snippet) => <MatchedSnippet snippet={snippet()} />}
+                    </Show>
+                    <Show when={(nodeData().lexicalTerms ?? 0) > 1}>
+                      <span class="ml-1 opacity-70">
+                        ({nodeData().lexicalTerms} terms)
+                      </span>
+                    </Show>
+                  </span>
                 </div>
               </Show>
               {/* Cross-encoder relevance (only when this memory was reranked) */}
@@ -617,6 +680,8 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         lexicalScore: mem.lexicalScore,
         vectorRank: mem.vectorRank,
         lexicalRank: mem.lexicalRank,
+        lexicalSnippet: mem.lexicalSnippet,
+        lexicalTerms: mem.lexicalTerms,
         children: [],
       })
     })
