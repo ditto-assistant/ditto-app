@@ -63,7 +63,6 @@ import { SubjectResultCard } from "./SubjectResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   isGenerativeCardOutput,
-  matchGenerativeCard,
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
@@ -412,14 +411,6 @@ const isGenerativeToolResult = (part: ContentV2) => {
   return isGenerativeCardOutput(part.toolCallResponse?.output)
 }
 
-const isOnboardingSetupToolResult = (part: ContentV2) => {
-  if (part.type !== "tool_result") return false
-  return (
-    matchGenerativeCard(part.toolCallResponse?.output)?.kind ===
-    "onboarding_setup"
-  )
-}
-
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
   isNativePlatform() &&
   getPlatformInfo().isAndroid &&
@@ -486,10 +477,11 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     nonImageParts().forEach((part, index) => {
-      // Onboarding is already a full interaction deck inside its own immutable
-      // assistant row. Rendering it inside the generic "Worked" disclosure
-      // would create a second card shell and hide the primary controls.
-      if (isOnboardingSetupToolResult(part)) {
+      // Generative cards are primary interaction objects. Rendering one inside
+      // the generic "Worked" disclosure creates a second shell, hides its
+      // controls, and makes the card feel like tool-log chrome instead of part
+      // of the conversation.
+      if (isGenerativeToolResult(part)) {
         flushActivity()
         items.push({ type: "part", part, index })
         return
@@ -1018,6 +1010,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
 
         const generativeCard = renderGenerativeCard(rawOutput, {
           toolCallId: part.toolCallResponse?.id,
+          placement: "chat",
         })
         if (generativeCard) return generativeCard
 

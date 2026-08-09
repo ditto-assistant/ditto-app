@@ -4,6 +4,7 @@ import V2ThreadList from "./V2ThreadList"
 
 const mocks = vi.hoisted(() => ({
   openMainAgent: vi.fn(),
+  openNewChat: vi.fn(),
   openThread: vi.fn(),
 }))
 
@@ -38,15 +39,18 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: () => ({
     openMainAgent: mocks.openMainAgent,
+    openNewChat: mocks.openNewChat,
     openThread: mocks.openThread,
   }),
 }))
 
 describe("V2ThreadList", () => {
-  it("owns chats without a second creation entry point", () => {
+  it("keeps chat creation with the chat directory", async () => {
     render(() => <V2ThreadList />)
 
     expect(screen.getByText("Chats")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "New chat" }))
+    expect(mocks.openNewChat).toHaveBeenCalledOnce()
     expect(screen.queryByLabelText("New agent")).not.toBeInTheDocument()
     expect(screen.queryByText("Agents")).not.toBeInTheDocument()
   })

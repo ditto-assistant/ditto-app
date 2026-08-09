@@ -13,11 +13,13 @@ const mocks = vi.hoisted(() => ({
   requestAgentTasks: vi.fn(),
   requestFiles: vi.fn(),
   requestMainAgent: vi.fn(),
+  openMemories: vi.fn(),
   requestNewChat: vi.fn(),
   requestSearch: vi.fn(),
   requestSettings: vi.fn(),
   requestThreadView: vi.fn(),
   setActiveThreadId: vi.fn(),
+  selectFileCategory: vi.fn(),
   setFilesSurfaceSelection: vi.fn(),
   openFileArtifact: vi.fn(),
   searchArtifacts: [] as Array<Record<string, unknown>>,
@@ -25,6 +27,14 @@ const mocks = vi.hoisted(() => ({
   searchFilter: "all",
   setMessage: vi.fn(),
   setSettingsSurfaceTab: vi.fn(),
+  settingsTab: "general",
+}))
+
+vi.mock("@/components/appearance-provider", () => ({
+  useAppearance: () => ({
+    appearance: () => ({ theme: "dark" }),
+    setAppearance: vi.fn(),
+  }),
 }))
 
 vi.mock("@/hooks/useMediaQuery", () => ({
@@ -130,7 +140,25 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   requestSearch: mocks.requestSearch,
   requestSettings: mocks.requestSettings,
   requestThreadView: mocks.requestThreadView,
-  setSettingsSurfaceTab: mocks.setSettingsSurfaceTab,
+  settingsSurfaceTab: () => mocks.settingsTab,
+  setSettingsSurfaceTab: (tab: string) => {
+    mocks.settingsTab = tab
+    mocks.setSettingsSurfaceTab(tab)
+  },
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeatures: () => ({
+    data: {
+      features: {
+        apps: true,
+        companies: true,
+        dedicated_graphs: true,
+      },
+    },
+    isLoading: false,
+    isPending: false,
+  }),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -152,7 +180,7 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
     openFriend: vi.fn(),
     openFriends: vi.fn(),
     openMainAgent: mocks.requestMainAgent,
-    openMemories: vi.fn(),
+    openMemories: mocks.openMemories,
     openNewChat: mocks.requestNewChat,
     openSearch: mocks.requestSearch,
     openSettings: mocks.requestSettings,
@@ -162,7 +190,10 @@ vi.mock("@/hooks/useSurfaceCoordinator", () => ({
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
+    activeWorkspace: () => ({ alias: "main" }),
+    error: () => null,
     isPending: () => false,
+    selectWorkspace: vi.fn(),
     workspaces: () => [
       {
         alias: "main",
@@ -201,7 +232,7 @@ vi.mock("./V2FilesDirectory", () => ({
     createPending: () => false,
     showList: vi.fn(),
     showCreate: vi.fn(),
-    selectCategory: vi.fn(),
+    selectCategory: mocks.selectFileCategory,
     selectSourceFilter: vi.fn(),
     selectSort: vi.fn(),
     openArtifact: mocks.openFileArtifact,
@@ -238,12 +269,152 @@ vi.mock("./V2ThreadList", () => ({
   default: () => <section aria-label="Chats">Chat directory</section>,
 }))
 
+function installMobileFolderCarouselHarness(initiallyReady = true): {
+  flushAnimationFrame: () => void
+  flushAnimationFrames: () => void
+  pendingAnimationFrames: () => number
+  restore: () => void
+  scrollTo: ReturnType<typeof vi.fn>
+  setLayoutReady: (ready: boolean) => void
+} {
+  const animationFrames = new Map<number, FrameRequestCallback>()
+  let animationFrameId = 0
+  let layoutReady = initiallyReady
+
+  vi.stubGlobal(
+    "requestAnimationFrame",
+    vi.fn((callback: FrameRequestCallback) => {
+      animationFrameId += 1
+      animationFrames.set(animationFrameId, callback)
+      return animationFrameId
+    })
+  )
+  vi.stubGlobal(
+    "cancelAnimationFrame",
+    vi.fn((frameId: number) => animationFrames.delete(frameId))
+  )
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe(): void {}
+      disconnect(): void {}
+    }
+  )
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }))
+  )
+
+  const descriptors = {
+    clientWidth: Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "clientWidth"
+    ),
+    offsetLeft: Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetLeft"
+    ),
+    offsetWidth: Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetWidth"
+    ),
+    onscrollend: Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "onscrollend"
+    ),
+    scrollTo: Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollTo"
+    ),
+  }
+  const scrollTo = vi.fn(function (
+    this: HTMLElement,
+    options: ScrollToOptions
+  ): void {
+    this.scrollLeft = options.left ?? this.scrollLeft
+  })
+
+  Object.defineProperties(HTMLElement.prototype, {
+    clientWidth: {
+      configurable: true,
+      get(this: HTMLElement): number {
+        return this.matches(".v2-storage-folder-rail") ? 360 : 0
+      },
+    },
+    offsetLeft: {
+      configurable: true,
+      get(this: HTMLElement): number {
+        if (!layoutReady) return 0
+        const copy = Number(this.dataset.v2FolderCopy)
+        const index = Number(this.dataset.v2FolderIndex)
+        return Number.isFinite(copy) && Number.isFinite(index)
+          ? (copy * 6 + index) * 120
+          : 0
+      },
+    },
+    offsetWidth: {
+      configurable: true,
+      get(this: HTMLElement): number {
+        return layoutReady && this.matches("[data-v2-folder-copy]") ? 120 : 0
+      },
+    },
+    onscrollend: {
+      configurable: true,
+      value: null,
+      writable: true,
+    },
+    scrollTo: {
+      configurable: true,
+      value: scrollTo,
+    },
+  })
+
+  const flushAnimationFrame = (): void => {
+    const pending = [...animationFrames.entries()]
+    animationFrames.clear()
+    pending.forEach(([, callback]) => callback(performance.now()))
+  }
+
+  return {
+    flushAnimationFrame,
+    flushAnimationFrames: () => {
+      let remaining = 120
+      while (animationFrames.size > 0 && remaining > 0) {
+        flushAnimationFrame()
+        remaining -= 1
+      }
+    },
+    pendingAnimationFrames: () => animationFrames.size,
+    restore: () => {
+      Object.entries(descriptors).forEach(([property, descriptor]) => {
+        if (descriptor) {
+          Object.defineProperty(HTMLElement.prototype, property, descriptor)
+        } else {
+          delete (HTMLElement.prototype as unknown as Record<string, unknown>)[
+            property
+          ]
+        }
+      })
+      vi.unstubAllGlobals()
+    },
+    scrollTo,
+    setLayoutReady: (ready: boolean) => {
+      layoutReady = ready
+    },
+  }
+}
+
 describe("V2 desktop content ownership", () => {
   afterEach(() => {
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
     mocks.searchArtifacts = []
     mocks.isDesktop.mockReturnValue(true)
+    mocks.settingsTab = "general"
     vi.clearAllMocks()
   })
 
@@ -270,7 +441,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("heading", { name: "Files and folders" })
     ).toBeInTheDocument()
-    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(2)
+    expect(screen.getAllByRole("button", { name: "Create" })).toHaveLength(1)
     expect(
       screen.getByRole("button", { name: "Open Images folder" })
     ).toBeInTheDocument()
@@ -328,7 +499,7 @@ describe("V2 desktop content ownership", () => {
     expect(
       screen.getByRole("region", { name: "Folders carousel" })
     ).toHaveAttribute("aria-roledescription", "carousel")
-    expect(container.querySelectorAll("[data-v2-folder-copy]")).toHaveLength(18)
+    expect(container.querySelectorAll("[data-v2-folder-copy]")).toHaveLength(30)
     expect(
       screen
         .getAllByRole("button", { name: /Open .+ folder/ })
@@ -346,29 +517,230 @@ describe("V2 desktop content ownership", () => {
     expect(screen.getByText("All files")).toBeInTheDocument()
 
     const profileTrigger = screen.getByRole("button", {
-      name: "Open profile menu",
+      name: "Open sidebar",
     })
     expect(profileTrigger).toHaveAttribute("aria-haspopup", "dialog")
     await fireEvent.click(profileTrigger)
 
-    const drawer = await screen.findByRole("dialog", {
+    const sidebar = await screen.findByRole("dialog", {
       name: "Account and workspace sidebar",
     })
-    const drawerQueries = within(drawer)
+    const sidebarQueries = within(sidebar)
     expect(
-      drawerQueries.getByRole("button", { name: "Open Account settings" })
-    ).toBeInTheDocument()
-    expect(drawerQueries.getByText("Workspace switcher")).toBeInTheDocument()
-    expect(
-      drawerQueries.getByRole("region", { name: "Chats" })
+      sidebarQueries.getByRole("button", { name: "Account" })
     ).toBeInTheDocument()
     expect(
-      drawerQueries.getByRole("button", {
-        name: "Open usage. Balance $2.50",
+      sidebarQueries.getByRole("button", { name: "Interface" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.getByRole("button", { name: "Usage" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.getByRole("button", { name: "Memory" })
+    ).toBeInTheDocument()
+    expect(
+      sidebarQueries.getByRole("button", { name: "Danger Zone" })
+    ).toBeInTheDocument()
+    expect(sidebarQueries.queryByRole("region", { name: "Chats" })).toBeNull()
+    expect(
+      sidebarQueries.queryByRole("navigation", { name: "Primary navigation" })
+    ).toBeNull()
+  })
+
+  it("renders the Memories folder inside Files instead of opening another surface", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+    const carousel = installMobileFolderCarouselHarness()
+
+    try {
+      const { container } = render(() => <V2FilesSurface />)
+      carousel.flushAnimationFrames()
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Memories folder" })
+      )
+
+      expect(
+        container.querySelector('[data-main-surface="files"]')
+      ).toBeTruthy()
+      expect(
+        screen.getByRole("heading", { name: "Memories" })
+      ).toBeInTheDocument()
+      const graphFile = screen.getByRole("button", {
+        name: "Open Your Graph",
       })
+      expect(graphFile).toBeInTheDocument()
+      expect(graphFile).not.toHaveClass("v2-storage-folder")
+      expect(
+        graphFile.querySelector(".v2-memory-file-thumbnail")
+      ).toBeInTheDocument()
+      expect(
+        graphFile.querySelector(".v2-storage-folder-label")
+      ).not.toBeInTheDocument()
+      expect(mocks.openMemories).not.toHaveBeenCalled()
+    } finally {
+      carousel.restore()
+    }
+  })
+
+  it("renders Memories contents in the desktop Files pane", async () => {
+    render(() => <V2FilesSurface />)
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open Memories folder" })
+    )
+
+    expect(
+      screen.getByRole("heading", { name: "Memories" })
     ).toBeInTheDocument()
-    expect(drawerQueries.queryByRole("button", { name: "Profile" })).toBeNull()
-    expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Open Your Graph" })
+    ).toBeInTheDocument()
+    expect(mocks.openMemories).not.toHaveBeenCalled()
+  })
+
+  it("centers the folder selected from the mobile carousel", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+    const carousel = installMobileFolderCarouselHarness()
+
+    try {
+      render(() => <V2FilesSurface />)
+      carousel.flushAnimationFrames()
+
+      const rail = screen.getByRole("region", { name: "Folders carousel" })
+      expect(rail.scrollLeft).toBe(1800)
+
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Open Projects folder" })
+      )
+
+      expect(mocks.selectFileCategory).toHaveBeenCalledWith("projects")
+      expect(carousel.scrollTo).toHaveBeenCalledWith(
+        expect.objectContaining({ left: 1920 })
+      )
+    } finally {
+      carousel.restore()
+    }
+  })
+
+  it("initializes the mobile folder carousel without requiring a touch", () => {
+    mocks.isDesktop.mockReturnValue(false)
+    const carousel = installMobileFolderCarouselHarness(false)
+
+    try {
+      render(() => <V2FilesSurface />)
+      const rail = screen.getByRole("region", { name: "Folders carousel" })
+
+      carousel.flushAnimationFrame()
+      carousel.setLayoutReady(true)
+      expect(carousel.pendingAnimationFrames()).toBeGreaterThan(0)
+      carousel.flushAnimationFrame()
+
+      expect(rail).toHaveAttribute("data-v2-folder-carousel-ready", "true")
+      expect(rail.scrollLeft).toBe(1800)
+      expect(
+        rail.querySelectorAll('[data-v2-folder-loop-layer="front"]')
+      ).toHaveLength(3)
+
+      rail.scrollLeft = 0
+      expect(carousel.pendingAnimationFrames()).toBeGreaterThan(0)
+      carousel.flushAnimationFrame()
+      expect(rail.scrollLeft).toBe(1800)
+    } finally {
+      carousel.restore()
+    }
+  })
+
+  it("does not fight hard-swipe momentum and settles back onto the center axis", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+    const carousel = installMobileFolderCarouselHarness()
+
+    try {
+      render(() => <V2FilesSurface />)
+      carousel.flushAnimationFrames()
+
+      const rail = screen.getByRole("region", { name: "Folders carousel" })
+      await fireEvent.pointerDown(rail)
+      rail.scrollLeft = 2460
+      await fireEvent.scroll(rail)
+      carousel.flushAnimationFrame()
+
+      expect(rail.scrollLeft).toBe(2460)
+
+      rail.dispatchEvent(new Event("scrollend"))
+      carousel.flushAnimationFrames()
+
+      expect(rail.scrollLeft).toBe(1680)
+      expect(mocks.selectFileCategory).toHaveBeenCalledWith("audio")
+    } finally {
+      carousel.restore()
+    }
+  })
+
+  it("recenters after an edge swipe when native scrollend never fires", async () => {
+    mocks.isDesktop.mockReturnValue(false)
+    vi.useFakeTimers()
+    const carousel = installMobileFolderCarouselHarness()
+
+    try {
+      render(() => <V2FilesSurface />)
+      carousel.flushAnimationFrames()
+
+      const rail = screen.getByRole("region", { name: "Folders carousel" })
+      await fireEvent.pointerDown(rail)
+      rail.scrollLeft = 0
+      await fireEvent.scroll(rail)
+      carousel.flushAnimationFrame()
+
+      expect(rail.scrollLeft).toBe(0)
+      expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+      vi.advanceTimersByTime(150)
+      // Keep this assertion before RAF flushing: the fallback itself must
+      // normalize the physical edge back into the canonical loop.
+      expect(rail.scrollLeft).toBe(1440)
+      carousel.flushAnimationFrames()
+
+      expect(rail.scrollLeft).toBe(1440)
+      expect(
+        rail.querySelectorAll('[data-v2-folder-loop-layer="front"]')
+      ).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+      carousel.restore()
+    }
+  })
+
+  it("keeps a high-velocity horizontal wheel inside the canonical cycle", () => {
+    mocks.isDesktop.mockReturnValue(false)
+    vi.useFakeTimers()
+    const carousel = installMobileFolderCarouselHarness()
+
+    try {
+      render(() => <V2FilesSurface />)
+      carousel.flushAnimationFrames()
+
+      const rail = screen.getByRole("region", { name: "Folders carousel" })
+      const wheel = new WheelEvent("wheel", {
+        bubbles: true,
+        cancelable: true,
+        deltaX: -2400,
+        deltaY: 0,
+      })
+      rail.dispatchEvent(wheel)
+
+      expect(wheel.defaultPrevented).toBe(true)
+      expect(rail.scrollLeft).toBe(1560)
+
+      vi.advanceTimersByTime(200)
+      carousel.flushAnimationFrames()
+      expect(rail.scrollLeft).toBe(1560)
+      expect(
+        rail.querySelectorAll('[data-v2-folder-loop-layer="front"]')
+      ).toHaveLength(3)
+    } finally {
+      vi.useRealTimers()
+      carousel.restore()
+    }
   })
 
   it("keeps search controls in the sidebar and results in the main pane", () => {

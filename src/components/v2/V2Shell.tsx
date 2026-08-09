@@ -4,36 +4,51 @@ import {
   createSignal,
   For,
   type JSX,
+  lazy,
+  Match,
   on,
   onCleanup,
   onMount,
   Show,
   Suspense,
+  Switch,
 } from "solid-js"
 import { Portal } from "solid-js/web"
+import { settingsNavTitleForTab } from "@/components/modals/Settings/settingsNav"
 import V2ActivityIsland from "@/components/v2/V2ActivityIsland"
+import { v2CardAttentionCount } from "@/components/v2/v2CardSurfaceState"
 import { V2Icon } from "@/components/v2/V2Brand"
-import V2CreateControl from "@/components/v2/V2CreateSheet"
 import V2ProfileMenu, {
   useV2ProfileIdentity,
 } from "@/components/v2/V2ProfileMenu"
 import V2SettingsButton from "@/components/v2/V2SettingsButton"
-import V2SidebarContext from "@/components/v2/V2SidebarContext"
+import V2SidebarContext, {
+  V2SettingsSidebarContext,
+} from "@/components/v2/V2SidebarContext"
 import { V2ShellNavigationContext } from "@/components/v2/V2ShellNavigationContext"
 import { V2DestinationButton } from "@/components/v2/V2MobileNavigation"
-import V2ThreadList from "@/components/v2/V2ThreadList"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import { mainSurface } from "@/hooks/useHomeScreen"
+import { mainSurface, type SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { useUser } from "@/hooks/useUser"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
-import { V2_DOCK_DESTINATIONS, V2_SEARCH_DESTINATION } from "@/lib/v2Shell"
+import {
+  shouldShowV2MasterSidebar,
+  V2_DOCK_DESTINATIONS,
+  V2_PRIMARY_DESTINATIONS,
+  V2_SEARCH_DESTINATION,
+} from "@/lib/v2Shell"
 import "./v2.css"
+
+const V2MobileSettingsSurface = lazy(async () => {
+  const settings = await import("@/components/modals/Settings/Settings")
+  return { default: settings.SettingsSurfaceContent }
+})
 
 interface V2ShellProps {
   chatFeed: JSX.Element
@@ -42,6 +57,12 @@ interface V2ShellProps {
 export default function V2Shell(props: V2ShellProps) {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const [sidebarOpen, setSidebarOpen] = createSignal(isDesktop())
+  const usesMasterSidebar = createMemo(() =>
+    shouldShowV2MasterSidebar(mainSurface())
+  )
+  const showMasterSidebar = createMemo(
+    () => isDesktop() && sidebarOpen() && usesMasterSidebar()
+  )
 
   onMount(() => {
     const modalRoot = document.getElementById("modal-root")
@@ -69,7 +90,7 @@ export default function V2Shell(props: V2ShellProps) {
       <div
         class="v2-product-shell"
         classList={{
-          "is-desktop-sidebar-collapsed": isDesktop() && !sidebarOpen(),
+          "has-desktop-global-rail": isDesktop() && !showMasterSidebar(),
         }}
         data-app-shell="v2"
       >
@@ -77,7 +98,17 @@ export default function V2Shell(props: V2ShellProps) {
           Skip to main content
         </a>
 
-        <Show when={isDesktop() && sidebarOpen()}>
+        <Show
+          when={showMasterSidebar()}
+          fallback={
+            <Show when={isDesktop()}>
+              <V2GlobalRail
+                canExpand={usesMasterSidebar()}
+                onExpand={() => setSidebarOpen(true)}
+              />
+            </Show>
+          }
+        >
           <aside class="v2-desktop-sidebar" aria-label="Ditto navigation">
             <V2Sidebar
               persistent
@@ -88,12 +119,15 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
 
         <div class="v2-shell-stage">
-          <Show when={isDesktop() && !sidebarOpen()}>
-            <div class="v2-collapsed-sidebar-trigger">
-              <ProfileButton
-                onClick={() => setSidebarOpen(true)}
-                label="Expand sidebar"
-              />
+          <Show
+            when={
+              isDesktop() &&
+              v2CardAttentionCount() > 0 &&
+              (mainSurface() === "new-chat" || mainSurface() === "chat")
+            }
+          >
+            <div class="v2-desktop-attention-toggle">
+              <V2ActivityIslandBoundary />
             </div>
           </Show>
           <Show
@@ -104,7 +138,7 @@ export default function V2Shell(props: V2ShellProps) {
             }
           >
             <div class="v2-persistent-island">
-              <V2ActivityIsland />
+              <V2ActivityIslandBoundary />
             </div>
           </Show>
           <Show
@@ -125,6 +159,65 @@ export default function V2Shell(props: V2ShellProps) {
         </Show>
       </div>
     </V2ShellNavigationContext.Provider>
+  )
+}
+
+function V2GlobalRail(props: { canExpand: boolean; onExpand: () => void }) {
+  const surfaces = useSurfaceCoordinator()
+
+  return (
+    <aside class="v2-desktop-global-rail" aria-label="Ditto navigation">
+      <div class="v2-global-rail-content">
+        <header class="v2-global-rail-header">
+          <ProfileButton
+            onClick={() => surfaces.openSettings("general")}
+            label="Open Account settings"
+          />
+          <V2SettingsButton />
+        </header>
+
+        <div class="v2-global-rail-workspace">
+          <Suspense
+            fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+          >
+            <V2WorkspaceStrip />
+          </Suspense>
+        </div>
+
+        <nav class="v2-global-rail-navigation" aria-label="Primary navigation">
+          <For each={V2_PRIMARY_DESTINATIONS}>
+            {(destination) => (
+              <V2DestinationButton destination={destination.id} compact />
+            )}
+          </For>
+        </nav>
+
+        <Show when={props.canExpand}>
+          <button
+            type="button"
+            class="v2-global-rail-expand"
+            onClick={props.onExpand}
+            aria-label="Expand sidebar"
+          >
+            <V2Icon name="forward" />
+          </button>
+        </Show>
+      </div>
+    </aside>
+  )
+}
+
+function V2ActivityIslandBoundary() {
+  return (
+    <Suspense
+      fallback={
+        <div class="v2-island-anchor" aria-hidden="true">
+          <div class="v2-island-toggle" />
+        </div>
+      }
+    >
+      <V2ActivityIsland />
+    </Suspense>
   )
 }
 
@@ -157,7 +250,7 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
         when={isThread()}
         fallback={
           <Show when={props.showSidebarTrigger}>
-            <V2ProfileMenu label="Open profile menu" />
+            <V2ProfileMenu />
           </Show>
         }
       >
@@ -172,7 +265,7 @@ function V2ShellHeader(props: { showSidebarTrigger: boolean }) {
         </button>
       </Show>
 
-      <V2ActivityIsland />
+      <V2ActivityIslandBoundary />
       <h1 class="v2-header-title">{threadTitle()}</h1>
       <button
         type="button"
@@ -198,10 +291,6 @@ function V2Sidebar(props: {
     surfaces.openSettings("general")
     props.onNavigate()
   }
-  const openSearch = (): void => {
-    surfaces.openPrimary("search")
-    props.onNavigate()
-  }
 
   return (
     <div class="v2-sidebar-content">
@@ -211,17 +300,19 @@ function V2Sidebar(props: {
           label="Open Account settings"
           expanded
         />
-        <V2SettingsButton onNavigate={props.onNavigate} />
-        <button
-          type="button"
-          class="v2-sidebar-close"
-          onClick={() =>
-            props.persistent ? props.onCollapse?.() : props.onNavigate()
-          }
-          aria-label={props.persistent ? "Collapse sidebar" : "Close sidebar"}
-        >
-          <V2Icon name="back" />
-        </button>
+        <div class="v2-sidebar-header-actions">
+          <V2SettingsButton onNavigate={props.onNavigate} />
+          <button
+            type="button"
+            class="v2-sidebar-close"
+            onClick={() =>
+              props.persistent ? props.onCollapse?.() : props.onNavigate()
+            }
+            aria-label={props.persistent ? "Collapse sidebar" : "Close sidebar"}
+          >
+            <V2Icon name="back" />
+          </button>
+        </div>
       </header>
 
       <div class="v2-sidebar-body">
@@ -237,27 +328,7 @@ function V2Sidebar(props: {
             </div>
           }
         >
-          <Show
-            when={props.persistent || mainSurface() === "settings"}
-            fallback={
-              <>
-                <button
-                  type="button"
-                  class="v2-sidebar-search-entry"
-                  aria-label="Search Ditto"
-                  onClick={openSearch}
-                >
-                  <V2Icon name="search" />
-                  <span>
-                    <strong>Search</strong>
-                    <small>Chats, friends, and files</small>
-                  </span>
-                  <V2Icon name="forward" />
-                </button>
-                <V2ThreadList onNavigate={props.onNavigate} />
-              </>
-            }
-          >
+          <Show when={props.persistent || mainSurface() === "settings"}>
             <V2SidebarContext
               desktop={props.persistent}
               onNavigate={props.onNavigate}
@@ -267,29 +338,30 @@ function V2Sidebar(props: {
       </div>
 
       <div class="v2-sidebar-command-area">
-        <V2SidebarBalance />
+        <div class="v2-sidebar-utility-row">
+          <V2SidebarBalance />
+        </div>
         <Show when={props.persistent}>
-          <V2CreateControl />
+          <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
+            <div class="v2-dock-cluster">
+              <For each={V2_DOCK_DESTINATIONS}>
+                {(destination) => (
+                  <V2DestinationButton
+                    destination={destination.id}
+                    compact
+                    onNavigate={props.onNavigate}
+                  />
+                )}
+              </For>
+            </div>
+            <V2DestinationButton
+              destination={V2_SEARCH_DESTINATION.id}
+              compact
+              detached
+              onNavigate={props.onNavigate}
+            />
+          </nav>
         </Show>
-        <nav class="v2-sidebar-navigation" aria-label="Primary navigation">
-          <div class="v2-dock-cluster">
-            <For each={V2_DOCK_DESTINATIONS}>
-              {(destination) => (
-                <V2DestinationButton
-                  destination={destination.id}
-                  compact
-                  onNavigate={props.onNavigate}
-                />
-              )}
-            </For>
-          </div>
-          <V2DestinationButton
-            destination={V2_SEARCH_DESTINATION.id}
-            compact
-            detached
-            onNavigate={props.onNavigate}
-          />
-        </nav>
       </div>
     </div>
   )
@@ -313,9 +385,6 @@ function V2SidebarBalance() {
     >
       <span>Balance</span>
       <strong>{balance()}</strong>
-      <span class="v2-sidebar-balance-info" aria-hidden="true">
-        i
-      </span>
     </button>
   )
 }
@@ -360,6 +429,7 @@ function ProfileButton(props: {
 
 function V2MobileSidebar(props: { onClose: () => void }) {
   let panelRef: HTMLDivElement | undefined
+  const isSettingsDirectory = () => mainSurface() === "settings"
   const setPanelRef = (element: HTMLDivElement): void => {
     panelRef = element
   }
@@ -377,6 +447,7 @@ function V2MobileSidebar(props: { onClose: () => void }) {
     <Portal mount={getInteractiveOverlayRoot()}>
       <div
         class="v2-sidebar-overlay v2-portal-scope"
+        classList={{ "is-global-sidebar": !isSettingsDirectory() }}
         data-modal-root="true"
         data-modal-z-index="120"
       >
@@ -384,19 +455,153 @@ function V2MobileSidebar(props: { onClose: () => void }) {
           type="button"
           class="v2-sidebar-scrim"
           onClick={props.onClose}
-          aria-label="Close sidebar"
+          aria-label={
+            isSettingsDirectory()
+              ? "Close settings navigation"
+              : "Close sidebar"
+          }
         />
         <div
           ref={setPanelRef}
           class="v2-mobile-sidebar"
+          classList={{
+            "is-settings-directory": isSettingsDirectory(),
+            "is-utility-sidebar": !isSettingsDirectory(),
+          }}
           role="dialog"
           aria-modal="true"
-          aria-label="Account and workspace sidebar"
+          aria-label={
+            isSettingsDirectory()
+              ? "Settings navigation"
+              : "Account and workspace sidebar"
+          }
           tabindex="-1"
         >
-          <V2Sidebar onNavigate={props.onClose} />
+          <Show
+            when={isSettingsDirectory()}
+            fallback={<V2MobileUtilitySidebar onClose={props.onClose} />}
+          >
+            <V2MobileSettingsDirectory onClose={props.onClose} />
+          </Show>
         </div>
       </div>
     </Portal>
+  )
+}
+
+type V2MobileUtilitySection = "menu" | "settings"
+
+function V2MobileUtilitySidebar(props: { onClose: () => void }) {
+  const [section, setSection] = createSignal<V2MobileUtilitySection>("menu")
+  const [selectedSettingsTab, setSelectedSettingsTab] =
+    createSignal<SettingsSurfaceTab>("general")
+  const title = (): string =>
+    section() === "menu"
+      ? "Menu"
+      : settingsNavTitleForTab(selectedSettingsTab())
+  const openSettingsTab = (tab: SettingsSurfaceTab): void => {
+    setSelectedSettingsTab(tab)
+    setSection("settings")
+  }
+
+  return (
+    <div
+      class="v2-mobile-utility-sidebar"
+      classList={{ "is-detail": section() === "settings" }}
+    >
+      <header
+        class="v2-mobile-utility-header"
+        classList={{ "is-root": section() === "menu" }}
+      >
+        <Show when={section() !== "menu"}>
+          <button
+            type="button"
+            class="v2-mobile-utility-back"
+            onClick={() => setSection("menu")}
+            aria-label="Back to menu"
+          >
+            <V2Icon name="back" />
+          </button>
+        </Show>
+        <span>{title()}</span>
+        <button
+          type="button"
+          class="v2-sidebar-close"
+          onClick={props.onClose}
+          aria-label="Close sidebar"
+        >
+          <V2Icon name="close" />
+        </button>
+      </header>
+
+      <Switch>
+        <Match when={section() === "menu"}>
+          <Suspense
+            fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+          >
+            <V2WorkspaceStrip />
+          </Suspense>
+
+          <div class="v2-mobile-utility-directory">
+            <V2SettingsSidebarContext
+              onSelectTab={openSettingsTab}
+              showActiveState={false}
+            />
+          </div>
+        </Match>
+
+        <Match when={section() === "settings"}>
+          <section
+            class="v2-mobile-utility-detail is-settings"
+            aria-label={`${title()} settings`}
+          >
+            <Suspense
+              fallback={
+                <div class="v2-sidebar-state" role="status">
+                  Loading settings…
+                </div>
+              }
+            >
+              <div class="v2-mobile-settings-inline">
+                <V2MobileSettingsSurface
+                  activeTab={selectedSettingsTab}
+                  onTabChange={setSelectedSettingsTab}
+                  showDesktopSidebar={false}
+                />
+              </div>
+            </Suspense>
+          </section>
+        </Match>
+      </Switch>
+    </div>
+  )
+}
+
+function V2MobileSettingsDirectory(props: { onClose: () => void }) {
+  return (
+    <div class="v2-mobile-settings-directory">
+      <header class="v2-mobile-settings-header">
+        <span>Settings</span>
+        <button
+          type="button"
+          class="v2-sidebar-close"
+          onClick={props.onClose}
+          aria-label="Close settings navigation"
+        >
+          <V2Icon name="close" />
+        </button>
+      </header>
+      <div class="v2-mobile-settings-body">
+        <Suspense
+          fallback={
+            <div class="v2-sidebar-state" role="status">
+              Loading settings…
+            </div>
+          }
+        >
+          <V2SidebarContext onNavigate={props.onClose} />
+        </Suspense>
+      </div>
+    </div>
   )
 }

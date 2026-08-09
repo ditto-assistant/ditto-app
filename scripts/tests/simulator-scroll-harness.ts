@@ -58,8 +58,12 @@ const parseCsvSet = (value: string | undefined): Set<string> | null => {
   return items.length > 0 ? new Set(items) : null
 }
 
+const MOBILE_VIEWPORT_WIDTH = Number(
+  process.env.SCROLL_HARNESS_MOBILE_WIDTH ?? "390"
+)
+
 const ALL_VIEWPORTS = [
-  { id: "mobile", width: 390, height: 844 },
+  { id: "mobile", width: MOBILE_VIEWPORT_WIDTH, height: 844 },
   { id: "tablet", width: 768, height: 1024 },
   { id: "desktop", width: 1600, height: 900 },
 ] as const
@@ -658,19 +662,15 @@ async function main() {
             metrics.dock.width,
             "command row width"
           )
-          assertNear(metrics.form.height, 56, "composer height")
+          assertNear(metrics.form.height, 44, "composer height")
           assertNear(metrics.message.height, 44, "message field height")
           assertNear(metrics.add.height, 44, "Add height")
           assertNear(metrics.send.height, 44, "Send height")
-          assertNear(metrics.dock.height, 58, "dock height")
-          if (metrics.search.width < 52 || metrics.search.width > 56) {
+          assertNear(metrics.dock.height, 48, "dock height")
+          assertNear(metrics.search.width, 48, "search width")
+          if (metrics.commandRegionRadius !== "0px") {
             throw new Error(
-              `search width is ${metrics.search.width.toFixed(1)}px; command dock requires 52-56px`
-            )
-          }
-          if (metrics.commandRegionRadius !== "32px") {
-            throw new Error(
-              `command region radius is ${metrics.commandRegionRadius}; monolithic dock requires 32px`
+              `command region radius is ${metrics.commandRegionRadius}; edge-to-edge command bar requires 0px`
             )
           }
           if (
@@ -681,27 +681,27 @@ async function main() {
               "composer and dock must stay transparent inside the shared command region"
             )
           }
-          if (metrics.formPadding !== "4px 14px 8px") {
+          if (metrics.formPadding !== "0px") {
             throw new Error(
-              `composer padding is ${metrics.formPadding}; onboarding simulator requires 4px 14px 8px`
+              `composer padding is ${metrics.formPadding}; compact command bar requires 0px`
             )
           }
-          if (metrics.formGap !== "8px") {
+          if (metrics.formGap !== "6px") {
             throw new Error(
-              `composer gap is ${metrics.formGap}; onboarding simulator requires 8px`
+              `composer gap is ${metrics.formGap}; compact command bar requires 6px`
             )
           }
-          if (metrics.messagePadding !== "12px 15px 10px") {
+          if (metrics.messagePadding !== "11px 14px 9px") {
             throw new Error(
-              `message padding is ${metrics.messagePadding}; onboarding simulator requires 12px 15px 10px`
+              `message padding is ${metrics.messagePadding}; compact command bar requires 11px 14px 9px`
             )
           }
           if (
-            metrics.messageFontSize !== "12px" ||
+            metrics.messageFontSize !== "16px" ||
             metrics.messageLineHeight !== "20px"
           ) {
             throw new Error(
-              `message type is ${metrics.messageFontSize}/${metrics.messageLineHeight}; onboarding simulator requires 12px/20px`
+              `message type is ${metrics.messageFontSize}/${metrics.messageLineHeight}; compact command bar requires 16px/20px`
             )
           }
 
@@ -874,6 +874,429 @@ async function main() {
             throw new Error("composer lost focus during stream finalization")
           }
           return identity
+        },
+      },
+      {
+        id: "v2-mobile-settings-drawer-fits-all-panels",
+        run: async () => {
+          if (viewport.id !== "mobile") {
+            return { skipped: "mobile settings drawer containment" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only settings drawer containment" }
+          }
+
+          await page.evaluate(() => window.__dittoSimulator!.openFilesSurface())
+          await page
+            .locator('[data-main-surface="files"]')
+            .waitFor({ state: "visible", timeout: 45_000 })
+
+          const filesSurface = await page
+            .locator('[data-main-surface="files"]')
+            .elementHandle()
+          if (!filesSurface) throw new Error("Files surface is missing")
+          const initialUrl = page.url()
+          const initialScreenUrl = new URL(initialUrl)
+          const initialScreenPath = `${initialScreenUrl.pathname}${initialScreenUrl.hash}`
+
+          await page
+            .getByRole("button", { name: "Open sidebar" })
+            .last()
+            .click()
+          const drawer = page.getByRole("dialog", {
+            name: "Account and workspace sidebar",
+          })
+          await drawer.waitFor({ state: "visible", timeout: 45_000 })
+
+          const labels = await drawer
+            .locator(".v2-sidebar-settings-link")
+            .allInnerTexts()
+          if (labels.length === 0) {
+            throw new Error("settings drawer has no destinations")
+          }
+
+          const widths: Record<string, number> = {}
+          for (let index = 0; index < labels.length; index += 1) {
+            const label = labels[index]?.trim() || `item-${index}`
+            await drawer.locator(".v2-sidebar-settings-link").nth(index).click()
+            const settingsScroll = drawer.locator(".settings-surface-scroll")
+            await settingsScroll.waitFor({ state: "visible", timeout: 45_000 })
+            await page.waitForTimeout(350)
+
+            const metrics = await page.evaluate(
+              ({ surface, expectedScreenPath }) => {
+                const detail = document.querySelector(
+                  ".v2-mobile-utility-detail.is-settings"
+                )
+                const inline = document.querySelector(
+                  ".v2-mobile-settings-inline"
+                )
+                const content = inline?.querySelector(
+                  ":scope > .settings-surface-content"
+                )
+                const panel = inline?.querySelector(".settings-surface-panel")
+                const scroll = inline?.querySelector(".settings-surface-scroll")
+                const elements = { detail, inline, content, panel, scroll }
+                const missing = Object.entries(elements)
+                  .filter(([, element]) => !element)
+                  .map(([name]) => name)
+                if (missing.length > 0) {
+                  throw new Error(
+                    `settings drawer is missing ${missing.join(", ")}`
+                  )
+                }
+
+                const widths = Object.fromEntries(
+                  Object.entries(elements).map(([name, element]) => {
+                    const node = element as HTMLElement
+                    return [
+                      name,
+                      {
+                        client: node.clientWidth,
+                        offset: node.offsetWidth,
+                        scroll: node.scrollWidth,
+                        overflow: node.scrollWidth - node.offsetWidth,
+                      },
+                    ]
+                  })
+                )
+                const overflowing = Object.entries(widths).filter(
+                  ([, width]) => width.overflow > 1
+                )
+                const scrollElement = scroll as HTMLElement
+                const scrollRect = scrollElement.getBoundingClientRect()
+                const offenders = Array.from(
+                  scrollElement.querySelectorAll<HTMLElement>("*")
+                )
+                  .map((element) => {
+                    const rect = element.getBoundingClientRect()
+                    return {
+                      tag: element.tagName,
+                      className: element.className,
+                      width: rect.width,
+                      right: rect.right,
+                      spill: rect.right - scrollRect.right,
+                      scrollWidth: element.scrollWidth,
+                      overflowX: getComputedStyle(element).overflowX,
+                    }
+                  })
+                  .filter(
+                    (entry) =>
+                      entry.spill > 1 ||
+                      (entry.scrollWidth > scrollElement.clientWidth + 1 &&
+                        entry.overflowX !== "auto" &&
+                        entry.overflowX !== "scroll")
+                  )
+                  .sort((a, b) => b.spill - a.spill)
+                  .slice(0, 8)
+                const settingsTab = scrollElement.dataset.settingsTab ?? ""
+                const maxScrollTop = Math.max(
+                  0,
+                  scrollElement.scrollHeight - scrollElement.clientHeight
+                )
+                scrollElement.scrollTop = scrollElement.scrollHeight
+                const reachedScrollTop = scrollElement.scrollTop
+                scrollElement.scrollTop = 0
+                const usesLegacyPanelAdapter = settingsTab !== "models"
+                const styleOffenders = usesLegacyPanelAdapter
+                  ? Array.from(
+                      scrollElement.querySelectorAll<HTMLElement>(
+                        '[data-slot="card"], .shadow-xs, .shadow-sm, .shadow-md, .shadow-lg, .shadow-surface, button, [data-slot="input"], [data-slot="textarea"]'
+                      )
+                    )
+                      .map((element) => {
+                        const style = getComputedStyle(element)
+                        const isCard = element.dataset.slot === "card"
+                        const isGroupedSettingsCard =
+                          element.classList.contains(
+                            "v2-interface-settings-group-body"
+                          )
+                        const isControl =
+                          element.matches("button") ||
+                          element.matches('[data-slot="input"]') ||
+                          element.matches('[data-slot="textarea"]')
+                        const hasLegacyShadowClass = element.matches(
+                          ".shadow-xs, .shadow-sm, .shadow-md, .shadow-lg, .shadow-surface"
+                        )
+                        return {
+                          tag: element.tagName,
+                          slot: element.dataset.slot ?? "",
+                          className: element.className,
+                          shadow: style.boxShadow,
+                          backgroundImage: style.backgroundImage,
+                          borderRadius: style.borderRadius,
+                          invalid:
+                            (isCard && style.boxShadow !== "none") ||
+                            (hasLegacyShadowClass &&
+                              style.boxShadow !== "none") ||
+                            (isControl && style.backgroundImage !== "none") ||
+                            (isCard &&
+                              !isGroupedSettingsCard &&
+                              style.borderRadius !== "0px"),
+                        }
+                      })
+                      .filter((entry) => entry.invalid)
+                      .slice(0, 8)
+                  : []
+                return {
+                  widths,
+                  overflowing,
+                  offenders,
+                  settingsTab,
+                  maxScrollTop,
+                  reachedScrollTop,
+                  usesLegacyPanelAdapter,
+                  styleOffenders,
+                  sameSurface:
+                    document.querySelector('[data-main-surface="files"]') ===
+                    surface,
+                  sameUrl:
+                    `${window.location.pathname}${window.location.hash}` ===
+                    expectedScreenPath,
+                  currentUrl: window.location.href,
+                  expectedScreenPath,
+                }
+              },
+              { surface: filesSurface, expectedScreenPath: initialScreenPath }
+            )
+
+            if (!metrics.sameSurface || !metrics.sameUrl) {
+              throw new Error(
+                `${label} changed the underlying Files screen: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (metrics.overflowing.length > 0) {
+              throw new Error(
+                `${label} overflows the settings drawer: ${JSON.stringify({ overflowing: metrics.overflowing, widths: metrics.widths, offenders: metrics.offenders })}`
+              )
+            }
+            if (!metrics.settingsTab) {
+              throw new Error(`${label} does not expose its settings tab id`)
+            }
+            if (
+              metrics.maxScrollTop > 1 &&
+              metrics.reachedScrollTop < metrics.maxScrollTop - 1
+            ) {
+              throw new Error(
+                `${label} cannot reach the bottom of its settings panel: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (metrics.styleOffenders.length > 0) {
+              throw new Error(
+                `${label} still uses legacy card or control effects: ${JSON.stringify(metrics.styleOffenders)}`
+              )
+            }
+
+            widths[label] = metrics.widths.scroll.client
+            await drawer.getByRole("button", { name: "Back to menu" }).click()
+            await drawer
+              .locator(".v2-sidebar-settings-link")
+              .first()
+              .waitFor({ state: "visible", timeout: 45_000 })
+          }
+
+          await drawer.getByRole("button", { name: "Close sidebar" }).click()
+          return { destinations: labels.length, widths }
+        },
+      },
+      {
+        id: "v2-desktop-settings-panels-share-v2-language",
+        run: async () => {
+          if (viewport.id !== "desktop") {
+            return { skipped: "desktop settings visual language" }
+          }
+          if ((await page.locator('[data-app-shell="v2"]').count()) === 0) {
+            return { skipped: "V2-only desktop settings visual language" }
+          }
+
+          await page.getByRole("button", { name: "Open Settings" }).click()
+          const sidebar = page.locator(".v2-desktop-sidebar")
+          const links = sidebar.locator(".v2-sidebar-settings-link")
+          await links.first().waitFor({ state: "visible", timeout: 45_000 })
+          const labels = await links.allInnerTexts()
+          if (labels.length === 0) {
+            throw new Error("desktop settings sidebar has no destinations")
+          }
+
+          const adaptedTabs: string[] = []
+          for (let index = 0; index < labels.length; index += 1) {
+            const label = labels[index]?.trim() || `item-${index}`
+            await links.nth(index).click()
+            await page.waitForTimeout(300)
+
+            if (label === "Account") {
+              await page
+                .locator(
+                  '[data-main-surface="account"], [data-main-surface="settings"]'
+                )
+                .waitFor({ state: "visible", timeout: 45_000 })
+              continue
+            }
+
+            const settingsScroll = page.locator(
+              ".v2-settings-detail .settings-surface-scroll"
+            )
+            await settingsScroll.waitFor({ state: "visible", timeout: 45_000 })
+
+            const metrics = await settingsScroll.evaluate((scrollElement) => {
+              const settingsTab = scrollElement.dataset.settingsTab ?? ""
+              const usesLegacyPanelAdapter = settingsTab !== "models"
+              const detail = scrollElement.closest(
+                ".v2-settings-detail"
+              ) as HTMLElement | null
+              const usagePage = scrollElement.closest(
+                ".v2-usage-page"
+              ) as HTMLElement | null
+              const scrollCandidates = [detail, usagePage, scrollElement]
+                .filter(
+                  (element, index, elements): element is HTMLElement =>
+                    Boolean(element) && elements.indexOf(element) === index
+                )
+                .map((element) => {
+                  const style = getComputedStyle(element)
+                  const maxScrollTop = Math.max(
+                    0,
+                    element.scrollHeight - element.clientHeight
+                  )
+                  const canOwnScroll =
+                    (style.overflowY === "auto" ||
+                      style.overflowY === "scroll") &&
+                    maxScrollTop > 1
+                  let reachedScrollTop = element.scrollTop
+                  if (canOwnScroll) {
+                    element.scrollTop = element.scrollHeight
+                    reachedScrollTop = element.scrollTop
+                    element.scrollTop = 0
+                  }
+                  return {
+                    className: element.className,
+                    clientHeight: element.clientHeight,
+                    scrollHeight: element.scrollHeight,
+                    overflowY: style.overflowY,
+                    maxScrollTop,
+                    canOwnScroll,
+                    reachedScrollTop,
+                  }
+                })
+              const detailIsClippingContent = Boolean(
+                detail && detail.scrollHeight > detail.clientHeight + 1
+              )
+              const workingScrollOwners = scrollCandidates.filter(
+                (candidate) =>
+                  candidate.canOwnScroll &&
+                  candidate.reachedScrollTop >= candidate.maxScrollTop - 1
+              )
+              const scrollRect = scrollElement.getBoundingClientRect()
+              const overflow =
+                scrollElement.scrollWidth - scrollElement.clientWidth
+              const layoutOffenders = Array.from(
+                scrollElement.querySelectorAll<HTMLElement>("*")
+              )
+                .map((element) => {
+                  const rect = element.getBoundingClientRect()
+                  return {
+                    tag: element.tagName,
+                    className: element.className,
+                    spill: rect.right - scrollRect.right,
+                    scrollWidth: element.scrollWidth,
+                    overflowX: getComputedStyle(element).overflowX,
+                  }
+                })
+                .filter(
+                  (entry) =>
+                    entry.spill > 1 ||
+                    (entry.scrollWidth > scrollElement.clientWidth + 1 &&
+                      entry.overflowX !== "auto" &&
+                      entry.overflowX !== "scroll")
+                )
+                .sort((a, b) => b.spill - a.spill)
+                .slice(0, 8)
+              const styleOffenders = usesLegacyPanelAdapter
+                ? Array.from(
+                    scrollElement.querySelectorAll<HTMLElement>(
+                      '[data-slot="card"], .shadow-xs, .shadow-sm, .shadow-md, .shadow-lg, .shadow-surface, button, [data-slot="input"], [data-slot="textarea"]'
+                    )
+                  )
+                    .map((element) => {
+                      const style = getComputedStyle(element)
+                      const isCard = element.dataset.slot === "card"
+                      const isGroupedSettingsCard = element.classList.contains(
+                        "v2-interface-settings-group-body"
+                      )
+                      const isControl =
+                        element.matches("button") ||
+                        element.matches('[data-slot="input"]') ||
+                        element.matches('[data-slot="textarea"]')
+                      const hasLegacyShadowClass = element.matches(
+                        ".shadow-xs, .shadow-sm, .shadow-md, .shadow-lg, .shadow-surface"
+                      )
+                      return {
+                        tag: element.tagName,
+                        slot: element.dataset.slot ?? "",
+                        className: element.className,
+                        shadow: style.boxShadow,
+                        backgroundImage: style.backgroundImage,
+                        borderRadius: style.borderRadius,
+                        invalid:
+                          (isCard && style.boxShadow !== "none") ||
+                          (hasLegacyShadowClass &&
+                            style.boxShadow !== "none") ||
+                          (isControl && style.backgroundImage !== "none") ||
+                          (isCard &&
+                            !isGroupedSettingsCard &&
+                            style.borderRadius !== "0px"),
+                      }
+                    })
+                    .filter((entry) => entry.invalid)
+                    .slice(0, 8)
+                : []
+              return {
+                settingsTab,
+                usesLegacyPanelAdapter,
+                detailIsClippingContent,
+                scrollCandidates,
+                workingScrollOwners,
+                overflow,
+                layoutOffenders,
+                styleOffenders,
+              }
+            })
+
+            if (!metrics.settingsTab) {
+              throw new Error(`${label} does not expose its settings tab id`)
+            }
+            if (
+              metrics.detailIsClippingContent &&
+              metrics.workingScrollOwners.length === 0
+            ) {
+              throw new Error(
+                `${label} clips content without a working vertical scroll owner: ${JSON.stringify(metrics.scrollCandidates)}`
+              )
+            }
+            if (metrics.workingScrollOwners.length > 1) {
+              throw new Error(
+                `${label} has nested page-level scroll owners instead of one Luma-style native scroll region: ${JSON.stringify(metrics.workingScrollOwners)}`
+              )
+            }
+            if (metrics.overflow > 1) {
+              throw new Error(
+                `${label} overflows desktop settings: ${JSON.stringify(metrics)}`
+              )
+            }
+            if (metrics.styleOffenders.length > 0) {
+              throw new Error(
+                `${label} still uses legacy desktop effects: ${JSON.stringify(metrics.styleOffenders)}`
+              )
+            }
+            if (metrics.usesLegacyPanelAdapter) {
+              adaptedTabs.push(metrics.settingsTab)
+            }
+          }
+
+          return {
+            destinations: labels.length,
+            adaptedTabs: adaptedTabs.length,
+          }
         },
       },
       {

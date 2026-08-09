@@ -121,8 +121,8 @@ const AboutTabContent: Component = () => {
   return (
     <div class="space-y-6 px-5 py-5">
       <Card>
-        <CardContent class="grid gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
-          <div class="grid gap-3 sm:grid-cols-2">
+        <CardContent class="grid min-w-0 max-w-full gap-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+          <div class="grid min-w-0 max-w-full gap-3 sm:grid-cols-2">
             <div>
               <p class="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                 Ditto version
@@ -144,7 +144,7 @@ const AboutTabContent: Component = () => {
             variant="outline"
             size="sm"
             onClick={handleWhatsNewClick}
-            class="sm:self-center"
+            class="h-auto min-h-8 w-full min-w-0 whitespace-normal text-center sm:w-auto sm:self-center sm:whitespace-nowrap"
           >
             <Sparkles class="mr-2 size-4" />
             What's new in this version

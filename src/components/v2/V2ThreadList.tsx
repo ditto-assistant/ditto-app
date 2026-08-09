@@ -122,6 +122,11 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
     props.onNavigate?.()
   }
 
+  const createChat = (): void => {
+    surfaces.openNewChat()
+    props.onNavigate?.()
+  }
+
   const openSession = (sessionID: string): void => {
     surfaces.openThread(sessionID)
     props.onNavigate?.()
@@ -136,6 +141,9 @@ export default function V2ThreadList(props: { onNavigate?: () => void }) {
     <section class="v2-thread-directory" aria-label="Chats">
       <header>
         <span>Chats</span>
+        <button type="button" onClick={createChat} aria-label="New chat">
+          <V2Icon name="plus" />
+        </button>
       </header>
 
       <Show when={connectedSources().length > 0}>

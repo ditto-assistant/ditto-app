@@ -25,6 +25,7 @@ import {
 } from "@/components/v2/V2FileDirectoryControls"
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
+import V2MemoryGraphFiles from "@/components/v2/V2MemoryGraphFiles"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import {
@@ -39,14 +40,14 @@ import {
 } from "@/hooks/useAgentArtifacts"
 import { useFriends } from "@/hooks/useFriends"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useWorkspaceDirectory } from "@/hooks/useWorkspaceDirectory"
 import { artifactDisplayKind, isImageArtifact } from "@/lib/artifactTypes"
 import { parseCsv } from "@/lib/csvUtils"
 import {
   assignCircularLoopLayers,
+  centeredCircularScrollLeft,
   circularLoopPosition,
-  nearestCircularCenterOffset,
+  nearestCircularSnapOffset,
   nonOvershootingSettleProgress,
   wrapCircularScrollLeft,
 } from "@/lib/circular-scroll"
@@ -55,8 +56,33 @@ import type { V2FileCategory } from "@/components/v2/v2FilesState"
 export default function V2FilesSurface() {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   const directory = useV2FilesDirectory()
-  const surfaces = useSurfaceCoordinator()
   const workspaces = useWorkspaceDirectory()
+  const [activeFolder, setActiveFolder] = createSignal<V2StorageFolderId>(
+    directory.category()
+  )
+
+  createEffect(
+    on(directory.category, (category) => {
+      setActiveFolder(category)
+    })
+  )
+
+  const selectFolder = (folder: V2StorageFolderId): void => {
+    setActiveFolder(folder)
+    if (folder !== "memories") directory.selectCategory(folder)
+  }
+
+  const activeFolderCount = (): number =>
+    activeFolder() === "memories"
+      ? workspaces.workspaces().length
+      : directory.category() === "projects"
+        ? directory.projects().length
+        : directory.artifacts().length
+
+  const activeFolderPending = (): boolean =>
+    activeFolder() === "memories"
+      ? workspaces.isPending()
+      : directory.categoryPending()
 
   return (
     <section
@@ -69,27 +95,22 @@ export default function V2FilesSurface() {
             when={!isDesktop()}
             fallback={
               <V2FilesDesktopLanding
-                activeCategory={directory.category()}
-                category={directory.categoryLabel()}
-                itemCount={
-                  directory.category() === "projects"
-                    ? directory.projects().length
-                    : directory.artifacts().length
-                }
-                pending={directory.categoryPending()}
+                activeCategory={activeFolder()}
+                category={storageFolderLabel(activeFolder())}
+                itemCount={activeFolderCount()}
+                pending={activeFolderPending()}
                 memoriesPending={workspaces.isPending()}
                 memoryGraphCount={workspaces.workspaces().length}
                 storageStatus={directory.storageDetail()}
                 onCreate={directory.showCreate}
                 onUpload={directory.openUploadPicker}
-                onSelectCategory={directory.selectCategory}
-                onOpenMemories={() => surfaces.openMemories("subjects")}
+                onSelectCategory={selectFolder}
                 previewURL={storageFolderPreviewURL(directory.artifacts())}
               />
             }
           >
             <header class="v2-depth-header">
-              <V2ProfileMenu class="v2-file-avatar" label="Open profile menu" />
+              <V2ProfileMenu />
               <button
                 type="button"
                 class="v2-icon-action"
@@ -110,18 +131,13 @@ export default function V2FilesSurface() {
               </Suspense>
 
               <V2StorageFolders
-                activeCategory={directory.category()}
-                itemCount={
-                  directory.category() === "projects"
-                    ? directory.projects().length
-                    : directory.artifacts().length
-                }
-                pending={directory.categoryPending()}
+                activeCategory={activeFolder()}
+                itemCount={activeFolderCount()}
+                pending={activeFolderPending()}
                 memoriesPending={workspaces.isPending()}
                 memoryGraphCount={workspaces.workspaces().length}
                 previewURL={storageFolderPreviewURL(directory.artifacts())}
-                onSelect={directory.selectCategory}
-                onOpenMemories={() => surfaces.openMemories("subjects")}
+                onSelect={selectFolder}
               />
 
               <section
@@ -131,33 +147,41 @@ export default function V2FilesSurface() {
                 <header class="v2-storage-file-heading">
                   <div>
                     <h2 id="v2-storage-file-heading">
-                      {directory.categoryLabel()}
+                      {storageFolderLabel(activeFolder())}
                     </h2>
                     <small>
-                      {directory.categoryPending()
+                      {activeFolderPending()
                         ? "Loading"
-                        : `${
-                            directory.category() === "projects"
-                              ? directory.projects().length
-                              : directory.artifacts().length
-                          } ${
-                            directory.category() === "projects" &&
-                            directory.projects().length === 1
-                              ? "project"
+                        : `${activeFolderCount()} ${
+                            activeFolder() === "memories"
+                              ? activeFolderCount() === 1
+                                ? "graph"
+                                : "graphs"
                               : directory.category() === "projects"
-                                ? "projects"
+                                ? directory.projects().length === 1
+                                  ? "project"
+                                  : "projects"
                                 : directory.artifacts().length === 1
                                   ? "file"
                                   : "files"
                           }`}
                     </small>
                   </div>
-                  <div class="v2-storage-file-heading-actions">
-                    <V2FileFilterMenu />
-                    <span>{directory.sourceFilterLabel() || "All files"}</span>
-                  </div>
+                  <Show when={activeFolder() !== "memories"}>
+                    <div class="v2-storage-file-heading-actions">
+                      <V2FileFilterMenu />
+                      <span>
+                        {directory.sourceFilterLabel() || "All files"}
+                      </span>
+                    </div>
+                  </Show>
                 </header>
-                <V2FileDirectoryList variant="main" />
+                <Show
+                  when={activeFolder() === "memories"}
+                  fallback={<V2FileDirectoryList variant="main" />}
+                >
+                  <V2MemoryGraphFiles />
+                </Show>
               </section>
             </div>
           </Show>
@@ -185,7 +209,7 @@ export default function V2FilesSurface() {
 }
 
 function V2FilesDesktopLanding(props: {
-  activeCategory: V2FileCategory
+  activeCategory: V2StorageFolderId
   category: string
   itemCount: number
   pending: boolean
@@ -194,8 +218,7 @@ function V2FilesDesktopLanding(props: {
   storageStatus: string
   onCreate: () => void
   onUpload: () => void
-  onSelectCategory: (category: V2FileCategory) => void
-  onOpenMemories: () => void
+  onSelectCategory: (category: V2StorageFolderId) => void
   previewURL: string
 }) {
   return (
@@ -229,44 +252,67 @@ function V2FilesDesktopLanding(props: {
         memoryGraphCount={props.memoryGraphCount}
         previewURL={props.previewURL}
         onSelect={props.onSelectCategory}
-        onOpenMemories={props.onOpenMemories}
       />
 
-      <footer class="v2-storage-overview-status">
-        <div class="v2-storage-overview-selection">
-          <span aria-hidden="true">
-            <V2Icon
-              name={
-                props.activeCategory === "projects"
-                  ? "folder"
-                  : props.activeCategory === "recents"
-                    ? "clock"
-                    : props.activeCategory === "images"
-                      ? "image"
-                      : props.activeCategory === "audio"
-                        ? "mic"
-                        : "doc"
-              }
-            />
-          </span>
-          <span>
-            <strong>{props.category}</strong>
-            <small>
-              {props.pending
-                ? "Loading files"
-                : `${props.itemCount} ${props.itemCount === 1 ? "item" : "items"}`}
-            </small>
-          </span>
-        </div>
-        <div class="v2-storage-overview-connection">
-          <span aria-hidden="true" />
-          <span>
-            <strong>{props.storageStatus}</strong>
-            <small>DittoStorage connection</small>
-          </span>
-        </div>
-        <p>Choose a folder to browse its files.</p>
-      </footer>
+      <Show
+        when={props.activeCategory === "memories"}
+        fallback={
+          <footer class="v2-storage-overview-status">
+            <div class="v2-storage-overview-selection">
+              <span aria-hidden="true">
+                <V2Icon
+                  name={
+                    props.activeCategory === "projects"
+                      ? "folder"
+                      : props.activeCategory === "recents"
+                        ? "clock"
+                        : props.activeCategory === "images"
+                          ? "image"
+                          : props.activeCategory === "audio"
+                            ? "mic"
+                            : "doc"
+                  }
+                />
+              </span>
+              <span>
+                <strong>{props.category}</strong>
+                <small>
+                  {props.pending
+                    ? "Loading files"
+                    : `${props.itemCount} ${props.itemCount === 1 ? "item" : "items"}`}
+                </small>
+              </span>
+            </div>
+            <div class="v2-storage-overview-connection">
+              <span aria-hidden="true" />
+              <span>
+                <strong>{props.storageStatus}</strong>
+                <small>DittoStorage connection</small>
+              </span>
+            </div>
+            <p>Choose a folder to browse its files.</p>
+          </footer>
+        }
+      >
+        <section
+          class="v2-storage-files-tray v2-storage-overview-memory-tray"
+          aria-labelledby="v2-storage-memory-heading"
+        >
+          <header class="v2-storage-file-heading">
+            <div>
+              <h2 id="v2-storage-memory-heading">Memories</h2>
+              <small>
+                {props.memoriesPending
+                  ? "Loading"
+                  : `${props.memoryGraphCount} ${
+                      props.memoryGraphCount === 1 ? "graph" : "graphs"
+                    }`}
+              </small>
+            </div>
+          </header>
+          <V2MemoryGraphFiles />
+        </section>
+      </Show>
     </div>
   )
 }
@@ -314,6 +360,18 @@ const V2_STORAGE_FOLDERS: ReadonlyArray<{
   },
 ]
 
+const V2_FOLDER_MEASURE_RETRY_LIMIT = 12
+const V2_FOLDER_INITIAL_ANCHOR_FRAMES = 60
+const V2_FOLDER_LOOP_COPIES = [0, 1, 2, 3, 4] as const
+const V2_FOLDER_CANONICAL_COPY = 2
+
+function storageFolderLabel(folder: V2StorageFolderId): string {
+  return (
+    V2_STORAGE_FOLDERS.find((candidate) => candidate.id === folder)?.label ??
+    "Files"
+  )
+}
+
 function storageFolderPreviewURL(artifacts: AgentArtifact[]): string {
   const image = artifacts.find(
     (artifact) =>
@@ -326,14 +384,13 @@ function storageFolderPreviewURL(artifacts: AgentArtifact[]): string {
 }
 
 function V2StorageFolders(props: {
-  activeCategory: V2FileCategory
+  activeCategory: V2StorageFolderId
   itemCount: number
   pending: boolean
   memoriesPending: boolean
   memoryGraphCount: number
   previewURL: string
-  onSelect: (category: V2FileCategory) => void
-  onOpenMemories: () => void
+  onSelect: (category: V2StorageFolderId) => void
 }) {
   const isDesktop = useMediaQuery("(min-width: 960px)")
   let mobileRail: HTMLDivElement | undefined
@@ -341,10 +398,17 @@ function V2StorageFolders(props: {
   let resizeFrame: number | undefined
   let settleFrame: number | undefined
   let settleTimer: number | undefined
-  let initialPositionTimer: number | undefined
+  let initialAnchorFrame: number | undefined
+  let resizeObserver: ResizeObserver | undefined
   let isSettling = false
+  let hasMeasuredCycle = false
+  let hasUserInteracted = false
+  let supportsNativeScrollEnd = false
   let cycleStart = 0
   let cycleWidth = 0
+  let folderStride = 0
+  let initialAnchorTarget = 0
+  let initialAnchorFramesRemaining = 0
 
   const updateFolderLoop = (): void => {
     const rail = mobileRail
@@ -352,10 +416,10 @@ function V2StorageFolders(props: {
 
     const folders = rail.querySelectorAll<HTMLElement>("[data-v2-folder-copy]")
     const first = rail.querySelector<HTMLElement>(
-      '[data-v2-folder-copy="1"][data-v2-folder-index="0"]'
+      `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY}"][data-v2-folder-index="0"]`
     )
     const second = rail.querySelector<HTMLElement>(
-      '[data-v2-folder-copy="1"][data-v2-folder-index="1"]'
+      `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY}"][data-v2-folder-index="1"]`
     )
     const stride =
       first && second
@@ -402,25 +466,72 @@ function V2StorageFolders(props: {
     })
   }
 
-  const measureCycle = (preservePosition: boolean): void => {
+  const stopInitialAnchor = (): void => {
+    if (initialAnchorFrame !== undefined) {
+      cancelAnimationFrame(initialAnchorFrame)
+      initialAnchorFrame = undefined
+    }
+    initialAnchorFramesRemaining = 0
+  }
+
+  const startInitialAnchor = (targetLeft: number): void => {
     const rail = mobileRail
-    if (!rail || isDesktop()) return
+    if (!rail || hasUserInteracted) return
+
+    stopInitialAnchor()
+    initialAnchorTarget = targetLeft
+    initialAnchorFramesRemaining = V2_FOLDER_INITIAL_ANCHOR_FRAMES
+
+    const anchor = (): void => {
+      initialAnchorFrame = undefined
+      if (
+        hasUserInteracted ||
+        !mobileRail ||
+        initialAnchorFramesRemaining <= 0
+      ) {
+        return
+      }
+
+      if (Math.abs(mobileRail.scrollLeft - initialAnchorTarget) > 0.5) {
+        mobileRail.scrollLeft = initialAnchorTarget
+        updateFolderLoop()
+      }
+
+      initialAnchorFramesRemaining -= 1
+      if (initialAnchorFramesRemaining > 0) {
+        initialAnchorFrame = requestAnimationFrame(anchor)
+      }
+    }
+
+    initialAnchorFrame = requestAnimationFrame(anchor)
+  }
+
+  const measureCycle = (preservePosition: boolean): boolean => {
+    const rail = mobileRail
+    if (!rail || isDesktop()) return false
 
     const middleStart = rail.querySelector<HTMLElement>(
-      '[data-v2-folder-copy="1"][data-v2-folder-index="0"]'
+      `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY}"][data-v2-folder-index="0"]`
     )
     const trailingStart = rail.querySelector<HTMLElement>(
-      '[data-v2-folder-copy="2"][data-v2-folder-index="0"]'
+      `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY + 1}"][data-v2-folder-index="0"]`
     )
-    if (!middleStart || !trailingStart) return
+    if (!middleStart || !trailingStart) return false
 
     const centerOffset = middleStart.offsetWidth / 2 - rail.clientWidth / 2
     const nextStart = middleStart.offsetLeft + centerOffset
     const nextWidth = trailingStart.offsetLeft - middleStart.offsetLeft
-    if (nextWidth <= 0) return
+    if (
+      middleStart.offsetWidth <= 0 ||
+      rail.clientWidth <= 0 ||
+      nextWidth <= 0
+    ) {
+      return false
+    }
 
+    const shouldPreserve = preservePosition && hasMeasuredCycle
     const progress =
-      preservePosition && cycleWidth > 0
+      shouldPreserve && cycleWidth > 0
         ? (((rail.scrollLeft - cycleStart) % cycleWidth) + cycleWidth) %
           cycleWidth
         : 0
@@ -428,31 +539,78 @@ function V2StorageFolders(props: {
 
     cycleStart = nextStart
     cycleWidth = nextWidth
-    rail.scrollLeft = cycleStart + ratio * cycleWidth
+    const activeFolderIndex = V2_STORAGE_FOLDERS.findIndex(
+      (folder) => folder.id === props.activeCategory
+    )
+    folderStride = cycleWidth / V2_STORAGE_FOLDERS.length
+    const targetLeft = shouldPreserve
+      ? cycleStart + ratio * cycleWidth
+      : centeredCircularScrollLeft(cycleStart, folderStride, activeFolderIndex)
+    rail.scrollLeft = targetLeft
+    hasMeasuredCycle = true
+    rail.dataset.v2FolderCarouselReady = "true"
     updateFolderLoop()
+    startInitialAnchor(targetLeft)
+    return true
   }
 
   const wrapRail = (): void => {
     scrollFrame = undefined
-    const rail = mobileRail
-    if (!rail || isDesktop()) return
+    if (!mobileRail || isDesktop()) return
 
-    if (!isSettling) {
-      const wrapped = wrapCircularScrollLeft(
-        rail.scrollLeft,
-        cycleStart,
-        cycleWidth
-      )
-      if (wrapped !== null) rail.scrollLeft = wrapped
-    }
+    // Never rewrite scrollLeft while native momentum is active. Doing so makes
+    // the browser continue a fling from a teleported position and moves the
+    // apparent carousel axis. The rail is normalized once scrolling ends.
     updateFolderLoop()
   }
 
-  const cancelFolderSettle = (): void => {
-    if (settleTimer !== undefined) {
-      window.clearTimeout(settleTimer)
-      settleTimer = undefined
+  const selectCenteredFolder = (scrollLeft: number): void => {
+    if (folderStride <= 0) return
+
+    const relativeIndex = Math.round((scrollLeft - cycleStart) / folderStride)
+    const folderIndex =
+      ((relativeIndex % V2_STORAGE_FOLDERS.length) +
+        V2_STORAGE_FOLDERS.length) %
+      V2_STORAGE_FOLDERS.length
+    const folder = V2_STORAGE_FOLDERS[folderIndex]
+
+    if (folder.id !== props.activeCategory) {
+      props.onSelect(folder.id)
     }
+  }
+
+  const finishFolderSettle = (targetLeft: number): void => {
+    const rail = mobileRail
+    if (!rail) return
+
+    const wrapped = wrapCircularScrollLeft(targetLeft, cycleStart, cycleWidth)
+    const finalLeft = wrapped ?? targetLeft
+    rail.scrollLeft = finalLeft
+    selectCenteredFolder(finalLeft)
+    rail.classList.remove("is-scrolling")
+    updateFolderLoop()
+  }
+
+  const clearSettleTimer = (): void => {
+    if (settleTimer === undefined) return
+    window.clearTimeout(settleTimer)
+    settleTimer = undefined
+  }
+
+  const scheduleFolderSettle = (delay = 120): void => {
+    clearSettleTimer()
+    settleTimer = window.setTimeout(() => {
+      settleTimer = undefined
+      if (isSettling) {
+        scheduleFolderSettle()
+        return
+      }
+      settleNearestFolder()
+    }, delay)
+  }
+
+  const cancelFolderSettle = (): void => {
+    clearSettleTimer()
     if (settleFrame !== undefined) {
       cancelAnimationFrame(settleFrame)
       settleFrame = undefined
@@ -466,18 +624,14 @@ function V2StorageFolders(props: {
     if (!rail || isDesktop()) return
 
     updateFolderLoop()
-    const viewportCenter = rail.scrollLeft + rail.clientWidth / 2
-    const frontFolders = Array.from(
-      rail.querySelectorAll<HTMLElement>('[data-v2-folder-loop-layer="front"]')
-    )
-    const offset = nearestCircularCenterOffset(
-      viewportCenter,
-      frontFolders.map((folder) => folder.offsetLeft + folder.offsetWidth / 2)
+    const offset = nearestCircularSnapOffset(
+      rail.scrollLeft,
+      cycleStart,
+      folderStride
     )
 
     if (offset === null || Math.abs(offset) < 0.5) {
-      rail.classList.remove("is-scrolling")
-      updateFolderLoop()
+      finishFolderSettle(rail.scrollLeft)
       return
     }
 
@@ -488,10 +642,7 @@ function V2StorageFolders(props: {
     ).matches
 
     if (prefersReducedMotion) {
-      const wrapped = wrapCircularScrollLeft(targetLeft, cycleStart, cycleWidth)
-      rail.scrollLeft = wrapped ?? targetLeft
-      rail.classList.remove("is-scrolling")
-      updateFolderLoop()
+      finishFolderSettle(targetLeft)
       return
     }
 
@@ -510,13 +661,10 @@ function V2StorageFolders(props: {
         return
       }
 
-      const wrapped = wrapCircularScrollLeft(targetLeft, cycleStart, cycleWidth)
-      rail.scrollLeft = wrapped ?? targetLeft
-      updateFolderLoop()
+      finishFolderSettle(targetLeft)
       settleFrame = requestAnimationFrame(() => {
         settleFrame = undefined
         isSettling = false
-        rail.classList.remove("is-scrolling")
         updateFolderLoop()
       })
     }
@@ -527,40 +675,53 @@ function V2StorageFolders(props: {
   const handleScroll = (): void => {
     const rail = mobileRail
     rail?.classList.add("is-scrolling")
-    if (!isSettling) {
-      if (settleTimer !== undefined) window.clearTimeout(settleTimer)
-      settleTimer = window.setTimeout(() => {
-        settleTimer = undefined
-        settleNearestFolder()
-      }, 120)
-    }
+    // Native momentum can outlive an earlier settle attempt, especially when
+    // a forceful swipe reaches a physical rail edge. Re-arm after every move
+    // so the last movement always gets normalized into the canonical cycle.
+    scheduleFolderSettle()
 
     if (scrollFrame !== undefined) return
     scrollFrame = requestAnimationFrame(wrapRail)
   }
 
-  const handleResize = (): void => {
+  const handleScrollEnd = (): void => {
+    if (isSettling) {
+      scheduleFolderSettle()
+      return
+    }
+    clearSettleTimer()
+    settleNearestFolder()
+  }
+
+  const scheduleCycleMeasure = (
+    preservePosition: boolean,
+    attempt = 0
+  ): void => {
     if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
     resizeFrame = requestAnimationFrame(() => {
       resizeFrame = undefined
-      measureCycle(true)
+      if (
+        !measureCycle(preservePosition) &&
+        attempt < V2_FOLDER_MEASURE_RETRY_LIMIT
+      ) {
+        scheduleCycleMeasure(preservePosition, attempt + 1)
+      }
     })
   }
 
+  const handleResize = (): void => scheduleCycleMeasure(true)
+
   createEffect(
-    on(
-      () => ({
-        desktop: isDesktop(),
-        pending: props.pending,
-        memoriesPending: props.memoriesPending,
-        itemCount: props.itemCount,
-        memoryGraphCount: props.memoryGraphCount,
-        previewURL: props.previewURL,
-      }),
-      ({ desktop }) => {
-        if (!desktop) handleResize()
+    on(isDesktop, (desktop) => {
+      if (desktop) {
+        hasMeasuredCycle = false
+        cycleStart = 0
+        cycleWidth = 0
+        folderStride = 0
+        return
       }
-    )
+      handleResize()
+    })
   )
 
   const handleRailKeyDown = (event: KeyboardEvent): void => {
@@ -569,11 +730,14 @@ function V2StorageFolders(props: {
     const rail = mobileRail
     if (!rail) return
 
+    hasUserInteracted = true
+    stopInitialAnchor()
+
     const first = rail.querySelector<HTMLElement>(
-      '[data-v2-folder-copy="1"][data-v2-folder-index="0"]'
+      `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY}"][data-v2-folder-index="0"]`
     )
     const second = rail.querySelector<HTMLElement>(
-      '[data-v2-folder-copy="1"][data-v2-folder-index="1"]'
+      `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY}"][data-v2-folder-index="1"]`
     )
     const step =
       first && second
@@ -589,29 +753,54 @@ function V2StorageFolders(props: {
     })
   }
 
+  const centerFolder = (folderIndex: number): void => {
+    const rail = mobileRail
+    if (!rail || isDesktop() || folderStride <= 0) return
+
+    hasUserInteracted = true
+    stopInitialAnchor()
+    cancelFolderSettle()
+    rail.scrollTo({
+      left: centeredCircularScrollLeft(cycleStart, folderStride, folderIndex),
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "auto"
+        : "smooth",
+    })
+  }
+
   onMount(() => {
+    const rail = mobileRail
+    supportsNativeScrollEnd = Boolean(rail && "onscrollend" in rail)
+    if (rail && supportsNativeScrollEnd) {
+      rail.addEventListener("scrollend", handleScrollEnd)
+    }
+    if (rail && typeof ResizeObserver !== "undefined") {
+      resizeObserver = new ResizeObserver(handleResize)
+      resizeObserver.observe(rail)
+      rail
+        .querySelectorAll<HTMLElement>(
+          `[data-v2-folder-copy="${V2_FOLDER_CANONICAL_COPY}"]`
+        )
+        .forEach((folder) => resizeObserver?.observe(folder))
+    }
     handleResize()
-    initialPositionTimer = window.setTimeout(() => {
-      initialPositionTimer = undefined
-      measureCycle(false)
-    }, 160)
     window.addEventListener("resize", handleResize, { passive: true })
   })
 
   onCleanup(() => {
     window.removeEventListener("resize", handleResize)
+    mobileRail?.removeEventListener("scrollend", handleScrollEnd)
+    resizeObserver?.disconnect()
     if (scrollFrame !== undefined) cancelAnimationFrame(scrollFrame)
     if (resizeFrame !== undefined) cancelAnimationFrame(resizeFrame)
+    stopInitialAnchor()
     cancelFolderSettle()
-    if (initialPositionTimer !== undefined)
-      window.clearTimeout(initialPositionTimer)
   })
 
   const folderDetail = (
     folder: (typeof V2_STORAGE_FOLDERS)[number]
   ): string => {
-    const active =
-      folder.id !== "memories" && props.activeCategory === folder.id
+    const active = props.activeCategory === folder.id
     return folder.id === "memories"
       ? props.memoriesPending
         ? "Loading graphs"
@@ -630,9 +819,8 @@ function V2StorageFolders(props: {
     index: number,
     copy: number
   ) => {
-    const active = () =>
-      folder.id !== "memories" && props.activeCategory === folder.id
-    const clone = copy !== 1
+    const active = () => props.activeCategory === folder.id
+    const clone = copy !== V2_FOLDER_CANONICAL_COPY
 
     return (
       <button
@@ -648,11 +836,10 @@ function V2StorageFolders(props: {
         onMouseDown={(event) => {
           if (clone) event.preventDefault()
         }}
-        onClick={() =>
-          folder.id === "memories"
-            ? props.onOpenMemories()
-            : props.onSelect(folder.id)
-        }
+        onClick={() => {
+          centerFolder(index)
+          props.onSelect(folder.id)
+        }}
       >
         <span class="v2-storage-folder-portrait" aria-hidden="true">
           <Show when={folder.id === "images" && props.previewURL}>
@@ -689,7 +876,9 @@ function V2StorageFolders(props: {
         fallback={
           <div class="v2-storage-folder-rail">
             <For each={V2_STORAGE_FOLDERS}>
-              {(folder, index) => renderFolder(folder, index(), 1)}
+              {(folder, index) =>
+                renderFolder(folder, index(), V2_FOLDER_CANONICAL_COPY)
+              }
             </For>
           </div>
         }
@@ -704,12 +893,36 @@ function V2StorageFolders(props: {
           aria-roledescription="carousel"
           aria-describedby="v2-storage-folder-instructions"
           tabIndex={0}
-          onPointerDown={cancelFolderSettle}
-          onWheel={cancelFolderSettle}
+          onPointerDown={() => {
+            hasUserInteracted = true
+            stopInitialAnchor()
+            cancelFolderSettle()
+          }}
+          onWheel={(event) => {
+            hasUserInteracted = true
+            stopInitialAnchor()
+            cancelFolderSettle()
+            const rail = mobileRail
+            if (rail && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+              event.preventDefault()
+              const targetLeft = rail.scrollLeft + event.deltaX
+              rail.scrollLeft =
+                wrapCircularScrollLeft(targetLeft, cycleStart, cycleWidth) ??
+                targetLeft
+              updateFolderLoop()
+            }
+            rail?.classList.add("is-scrolling")
+            // Horizontal wheel/trackpad momentum is controlled above because
+            // browsers can silently clamp a native rail back to its physical
+            // edge after reporting scrollend. Touch swipes stay native.
+            scheduleFolderSettle(180)
+          }}
+          onPointerUp={() => scheduleFolderSettle(180)}
+          onPointerCancel={() => scheduleFolderSettle(180)}
           onScroll={handleScroll}
           onKeyDown={handleRailKeyDown}
         >
-          <For each={[0, 1, 2]}>
+          <For each={V2_FOLDER_LOOP_COPIES}>
             {(copy) => (
               <For each={V2_STORAGE_FOLDERS}>
                 {(folder, index) => renderFolder(folder, index(), copy)}

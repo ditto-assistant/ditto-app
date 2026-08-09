@@ -27,6 +27,7 @@ import {
   Terminal,
 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
+import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
@@ -139,6 +140,22 @@ import V2SearchSurface from "@/components/v2/V2SearchSurface"
 import V2MobileNavigation from "@/components/v2/V2MobileNavigation"
 import V2SurfaceSkeleton from "@/components/v2/V2SurfaceSkeleton"
 import {
+  createV2GenerativeCardDemo,
+  shouldShowV2GenerativeCardDemo,
+  type V2AttentionCard,
+  V2AttentionDeck,
+  V2CardReceipts,
+} from "@/components/v2/V2AttentionDeck"
+import {
+  showV2Chat,
+  v2CardSurfaceView,
+} from "@/components/v2/v2CardSurfaceState"
+import {
+  generativeCardMetadata,
+  matchGenerativeCard,
+  renderGenerativeCard,
+} from "@/components/chat-message/GenerativeCardRuntime"
+import {
   activateV2Onboarding,
   getV2OnboardingMemories,
   hasUnresolvedV2OnboardingCards,
@@ -193,6 +210,16 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
   const { activeThreadId, sessions } = useThreads()
+  const attentionCardCache = new Map<
+    string,
+    { fingerprint: string; card: V2AttentionCard }
+  >()
+  const demoAttentionCards =
+    import.meta.env.DEV &&
+    typeof window !== "undefined" &&
+    shouldShowV2GenerativeCardDemo(window.location.href)
+      ? createV2GenerativeCardDemo()
+      : []
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
@@ -482,7 +509,10 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   createEffect(
     on(
       () => `${activeKgID()}:${activeThreadId() ?? "main"}`,
-      () => setFeedReadyLatch(false)
+      () => {
+        setFeedReadyLatch(false)
+        showV2Chat()
+      }
     )
   )
   createEffect(() => {
@@ -541,6 +571,55 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     return onboarding.length > 0
       ? [...onboarding, ...displayMessages()]
       : displayMessages()
+  })
+  const attentionCards = createMemo<V2AttentionCard[]>(() => {
+    if (!isV2AppShell()) return []
+    const cards: V2AttentionCard[] = []
+    const collect = (messageID: string, parts: readonly ContentV2[]) => {
+      parts.forEach((part, index) => {
+        if (part.type !== "tool_result") return
+        const output = part.toolCallResponse?.output
+        const match = matchGenerativeCard(output)
+        if (!match || match.kind === "onboarding_setup") return
+        const metadata = generativeCardMetadata(match)
+        if (metadata.complete) return
+
+        const toolCallID = part.toolCallResponse?.id
+        const id = `${messageID}:${toolCallID || part.id || index}:${match.kind}`
+        const fingerprint = `${match.kind}:${output ?? ""}`
+        const cached = attentionCardCache.get(id)
+        if (cached?.fingerprint === fingerprint) {
+          cards.push(cached.card)
+          return
+        }
+
+        const card: V2AttentionCard = {
+          id,
+          kind: match.kind,
+          metadata: () => metadata,
+          render: (controls) =>
+            renderGenerativeCard(output, {
+              toolCallId: toolCallID,
+              placement: "deck",
+              onResponseSubmitted: ({ label }) => {
+                controls.resolve({
+                  title: "Sent to Ditto",
+                  detail: `${metadata.title} · ${label}`,
+                })
+              },
+            }),
+        }
+        attentionCardCache.set(id, { fingerprint, card })
+        cards.push(card)
+      })
+    }
+
+    for (const message of chatDisplayMessages()) {
+      collect(message.id, message.output ?? [])
+    }
+    const streaming = streamingAssistant()
+    if (streaming) collect(streaming.pendingMessageId, streaming.output)
+    return [...cards, ...demoAttentionCards]
   })
   const showLoadingSkeleton = createMemo(
     () =>
@@ -724,120 +803,149 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={true}>
-            <CustomScrollToBottom
-              class={cn(
-                "messages-container",
-                showHome() && "home-surface-active"
-              )}
-              scrollViewClassName="messages-scroll-view"
-              scrollOnReady={feedReadyLatch() && !showHome()}
-              resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
-              isStreaming={!!streamingAssistant()}
-              style={{
-                // opacity: messagesVisible() ? 1 : 0,
-                transition: UI_CONSTANTS.OPACITY_TRANSITION,
-              }}
-              role="log"
-              aria-label="Chat messages"
-            >
-              {/*
+            <div class={isV2AppShell() ? "v2-chat-card-stage" : "contents"}>
+              <div
+                class={isV2AppShell() ? "v2-chat-transcript-layer" : "contents"}
+                classList={{
+                  "is-active":
+                    !isV2AppShell() || v2CardSurfaceView() === "chat",
+                }}
+                aria-hidden={isV2AppShell() && v2CardSurfaceView() === "cards"}
+                inert={
+                  isV2AppShell() && v2CardSurfaceView() === "cards"
+                    ? true
+                    : undefined
+                }
+              >
+                <CustomScrollToBottom
+                  class={cn(
+                    "messages-container",
+                    showHome() && "home-surface-active"
+                  )}
+                  scrollViewClassName="messages-scroll-view"
+                  scrollOnReady={feedReadyLatch() && !showHome()}
+                  resetKey={`${activeKgID()}:${activeThreadId() ?? "main"}`}
+                  isStreaming={!!streamingAssistant()}
+                  style={{
+                    // opacity: messagesVisible() ? 1 : 0,
+                    transition: UI_CONSTANTS.OPACITY_TRANSITION,
+                  }}
+                  role="log"
+                  aria-label="Chat messages"
+                >
+                  {/*
                 Inner boundary for the message list so a conversation-history
                 re-suspend repaints only the messages (ConversationSkeleton) and
                 never the composer below — the composer subtree stays mounted, so
                 the user keeps focus and caret while typing. Also keeps any such
                 suspend off the app-wide AppSkeleton boundary.
               */}
-              <Suspense fallback={<ConversationSkeleton />}>
-                <Switch>
-                  <Match when={showLoadingSkeleton()}>
-                    <ConversationSkeleton />
-                  </Match>
+                  <Suspense fallback={<ConversationSkeleton />}>
+                    <Switch>
+                      <Match when={showLoadingSkeleton()}>
+                        <ConversationSkeleton />
+                      </Match>
 
-                  <Match when={showHome() && !activeThreadId()}>
-                    <Show when={isV2AppShell()} fallback={<NewChat />}>
-                      <V2HomeSurface />
-                    </Show>
-                  </Match>
+                      <Match when={showHome() && !activeThreadId()}>
+                        <Show when={isV2AppShell()} fallback={<NewChat />}>
+                          <V2HomeSurface />
+                        </Show>
+                      </Match>
 
-                  {/* Failed cold load: no rendered messages to fall back on, so
+                      {/* Failed cold load: no rendered messages to fall back on, so
                       surface a retryable error instead of an empty state. Gated
                       on !hasContent() so a failed BACKGROUND refetch never
                       clears an already-rendered message list. */}
-                  <Match when={conversationHistory.isError() && !hasContent()}>
-                    <ErrorState
-                      class="flex-1"
-                      title="Couldn't load this conversation"
-                      message="Something went wrong while loading your messages. Check your connection and try again."
-                      onRetry={() => void conversationHistory.refetch()}
-                    />
-                  </Match>
+                      <Match
+                        when={conversationHistory.isError() && !hasContent()}
+                      >
+                        <ErrorState
+                          class="flex-1"
+                          title="Couldn't load this conversation"
+                          message="Something went wrong while loading your messages. Check your connection and try again."
+                          onRetry={() => void conversationHistory.refetch()}
+                        />
+                      </Match>
 
-                  <Match when={!hasContent() && activeThreadId()}>
-                    <Show when={isV2AppShell()} fallback={<ThreadEmptyState />}>
-                      <V2ThreadEmptyState />
+                      <Match when={!hasContent() && activeThreadId()}>
+                        <Show
+                          when={isV2AppShell()}
+                          fallback={<ThreadEmptyState />}
+                        >
+                          <V2ThreadEmptyState />
+                        </Show>
+                      </Match>
+
+                      <Match
+                        when={
+                          !hasContent() && chatDisplayMessages().length === 0
+                        }
+                      >
+                        <Show
+                          when={isV2AppShell()}
+                          fallback={<OnboardingEmptyState />}
+                        >
+                          <V2ThreadEmptyState />
+                        </Show>
+                      </Match>
+
+                      <Match
+                        when={hasContent() || chatDisplayMessages().length > 0}
+                      >
+                        {/* With normal column flow: DOM order = visual order (top to bottom) */}
+                        {/* 1. LoadMoreButton - first in DOM = visual TOP */}
+                        <LoadMoreButton
+                          hasNextPage={conversationHistory.hasNextPage()}
+                          isLoading={conversationHistory.isLoading()}
+                          isFetchingNextPage={conversationHistory.isFetchingNextPage()}
+                          fetchNextPage={fetchNextPageWithScrollPreservation}
+                        />
+                        {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
+                        {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
+                        {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
+                        <MessagesList
+                          messages={chatDisplayMessages()}
+                          streamingAssistant={streamingAssistant()}
+                          userAvatarSrc={userAvatarSrc()}
+                          resolveSender={resolveSenderTag()}
+                          actorUID={authUser()?.uid}
+                          kgID={activeKgID()}
+                          canModerate={canModerateActiveGraph()}
+                          isStreaming={!!streamingAssistant()}
+                          isSummarizing={liveMode.isSummarizing()}
+                        />
+                      </Match>
+                    </Switch>
+                    <Show when={isV2AppShell()}>
+                      <V2CardReceipts />
                     </Show>
-                  </Match>
-
-                  <Match
-                    when={!hasContent() && chatDisplayMessages().length === 0}
-                  >
-                    <Show
-                      when={isV2AppShell()}
-                      fallback={<OnboardingEmptyState />}
-                    >
-                      <V2ThreadEmptyState />
-                    </Show>
-                  </Match>
-
-                  <Match
-                    when={hasContent() || chatDisplayMessages().length > 0}
-                  >
-                    {/* With normal column flow: DOM order = visual order (top to bottom) */}
-                    {/* 1. LoadMoreButton - first in DOM = visual TOP */}
-                    <LoadMoreButton
-                      hasNextPage={conversationHistory.hasNextPage()}
-                      isLoading={conversationHistory.isLoading()}
-                      isFetchingNextPage={conversationHistory.isFetchingNextPage()}
-                      fetchNextPage={fetchNextPageWithScrollPreservation}
-                    />
-                    {/* 2. ServerMessages - messages oldest-first (reversed for display) */}
-                    {/* User messages are stable DOM, assistant messages swap between streaming/finalized */}
-                    {/* Wrapper provides bottom padding for swipe affordance above sticky SendMessage */}
-                    <MessagesList
-                      messages={chatDisplayMessages()}
-                      streamingAssistant={streamingAssistant()}
-                      userAvatarSrc={userAvatarSrc()}
-                      resolveSender={resolveSenderTag()}
-                      actorUID={authUser()?.uid}
-                      kgID={activeKgID()}
-                      canModerate={canModerateActiveGraph()}
-                      isStreaming={!!streamingAssistant()}
-                      isSummarizing={liveMode.isSummarizing()}
-                    />
-                  </Match>
-                </Switch>
-              </Suspense>
-
-              <Show when={!isV2AppShell()}>
-                {/* Legacy keeps the composer in the scroll wrapper. V2 owns one
-                    shared command band below every primary surface instead. */}
-                <div
-                  class={
-                    showHome()
-                      ? "home-compose-shell home-compose-floating"
-                      : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
-                  }
-                >
-                  <Suspense
-                    fallback={
-                      <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
-                    }
-                  >
-                    {props.sendMessage}
                   </Suspense>
-                </div>
+
+                  <Show when={!isV2AppShell()}>
+                    {/* Legacy keeps the composer in the scroll wrapper. V2 owns one
+                    shared command band below every primary surface instead. */}
+                    <div
+                      class={
+                        showHome()
+                          ? "home-compose-shell home-compose-floating"
+                          : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
+                      }
+                    >
+                      <Suspense
+                        fallback={
+                          <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
+                        }
+                      >
+                        {props.sendMessage}
+                      </Suspense>
+                    </div>
+                  </Show>
+                </CustomScrollToBottom>
+              </div>
+              <Show when={isV2AppShell()}>
+                <V2AttentionDeck cards={attentionCards()} />
               </Show>
-            </CustomScrollToBottom>
+            </div>
           </Match>
         </Switch>
       </div>

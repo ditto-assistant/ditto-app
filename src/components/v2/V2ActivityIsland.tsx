@@ -4,6 +4,11 @@ import { mainSurface } from "@/hooks/useHomeScreen"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { getActivityIslandDeviceContext } from "@/lib/activityIslandDevice"
 import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  toggleV2CardSurface,
+  v2CardAttentionCount,
+  v2CardSurfaceView,
+} from "@/components/v2/v2CardSurfaceState"
 
 const surfaceNames = {
   "agent-tasks": "Tasks",
@@ -21,6 +26,8 @@ export default function V2ActivityIsland() {
   const { count: runningJobCount } = useRunningJobCount()
   const surfaces = useSurfaceCoordinator()
   const deviceContext = getActivityIslandDeviceContext()
+  const cardsActive = () =>
+    v2CardAttentionCount() > 0 && v2CardSurfaceView() === "cards"
   let rootRef: HTMLDivElement | undefined
   const setRootRef = (element: HTMLDivElement): void => {
     rootRef = element
@@ -88,18 +95,47 @@ export default function V2ActivityIsland() {
       <button
         type="button"
         class="v2-island-toggle"
-        aria-expanded={expanded()}
-        aria-controls="v2-island-panel"
-        aria-label={expanded() ? "Close Ditto activity" : "Open Ditto activity"}
-        onClick={() => setExpanded((value) => !value)}
+        classList={{ "is-cards-active": cardsActive() }}
+        aria-expanded={v2CardAttentionCount() > 0 ? cardsActive() : expanded()}
+        aria-controls={
+          v2CardAttentionCount() > 0
+            ? "v2-attention-card-surface"
+            : "v2-island-panel"
+        }
+        aria-label={
+          v2CardAttentionCount() > 0
+            ? cardsActive()
+              ? "Show chat"
+              : `Show ${v2CardAttentionCount()} ${v2CardAttentionCount() === 1 ? "card" : "cards"} needing attention`
+            : expanded()
+              ? "Close Ditto activity"
+              : "Open Ditto activity"
+        }
+        onClick={() => {
+          if (v2CardAttentionCount() > 0) {
+            setExpanded(false)
+            toggleV2CardSurface()
+            return
+          }
+          setExpanded((value) => !value)
+        }}
       >
         <span class="v2-island-mark" aria-hidden="true">
           <V2Icon name="bolt" />
         </span>
         <span class="v2-island-summary">
-          {runningJobCount() > 0 ? `${runningJobCount()} active` : "@ditto"}
+          {v2CardAttentionCount() > 0
+            ? "@ditto"
+            : runningJobCount() > 0
+              ? `${runningJobCount()} active`
+              : "@ditto"}
         </span>
-        <Show when={runningJobCount() > 0}>
+        <Show when={v2CardAttentionCount() > 0}>
+          <span class="v2-island-card-count" aria-hidden="true">
+            {v2CardAttentionCount()}
+          </span>
+        </Show>
+        <Show when={runningJobCount() > 0 && v2CardAttentionCount() === 0}>
           <span class="v2-island-live-dot" aria-hidden="true" />
         </Show>
       </button>
@@ -107,8 +143,8 @@ export default function V2ActivityIsland() {
       <section
         id="v2-island-panel"
         class="v2-island-panel"
-        aria-hidden={!expanded()}
-        inert={!expanded() ? true : undefined}
+        aria-hidden={!expanded() || v2CardAttentionCount() > 0}
+        inert={!expanded() || v2CardAttentionCount() > 0 ? true : undefined}
         aria-live="polite"
       >
         <div class="v2-island-panel-heading">

@@ -49,6 +49,26 @@ export function v2DestinationForSurface(
   }
 }
 
+/**
+ * Only surfaces with a genuine master-detail relationship earn the full
+ * desktop sidebar. Browser-style surfaces already own their directory and
+ * controls in the main pane, so they use the compact global rail instead.
+ */
+export function shouldShowV2MasterSidebar(surface: MainSurface): boolean {
+  switch (surface) {
+    case "new-chat":
+    case "chat":
+    case "friends":
+    case "settings":
+      return true
+    case "files":
+    case "memories":
+    case "search":
+    case "agent-tasks":
+      return false
+  }
+}
+
 export function shouldShowV2Dock(_surface: MainSurface): boolean {
   return true
 }

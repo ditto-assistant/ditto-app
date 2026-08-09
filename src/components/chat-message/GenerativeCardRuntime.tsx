@@ -1,8 +1,12 @@
 import type { JSX } from "solid-js"
 import type { ZodType } from "zod"
+import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import { Check, ChevronRight } from "@/components/v2/V2AppIcons"
 import V2OnboardingDeck from "@/components/v2/V2OnboardingDeck"
 import { V2OnboardingSetupSchema } from "@/components/v2/v2OnboardingState"
+import { showV2Cards } from "@/components/v2/v2CardSurfaceState"
 import { UIActionSchema } from "@/lib/uiAction"
+import { isV2AppShell } from "@/lib/v2Shell"
 import {
   findStructuredOutputRecord,
   parseStructuredRecord,
@@ -38,9 +42,16 @@ import {
   WorkflowApprovalCard,
   WorkflowApprovalProposalSchema,
 } from "./WorkflowApprovalCard"
+import { GenUICard, GenUICardSchema } from "./GenUICard"
 
 export type GenerativeCardContext = {
   toolCallId?: string
+  placement?: "chat" | "deck"
+  onResponseSubmitted?: (result: {
+    receipt: ComposeSubmitReceipt
+    actionId: string
+    label: string
+  }) => void
 }
 
 type GenerativeCardAdapter = {
@@ -62,6 +73,7 @@ function defineCardAdapter<T>(
           class="generative-card-runtime"
           data-chat-card="generated"
           data-generative-card-kind={kind}
+          data-generative-card-placement={context.placement ?? "chat"}
         >
           {render(parsed.data, context)}
         </div>
@@ -81,6 +93,13 @@ const CARD_ADAPTERS = [
   )),
   defineCardAdapter("ui_action", UIActionSchema, (action) => (
     <UIActionCard action={action} />
+  )),
+  defineCardAdapter("gen_ui", GenUICardSchema, (value, context) => (
+    <GenUICard
+      value={value}
+      showHeader={context.placement !== "deck"}
+      onSubmitted={context.onResponseSubmitted}
+    />
   )),
   defineCardAdapter("settings_proposal", SettingsProposalSchema, (proposal) => (
     <SettingsProposalCard proposal={proposal} />
@@ -167,6 +186,156 @@ export type GenerativeCardMatch = {
   record: Record<string, unknown>
 }
 
+export type GenerativeCardMetadata = {
+  eyebrow: string
+  title: string
+  status: string
+  complete: boolean
+}
+
+const resolvedStatuses = new Set([
+  "applied",
+  "approved",
+  "cancelled",
+  "completed",
+  "complete",
+  "created",
+  "deleted",
+  "dismissed",
+  "failed",
+  "rejected",
+  "resolved",
+  "success",
+])
+
+const textField = (
+  record: Record<string, unknown>,
+  ...keys: string[]
+): string | undefined => {
+  for (const key of keys) {
+    const value = record[key]
+    if (typeof value === "string" && value.trim()) return value.trim()
+  }
+  return undefined
+}
+
+const nestedTextField = (
+  record: Record<string, unknown>,
+  objectKey: string,
+  ...keys: string[]
+): string | undefined => {
+  const value = record[objectKey]
+  if (!value || typeof value !== "object" || Array.isArray(value)) return
+  return textField(value as Record<string, unknown>, ...keys)
+}
+
+const sentenceCase = (value: string): string => {
+  const normalized = value.replaceAll("_", " ").trim()
+  return normalized
+    ? normalized.charAt(0).toUpperCase() + normalized.slice(1)
+    : "Ready"
+}
+
+export function generativeCardMetadata(
+  match: GenerativeCardMatch
+): GenerativeCardMetadata {
+  const { kind, record } = match
+  const rawStatus = textField(record, "status", "state") ?? "ready"
+  const complete = resolvedStatuses.has(rawStatus.toLowerCase())
+
+  switch (kind) {
+    case "workflow_approval_proposal":
+      return {
+        eyebrow: "DITTO WORKFLOW",
+        title: textField(record, "goal") ?? "Review this workflow",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "job_approval_proposal":
+      return {
+        eyebrow: "DITTO TASK",
+        title: textField(record, "prompt") ?? "Review this task",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "automation_proposal":
+      return {
+        eyebrow: "AUTOMATION",
+        title:
+          nestedTextField(record, "spec", "name", "goal") ??
+          "Review this automation",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "recipe_proposal":
+    case "recipe_update_proposal":
+    case "recipe_run_proposal":
+      return {
+        eyebrow: "WORKFLOW",
+        title:
+          nestedTextField(record, "spec", "name", "description") ??
+          textField(record, "recipeName", "name", "title") ??
+          "Review this workflow",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "artifact_delete_proposal":
+      return {
+        eyebrow: "FILES",
+        title:
+          textField(record, "title", "artifactName", "filename") ??
+          "Review file deletion",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "settings_proposal":
+      return {
+        eyebrow: "SETTINGS",
+        title: textField(record, "title", "summary") ?? "Review this change",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "feedback_proposal":
+      return {
+        eyebrow: "FEEDBACK",
+        title:
+          nestedTextField(record, "spec", "title", "summary") ??
+          textField(record, "title", "summary") ??
+          "Review this feedback",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    case "capability_walkthrough":
+      return {
+        eyebrow: "DITTO",
+        title: textField(record, "title", "summary") ?? "Continue with Ditto",
+        status: "Ready",
+        complete: false,
+      }
+    case "ui_action":
+      return {
+        eyebrow: "DITTO",
+        title: textField(record, "title") ?? "Continue with Ditto",
+        status: "Ready",
+        complete: false,
+      }
+    case "gen_ui":
+      return {
+        eyebrow: textField(record, "eyebrow") ?? "DITTO",
+        title: textField(record, "title") ?? "Needs your attention",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+    default:
+      return {
+        eyebrow: "DITTO",
+        title: textField(record, "title", "summary") ?? "Needs your attention",
+        status: complete ? sentenceCase(rawStatus) : "Needs you",
+        complete,
+      }
+  }
+}
+
 export function matchGenerativeCard(
   value: unknown
 ): GenerativeCardMatch | null {
@@ -188,6 +357,31 @@ export function renderGenerativeCard(
 ): JSX.Element | null {
   const match = matchGenerativeCard(value)
   if (!match) return null
+  if (
+    context.placement === "chat" &&
+    isV2AppShell() &&
+    match.kind !== "onboarding_setup"
+  ) {
+    const metadata = generativeCardMetadata(match)
+    return (
+      <button
+        type="button"
+        class="v2-card-chat-receipt"
+        data-generative-card-kind={match.kind}
+        onClick={showV2Cards}
+        aria-label={`Open card: ${metadata.title}`}
+      >
+        <span class="v2-card-chat-receipt-mark" aria-hidden="true">
+          <Check />
+        </span>
+        <span class="v2-card-chat-receipt-copy">
+          <strong>{metadata.title}</strong>
+          <span>{metadata.complete ? metadata.status : "Open in Cards"}</span>
+        </span>
+        <ChevronRight aria-hidden="true" />
+      </button>
+    )
+  }
   return ADAPTER_BY_KIND.get(match.kind)?.render(match.record, context) ?? null
 }
 

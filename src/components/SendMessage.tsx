@@ -165,6 +165,7 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { onGenUIResponse } from "@/lib/genUIEvents"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
@@ -3830,6 +3831,19 @@ export default function SendMessage(props: SendMessageProps) {
       handleSubmit()
     )
     onCleanup(unregisterSubmitCallback)
+  })
+
+  // Generated UI actions travel through the same composer submit boundary as
+  // typed messages. This preserves auth, graph targeting, consent, queueing,
+  // optimistic rows, idempotency, and stream behavior instead of inventing a
+  // second action transport for cards.
+  onMount(() => {
+    const stopListening = onGenUIResponse(async ({ response }) => {
+      setMessage(response)
+      await Promise.resolve()
+      return handleSubmit()
+    })
+    onCleanup(stopListening)
   })
 
   const handleImageUpload = (

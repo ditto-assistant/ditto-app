@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import V2SidebarContext from "./V2SidebarContext"
+import V2SidebarContext, { V2SettingsSidebarContext } from "./V2SidebarContext"
 
 const mocks = vi.hoisted(() => ({
   surface: "friends",
@@ -24,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   fileCategory: "docs",
   fileSource: "all",
   fileSort: "date",
+  selectInlineSettingsTab: vi.fn(),
 }))
 
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
@@ -246,113 +247,20 @@ describe("V2SidebarContext", () => {
     vi.clearAllMocks()
   })
 
-  it("populates Friends with real contacts and opens discovery", async () => {
-    render(() => <V2SidebarContext onNavigate={mocks.onNavigate} />)
+  it.each(["files", "search", "memories", "agent-tasks"])(
+    "does not duplicate the %s browser surface in a sidebar",
+    (surface) => {
+      mocks.surface = surface
 
-    expect(
-      screen.getByRole("region", { name: "Friends sidebar" })
-    ).toBeInTheDocument()
-    expect(screen.getByText("Avery Lee")).toBeInTheDocument()
-    expect(screen.getByText("1 request")).toBeInTheDocument()
+      render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
 
-    await fireEvent.click(screen.getByRole("button", { name: "For You" }))
-
-    expect(mocks.requestSearch).toHaveBeenCalledWith({
-      filter: "people",
-      focus: true,
-    })
-    expect(mocks.requestFriends).not.toHaveBeenCalled()
-    expect(mocks.onNavigate).toHaveBeenCalledOnce()
-  })
-
-  it("populates Files without a separate Memories tab", async () => {
-    mocks.surface = "files"
-    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-
-    expect(
-      screen.getByRole("region", { name: "Files sidebar" })
-    ).toBeInTheDocument()
-    const filterButton = screen.getByRole("button", {
-      name: "Filter and sort files. Source: All files. Sort: Date",
-    })
-    expect(
-      screen
-        .getByRole("button", { name: "Add file" })
-        .querySelector('[data-v2-icon="doc-plus"]')
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("navigation", { name: "Files or Memories" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Docs files")).toBeInTheDocument()
-    expect(screen.queryByText("Projects")).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Graphs" })
-    ).not.toBeInTheDocument()
-    expect(screen.getByText("DittoStorage not connected")).toBeInTheDocument()
-    expect(
-      screen.queryByRole("searchbox", { name: "Search files" })
-    ).not.toBeInTheDocument()
-
-    await fireEvent.click(filterButton)
-    expect(screen.getByText("Generated")).toBeInTheDocument()
-    expect(screen.getByText("Shared with Ditto")).toBeInTheDocument()
-    expect(screen.getByText("Shared with me")).toBeInTheDocument()
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Shared with Ditto" })
-    )
-    expect(mocks.selectFilesSource).toHaveBeenCalledWith("shared-with-ditto")
-
-    await fireEvent.click(
-      screen.getByRole("button", { name: "Open Project brief" })
-    )
-
-    expect(mocks.showFileArtifact).toHaveBeenCalledWith(artifact)
-    expect(mocks.onNavigate).toHaveBeenCalledOnce()
-  })
-
-  it("treats Memories as a folder instead of another sidebar tab", async () => {
-    mocks.surface = "memories"
-    mocks.memoriesTab = "subjects"
-    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-
-    expect(
-      screen.getByRole("region", { name: "Files sidebar" })
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("navigation", { name: "Files or Memories" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Filter memories: All" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("searchbox", { name: "Search files" })
-    ).not.toBeInTheDocument()
-
-    expect(
-      screen.queryByRole("button", { name: "Open Project brief" })
-    ).not.toBeInTheDocument()
-
-    await fireEvent.click(screen.getByRole("button", { name: /All folders/ }))
-    expect(mocks.requestFiles).toHaveBeenCalledWith({ workspaceId: null })
-    expect(mocks.onNavigate).toHaveBeenCalledOnce()
-  })
-
-  it("removes directory switchers from the Graph destination", () => {
-    mocks.surface = "memories"
-    mocks.memoriesTab = "map"
-    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-
-    expect(
-      screen.queryByRole("navigation", { name: "Files or Memories" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Filter memories: All" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("searchbox", { name: "Search memories" })
-    ).not.toBeInTheDocument()
-  })
+      expect(screen.queryByRole("region", { name: /sidebar/i })).toBeNull()
+      expect(screen.queryByText("Chats context")).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("searchbox", { name: "Search Ditto" })
+      ).not.toBeInTheDocument()
+    }
+  )
 
   it("puts the complete Friends directory in the desktop sidebar", () => {
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
@@ -362,19 +270,6 @@ describe("V2SidebarContext", () => {
     ).toBeInTheDocument()
     expect(screen.getByText("Full friends directory")).toBeInTheDocument()
     expect(screen.queryByText("Avery Lee")).not.toBeInTheDocument()
-  })
-
-  it("puts search controls in the desktop sidebar", () => {
-    mocks.surface = "search"
-    render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
-
-    expect(
-      screen.getByRole("searchbox", { name: "Search Ditto" })
-    ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Chats" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Friends" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Files" })).toBeInTheDocument()
   })
 
   it("gives Settings a navigable sidebar instead of an empty dead end", async () => {
@@ -395,5 +290,30 @@ describe("V2SidebarContext", () => {
     expect(mocks.setSettingsSurfaceTab).toHaveBeenCalledWith("preferences")
     expect(mocks.requestSettings).toHaveBeenCalledOnce()
     expect(mocks.onNavigate).toHaveBeenCalledOnce()
+  })
+
+  it("exposes every settings destination to an overlay without changing the main surface", async () => {
+    mocks.surface = "new-chat"
+    render(() => (
+      <V2SettingsSidebarContext
+        onSelectTab={mocks.selectInlineSettingsTab}
+        showActiveState={false}
+      />
+    ))
+
+    expect(screen.getByRole("button", { name: "Account" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Storage" })).not.toHaveAttribute(
+      "aria-current"
+    )
+    expect(screen.getByRole("button", { name: "Memory" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Apps" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Danger Zone" })).toBeVisible()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Memory" }))
+
+    expect(mocks.selectInlineSettingsTab).toHaveBeenCalledWith("memory")
+    expect(mocks.requestSettings).not.toHaveBeenCalled()
+    expect(mocks.onNavigate).not.toHaveBeenCalled()
+    expect(mocks.surface).toBe("new-chat")
   })
 })

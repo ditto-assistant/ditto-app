@@ -1,6 +1,11 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import V2ActivityIsland from "./V2ActivityIsland"
+import {
+  setV2CardAttentionCount,
+  showV2Chat,
+  v2CardSurfaceView,
+} from "./v2CardSurfaceState"
 
 const mocks = vi.hoisted(() => ({
   count: vi.fn(() => 0),
@@ -31,6 +36,11 @@ vi.mock("@/lib/activityIslandDevice", () => ({
   }),
 }))
 
+afterEach(() => {
+  showV2Chat()
+  setV2CardAttentionCount(0)
+})
+
 describe("V2ActivityIsland", () => {
   it("renders a software activity pill without camera or sensor hardware", () => {
     const { container } = render(() => <V2ActivityIsland />)
@@ -55,5 +65,22 @@ describe("V2ActivityIsland", () => {
       screen.getByRole("button", { name: "Message Ditto" })
     ).toBeInTheDocument()
     expect(mocks.requestAgentTasks).not.toHaveBeenCalled()
+  })
+
+  it("uses @ditto to toggle the card queue without replacing the shell", async () => {
+    setV2CardAttentionCount(3)
+    render(() => <V2ActivityIsland />)
+
+    const toggle = screen.getByRole("button", {
+      name: "Show 3 cards needing attention",
+    })
+    expect(screen.getByText("3")).toBeInTheDocument()
+
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("cards")
+    expect(toggle).toHaveAccessibleName("Show chat")
+
+    await fireEvent.click(toggle)
+    expect(v2CardSurfaceView()).toBe("chat")
   })
 })

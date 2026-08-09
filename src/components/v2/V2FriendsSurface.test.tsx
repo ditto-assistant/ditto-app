@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import V2FriendsSurface from "./V2FriendsSurface"
+import V2FriendsSurface, { V2FriendsSidebarDirectory } from "./V2FriendsSurface"
 
 const mocks = vi.hoisted(() => ({
   selectedFriendshipId: null as number | null,
@@ -49,8 +49,8 @@ vi.mock("@/hooks/useAuth", () => ({
 
 vi.mock("@/components/v2/V2ProfileMenu", () => ({
   default: (props: { label?: string }) => (
-    <button type="button" aria-label={props.label ?? "Open profile menu"}>
-      AG
+    <button type="button" aria-label={props.label ?? "Open sidebar"}>
+      Sidebar
     </button>
   ),
 }))
@@ -140,6 +140,17 @@ describe("V2FriendsSurface", () => {
     expect(mocks.openFriend).toHaveBeenCalledWith(7)
   })
 
+  it("keeps friend discovery in the Friends sidebar header", async () => {
+    render(() => <V2FriendsSidebarDirectory />)
+
+    expect(screen.getByText("People you know")).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Find friends" }))
+    expect(mocks.openSearch).toHaveBeenCalledWith({
+      filter: "people",
+      focus: true,
+    })
+  })
+
   it("opens a real friend detail surface instead of dead action buttons", () => {
     mocks.isDesktop = true
     mocks.selectedFriendshipId = 7
@@ -205,7 +216,7 @@ describe("V2FriendsSurface", () => {
 
     expect(screen.getByRole("heading", { name: "Friends" })).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Open profile menu" })
+      screen.getByRole("button", { name: "Open sidebar" })
     ).toBeInTheDocument()
     expect(screen.getAllByRole("button", { name: "Add friend" })).toHaveLength(
       1
