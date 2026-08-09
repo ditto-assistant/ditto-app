@@ -60,8 +60,9 @@ import {
   useSlackStatus,
   useUpdateSlackInstall,
 } from "@/hooks/useSlack"
+import { useDiscordOAuth, useDiscordStatus } from "@/hooks/useDiscord"
 import { useFeature } from "@/hooks/useFeatures"
-import { FLAG_SLACK } from "@/api/features"
+import { FLAG_DISCORD, FLAG_SLACK } from "@/api/features"
 import { useCodeModePreference } from "@/hooks/useCodeModePreference"
 import { useGoogleOAuth } from "@/hooks/useGoogleOAuth"
 import {
@@ -77,6 +78,7 @@ import { ToolAccessMatrix } from "@/components/automations/ToolAccessMatrix"
 import { useAutomationTools } from "@/hooks/useAutomations"
 import type { GoogleAccount } from "@/api/apps"
 import type { SlackInstall, SlackInstallSettings } from "@/api/slack"
+import type { DiscordInstall } from "@/api/discord"
 
 const AppCard: Component<{
   app: AppInfo
@@ -549,6 +551,8 @@ const AppsTabContent: Component = () => {
       <GitHubSection />
       {/* Slack */}
       <SlackSection />
+      {/* Discord */}
+      <DiscordSection />
     </div>
   )
 }
@@ -1660,6 +1664,139 @@ const SlackMCPGuide: Component = () => {
         it anytime from your Ditto account settings.
       </p>
     </div>
+  )
+}
+
+const DiscordSection: Component = () => {
+  const discordEnabled = useFeature(FLAG_DISCORD)
+  const status = useDiscordStatus()
+  const { connect, disconnect, isConnecting } = useDiscordOAuth()
+  const { showConfirmationDialog } = useConfirmationDialog()
+
+  const installs = createMemo(() =>
+    status.isLoading || status.isPending ? [] : (status.data?.installs ?? [])
+  )
+
+  const handleDisconnect = (install: DiscordInstall) => {
+    showConfirmationDialog({
+      title: "Remove Discord server",
+      content: `Remove ${install.teamName || install.teamId}? The Ditto bot will leave this server and stop responding to /ditto.`,
+      confirmLabel: "Remove",
+      cancelLabel: "Cancel",
+      onConfirm: () => {
+        track("apps", { action: "disconnect_discord", teamId: install.teamId })
+        disconnect(install.id)
+      },
+      variant: "destructive",
+    })
+  }
+
+  return (
+    <Show when={discordEnabled()}>
+      <Card>
+        <CardHeader>
+          <CardTitle class="flex items-center gap-2 text-base">
+            <MessageSquare class="h-5 w-5" />
+            Discord
+          </CardTitle>
+        </CardHeader>
+        <CardContent class="space-y-4">
+          <p class="text-sm text-muted-foreground">
+            Add the Ditto bot to a Discord server, then ask it with{" "}
+            <code>/ditto</code>. It answers from your memories.
+          </p>
+
+          <Show
+            when={!status.isLoading && !status.isPending}
+            fallback={
+              <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin" />
+                Checking connection...
+              </div>
+            }
+          >
+            <Show
+              when={status.data?.connected && installs().length > 0}
+              fallback={
+                <Show
+                  when={!(status.isError && !status.data)}
+                  fallback={
+                    <div class="space-y-2" role="alert">
+                      <p class="text-sm text-destructive">
+                        We couldn&apos;t check your Discord connection.
+                      </p>
+                      <Button
+                        onClick={() => void status.refetch()}
+                        variant="outline"
+                        size="sm"
+                      >
+                        Try again
+                      </Button>
+                    </div>
+                  }
+                >
+                  <Button
+                    onClick={connect}
+                    disabled={isConnecting()}
+                    variant="outline"
+                    class="gap-2"
+                  >
+                    <Show
+                      when={isConnecting()}
+                      fallback={<MessageSquare class="h-4 w-4" />}
+                    >
+                      <Loader2 class="h-4 w-4 animate-spin" />
+                    </Show>
+                    {isConnecting() ? "Connecting..." : "Add to Discord"}
+                  </Button>
+                </Show>
+              }
+            >
+              <div class="space-y-3">
+                <ul class="space-y-2">
+                  <For each={installs()}>
+                    {(install) => (
+                      <li class="flex items-center justify-between gap-2 text-sm">
+                        <div class="flex items-center gap-2 min-w-0">
+                          <MessageSquare class="h-4 w-4 text-muted-foreground flex-shrink-0" />
+                          <span class="truncate">
+                            {install.teamName || install.teamId}
+                          </span>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          class="h-7 w-7 p-0 text-muted-foreground hover:text-destructive flex-shrink-0"
+                          onClick={() => handleDisconnect(install)}
+                          aria-label={`Remove ${install.teamName || install.teamId}`}
+                        >
+                          <Trash2 class="h-3.5 w-3.5" />
+                        </Button>
+                      </li>
+                    )}
+                  </For>
+                </ul>
+                <Button
+                  onClick={connect}
+                  disabled={isConnecting()}
+                  variant="outline"
+                  size="sm"
+                  class="gap-2"
+                >
+                  <Show
+                    when={isConnecting()}
+                    fallback={<Plus class="h-4 w-4" />}
+                  >
+                    <Loader2 class="h-4 w-4 animate-spin" />
+                  </Show>
+                  {isConnecting() ? "Connecting..." : "Add another server"}
+                </Button>
+              </div>
+            </Show>
+          </Show>
+        </CardContent>
+      </Card>
+    </Show>
   )
 }
 
