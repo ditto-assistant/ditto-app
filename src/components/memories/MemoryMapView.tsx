@@ -37,6 +37,14 @@ import { setActiveSubject, setMemoriesTab } from "@/hooks/useHomeScreen"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { cn } from "@/lib/utils"
+import { TimeScrubber } from "@/components/memories/map/TimeScrubber"
+import {
+  computeTimeDomain,
+  countInWindow,
+  isOutsideWindow,
+  parseSpan,
+  type TimeWindow,
+} from "@/components/memories/map/timeWindow"
 import {
   colorForName,
   hexToRgba,
@@ -249,6 +257,11 @@ const MemoryMapView: Component = () => {
   const [layoutMode, setLayoutMode] = createSignal<LayoutMode>("radial")
   const [query, setQuery] = createSignal("")
   const [edgeFilter, setEdgeFilter] = createSignal<EdgeFilter>("all")
+  // Time scrubber window as [startMs, endMs]. null means "the whole domain" —
+  // the unfiltered resting state, kept distinct from a window that happens to
+  // equal the domain so the readout can tell "not filtering" from "filtering
+  // everything in".
+  const [timeWindow, setTimeWindow] = createSignal<TimeWindow | null>(null)
   const [containerEl, setContainerEl] = createSignal<HTMLDivElement>()
   const [overlayEl, setOverlayEl] = createSignal<HTMLCanvasElement>()
   const [progressiveOn, setProgressiveOn] = createSignal(false)
@@ -283,6 +296,7 @@ const MemoryMapView: Component = () => {
   // reactive scope, so we refresh manually on change).
   let searchTerm = ""
   let edgeFilterValue: EdgeFilter = "all"
+  let timeWindowValue: TimeWindow | null = null
   // Track which (graph, layout) we've already laid out, so re-mounting doesn't
   // needlessly re-run the layout.
   let laidOutGraph: Graph | undefined
@@ -318,6 +332,11 @@ const MemoryMapView: Component = () => {
         // Persisted backend community (whole-graph clustering); read by
         // assignBackendCommunities. Undefined until the subject is clustered.
         clusterId: n.clusterId,
+        // Memory span as epoch ms, read by the time scrubber's reducers. NaN
+        // when the subject has no dated memories — such a node is never hidden
+        // by the scrubber, since "undated" isn't the same as "out of window".
+        tFirst: n.firstSeen ? Date.parse(n.firstSeen) : NaN,
+        tLast: n.lastSeen ? Date.parse(n.lastSeen) : NaN,
         // Pending subjects (edges not built yet) ring sky-blue; otherwise key
         // subjects ring amber. Both use the bordered node program.
         ...(n.pending
@@ -495,6 +514,31 @@ const MemoryMapView: Component = () => {
     return { graph, groups, count, regions }
   })
 
+  // The scrubber's domain: the earliest and latest dated memory across the whole
+  // graph. Derived from the payload rather than from graphModel so that reading
+  // it can never pull the time signal into the model memo — graphModel clears
+  // laidOutGraph, so a dependency there would re-run ForceAtlas2 on every drag.
+  const timeDomain = createMemo<TimeWindow | null>(() => {
+    const payload = data()
+    if (!payload || payload.nodes.length === 0) return null
+    return computeTimeDomain(payload.nodes)
+  })
+
+  // A new graph (or a graph switch) resets the scrubber to the full range —
+  // carrying a stale window across graphs would silently hide a whole atlas.
+  createEffect(() => {
+    timeDomain()
+    setTimeWindow(null)
+  })
+
+  // Reducers run outside Solid's reactive scope, so mirror the window and ask
+  // Sigma to re-run them. refresh() only re-evaluates reducers: no layout pass,
+  // no territory re-tessellation, so nodes never move while scrubbing.
+  createEffect(() => {
+    timeWindowValue = timeWindow()
+    sigma?.refresh()
+  })
+
   // Resolve a subject's full region color for the accessible list/dots.
   const nodeColorOf = (id: string, title: string): string => {
     const m = graphModel()
@@ -596,6 +640,16 @@ const MemoryMapView: Component = () => {
 
     const rankOf = (node: string) =>
       (graph.getNodeAttribute(node, "rank") as number | undefined) ?? 0
+    // Hidden by the time scrubber? Shares isOutsideWindow with the readout so
+    // the count can never disagree with what's actually drawn.
+    const outOfWindow = (node: string) =>
+      isOutsideWindow(
+        parseSpan(
+          graph.getNodeAttribute(node, "tFirst") as number | undefined,
+          graph.getNodeAttribute(node, "tLast") as number | undefined
+        ),
+        timeWindowValue
+      )
     // Region rank (0-based) for the territory a node belongs to, or -1 for the
     // unclustered long tail. Used to light up a whole cluster on territory hover.
     const regionOf = (node: string) =>
@@ -768,6 +822,13 @@ const MemoryMapView: Component = () => {
 
     sigma.setSetting("nodeReducer", (node, attrs) => {
       const res = { ...attrs }
+      // The time filter must come FIRST: every branch below returns early, so a
+      // check placed after them would let a hovered, searched, selected or
+      // region-highlighted node escape the scrubber.
+      if (outOfWindow(node)) {
+        res.hidden = true
+        return res
+      }
       const hiddenByZoom = progressiveActive && rankOf(node) >= visibleCount
 
       if (searchTerm) {
@@ -852,6 +913,12 @@ const MemoryMapView: Component = () => {
 
     sigma.setSetting("edgeReducer", (edge, attrs) => {
       const res = { ...attrs }
+      // Drop edges to a scrubbed-out node, for the same reason as above — and so
+      // an edge never dangles from a visible node into empty space.
+      if (outOfWindow(graph.source(edge)) || outOfWindow(graph.target(edge))) {
+        res.hidden = true
+        return res
+      }
       const passesType =
         edgeFilterValue === "all" ||
         graph.getEdgeAttribute(edge, "edgeType") === edgeFilterValue
@@ -1209,6 +1276,12 @@ const MemoryMapView: Component = () => {
     () => data()?.nodes.filter((n) => n.pending).length ?? 0
   )
 
+  // How many subjects survive the scrubber, for its readout — same predicate the
+  // reducers use, so the number always matches what's drawn.
+  const inWindowCount = createMemo(() =>
+    countInWindow(data()?.nodes ?? [], timeWindow())
+  )
+
   // Live search → refresh reducers.
   createEffect(() => {
     searchTerm = query().trim().toLowerCase()
@@ -1528,6 +1601,19 @@ const MemoryMapView: Component = () => {
                       Organic
                     </button>
                   </div>
+                  {/* Time scrubber — only when the graph actually has dated
+                      memories to scrub through. */}
+                  <Show when={timeDomain()}>
+                    {(domain) => (
+                      <TimeScrubber
+                        domain={domain()}
+                        value={timeWindow()}
+                        onChange={setTimeWindow}
+                        visible={inWindowCount()}
+                        total={data()?.nodes.length ?? 0}
+                      />
+                    )}
+                  </Show>
                 </div>
 
                 {/* Top-right: progressive level-of-detail hint */}

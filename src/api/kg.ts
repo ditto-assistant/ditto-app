@@ -20,6 +20,13 @@ export const GraphNodeSchema = z.object({
   isKey: z.boolean().default(false),
   // source -> linked-pair count (provenance mix); absent when empty
   sourceMix: z.record(z.string(), z.number()).optional(),
+  // Memory time span for this subject (ISO timestamps): earliest/latest pair
+  // timestamp across its linked memories. Drives the Atlas time scrubber.
+  // Absent when the subject has no linked pairs with timestamps.
+  // Plain z.string(), not .datetime(): Go marshals a non-UTC time.Time with a
+  // numeric offset, which Zod's datetime() rejects unless offset is enabled.
+  firstSeen: z.string().optional(),
+  lastSeen: z.string().optional(),
   // True while the subject's edges are still being built — it renders with no
   // (or stale) connections until the next graph build lands.
   pending: z.boolean().optional(),

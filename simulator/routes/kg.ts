@@ -13,7 +13,157 @@ function searchSubjects(scenario: Scenario, query: string): Subject[] {
   )
 }
 
+// Deterministic 0..1 hash (FNV-1a) so a scenario renders the same graph on every
+// run — a harness that reruns must not see the atlas reshuffle.
+function unitHash(seed: string): number {
+  let h = 2166136261
+  for (let i = 0; i < seed.length; i++) {
+    h ^= seed.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return ((h >>> 0) % 100000) / 100000
+}
+
+// Synthetic memory span for a subject, derived from its id so the Atlas time
+// scrubber and the timeline tab agree without duplicating fixture data in every
+// scenario file. Spans land inside a ~30-month window ending today.
+const TIMELINE_MONTHS = 30
+const MONTH_MS = 30 * 86_400_000
+
+function subjectSpan(id: string): { start: number; end: number } {
+  const now = Date.now()
+  const domainStart = now - TIMELINE_MONTHS * MONTH_MS
+  const startOffset = Math.floor(unitHash(id + "s") * (TIMELINE_MONTHS - 6))
+  const length = 3 + Math.floor(unitHash(id + "l") * 10)
+  const start = domainStart + startOffset * MONTH_MS
+  const end = Math.min(now, start + length * MONTH_MS)
+  return { start, end }
+}
+
+function monthKey(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`
+}
+
 export function registerKGRoutes() {
+  // Subject knowledge graph (the Atlas map). Nodes carry firstSeen/lastSeen so
+  // the time scrubber has a real domain to work with.
+  route(
+    "GET",
+    "/api/v4/users/:user_id/kg/graph",
+    (_req, url, _params, scenario) => {
+      const limit = parseInt(url.searchParams.get("limit") ?? "60", 10)
+      const subjects = (scenario.subjects?.results ?? []).slice(0, limit)
+      const nodes = subjects.map((s: Subject, i: number) => {
+        const span = subjectSpan(s.id)
+        return {
+          id: s.id,
+          title: s.subjectText,
+          description: s.description ?? "",
+          pairCount: s.pairCount,
+          isKey: s.isKeySubject ?? false,
+          clusterId: i % 3,
+          firstSeen: new Date(span.start).toISOString(),
+          lastSeen: new Date(span.end).toISOString(),
+        }
+      })
+      // Chain + a few cross links, deterministic so the layout is stable.
+      const edges: Array<Record<string, unknown>> = []
+      for (let i = 0; i < nodes.length - 1; i++) {
+        edges.push({
+          src: nodes[i].id,
+          dst: nodes[i + 1].id,
+          type: i % 2 === 0 ? "cooccur" : "semantic",
+          weight: 0.3 + unitHash(nodes[i].id + nodes[i + 1].id) * 0.6,
+          pairCount: 2,
+        })
+      }
+      const clusters = [0, 1, 2]
+        .filter((c) => nodes.some((n) => n.clusterId === c))
+        .map((c) => ({
+          id: c,
+          label: ["Work & Product", "Compliance & Trust", "Learning"][c],
+          size: nodes.filter((n) => n.clusterId === c).length,
+          coherence: 0.7,
+        }))
+      return Response.json({ nodes, edges, clusters, clusterEdges: [] })
+    }
+  )
+
+  // Per-subject monthly memory volume (the Memories Timeline tab).
+  route(
+    "GET",
+    "/api/v4/users/:user_id/kg/subjects/timeline",
+    (_req, url, _params, scenario) => {
+      const limit = parseInt(url.searchParams.get("limit") ?? "60", 10)
+      const subjects = (scenario.subjects?.results ?? []).slice(0, limit)
+
+      // Build each lane's sparse buckets first, then derive the shared axis from
+      // the months that actually got data — same contract as the real endpoint.
+      const lanes = subjects.map((s: Subject, i: number) => {
+        const span = subjectSpan(s.id)
+        const months: Array<{ month: string; n: number }> = []
+        for (let t = span.start; t <= span.end; t += MONTH_MS) {
+          const key = monthKey(t)
+          // A deterministic bump: heavier in the middle of the span.
+          const progress = (t - span.start) / Math.max(1, span.end - span.start)
+          const shape = 1 - Math.abs(progress - 0.5) * 2
+          const n = Math.max(1, Math.round(1 + shape * (s.pairCount / 2)))
+          months.push({ month: key, n })
+        }
+        return { subject: s, index: i, span, months }
+      })
+
+      const monthSet = new Set<string>()
+      for (const lane of lanes) {
+        for (const m of lane.months) monthSet.add(m.month)
+      }
+      const monthsAxis = [...monthSet].sort()
+      const monthIdx = new Map(monthsAxis.map((m, i) => [m, i]))
+
+      let totalPairs = 0
+      const out = lanes.map((lane) => {
+        const buckets = lane.months.map((m) => {
+          totalPairs += m.n
+          return { m: monthIdx.get(m.month) ?? 0, n: m.n }
+        })
+        return {
+          id: lane.subject.id,
+          title: lane.subject.subjectText,
+          buckets,
+          pairCount: lane.subject.pairCount,
+          pairs: buckets.reduce((a, b) => a + b.n, 0),
+          isKey: lane.subject.isKeySubject ?? false,
+          clusterId: lane.index % 3,
+          firstSeen: new Date(lane.span.start).toISOString(),
+          lastSeen: new Date(lane.span.end).toISOString(),
+        }
+      })
+
+      const clusters = [0, 1, 2]
+        .filter((c) => out.some((o) => o.clusterId === c))
+        .map((c) => ({
+          id: c,
+          label: ["Work & Product", "Compliance & Trust", "Learning"][c],
+          size: out.filter((o) => o.clusterId === c).length,
+          coherence: 0.7,
+        }))
+
+      return Response.json({
+        subjects: out,
+        months: monthsAxis,
+        clusters,
+        metadata: {
+          timezone: "UTC",
+          limit,
+          subjectCount: out.length,
+          monthCount: monthsAxis.length,
+          totalPairs,
+        },
+      })
+    }
+  )
+
   // Top subjects
   route(
     "GET",
