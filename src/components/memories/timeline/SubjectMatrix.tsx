@@ -153,7 +153,7 @@ export const SubjectMatrix: Component<SubjectMatrixProps> = (props) => {
                         fill={RAMP[bin(n())]}
                       >
                         <title>
-                          {lane().title} — {formatMonth(month)} — {n()}{" "}
+                          {lane().title} · {formatMonth(month)} · {n()}{" "}
                           {n() === 1 ? "memory" : "memories"}
                         </title>
                       </rect>

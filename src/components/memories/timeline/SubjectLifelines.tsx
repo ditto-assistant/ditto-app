@@ -204,7 +204,7 @@ export const SubjectLifelines: Component<SubjectLifelinesProps> = (props) => {
                     stroke-width="1.5"
                   >
                     <title>
-                      {lane().title} — {lane().pairCount}{" "}
+                      {lane().title} · {lane().pairCount}{" "}
                       {lane().pairCount === 1 ? "memory" : "memories"}
                       {activityRuns(lane().buckets).length > 1
                         ? ` · ${activityRuns(lane().buckets).length} bursts`

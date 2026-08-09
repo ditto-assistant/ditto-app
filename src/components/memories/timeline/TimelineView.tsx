@@ -160,7 +160,7 @@ export const TimelineView: Component = () => {
         </div>
         <Show when={query.isSuccess && months().length > 0}>
           <span class="font-mono text-[11px] text-muted-foreground">
-            {formatMonth(months()[0])} —{" "}
+            {formatMonth(months()[0])} –{" "}
             {formatMonth(months()[months().length - 1])}
           </span>
         </Show>
@@ -328,12 +328,12 @@ const TimelineTable: Component<{ groups: LaneGroup[]; months: string[] }> = (
                     </td>
                     <td class="px-4 py-2 text-right font-mono tabular-nums text-muted-foreground">
                       {first() === undefined
-                        ? "—"
+                        ? "–"
                         : formatMonth(props.months[first()!])}
                     </td>
                     <td class="px-4 py-2 text-right font-mono tabular-nums text-muted-foreground">
                       {last() === undefined
-                        ? "—"
+                        ? "–"
                         : formatMonth(props.months[last()!])}
                     </td>
                     <td class="px-4 py-2 text-right font-mono tabular-nums text-muted-foreground">

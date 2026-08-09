@@ -102,15 +102,34 @@ export function registerKGRoutes() {
       // the months that actually got data — same contract as the real endpoint.
       const lanes = subjects.map((s: Subject, i: number) => {
         const span = subjectSpan(s.id)
-        const months: Array<{ month: string; n: number }> = []
+        // Distribute exactly pairCount memories across the span, weighted into a
+        // bump in the middle. The real endpoint guarantees sum(buckets) ==
+        // pairCount (its counts and its ranking come from the same join), so a
+        // fixture that broke that invariant would let a genuine mismatch hide.
+        const keys: string[] = []
+        const weights: number[] = []
         for (let t = span.start; t <= span.end; t += MONTH_MS) {
-          const key = monthKey(t)
-          // A deterministic bump: heavier in the middle of the span.
           const progress = (t - span.start) / Math.max(1, span.end - span.start)
-          const shape = 1 - Math.abs(progress - 0.5) * 2
-          const n = Math.max(1, Math.round(1 + shape * (s.pairCount / 2)))
-          months.push({ month: key, n })
+          keys.push(monthKey(t))
+          weights.push(0.15 + (1 - Math.abs(progress - 0.5) * 2))
         }
+        const totalWeight = weights.reduce((a, b) => a + b, 0) || 1
+        // Largest-remainder apportionment, so rounding can't lose or invent one.
+        const exact = weights.map((w) => (w / totalWeight) * s.pairCount)
+        const counts = exact.map(Math.floor)
+        let remainder = s.pairCount - counts.reduce((a, b) => a + b, 0)
+        const order = exact
+          .map((v, idx) => ({ idx, frac: v - Math.floor(v) }))
+          .sort((a, b) => b.frac - a.frac || a.idx - b.idx)
+        for (const { idx } of order) {
+          if (remainder <= 0) break
+          counts[idx]++
+          remainder--
+        }
+        const months = keys
+          .map((month, idx) => ({ month, n: counts[idx] }))
+          // Sparse, like the real endpoint: an empty month produces no bucket.
+          .filter((m) => m.n > 0)
         return { subject: s, index: i, span, months }
       })
 

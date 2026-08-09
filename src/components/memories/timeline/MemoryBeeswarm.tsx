@@ -104,7 +104,7 @@ export const MemoryBeeswarm: Component<MemoryBeeswarmProps> = (props) => {
               onClick={() => props.onSelect?.(d.mem)}
             >
               <title>
-                {d.mem.title} — {new Date(d.mem.timestamp).toLocaleDateString()}
+                {d.mem.title} · {new Date(d.mem.timestamp).toLocaleDateString()}
               </title>
             </circle>
           )}

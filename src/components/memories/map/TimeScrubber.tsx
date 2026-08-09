@@ -66,7 +66,7 @@ export const TimeScrubber: Component<TimeScrubberProps> = (props) => {
     >
       <div class="flex items-center justify-between gap-3">
         <span class="font-medium text-foreground">
-          {formatDay(toMs(current()[0]))} — {formatDay(toMs(current()[1]))}
+          {formatDay(toMs(current()[0]))} – {formatDay(toMs(current()[1]))}
         </span>
         <Show when={isFiltered()}>
           <button

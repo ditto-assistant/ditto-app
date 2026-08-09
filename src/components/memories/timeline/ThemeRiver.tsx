@@ -110,7 +110,7 @@ export const ThemeRiver: Component<ThemeRiverProps> = (props) => {
                 stroke-linejoin="round"
               >
                 <title>
-                  {band.series.label} — {band.total}{" "}
+                  {band.series.label} · {band.total}{" "}
                   {band.total === 1 ? "memory" : "memories"}
                 </title>
               </path>
