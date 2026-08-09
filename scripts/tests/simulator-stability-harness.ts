@@ -1149,6 +1149,63 @@ async function runMobileDrawerColdSettingsStability(page: Page) {
 }
 
 /**
+ * Memories tab switching on a cold cache.
+ *
+ * Every Memories tab sits behind ONE surface-level <Suspense> up in ChatFeed, so
+ * a cold `.data` read in any tab that lacks its own inner boundary detaches
+ * #main-content and remounts the whole shell — the class of bug that loses
+ * scroll position and input focus everywhere at once. Cycling the tabs with an
+ * empty query cache is the cheapest way to catch a missing guard or a missing
+ * inner boundary, and it's the exact path the Timeline tab added.
+ */
+async function runMemoriesTabsColdStability(page: Page) {
+  await clearPersistedQueryCache(page)
+  // Open Memories straight onto Timeline. The surface otherwise restores its
+  // default "map" tab and mounts Sigma before we can switch away, which throws
+  // in a headless browser with no WebGL context.
+  await page.addInitScript(() => {
+    localStorage.setItem("memories:lastTab", "timeline")
+  })
+  await page.goto(SIMULATOR_URL, { waitUntil: "commit", timeout: 20_000 })
+  await page.waitForFunction(
+    () =>
+      !!window.__dittoSimulator && !!document.querySelector("#main-content"),
+    undefined,
+    { timeout: 30_000 }
+  )
+  await dismissBlockingOverlays(page)
+  await installStabilityProbe(page)
+
+  await page.getByRole("button", { name: "Memories" }).first().click()
+  const tablist = page.getByRole("tablist", { name: "Memories views" })
+  await tablist.waitFor({ state: "visible", timeout: 30_000 })
+
+  // Land on each tab in turn, then re-enter the first — a second visit can
+  // suspend again if that tab's query re-keys into pending.
+  //
+  // Atlas is deliberately excluded: Sigma needs a WebGL context, which headless
+  // Chromium here has none of, so including it would make this assertion depend
+  // on GPU availability rather than on Suspense boundaries. Its tab is the
+  // default landing surface and is exercised by the other scenarios.
+  for (const name of ["Timeline", "Subjects", "Insights", "Timeline"]) {
+    await tablist.getByRole("tab", { name }).click()
+    await page.waitForTimeout(1200)
+  }
+
+  const snapshot = await stabilitySnapshot(page)
+  if (snapshot.mainContentRemovals > 0) {
+    throw new Error(
+      `#main-content was removed ${snapshot.mainContentRemovals} time(s) while switching Memories tabs; pending queries=${JSON.stringify(snapshot.mainContentRemovalPendingQueries)}; events=${JSON.stringify(snapshot.mainContentRemovalEvents)}`
+    )
+  }
+
+  return {
+    mainContentRemovals: snapshot.mainContentRemovals,
+    composerRemovals: snapshot.composerRemovals,
+  }
+}
+
+/**
  * Settings > Models on a compact iPhone viewport. Mobile controls stay in
  * touch-sized horizontal rows so the independently scrolling catalog keeps
  * enough height to show several model families at once.
@@ -1358,6 +1415,10 @@ async function main() {
       id: "mobile-drawer-cold-settings-keeps-main-content",
       page: mobilePage,
       run: () => runMobileDrawerColdSettingsStability(mobilePage),
+    },
+    {
+      id: "memories-tabs-cold-keeps-main-content",
+      run: () => runMemoriesTabsColdStability(page),
     },
     {
       id: "mobile-models-settings-preserves-list-height",

@@ -241,6 +241,20 @@
     0 0 0 2px var(--border-strong),
     0 4px 16px color-mix(in oklch, var(--ink) 28%, transparent),
     0 0 0 6px color-mix(in oklch, var(--primary) 26%, transparent);
+
+  /*
+    Memories Timeline: a single-hue sequential ramp for the subject x month
+    matrix. Magnitude gets ONE channel — theme identity is carried by the left
+    rail, not the fill, so darkness always means exactly "more memories".
+    Step 0 is the empty cell (no memories), deliberately near the surface so
+    absence reads as absence rather than as a very small value.
+  */
+  --timeline-seq-0: oklch(96% 0.006 250);
+  --timeline-seq-1: oklch(90% 0.032 250);
+  --timeline-seq-2: oklch(82% 0.062 250);
+  --timeline-seq-3: oklch(72% 0.095 250);
+  --timeline-seq-4: oklch(61% 0.122 250);
+  --timeline-seq-5: oklch(50% 0.132 250);
 }
 
 .dark {
@@ -411,6 +425,16 @@
     0 0 0 2px var(--border-strong),
     0 4px 16px color-mix(in oklch, var(--border-dark) 44%, transparent),
     0 0 0 6px color-mix(in oklch, var(--primary) 30%, transparent);
+
+  /* Dark ramp is re-stepped, not inverted: on an ink ground more-is-brighter,
+     and step 0 must sit just above the card surface so an empty cell is felt
+     rather than seen. */
+  --timeline-seq-0: oklch(26% 0.012 250);
+  --timeline-seq-1: oklch(33% 0.045 250);
+  --timeline-seq-2: oklch(42% 0.075 250);
+  --timeline-seq-3: oklch(52% 0.1 250);
+  --timeline-seq-4: oklch(63% 0.115 250);
+  --timeline-seq-5: oklch(75% 0.115 250);
 }
 
 /*

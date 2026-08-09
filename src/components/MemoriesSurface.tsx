@@ -1,5 +1,20 @@
-import { type Component, For, lazy, Match, Show, Switch } from "solid-js"
-import { ArrowLeft, Hash, Lightbulb, Network, Share2 } from "lucide-solid"
+import {
+  type Component,
+  For,
+  lazy,
+  Match,
+  Show,
+  Suspense,
+  Switch,
+} from "solid-js"
+import {
+  ArrowLeft,
+  CalendarRange,
+  Hash,
+  Lightbulb,
+  Network,
+  Share2,
+} from "lucide-solid"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
 import AtlasPipeline from "@/components/memories/AtlasPipeline"
 import InsightsView from "@/components/memories/InsightsView"
@@ -15,12 +30,19 @@ import {
 } from "@/hooks/useHomeScreen"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import ErrorState from "@/components/ui/ErrorState"
+import { MemoriesTimelineSkeleton } from "@/components/skeletons/SurfaceSkeletons"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 
 // The Sigma/graphology graph bundle is large; only load it when the Map tab is
 // actually viewed.
 const MemoryMapView = lazy(() => import("@/components/memories/MemoryMapView"))
+
+// The timeline charts are only needed on their own tab; keeping them lazy also
+// keeps the shared scale helpers out of the eager bundle.
+const TimelineView = lazy(
+  () => import("@/components/memories/timeline/TimelineView")
+)
 
 const TABS: ReadonlyArray<{
   id: MemoriesTab
@@ -30,6 +52,7 @@ const TABS: ReadonlyArray<{
   { id: "map", label: "Atlas", icon: Network },
   { id: "subjects", label: "Subjects", icon: Hash },
   { id: "insights", label: "Insights", icon: Lightbulb },
+  { id: "timeline", label: "Timeline", icon: CalendarRange },
 ]
 
 const MemoriesSurface: Component = () => {
@@ -158,6 +181,17 @@ const MemoriesSurface: Component = () => {
           </Match>
           <Match when={memoriesTab() === "insights"}>
             <InsightsView />
+          </Match>
+          <Match when={memoriesTab() === "timeline"}>
+            <SidebarErrorBoundary context="memories_timeline">
+              {/* Own Suspense boundary: the whole Memories surface shares one
+                  boundary up in ChatFeed, so without this a cold read here
+                  would blank the header and tab strip too — leaving no way to
+                  switch away. */}
+              <Suspense fallback={<MemoriesTimelineSkeleton />}>
+                <TimelineView />
+              </Suspense>
+            </SidebarErrorBoundary>
           </Match>
         </Switch>
       </div>

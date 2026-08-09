@@ -636,6 +636,30 @@ export const curatedCapabilities: AuthoredCapability[] = [
     keywords: ["graph", "visualization", "atlas", "map"],
   },
   {
+    id: "memory.timeline",
+    title: "Memory timeline",
+    summary:
+      "See when each subject was on your mind — which themes dominated a period, when a topic started, went quiet, and came back.",
+    category: "memory",
+    kind: "screen",
+    exampleQueries: [
+      "what was I focused on last spring",
+      "when did I stop talking about that",
+      "show my memories over time",
+      "which topics are new this year",
+    ],
+    howTo: ["Open the Memories surface → Timeline"],
+    keywords: [
+      "timeline",
+      "over time",
+      "history",
+      "when",
+      "trend",
+      "period",
+      "chronology",
+    ],
+  },
+  {
     id: "memory.subjects",
     title: "Browse memory subjects",
     summary:

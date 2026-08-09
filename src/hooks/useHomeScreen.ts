@@ -192,13 +192,18 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
   }
 }
 
-// --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights"
+// --- Memories surface subtabs (graph "Map" + "Subjects" + "Insights" + "Timeline") ---
+export type MemoriesTab = "map" | "subjects" | "insights" | "timeline"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
 ): MemoriesTab | null =>
-  value === "map" || value === "subjects" || value === "insights" ? value : null
+  value === "map" ||
+  value === "subjects" ||
+  value === "insights" ||
+  value === "timeline"
+    ? value
+    : null
 
 const readMemoriesTab = (): MemoriesTab => {
   if (typeof window === "undefined") return "map"

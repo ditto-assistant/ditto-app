@@ -90,6 +90,53 @@ export const AgentTasksSkeleton: Component = () => (
   </section>
 )
 
+/**
+ * Memories → Timeline. Wireframes the view-mode switch, the river strip and the
+ * lifeline rows at their real proportions, so the loading → loaded transition
+ * doesn't shift the layout under the pointer.
+ */
+export const MemoriesTimelineSkeleton: Component = () => (
+  <div
+    class="flex h-full min-h-0 flex-col"
+    aria-label="Loading timeline"
+    aria-busy="true"
+  >
+    <div class="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-3 py-2">
+      <div class="flex items-center gap-1 rounded-lg bg-muted/60 p-1">
+        <Block class="h-7 w-24 rounded-md" />
+        <Block class="h-7 w-20 rounded-md" />
+        <Block class="h-7 w-20 rounded-md" />
+      </div>
+      <Block class="h-3 w-32" />
+    </div>
+    <div class="flex min-h-0 flex-1 flex-col gap-4 px-3 py-3">
+      {/* River strip */}
+      <div class="rounded-lg border border-border bg-card p-2">
+        <Block class="h-[150px] w-full rounded" />
+      </div>
+      {/* Lifeline rows: a label gutter and a span per subject. */}
+      <div class="flex flex-col gap-1.5 rounded-lg border border-border bg-card p-3">
+        <For each={Array(9)}>
+          {(_, i) => (
+            <div class="flex items-center gap-3">
+              <Block class="h-3 w-32 shrink-0" />
+              {/* Staggered widths so the placeholder reads as spans of
+                  different lengths rather than a uniform bar chart. */}
+              <div
+                class="animate-pulse rounded-full bg-muted/60 h-4"
+                style={{
+                  width: `${30 + ((i() * 37) % 55)}%`,
+                  "margin-left": `${(i() * 23) % 30}%`,
+                }}
+              />
+            </div>
+          )}
+        </For>
+      </div>
+    </div>
+  </div>
+)
+
 /** Memories: tabbed header, then subject list + detail pane. */
 export const MemoriesSkeleton: Component = () => (
   <section
@@ -99,6 +146,7 @@ export const MemoriesSkeleton: Component = () => (
   >
     <div class="main-surface-header flex items-center gap-2">
       <Block class="h-5 w-20" />
+      <Block class="h-6 w-16 rounded-md" />
       <Block class="h-6 w-16 rounded-md" />
       <Block class="h-6 w-16 rounded-md" />
       <Block class="h-6 w-16 rounded-md" />

@@ -220,6 +220,43 @@ export function registerKGRoutes() {
     }
   )
 
+  // Subject + its memory previews (v5). Powers the Timeline drill-down, whose
+  // beeswarm needs a per-memory timestamp.
+  route(
+    "GET",
+    "/api/v5/users/:user_id/kg/subjects/:subject_id",
+    (_req, _url, params, scenario) => {
+      const subject = (scenario.subjects?.results ?? []).find(
+        (s: Subject) => s.id === params.subject_id
+      )
+      if (!subject) {
+        return Response.json({ error: "not found" }, { status: 404 })
+      }
+      const span = subjectSpan(subject.id)
+      // Spread pairCount memories evenly across the subject's span so the
+      // drill-down's dot count matches the lane's badge.
+      const memories = Array.from({ length: subject.pairCount }, (_, i) => {
+        const t =
+          span.start + ((i + 0.5) / subject.pairCount) * (span.end - span.start)
+        return {
+          pairId: `${subject.id}-pair-${i}`,
+          title: `${subject.subjectText} note ${i + 1}`,
+          description: subject.description ?? "",
+          preview: `A memory about ${subject.subjectText.toLowerCase()}.`,
+          timestamp: new Date(t).toISOString(),
+        }
+      })
+      return Response.json({
+        subject: {
+          id: subject.id,
+          subjectText: subject.subjectText,
+          description: subject.description ?? "",
+        },
+        memories,
+      })
+    }
+  )
+
   // Get subject by ID
   route(
     "GET",
