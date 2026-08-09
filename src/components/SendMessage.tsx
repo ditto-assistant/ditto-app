@@ -166,6 +166,7 @@ import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import { onGenUIResponse } from "@/lib/genUIEvents"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
@@ -235,7 +236,8 @@ interface QueuePauseRequest {
 export const queuedPromptMetadata = (
   input: PromptV2Content[],
   kgID: string,
-  skipMemories = false
+  skipMemories = false,
+  a2uiAction?: A2UIClientAction
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -244,6 +246,7 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(a2uiAction ? { a2uiAction } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -612,6 +615,7 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
+  let pendingGenUIAction: A2UIClientAction | undefined
   const commandRollbackDataByTurnID = new Map<
     string,
     { agentID: string; graphID: string; data: RollbackData }
@@ -2440,7 +2444,8 @@ export default function SendMessage(props: SendMessageProps) {
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
   const queueFollowupMessage = async (
-    messageText: string
+    messageText: string,
+    a2uiAction?: A2UIClientAction
   ): Promise<ComposeSubmitReceipt> => {
     const userID = authUser()?.uid
     if (!userID) {
@@ -2542,7 +2547,8 @@ export default function SendMessage(props: SendMessageProps) {
           metadata: queuedPromptMetadata(
             input,
             target.kgID,
-            !memoryRecallEnabled()
+            !memoryRecallEnabled(),
+            a2uiAction
           ),
         },
       })
@@ -3160,6 +3166,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleSubmit = async (event?: Event): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     const submittedMessageText = currentComposerMessage()
+    const submittedGenUIAction = pendingGenUIAction
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -3175,7 +3182,7 @@ export default function SendMessage(props: SendMessageProps) {
           reason: "Wait for the current response before saving this edit.",
         }
       }
-      return queueFollowupMessage(submittedMessageText)
+      return queueFollowupMessage(submittedMessageText, submittedGenUIAction)
     }
     if (submitInFlight) {
       return { status: "blocked", reason: "A message is already being sent." }
@@ -3489,7 +3496,8 @@ export default function SendMessage(props: SendMessageProps) {
               metadata: queuedPromptMetadata(
                 input,
                 target.kgID,
-                !memoryRecallEnabled()
+                !memoryRecallEnabled(),
+                submittedGenUIAction
               ),
             },
           })
@@ -3539,6 +3547,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          a2uiAction: submittedGenUIAction,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -3838,10 +3847,15 @@ export default function SendMessage(props: SendMessageProps) {
   // optimistic rows, idempotency, and stream behavior instead of inventing a
   // second action transport for cards.
   onMount(() => {
-    const stopListening = onGenUIResponse(async ({ response }) => {
-      setMessage(response)
-      await Promise.resolve()
-      return handleSubmit()
+    const stopListening = onGenUIResponse(async ({ response, a2uiAction }) => {
+      pendingGenUIAction = a2uiAction
+      try {
+        setMessage(response)
+        await Promise.resolve()
+        return await handleSubmit()
+      } finally {
+        pendingGenUIAction = undefined
+      }
     })
     onCleanup(stopListening)
   })

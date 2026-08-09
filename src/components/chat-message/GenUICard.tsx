@@ -14,56 +14,14 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { z } from "zod"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
-
-const GenUIItemSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-  value: z.string(),
-  description: z.string(),
-  status: z.enum([
-    "pending",
-    "ready",
-    "working",
-    "complete",
-    "failed",
-    "selected",
-  ]),
-})
-
-const GenUISectionSchema = z.object({
-  type: z.enum(["text", "facts", "checklist", "options", "progress"]),
-  title: z.string(),
-  body: z.string(),
-  items: z.array(GenUIItemSchema).max(8),
-})
-
-const GenUIActionSchema = z.object({
-  id: z.string().min(1),
-  label: z.string().min(1),
-  kind: z.literal("respond"),
-  response: z.string().min(1),
-  style: z.enum(["primary", "secondary", "destructive"]),
-})
-
-export const GenUICardSchema = z.object({
-  kind: z.literal("gen_ui"),
-  version: z.literal("1"),
-  uiId: z.string().min(1),
-  presentation: z.enum(["review", "choice", "status", "receipt"]),
-  state: z.enum(["attention", "approval", "working", "complete", "failed"]),
-  eyebrow: z.string(),
-  title: z.string().min(1),
-  summary: z.string(),
-  sections: z.array(GenUISectionSchema).min(1).max(5),
-  actions: z.array(GenUIActionSchema).max(3),
-})
-
-export type GenUICardValue = z.infer<typeof GenUICardSchema>
-type GenUIItem = z.infer<typeof GenUIItemSchema>
-type GenUISection = z.infer<typeof GenUISectionSchema>
+import {
+  buildA2UIClientAction,
+  type GenUICardValue,
+  type GenUIItem,
+  type GenUISection,
+} from "./genUIProtocol"
 
 const ItemMark: Component<{ item: GenUIItem }> = (props) => (
   <span
@@ -140,6 +98,7 @@ export const GenUICard: Component<{
       uiId: props.value.uiId,
       actionId: action.id,
       response: action.response,
+      a2uiAction: buildA2UIClientAction(props.value, action),
     })
     setActiveAction()
     if (
@@ -227,3 +186,6 @@ export const GenUICard: Component<{
     </article>
   )
 }
+
+export { GenUICardSchema, GenUICardTransportSchema } from "./genUIProtocol"
+export type { GenUICardValue } from "./genUIProtocol"

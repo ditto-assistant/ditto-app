@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import { routes } from "@/firebaseConfig"
 import { artifactEditPromptMarker } from "@/lib/artifactStructuredEdit"
@@ -475,6 +476,9 @@ export async function prompt(opts: {
   inputSummary?: PromptV2Content[]
   // When provided, the backend persists this instead of the raw LLM output.
   outputSummary?: PromptV2Content[]
+  // Exact A2UI v0.9 event emitted by a fixed Ditto catalog component. The
+  // backend validates it and supplies it to the agent as structured context.
+  a2uiAction?: A2UIClientAction
 }): Promise<string> {
   if (import.meta.env.VITE_SIMULATOR) {
     opts.onOpen?.()
@@ -612,6 +616,9 @@ export async function prompt(opts: {
     }
     if (opts.outputSummary) {
       body.outputSummary = opts.outputSummary
+    }
+    if (opts.a2uiAction) {
+      body.a2uiAction = opts.a2uiAction
     }
 
     const headers: Record<string, string> = {

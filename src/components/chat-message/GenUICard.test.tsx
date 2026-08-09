@@ -42,10 +42,21 @@ const reviewCard: GenUICardValue = {
 describe("GenUICard", () => {
   it("submits through the composer seam and resolves its deck lifecycle", async () => {
     const submitted = vi.fn()
-    const stop = onGenUIResponse(async () => ({
-      status: "queued",
-      turnID: "turn_123",
-    }))
+    const stop = onGenUIResponse(async (request) => {
+      expect(request.a2uiAction).toMatchObject({
+        version: "v0.9",
+        action: {
+          name: "respond",
+          surfaceId: "ui_board",
+          sourceComponentId: "approve",
+          context: {
+            actionId: "approve",
+            response: "Approve the board-call brief.",
+          },
+        },
+      })
+      return { status: "queued", turnID: "turn_123" }
+    })
     const view = render(() => (
       <GenUICard value={reviewCard} onSubmitted={submitted} />
     ))

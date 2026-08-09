@@ -1,4 +1,5 @@
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 
 const GEN_UI_RESPOND_EVENT = "ditto:gen-ui-respond"
 
@@ -6,6 +7,7 @@ export type GenUIResponseRequest = {
   uiId: string
   actionId: string
   response: string
+  a2uiAction: A2UIClientAction
 }
 
 type GenUIResponseEventDetail = GenUIResponseRequest & {

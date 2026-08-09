@@ -42,11 +42,13 @@ import {
   WorkflowApprovalCard,
   WorkflowApprovalProposalSchema,
 } from "./WorkflowApprovalCard"
-import { GenUICard, GenUICardSchema } from "./GenUICard"
+import { GenUICard, GenUICardTransportSchema } from "./GenUICard"
 
 export type GenerativeCardContext = {
   toolCallId?: string
   placement?: "chat" | "deck"
+  /** Enables the V2 receipt -> attention-deck presentation for this render. */
+  attentionDeckEnabled?: boolean
   onResponseSubmitted?: (result: {
     receipt: ComposeSubmitReceipt
     actionId: string
@@ -94,7 +96,7 @@ const CARD_ADAPTERS = [
   defineCardAdapter("ui_action", UIActionSchema, (action) => (
     <UIActionCard action={action} />
   )),
-  defineCardAdapter("gen_ui", GenUICardSchema, (value, context) => (
+  defineCardAdapter("gen_ui", GenUICardTransportSchema, (value, context) => (
     <GenUICard
       value={value}
       showHeader={context.placement !== "deck"}
@@ -320,6 +322,23 @@ export function generativeCardMetadata(
         complete: false,
       }
     case "gen_ui":
+      if (record.a2ui) {
+        const parsed = GenUICardTransportSchema.safeParse(record)
+        if (parsed.success) {
+          const materialized = parsed.data
+          const materializedComplete = resolvedStatuses.has(
+            materialized.state.toLowerCase()
+          )
+          return {
+            eyebrow: materialized.eyebrow || "DITTO",
+            title: materialized.title,
+            status: materializedComplete
+              ? sentenceCase(materialized.state)
+              : "Needs you",
+            complete: materializedComplete,
+          }
+        }
+      }
       return {
         eyebrow: textField(record, "eyebrow") ?? "DITTO",
         title: textField(record, "title") ?? "Needs your attention",
@@ -359,6 +378,7 @@ export function renderGenerativeCard(
   if (!match) return null
   if (
     context.placement === "chat" &&
+    context.attentionDeckEnabled === true &&
     isV2AppShell() &&
     match.kind !== "onboarding_setup"
   ) {

@@ -31,6 +31,7 @@ import type { ContentV2 } from "@/types/memory"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { Session } from "@/api/sessions"
 import type { HippiusStorageBucket } from "@/api/hippiusStorage"
+import { FLAG_GEN_UI } from "@/api/features"
 import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
 import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
@@ -79,6 +80,7 @@ import {
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
 import { useHippiusStorage } from "@/hooks/useHippiusStorage"
+import { useFeature } from "@/hooks/useFeatures"
 import {
   expandFrozenMessage,
   messageHeightFreezes,
@@ -209,6 +211,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const { messages, streamingAssistant, fetchNextPage } = conversationHistory
   const { isLoading: isAuthLoading, user: authUser } = useAuth()
   const userQuery = useUser()
+  const genUIEnabled = useFeature(FLAG_GEN_UI)
+  const hasGenUICardSurface = () => isV2AppShell() && genUIEnabled()
   const { activeThreadId, sessions } = useThreads()
   const attentionCardCache = new Map<
     string,
@@ -573,7 +577,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       : displayMessages()
   })
   const attentionCards = createMemo<V2AttentionCard[]>(() => {
-    if (!isV2AppShell()) return []
+    if (!hasGenUICardSurface()) return []
     const cards: V2AttentionCard[] = []
     const collect = (messageID: string, parts: readonly ContentV2[]) => {
       parts.forEach((part, index) => {
@@ -627,6 +631,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       (switchingThread() ||
         ((conversationHistory.isLoading() || isAuthLoading()) && !hasContent()))
   )
+
+  // Backroom can revoke the experiment while the app is open. Return to the
+  // stable chat surface immediately so a stale module-level Cards selection
+  // cannot leave the conversation hidden.
+  createEffect(() => {
+    if (!genUIEnabled()) showV2Chat()
+  })
 
   // Main surfaces are first-class views, not side effects of the chat feed.
   const showHome = createMemo(() => isNewChatSurface() && !isLoading())
@@ -803,16 +814,24 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
           </Match>
 
           <Match when={true}>
-            <div class={isV2AppShell() ? "v2-chat-card-stage" : "contents"}>
+            <div
+              class={hasGenUICardSurface() ? "v2-chat-card-stage" : "contents"}
+            >
               <div
-                class={isV2AppShell() ? "v2-chat-transcript-layer" : "contents"}
+                class={
+                  hasGenUICardSurface()
+                    ? "v2-chat-transcript-layer"
+                    : "contents"
+                }
                 classList={{
                   "is-active":
-                    !isV2AppShell() || v2CardSurfaceView() === "chat",
+                    !hasGenUICardSurface() || v2CardSurfaceView() === "chat",
                 }}
-                aria-hidden={isV2AppShell() && v2CardSurfaceView() === "cards"}
+                aria-hidden={
+                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
+                }
                 inert={
-                  isV2AppShell() && v2CardSurfaceView() === "cards"
+                  hasGenUICardSurface() && v2CardSurfaceView() === "cards"
                     ? true
                     : undefined
                 }
@@ -911,12 +930,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                           actorUID={authUser()?.uid}
                           kgID={activeKgID()}
                           canModerate={canModerateActiveGraph()}
+                          genUIEnabled={genUIEnabled()}
                           isStreaming={!!streamingAssistant()}
                           isSummarizing={liveMode.isSummarizing()}
                         />
                       </Match>
                     </Switch>
-                    <Show when={isV2AppShell()}>
+                    <Show when={hasGenUICardSurface()}>
                       <V2CardReceipts />
                     </Show>
                   </Suspense>
@@ -942,7 +962,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   </Show>
                 </CustomScrollToBottom>
               </div>
-              <Show when={isV2AppShell()}>
+              <Show when={hasGenUICardSurface()}>
                 <V2AttentionDeck cards={attentionCards()} />
               </Show>
             </div>
@@ -1602,6 +1622,7 @@ interface MessagesListProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
+  genUIEnabled: boolean
   isStreaming: boolean
   isSummarizing: boolean
 }
@@ -1877,6 +1898,7 @@ const MessagesList: Component<MessagesListProps> = (props) => {
         actorUID={props.actorUID}
         kgID={props.kgID}
         canModerate={props.canModerate}
+        genUIEnabled={props.genUIEnabled}
         latestMessageId={latestMessageId()}
       />
       <Show when={props.isSummarizing}>
@@ -1943,6 +1965,7 @@ interface ServerMessagesProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
+  genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -1961,6 +1984,7 @@ interface MessageRowProps {
   actorUID?: string
   kgID?: string
   canModerate?: boolean
+  genUIEnabled: boolean
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
 }
@@ -2068,6 +2092,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           actorUID={props.actorUID}
           kgID={props.kgID}
           canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
           isLatestMessagePair={isLatestEditablePair()}
           menuProps={{
             id: props.message.id,
@@ -2098,6 +2123,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
               actorUID={props.actorUID}
               kgID={props.kgID}
               canModerate={props.canModerate}
+              genUIEnabled={props.genUIEnabled}
               menuProps={{
                 id: props.message.id,
               }}
@@ -2119,6 +2145,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           actorUID={props.actorUID}
           kgID={props.kgID}
           canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
           menuProps={{
             id: props.message.id,
           }}
@@ -2166,6 +2193,7 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
           actorUID={props.actorUID}
           kgID={props.kgID}
           canModerate={props.canModerate}
+          genUIEnabled={props.genUIEnabled}
           latestMessageId={props.latestMessageId}
         />
       )}

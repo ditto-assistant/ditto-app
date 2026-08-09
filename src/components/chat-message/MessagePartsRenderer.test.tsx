@@ -182,7 +182,9 @@ describe("MessagePartsRenderer activity grouping", () => {
       },
     ]
 
-    render(() => <MessagePartsRenderer parts={parts} keyPrefix="ui-action" />)
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="ui-action" genUIEnabled />
+    ))
 
     expect(screen.getByRole("button", { name: /Worked/i })).toHaveAttribute(
       "aria-expanded",
@@ -401,6 +403,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix={`${testCase.name}-proposal`}
+        genUIEnabled
       />
     ))
 
@@ -486,6 +489,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix={`automation-${testCase.name}`}
+        genUIEnabled
       />
     ))
 
@@ -558,6 +562,7 @@ describe("MessagePartsRenderer activity grouping", () => {
       <MessagePartsRenderer
         parts={parts}
         keyPrefix="automation-backend-zero-values"
+        genUIEnabled
       />
     ))
 
@@ -569,6 +574,61 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.queryByText(/"kind": "automation_proposal"/i)
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps existing cards inline when the Gen UI Backroom flag is off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-inline-ui-action",
+          output: JSON.stringify({
+            kind: "ui_action",
+            title: "Review theme",
+            description: "Open the interface preferences.",
+            action: { type: "open_setting", target: "preferences.theme" },
+          }),
+        },
+      },
+    ]
+
+    render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="inline-ui-action" />
+    ))
+
+    expect(screen.getByTestId("ui-action-card")).toBeInTheDocument()
+    expect(screen.queryByText("Open in Cards")).not.toBeInTheDocument()
+  })
+
+  it("hides historical gen_ui tool activity when the flag is off", () => {
+    const parts: ContentV2[] = [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "call-hidden-gen-ui", name: "gen_ui", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: {
+          id: "call-hidden-gen-ui",
+          output: JSON.stringify({
+            kind: "gen_ui",
+            title: "Hidden generated interface",
+          }),
+        },
+      },
+    ]
+
+    const { container } = render(() => (
+      <MessagePartsRenderer parts={parts} keyPrefix="hidden-gen-ui" />
+    ))
+
+    expect(container).not.toHaveTextContent("Hidden generated interface")
+    expect(
+      container.querySelector('[data-generative-card-kind="gen_ui"]')
+    ).toBeNull()
   })
 
   it("keeps malformed proposal output in the collapsed generic result view", () => {

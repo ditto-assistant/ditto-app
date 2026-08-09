@@ -63,6 +63,7 @@ import { SubjectResultCard } from "./SubjectResultCard"
 import { SeedMemoriesDisplay } from "./SeedMemoriesDisplay"
 import {
   isGenerativeCardOutput,
+  matchGenerativeCard,
   parseStructuredRecord,
   renderGenerativeCard,
 } from "./GenerativeCardRuntime"
@@ -378,6 +379,8 @@ function getToolMeta(name: string): {
 interface MessagePartsRendererProps {
   parts: ContentV2[]
   keyPrefix: string
+  /** Backroom-controlled Gen UI capability. Omitted is intentionally off. */
+  genUIEnabled?: boolean
   /** Live streaming tool call args signal (only present during streaming) */
   streamingArgs?: Accessor<Map<string, string>>
 }
@@ -409,6 +412,12 @@ const ACTIVITY_PART_TYPES = new Set([
 const isGenerativeToolResult = (part: ContentV2) => {
   if (part.type !== "tool_result") return false
   return isGenerativeCardOutput(part.toolCallResponse?.output)
+}
+
+const isGenUIPart = (part: ContentV2): boolean => {
+  if (part.type === "tool_call") return part.toolCall?.name === "gen_ui"
+  if (part.type !== "tool_result") return false
+  return matchGenerativeCard(part.toolCallResponse?.output)?.kind === "gen_ui"
 }
 
 const shouldHideAndroidExplicitContent = (parts: readonly ContentV2[]) =>
@@ -477,6 +486,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     }
 
     nonImageParts().forEach((part, index) => {
+      // A disabled experimental result must not leak raw generated JSON into
+      // the generic tool log when an old conversation is reopened.
+      if (!props.genUIEnabled && isGenUIPart(part)) return
+
       // Generative cards are primary interaction objects. Rendering one inside
       // the generic "Worked" disclosure creates a second shell, hides its
       // controls, and makes the card feel like tool-log chrome instead of part
@@ -1011,6 +1024,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         const generativeCard = renderGenerativeCard(rawOutput, {
           toolCallId: part.toolCallResponse?.id,
           placement: "chat",
+          attentionDeckEnabled: props.genUIEnabled === true,
         })
         if (generativeCard) return generativeCard
 

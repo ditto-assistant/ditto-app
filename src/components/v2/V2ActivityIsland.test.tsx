@@ -9,11 +9,16 @@ import {
 
 const mocks = vi.hoisted(() => ({
   count: vi.fn(() => 0),
+  genUIEnabled: vi.fn(() => true),
   requestAgentTasks: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAgentJobs", () => ({
   useRunningJobCount: () => ({ count: mocks.count }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => mocks.genUIEnabled,
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -39,6 +44,7 @@ vi.mock("@/lib/activityIslandDevice", () => ({
 afterEach(() => {
   showV2Chat()
   setV2CardAttentionCount(0)
+  mocks.genUIEnabled.mockReturnValue(true)
 })
 
 describe("V2ActivityIsland", () => {
@@ -82,5 +88,17 @@ describe("V2ActivityIsland", () => {
 
     await fireEvent.click(toggle)
     expect(v2CardSurfaceView()).toBe("chat")
+  })
+
+  it("ignores card attention state when the Gen UI flag is off", () => {
+    mocks.genUIEnabled.mockReturnValue(false)
+    setV2CardAttentionCount(3)
+
+    render(() => <V2ActivityIsland />)
+
+    expect(
+      screen.getByRole("button", { name: "Open Ditto activity" })
+    ).toBeInTheDocument()
+    expect(screen.queryByText("3")).not.toBeInTheDocument()
   })
 })

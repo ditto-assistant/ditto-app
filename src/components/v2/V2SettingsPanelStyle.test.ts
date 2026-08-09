@@ -46,7 +46,7 @@ describe("V2 shared settings panel styles", () => {
       /\.v2-usage-page \{[\s\S]*?height: 100%;[\s\S]*?overflow-y: auto;[\s\S]*?scrollbar-width: thin;/
     )
     expect(styles).toMatch(
-      /\.v2-usage-settings :is\([\s\S]*?\.settings-surface-scroll[\s\S]*?\) \{[\s\S]*?height: auto !important;[\s\S]*?overflow: visible !important;/
+      /\.v2-usage-settings\s+:is\([\s\S]*?\.settings-surface-scroll[\s\S]*?\) \{[\s\S]*?height: auto !important;[\s\S]*?overflow: visible !important;/
     )
     expect(styles).toMatch(
       /\.v2-settings-panel-system \.settings-surface-scroll \{[\s\S]*?overscroll-behavior-y: contain;[\s\S]*?scrollbar-width: thin;/

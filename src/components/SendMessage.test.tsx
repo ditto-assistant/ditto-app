@@ -3620,6 +3620,30 @@ describe("SendMessage", () => {
       ).toMatchObject({ kgID })
     })
 
+    it("preserves an A2UI action in queued turn metadata", () => {
+      const a2uiAction = {
+        version: "v0.9" as const,
+        action: {
+          name: "respond" as const,
+          surfaceId: "call_123",
+          sourceComponentId: "action-0",
+          timestamp: "2026-08-09T18:30:00.000Z",
+          context: {
+            actionId: "approve",
+            response: "Approve the brief.",
+          },
+        },
+      }
+      expect(
+        queuedPromptMetadata(
+          [{ type: "text", content: "Approve the brief." }],
+          "",
+          false,
+          a2uiAction
+        )
+      ).toMatchObject({ a2uiAction })
+    })
+
     it("does not enqueue when the thread changes during a same-workspace upload", async () => {
       Object.assign(mockActiveGraph.state, {
         alias: "owned-space",
