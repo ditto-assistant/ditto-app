@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   setActiveThreadId: vi.fn(),
   setFilesSurfaceSelection: vi.fn(),
   openFileArtifact: vi.fn(),
+  fileArtifacts: [] as Array<Record<string, unknown>>,
   searchArtifacts: [] as Array<Record<string, unknown>>,
   searchQuery: "",
   searchFilter: "all",
@@ -185,12 +186,12 @@ vi.mock("./V2FilesDirectory", () => ({
     selectedArtifact: () => null,
     query: () => "",
     setQuery: vi.fn(),
-    artifacts: () => [],
+    artifacts: () => mocks.fileArtifacts,
     projects: () => [],
     categoryLabel: () => "Docs",
     categoryPending: () => false,
     categoryError: () => false,
-    categoryEmpty: () => true,
+    categoryEmpty: () => mocks.fileArtifacts.length === 0,
     openingProject: () => null,
     projectError: () => "",
     storageDetail: () => "Not connected",
@@ -242,6 +243,7 @@ describe("V2 desktop content ownership", () => {
   afterEach(() => {
     mocks.searchQuery = ""
     mocks.searchFilter = "all"
+    mocks.fileArtifacts = []
     mocks.searchArtifacts = []
     mocks.isDesktop.mockReturnValue(true)
     vi.clearAllMocks()
@@ -264,7 +266,20 @@ describe("V2 desktop content ownership", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("keeps file rows out of the desktop main pane while exposing folders", () => {
+  it("renders the selected folder's files in the desktop main pane", async () => {
+    mocks.fileArtifacts = [
+      {
+        id: "artifact-1",
+        agentId: "main",
+        title: "Project brief",
+        path: "Project brief.md",
+        artifactType: "document",
+        fileType: "md",
+        contentType: "text/markdown",
+        createdAt: "2026-08-01T12:00:00Z",
+        updatedAt: "2026-08-01T12:00:00Z",
+      },
+    ]
     render(() => <V2Shell chatFeed={<V2FilesSurface />} />)
 
     expect(
@@ -284,6 +299,14 @@ describe("V2 desktop content ownership", () => {
       screen.getByRole("button", { name: "Open Docs folder" })
     ).toHaveAttribute("aria-pressed", "true")
     const main = screen.getByRole("main")
+    const fileButton = within(main).getByRole("button", {
+      name: "Open Project brief",
+    })
+    expect(fileButton).toBeInTheDocument()
+    await fireEvent.click(fileButton)
+    expect(mocks.openFileArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "artifact-1" })
+    )
     expect(
       within(main).queryByRole("searchbox", { name: "Search files" })
     ).not.toBeInTheDocument()
@@ -293,6 +316,9 @@ describe("V2 desktop content ownership", () => {
     expect(
       within(main).queryByRole("navigation", { name: "File categories" })
     ).not.toBeInTheDocument()
+    expect(
+      within(main).getByText("Optional Hippius storage")
+    ).toBeInTheDocument()
   })
 
   it("restores the real workspace selector on the mobile Files surface", async () => {

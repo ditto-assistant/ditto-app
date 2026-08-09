@@ -3382,6 +3382,10 @@ button.v2-search-result {
   box-shadow: none;
 }
 
+.v2-files-surface .v2-storage-overview > .v2-storage-files-tray {
+  margin-top: 0;
+}
+
 .v2-files-zero > span {
   display: grid;
   width: 40px;

@@ -52,6 +52,11 @@ const sharedArtifact = {
 const mocks = vi.hoisted(() => ({
   createArtifact: vi.fn(),
   openFiles: vi.fn(),
+  storageStatus: {
+    configured: false,
+    enabled: false,
+    credentialState: "ready",
+  } as Record<string, unknown>,
   useArtifacts: vi.fn(),
   useProjects: vi.fn(),
 }))
@@ -78,7 +83,9 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
   useHippiusStorage: () => ({
-    data: { configured: false, enabled: false },
+    get data() {
+      return mocks.storageStatus
+    },
     isError: false,
     isLoading: false,
     isPending: false,
@@ -120,6 +127,8 @@ function DirectoryHarness() {
   return (
     <div>
       <span data-testid="view">{directory.view()}</span>
+      <span data-testid="storage-detail">{directory.storageDetail()}</span>
+      <span data-testid="storage-status">{directory.storageStatus()}</span>
       <span data-testid="matches">
         {directory
           .artifacts()
@@ -174,6 +183,11 @@ function DirectoryHarness() {
 
 describe("V2FilesDirectory", () => {
   afterEach(() => {
+    mocks.storageStatus = {
+      configured: false,
+      enabled: false,
+      credentialState: "ready",
+    }
     vi.clearAllMocks()
     window.localStorage.clear()
   })
@@ -287,5 +301,26 @@ describe("V2FilesDirectory", () => {
     expect(
       screen.getAllByRole("button", { name: "Open Meeting notes" })
     ).toHaveLength(2)
+  })
+
+  it("treats disabled Hippius storage as paused even with stale credentials", () => {
+    mocks.storageStatus = {
+      configured: true,
+      enabled: false,
+      credentialState: "reconnect_required",
+    }
+
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    expect(screen.getByTestId("storage-detail")).toHaveTextContent(
+      "Storage paused"
+    )
+    expect(screen.getByTestId("storage-status")).toHaveTextContent(
+      "DittoStorage paused"
+    )
   })
 })
