@@ -20,6 +20,7 @@ import AgentIntegrationsTabContent from "@/components/modals/Settings/AgentInteg
 import WorkflowsSurface from "@/components/workflows/WorkflowsSurface"
 import { CodeModeDocsSurface } from "@/components/automations/CodeModeDocsSurface"
 import AppsTabContent from "@/components/modals/Settings/AppsTabContent"
+import ConnectionsTabContent from "@/components/modals/Settings/ConnectionsTabContent"
 import ArchivedTabContent from "@/components/modals/Settings/ArchivedTabContent"
 import DevTabContent from "@/components/modals/Settings/DevTabContent"
 import DittoCodeTabContent from "@/components/modals/Settings/DittoCodeTabContent"
@@ -229,6 +230,8 @@ function useSettingsContent() {
         return <ImportTabContent />
       case "passport":
         return <PassportTabContent />
+      case "connections":
+        return <ConnectionsTabContent />
       case "dev":
         return <DevTabContent />
       case "about":
@@ -477,6 +480,9 @@ export function SettingsSurfaceContent(props: {
             </Match>
             <Match when={settingsSurfaceTab() === "passport"}>
               {content.tabContent("passport")}
+            </Match>
+            <Match when={settingsSurfaceTab() === "connections"}>
+              {content.tabContent("connections")}
             </Match>
             <Match
               when={settingsSurfaceTab() === "dev" && isDevSettingsTabVisible()}
