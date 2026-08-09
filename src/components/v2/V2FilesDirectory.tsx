@@ -217,6 +217,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       return "Checking DittoStorage"
     if (storageQuery.isError) return "DittoStorage unavailable"
     if (!storageQuery.data?.configured) return "Not connected"
+    if (storageQuery.data.credentialState === "reconnect_required")
+      return "Reconnect DittoStorage in Settings"
     if (!storageQuery.data.enabled) return "Connected, currently paused"
     return storageQuery.data.bucket || "DittoStorage connected"
   }
@@ -226,6 +228,8 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
       return "DittoStorage loading"
     if (storageQuery.isError) return "DittoStorage unavailable"
     if (!storageQuery.data?.configured) return "DittoStorage not connected"
+    if (storageQuery.data.credentialState === "reconnect_required")
+      return "DittoStorage needs attention"
     if (!storageQuery.data.enabled) return "DittoStorage paused"
     return "DittoStorage connected"
   }
