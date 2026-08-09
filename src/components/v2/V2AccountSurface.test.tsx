@@ -227,6 +227,27 @@ describe("V2AccountSurface", () => {
     expect(screen.getByText("Reconnect required")).toBeInTheDocument()
   })
 
+  it("shows disabled storage as paused even when its credentials are stale", () => {
+    mocks.settingsTab = "usage"
+    mocks.storageStatus = {
+      configured: true,
+      enabled: false,
+      bucket: "private-files",
+      credentialState: "reconnect_required",
+    }
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(screen.getByText("Connected · Paused")).toBeInTheDocument()
+    expect(screen.queryByText("Reconnect required")).not.toBeInTheDocument()
+  })
+
   it("returns Account to the surface that opened Settings", async () => {
     mocks.settingsTab = "general"
 
