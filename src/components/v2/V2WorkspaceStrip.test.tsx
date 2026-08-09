@@ -156,4 +156,36 @@ describe("V2WorkspaceStrip", () => {
     expect(container.querySelector(".v2-workspace-skeleton")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Memory:/ })).toBeNull()
   })
+
+  it("keeps long workspace names available through the contained dropdown", () => {
+    const longName = "Snipolas Creations workspace"
+    const longWorkspace = graph({
+      alias: "snipolas",
+      kgID: "app_snipolas_user",
+      isMain: false,
+      companyID: "company-1",
+      name: longName,
+      owned: false,
+    })
+    const secondWorkspace = graph({
+      alias: "feedback-triager",
+      kgID: "app_feedback_triager_user",
+      isMain: false,
+      companyID: "company-1",
+      name: "feedback-triager",
+      owned: false,
+    })
+    mocks.workspaces.mockReturnValue([
+      personal,
+      company,
+      longWorkspace,
+      secondWorkspace,
+    ])
+
+    render(() => <V2WorkspaceStrip />)
+    openMenu()
+
+    expect(screen.getByRole("menu")).toHaveTextContent(longName)
+    expect(screen.getByRole("menu")).toHaveTextContent("feedback-triager")
+  })
 })

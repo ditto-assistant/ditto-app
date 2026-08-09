@@ -1,6 +1,7 @@
 import { createEffect, For, Show } from "solid-js"
 import QuickSearch from "@/components/QuickSearch"
 import { V2Icon } from "@/components/v2/V2Brand"
+import V2SegmentedGroup from "@/components/v2/V2SegmentedGroup"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 
@@ -87,7 +88,7 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
         />
       </label>
 
-      <div class="v2-search-filters" aria-label="Search filters">
+      <V2SegmentedGroup class="v2-search-filters" label="Search filters">
         <For each={["all", "chats", "people", "files"] as const}>
           {(item) => (
             <button
@@ -102,7 +103,7 @@ export function V2SearchControls(props: { sidebar?: boolean }) {
             </button>
           )}
         </For>
-      </div>
+      </V2SegmentedGroup>
     </div>
   )
 }

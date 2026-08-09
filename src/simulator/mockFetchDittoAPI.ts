@@ -2120,7 +2120,7 @@ const handleSimulatorRequest = (
             graphPath: "",
             mode: "company",
             role: "owner",
-            name: "Omni Aura graph",
+            name: "Omni Aura Operations workspace",
             canRead: true,
             canWrite: true,
             companyID: "sim-company",

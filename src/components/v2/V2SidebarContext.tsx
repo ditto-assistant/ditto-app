@@ -5,6 +5,7 @@ import {
   friendshipCounterpart,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
+import V2SegmentedGroup from "@/components/v2/V2SegmentedGroup"
 import { V2FileFilterMenu } from "@/components/v2/V2FileDirectoryControls"
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
@@ -213,7 +214,7 @@ function V2FriendsSidebarContext(props: V2SidebarContextProps) {
         </span>
       </header>
 
-      <div class="v2-sidebar-segmented" aria-label="Friends view">
+      <V2SegmentedGroup class="v2-sidebar-segmented" label="Friends view">
         <For each={["contacts", "explore"] as const}>
           {(view) => (
             <button
@@ -226,7 +227,7 @@ function V2FriendsSidebarContext(props: V2SidebarContextProps) {
             </button>
           )}
         </For>
-      </div>
+      </V2SegmentedGroup>
 
       <Show when={requestCount() > 0}>
         <button

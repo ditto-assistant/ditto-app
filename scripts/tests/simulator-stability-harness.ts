@@ -970,6 +970,124 @@ async function runV2MobileSidebarColdSettingsStability(page: Page) {
   }
 }
 
+async function runV2MobileSelectorContainment(page: Page) {
+  const widths = [320, 375, 390, 402]
+  const readings: Array<Record<string, unknown>> = []
+
+  const readContainment = async (surface: string) => {
+    const reading = await page.evaluate((surfaceName) => {
+      const viewportWidth = window.innerWidth
+      const documentWidth = document.scrollingElement?.scrollWidth ?? 0
+      const boundedGroups = Array.from(
+        document.querySelectorAll<HTMLElement>(
+          ".v2-segmented-group, .v2-workspace-trigger"
+        )
+      )
+        .filter((element) => element.getBoundingClientRect().width > 0)
+        .map((element) => {
+          const rect = element.getBoundingClientRect()
+          return {
+            label: element.getAttribute("aria-label"),
+            left: rect.left,
+            right: rect.right,
+            width: rect.width,
+          }
+        })
+      const outsideViewport = boundedGroups.filter(
+        (group) => group.left < -1 || group.right > viewportWidth + 1
+      )
+      const rails = Array.from(
+        document.querySelectorAll<HTMLElement>(".v2-source-filters")
+      )
+        .filter((element) => element.getBoundingClientRect().width > 0)
+        .map((element) => {
+          const rect = element.getBoundingClientRect()
+          element.scrollLeft = element.scrollWidth
+          return {
+            className: element.className,
+            left: rect.left,
+            right: rect.right,
+            clientWidth: element.clientWidth,
+            scrollWidth: element.scrollWidth,
+            scrollLeft: element.scrollLeft,
+          }
+        })
+      const outsideRails = rails.filter(
+        (rail) => rail.left < -1 || rail.right > viewportWidth + 1
+      )
+
+      return {
+        surface: surfaceName,
+        viewportWidth,
+        documentWidth,
+        windowScrollX: window.scrollX,
+        boundedGroups,
+        outsideViewport,
+        rails,
+        outsideRails,
+      }
+    }, surface)
+
+    if (reading.documentWidth > reading.viewportWidth + 1) {
+      throw new Error(
+        `${surface} document width ${reading.documentWidth}px exceeds its ${reading.viewportWidth}px viewport`
+      )
+    }
+    if (reading.windowScrollX !== 0) {
+      throw new Error(
+        `${surface} moved the page horizontally to ${reading.windowScrollX}px`
+      )
+    }
+    if (reading.outsideViewport.length > 0) {
+      throw new Error(
+        `${surface} has segmented controls outside the viewport: ${JSON.stringify(reading.outsideViewport)}`
+      )
+    }
+    if (reading.outsideRails.length > 0) {
+      throw new Error(
+        `${surface} has selector rails outside the viewport: ${JSON.stringify(reading.outsideRails)}`
+      )
+    }
+
+    readings.push(reading)
+  }
+
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 844 })
+    await page.evaluate(() => window.__dittoSimulator!.openNewChat())
+    await page.locator(".v2-home-surface").waitFor({ state: "visible" })
+    await page.locator(".v2-workspace-trigger").waitFor({ state: "visible" })
+    await readContainment(`${width}px Chats`)
+
+    await page.getByRole("button", { name: "Files", exact: true }).click()
+    await page.locator("[data-main-surface='files']").waitFor({
+      state: "visible",
+    })
+    await readContainment(`${width}px Files`)
+
+    await page.getByRole("button", { name: "Friends", exact: true }).click()
+    await page.locator("[data-main-surface='friends']").waitFor({
+      state: "visible",
+    })
+    await readContainment(`${width}px Friends`)
+
+    await page.getByRole("button", { name: "Search", exact: true }).click()
+    await page.locator("[data-main-surface='search']").waitFor({
+      state: "visible",
+    })
+    await readContainment(`${width}px Search`)
+  }
+
+  return {
+    widths,
+    surfacesChecked: readings.length,
+    locallyScrollableRails: readings.flatMap((reading) =>
+      (reading.rails as Array<{ className: string }>).map(
+        (rail) => rail.className
+      )
+    ),
+  }
+}
 async function runScenario(
   page: Page,
   id: string,
@@ -1091,6 +1209,12 @@ async function main() {
         "not a cold-query suspension. Must be fixed before V2 ships — it is " +
         "the scroll+focus-loss regression class AGENTS.md is built around.",
       run: () => runV2MobileSidebarColdSettingsStability(mobilePage),
+    },
+    {
+      id: "v2-mobile-selectors-stay-contained",
+      page: compactIOSPage,
+      shell: "v2",
+      run: () => runV2MobileSelectorContainment(compactIOSPage),
     },
   ].filter((scenario) => selected(scenario.id))
 

@@ -14,6 +14,7 @@ import {
   type FriendUser,
 } from "@/api/friends"
 import { V2Icon } from "@/components/v2/V2Brand"
+import V2SegmentedGroup from "@/components/v2/V2SegmentedGroup"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
 import {
   useAcceptFriendRequest,
@@ -187,14 +188,14 @@ function V2FriendsDirectory(props: { sidebar?: boolean }) {
       </Show>
 
       <div class="v2-depth-scroll">
-        <nav class="v2-segmented" aria-label="Friends views">
+        <V2SegmentedGroup as="nav" class="v2-segmented" label="Friends views">
           <button type="button" class="is-active" aria-current="page">
             Friends
           </button>
           <button type="button" onClick={showExplore}>
             For You
           </button>
-        </nav>
+        </V2SegmentedGroup>
 
         <ContactsView
           headingIdPrefix={directoryId}

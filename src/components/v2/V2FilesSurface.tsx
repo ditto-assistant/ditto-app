@@ -26,6 +26,7 @@ import {
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import V2ProfileMenu from "@/components/v2/V2ProfileMenu"
+import V2SegmentedGroup from "@/components/v2/V2SegmentedGroup"
 import V2WorkspaceStrip from "@/components/v2/V2WorkspaceStrip"
 import {
   useAgentArtifactRead,
@@ -887,7 +888,7 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
       </header>
 
       <Show when={canShowSource()}>
-        <div class="v2-editor-tools" aria-label="File view">
+        <V2SegmentedGroup class="v2-editor-tools" label="File view">
           <button
             type="button"
             classList={{ "is-active": viewMode() === "preview" }}
@@ -904,7 +905,7 @@ function V2FileEditor(props: { artifact: AgentArtifact; onBack: () => void }) {
           >
             Source
           </button>
-        </div>
+        </V2SegmentedGroup>
       </Show>
 
       <div class="v2-editor-canvas">
