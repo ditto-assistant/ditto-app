@@ -69,24 +69,60 @@ describe("V2WorkspaceStrip", () => {
   it("switches through the real workspace selection interface", async () => {
     render(() => <V2WorkspaceStrip />)
 
-    expect(screen.getByRole("button", { name: "Personal" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Life" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
+    expect(
+      screen.queryByRole("button", { name: "Personal" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Acme" })
+    ).not.toBeInTheDocument()
 
     await fireEvent.click(screen.getByRole("button", { name: "Work" }))
 
     expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
-    expect(screen.getByRole("button", { name: "Acme" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Work" })).toHaveAttribute(
       "aria-pressed",
       "true"
     )
   })
 
-  it("disables Work when no real company workspace exists", () => {
+  it("renders no selector when only one workspace is available", () => {
     mocks.workWorkspaces.mockReturnValue([])
+    mocks.workspaces.mockReturnValue([personal])
     render(() => <V2WorkspaceStrip />)
 
-    expect(screen.getByRole("button", { name: "Work" })).toBeDisabled()
+    expect(
+      screen.queryByRole("region", { name: "Workspace context" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("shows only the compact workspace choices when one mode has options", () => {
+    const projects = graph({
+      alias: "projects",
+      kgID: "app_projects_user",
+      isMain: false,
+      name: "Projects",
+    })
+    mocks.lifeWorkspaces.mockReturnValue([personal, projects])
+    mocks.workWorkspaces.mockReturnValue([])
+    mocks.workspaces.mockReturnValue([personal, projects])
+
+    render(() => <V2WorkspaceStrip />)
+
+    expect(
+      screen.queryByRole("button", { name: "Life" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "Work" })
+    ).not.toBeInTheDocument()
+    expect(screen.getByLabelText("Life workspaces")).toHaveAttribute(
+      "data-option-count",
+      "2"
+    )
+    expect(screen.getByRole("button", { name: "Personal" })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Projects" })).toBeVisible()
   })
 })

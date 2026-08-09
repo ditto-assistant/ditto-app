@@ -11,9 +11,29 @@ export default function V2WorkspaceStrip() {
   const directory = useWorkspaceDirectory()
   const [mode, setMode] = createSignal<WorkspaceMode>("life")
 
+  const availableModes = createMemo<WorkspaceMode[]>(() => {
+    const modes: WorkspaceMode[] = []
+    if (directory.lifeWorkspaces().length > 0) modes.push("life")
+    if (directory.workWorkspaces().length > 0) modes.push("work")
+    return modes
+  })
+
   createEffect(() => {
+    if (directory.isPending()) return
+
     const active = directory.activeWorkspace()
-    if (active) setMode(workspaceModeForGraph(active))
+    if (active) {
+      const activeMode = workspaceModeForGraph(active)
+      if (availableModes().includes(activeMode)) {
+        setMode(activeMode)
+        return
+      }
+    }
+
+    const firstAvailableMode = availableModes()[0]
+    if (firstAvailableMode && !availableModes().includes(mode())) {
+      setMode(firstAvailableMode)
+    }
   })
 
   const visibleWorkspaces = createMemo(() =>
@@ -33,59 +53,41 @@ export default function V2WorkspaceStrip() {
     }
   }
 
-  return (
-    <section class="v2-workspace-context" aria-label="Workspace context">
-      <div class="v2-workspace-pill" aria-label="Life or Work">
-        <button
-          type="button"
-          classList={{ "is-selected": mode() === "life" }}
-          aria-pressed={mode() === "life"}
-          disabled={
-            directory.isPending() || directory.lifeWorkspaces().length === 0
-          }
-          onClick={() => selectMode("life")}
-        >
-          Life
-        </button>
-        <button
-          type="button"
-          classList={{ "is-selected": mode() === "work" }}
-          aria-pressed={mode() === "work"}
-          disabled={
-            directory.isPending() || directory.workWorkspaces().length === 0
-          }
-          title={
-            !directory.isPending() && directory.workWorkspaces().length === 0
-              ? "No company workspaces are available"
-              : undefined
-          }
-          onClick={() => selectMode("work")}
-        >
-          Work
-        </button>
-      </div>
+  const hasModeChoice = createMemo(() => availableModes().length > 1)
+  const hasWorkspaceChoice = createMemo(() => visibleWorkspaces().length > 1)
+  const hasVisibleChoice = createMemo(
+    () => !directory.isPending() && (hasModeChoice() || hasWorkspaceChoice())
+  )
 
-      <Show
-        when={!directory.isPending()}
-        fallback={
-          <div class="v2-workspace-loading" role="status">
-            Loading workspaces…
+  return (
+    <Show when={hasVisibleChoice()}>
+      <section class="v2-workspace-context" aria-label="Workspace context">
+        <Show when={hasModeChoice()}>
+          <div
+            class="v2-workspace-pill"
+            aria-label="Life or Work"
+            data-option-count={availableModes().length}
+          >
+            <For each={availableModes()}>
+              {(availableMode) => (
+                <button
+                  type="button"
+                  classList={{ "is-selected": mode() === availableMode }}
+                  aria-pressed={mode() === availableMode}
+                  onClick={() => selectMode(availableMode)}
+                >
+                  {availableMode === "life" ? "Life" : "Work"}
+                </button>
+              )}
+            </For>
           </div>
-        }
-      >
-        <Show
-          when={visibleWorkspaces().length > 0}
-          fallback={
-            <p class="v2-workspace-empty">
-              {directory.error()
-                ? "Workspaces could not be loaded."
-                : "No workspaces are available here."}
-            </p>
-          }
-        >
+        </Show>
+
+        <Show when={hasWorkspaceChoice()}>
           <div
             class="v2-workspace-switcher"
             aria-label={`${mode() === "life" ? "Life" : "Work"} workspaces`}
+            data-option-count={visibleWorkspaces().length}
           >
             <For each={visibleWorkspaces()}>
               {(workspace) => {
@@ -109,7 +111,7 @@ export default function V2WorkspaceStrip() {
             </For>
           </div>
         </Show>
-      </Show>
-    </section>
+      </section>
+    </Show>
   )
 }

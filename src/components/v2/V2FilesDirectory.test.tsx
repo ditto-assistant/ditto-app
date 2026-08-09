@@ -17,8 +17,9 @@ const artifact = {
   contentType: "text/markdown",
   userId: "user-1",
   sourcePairID: "pair-1",
-  createdAt: "2026-07-24T12:00:00Z",
-  updatedAt: "2026-07-24T12:00:00Z",
+  sizeBytes: 20,
+  createdAt: "2026-07-26T12:00:00Z",
+  updatedAt: "2026-07-26T12:00:00Z",
 } as AgentArtifact
 
 const otherArtifact = {
@@ -30,6 +31,9 @@ const otherArtifact = {
   artifactType: "attachment",
   originalFilename: "Meeting notes.md",
   sourcePairID: "",
+  sizeBytes: 50,
+  createdAt: "2026-07-25T12:00:00Z",
+  updatedAt: "2026-07-25T12:00:00Z",
 } as AgentArtifact
 
 const sharedArtifact = {
@@ -40,6 +44,9 @@ const sharedArtifact = {
   title: "Shared roadmap",
   path: "Shared roadmap.md",
   sourcePairID: "pair-3",
+  sizeBytes: 100,
+  createdAt: "2026-07-24T12:00:00Z",
+  updatedAt: "2026-07-24T12:00:00Z",
 } as AgentArtifact
 
 const mocks = vi.hoisted(() => ({
@@ -118,6 +125,15 @@ function DirectoryHarness() {
       <button type="button" onClick={() => directory.openArtifact(artifact)}>
         Open artifact
       </button>
+      <button
+        type="button"
+        onClick={() => directory.openArtifact(otherArtifact)}
+      >
+        Open second artifact
+      </button>
+      <button type="button" onClick={() => directory.selectCategory("recents")}>
+        Show recents
+      </button>
       <button type="button" onClick={() => directory.setQuery("meeting")}>
         Filter
       </button>
@@ -139,12 +155,24 @@ function DirectoryHarness() {
       >
         Shared with me
       </button>
+      <button type="button" onClick={() => directory.selectSort("name")}>
+        Sort A–Z
+      </button>
+      <button type="button" onClick={() => directory.selectSort("date")}>
+        Sort Date
+      </button>
+      <button type="button" onClick={() => directory.selectSort("size")}>
+        Sort Size
+      </button>
     </div>
   )
 }
 
 describe("V2FilesDirectory", () => {
-  afterEach(() => vi.clearAllMocks())
+  afterEach(() => {
+    vi.clearAllMocks()
+    window.localStorage.clear()
+  })
 
   it("shares one query owner and opens the exact selected artifact", async () => {
     render(() => (
@@ -179,6 +207,24 @@ describe("V2FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent("Meeting notes")
   })
 
+  it("shows files in the order they were most recently opened", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Open artifact" }))
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Open second artifact" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Show recents" }))
+
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Meeting notes,Project brief"
+    )
+  })
+
   it("filters real artifacts by how they entered Files", async () => {
     render(() => (
       <V2FilesDirectoryProvider>
@@ -198,6 +244,29 @@ describe("V2FilesDirectory", () => {
       screen.getByRole("button", { name: "Shared with me" })
     )
     expect(screen.getByTestId("matches")).toHaveTextContent("Shared roadmap")
+  })
+
+  it("sorts the shared directory by name, date, and size", async () => {
+    render(() => (
+      <V2FilesDirectoryProvider>
+        <DirectoryHarness />
+      </V2FilesDirectoryProvider>
+    ))
+
+    await fireEvent.click(screen.getByRole("button", { name: "Sort A–Z" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Meeting notes,Project brief,Shared roadmap"
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Sort Size" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Shared roadmap,Meeting notes,Project brief"
+    )
+
+    await fireEvent.click(screen.getByRole("button", { name: "Sort Date" }))
+    expect(screen.getByTestId("matches")).toHaveTextContent(
+      "Project brief,Meeting notes,Shared roadmap"
+    )
   })
 
   it("renders the same directory truth through main and sidebar adapters", () => {
