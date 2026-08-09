@@ -224,6 +224,11 @@ export function useDiscordOAuth() {
             err instanceof Error ? err.message : "Failed to connect Discord"
           )
         }
+      } else {
+        // Neither a code nor an error came back (malformed callback). Say so
+        // rather than dropping the user back to an idle button with no feedback
+        // — the native path already reports this case.
+        toast.error("Discord sign-in failed: missing authorization code")
       }
       setIsConnecting(false)
     }
