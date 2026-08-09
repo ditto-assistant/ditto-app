@@ -123,6 +123,8 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
     if (storage.isPending || storage.isLoading) return "loading"
     if (storage.isError) return "error"
     if (!storage.data?.configured) return "off"
+    if (storage.data.credentialState === "reconnect_required")
+      return "reconnect"
     return storage.data.enabled ? "connected" : "paused"
   })
   const storageLabel = createMemo(() => {
@@ -133,6 +135,8 @@ function V2UsageOverview(props: { settingsSurface: JSX.Element }) {
         return "Unavailable"
       case "off":
         return "Not connected"
+      case "reconnect":
+        return "Reconnect required"
       case "paused":
         return "Connected · Paused"
       case "connected":
@@ -317,12 +321,16 @@ function V2AccountLanding(props: { onOpenSettingsNavigation: () => void }) {
     if (storage.isPending || storage.isLoading) return "Loading storage…"
     if (storage.isError) return "Storage unavailable"
     if (!storage.data?.configured) return "Not connected"
+    if (storage.data.credentialState === "reconnect_required")
+      return "Reconnect storage"
     if (!storage.data.enabled) return "Connected · Paused"
     return storage.data.bucket || "Connected"
   })
   const storageState = createMemo(() => {
     if (storage.isPending || storage.isLoading) return "…"
     if (storage.isError || !storage.data?.configured) return "Off"
+    if (storage.data.credentialState === "reconnect_required")
+      return "Action needed"
     return storage.data.enabled ? "Ready" : "Paused"
   })
   const hasPaidPlan = createMemo(() => {
