@@ -12,7 +12,9 @@ import {
   createSimulatorSession,
   deleteSimulatorSession,
   listSimulatorSessions,
+  searchSimulatorSubjects,
   simulatorRawResponse,
+  simulatorTopSubjects,
   updateSimulatorSession,
 } from "./mockChatState"
 import { setSimulatorProfileAvatarUploaded } from "./mockProfileState"
@@ -166,6 +168,47 @@ export async function fetchWithDittoHeadersForUser(
         ? simulatorRawResponse(undefined, { status: 204 })
         : simulatorRawResponse({ error: "session not found" }, { status: 404 })
     }
+  }
+
+  // Subject lookups behind the V2 "New agent" sheet's context picker. Without
+  // these the sheet falls through to a real backend from inside the simulator.
+  if (/^\/api\/v4\/users\/[^/]+\/kg\/subjects\/top$/.test(parsedURL.pathname)) {
+    return simulatorRawResponse({
+      results: simulatorTopSubjects(),
+      metadata: {
+        limit: Number(parsedURL.searchParams.get("limit") ?? 15),
+        offset: Number(parsedURL.searchParams.get("offset") ?? 0),
+        totalCount: simulatorTopSubjects().length,
+      },
+    })
+  }
+
+  if (
+    /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/search$/.test(parsedURL.pathname)
+  ) {
+    const query = parsedURL.searchParams.get("query") ?? ""
+    return simulatorRawResponse({
+      results: searchSimulatorSubjects(query),
+      metadata: {
+        query,
+        topK: Number(parsedURL.searchParams.get("topK") ?? 5),
+        minSimilarity: Number(parsedURL.searchParams.get("minSimilarity") ?? 0),
+      },
+    })
+  }
+
+  // The simulator has no memory graph, so memory search resolves empty rather
+  // than reaching the network. Subject seeding is what the sheet exercises.
+  if (
+    /^\/api\/v4\/users\/[^/]+\/memories\/search-with-details$/.test(
+      parsedURL.pathname
+    )
+  ) {
+    return simulatorRawResponse({
+      memories: [],
+      details: {},
+      externalMemories: [],
+    })
   }
 
   if (/^\/api\/v4\/users\/[^/]+\/thought-trains/.test(path)) {
