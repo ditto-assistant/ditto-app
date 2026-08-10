@@ -364,17 +364,19 @@ describe("V2SidebarContext", () => {
     expect(screen.queryByText("Avery Lee")).not.toBeInTheDocument()
   })
 
-  it("puts search controls in the desktop sidebar", () => {
+  // The search input lives on the surface itself, at every breakpoint. The
+  // sidebar is only an entry point, so desktop no longer renders a second
+  // field competing with the palette's own.
+  it("offers search as a sidebar entry point, not a second input", () => {
     mocks.surface = "search"
     render(() => <V2SidebarContext desktop onNavigate={mocks.onNavigate} />)
 
     expect(
-      screen.getByRole("searchbox", { name: "Search Ditto" })
+      screen.queryByRole("searchbox", { name: "Search Ditto" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /Search everything/ })
     ).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "All" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Chats" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Friends" })).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Files" })).toBeInTheDocument()
   })
 
   it("gives Settings a navigable sidebar instead of an empty dead end", async () => {

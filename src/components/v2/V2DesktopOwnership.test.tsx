@@ -27,6 +27,12 @@ const mocks = vi.hoisted(() => ({
   setSettingsSurfaceTab: vi.fn(),
 }))
 
+// V2SearchSurface now hosts the real QuickSearch palette, which reaches
+// @tanstack/solid-store through its hotkey binding — unresolvable here.
+vi.mock("@/components/QuickSearch", () => ({
+  default: () => <div data-testid="quick-search">Quick search palette</div>,
+}))
+
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => mocks.isDesktop,
 }))
@@ -371,21 +377,10 @@ describe("V2 desktop content ownership", () => {
     expect(drawerQueries.queryByRole("button", { name: "Log out" })).toBeNull()
   })
 
-  it("keeps search controls in the sidebar and results in the main pane", () => {
+  it("hands the main pane to the shared search palette", () => {
     render(() => <V2SearchSurface />)
 
-    const idleSearch = screen.getByRole("region", { name: "Search Ditto" })
-    expect(
-      within(idleSearch).getByText(
-        "Find chats, Friends, and files available in this workspace."
-      )
-    ).toBeInTheDocument()
-    expect(
-      idleSearch.querySelector('[data-v2-icon="search"]')
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByRole("searchbox", { name: "Search Ditto" })
-    ).not.toBeInTheDocument()
+    expect(screen.getByTestId("quick-search")).toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Cancel" })
     ).not.toBeInTheDocument()
@@ -402,29 +397,6 @@ describe("V2 desktop content ownership", () => {
         .querySelector('[data-v2-icon="back"]')
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
-  })
-
-  it("opens a V2 file result through the shared Files directory", async () => {
-    mocks.searchArtifacts = [
-      {
-        id: "artifact-1",
-        agentId: "main",
-        title: "Project brief",
-        path: "Project brief.md",
-        artifactType: "document",
-        fileType: "md",
-      },
-    ]
-    mocks.searchQuery = "project"
-    render(() => <V2SearchSurface />)
-
-    await screen.findByText("Project brief")
-    await screen.getByText("Project brief").click()
-
-    expect(mocks.openFileArtifact).toHaveBeenCalledWith(
-      expect.objectContaining({ id: "artifact-1" })
-    )
-    expect(mocks.setFilesSurfaceSelection).not.toHaveBeenCalled()
   })
 
   it("does not repeat the workspace selector on the desktop chat canvas", () => {

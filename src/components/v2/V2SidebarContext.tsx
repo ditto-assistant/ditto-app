@@ -9,7 +9,6 @@ import { V2FileFilterMenu } from "@/components/v2/V2FileDirectoryControls"
 import V2FileDirectoryList from "@/components/v2/V2FileDirectoryList"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { V2FriendsSidebarDirectory } from "@/components/v2/V2FriendsSurface"
-import { V2SearchControls } from "@/components/v2/V2SearchSurface"
 import V2ThreadList from "@/components/v2/V2ThreadList"
 import {
   FLAG_APPS,
@@ -387,24 +386,20 @@ function V2SearchSidebarContext(props: V2SidebarContextProps) {
           <small>Current workspace and permissions</small>
         </span>
       </header>
-      <Show
-        when={props.desktop}
-        fallback={
-          <button
-            type="button"
-            class="v2-sidebar-empty-action"
-            onClick={openSearch}
-          >
-            <V2Icon name="search" />
-            <span>
-              <strong>Search everything</strong>
-              <small>Chats, people, and files</small>
-            </span>
-          </button>
-        }
+      {/* One input, and it lives on the surface. The sidebar is an entry
+          point on every breakpoint so desktop no longer shows a second field
+          competing with the palette's own. */}
+      <button
+        type="button"
+        class="v2-sidebar-empty-action"
+        onClick={openSearch}
       >
-        <V2SearchControls sidebar />
-      </Show>
+        <V2Icon name="search" />
+        <span>
+          <strong>Search everything</strong>
+          <small>Chats, memories, subjects, and settings</small>
+        </span>
+      </button>
     </section>
   )
 }
