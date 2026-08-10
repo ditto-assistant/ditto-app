@@ -480,6 +480,43 @@ type SimulatorFriendUser = {
   lastName: string
 }
 
+// Fixtures for the unified memory search the Search surface runs. Kept small
+// and deterministic so the harness can assert that subjects and memories both
+// render, not just settings matches.
+const simulatorSearchSubjects = [
+  {
+    id: "subject-ditto-roadmap",
+    subjectText: "Ditto roadmap",
+    description: "Plans and milestones you have discussed with Ditto.",
+    isKeySubject: true,
+    similarity: 0.82,
+    pairCount: 6,
+  },
+  {
+    id: "subject-ditto-memory",
+    subjectText: "Ditto memory model",
+    description: "How Ditto stores and recalls what it learns.",
+    similarity: 0.71,
+    pairCount: 3,
+  },
+]
+
+const simulatorSearchMemories = [
+  {
+    id: "memory-search-1",
+    prompt: "What did we decide about the Ditto roadmap?",
+    response: "You settled on shipping the V2 shell before the mobile rewrite.",
+    timestamp: "2026-07-02T15:04:05Z",
+  },
+  {
+    id: "memory-search-2",
+    prompt: "Remind me how Ditto memory recall works",
+    response:
+      "Automatic recall pulls related memories into context on every turn.",
+    timestamp: "2026-06-28T09:12:00Z",
+  },
+]
+
 const simulatorFriendDirectory: Array<SimulatorFriendUser & { email: string }> =
   [
     {
@@ -3179,6 +3216,55 @@ const handleSimulatorRequest = (
       handled: true,
       status: 200,
       body: { memory: simulatorMemoryForSourcePairID(sourcePairID) },
+    }
+  }
+
+  // Unified memory search — the Search surface reaches subjects and memories
+  // through these two endpoints (see useUnifiedMemorySearch). Without mocks the
+  // surface falls through to a real backend and renders nothing but Settings
+  // matches, which is exactly the gap the V2 search surface used to have.
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/kg\/subjects\/search(?:\?|$)/.test(path)
+  ) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = (params.get("query") ?? params.get("q") ?? "")
+      .trim()
+      .toLowerCase()
+    const results =
+      query.length < 2
+        ? []
+        : simulatorSearchSubjects.filter((subject) =>
+            subject.subjectText.toLowerCase().includes(query)
+          )
+    return {
+      handled: true,
+      status: 200,
+      body: {
+        results,
+        metadata: { query, topK: 10, minSimilarity: 0.2 },
+      },
+    }
+  }
+
+  if (
+    method === "GET" &&
+    /^\/api\/v4\/users\/[^/]+\/memories\/search-with-details(?:\?|$)/.test(path)
+  ) {
+    const params = new URLSearchParams(path.split("?")[1] ?? "")
+    const query = (params.get("queries") ?? "").trim().toLowerCase()
+    const memories =
+      query.length < 2
+        ? []
+        : simulatorSearchMemories.filter((memory) =>
+            (memory.prompt + " " + memory.response)
+              .toLowerCase()
+              .includes(query)
+          )
+    return {
+      handled: true,
+      status: 200,
+      body: { memories, details: {}, externalMemories: [] },
     }
   }
 
