@@ -1,116 +1,148 @@
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
+import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
+import {
+  companyGraphDepth,
+  companyGraphParentPath,
+  groupGraphSwitcherGraphs,
+} from "@/components/graphSwitcherGraphs"
 import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
 import {
   useWorkspaceDirectory,
   workspaceLabel,
-  type WorkspaceMode,
-  workspaceModeForGraph,
 } from "@/hooks/useWorkspaceDirectory"
+import { track } from "@/lib/analytics"
 
+// Prod leaves the main-memory group unlabelled because a command palette gives
+// the row plenty of room to speak for itself. In the sidebar the two buckets
+// sit right on top of each other, so the personal one is named too.
+const PERSONAL_GROUP_LABEL = "Personal"
+
+function workspaceDetail(graph: AccessibleKnowledgeGraph): string {
+  if (graph.isMain) return "Your primary memory"
+  const parentPath = companyGraphParentPath(graph)
+  if (parentPath) return `Inside ${parentPath}`
+  return graph.alias.startsWith("@") ? graph.alias : ""
+}
+
+/**
+ * The sidebar's graph selector. Same model and same switching path as the prod
+ * GraphSwitcher (it writes ?graph= through the shared active-graph param), but
+ * presented as a dropdown in the left pane rather than a command palette over
+ * the whole app.
+ */
 export default function V2WorkspaceStrip() {
   const directory = useWorkspaceDirectory()
-  const [mode, setMode] = createSignal<WorkspaceMode>("life")
 
-  const availableModes = createMemo<WorkspaceMode[]>(() => {
-    const modes: WorkspaceMode[] = []
-    if (directory.lifeWorkspaces().length > 0) modes.push("life")
-    if (directory.workWorkspaces().length > 0) modes.push("work")
-    return modes
+  const groups = createMemo(() => {
+    const grouped = groupGraphSwitcherGraphs(directory.workspaces())
+    return grouped.map((group) =>
+      group.kind === "main" ? { ...group, label: PERSONAL_GROUP_LABEL } : group
+    )
   })
 
-  createEffect(() => {
-    if (directory.isPending()) return
-
+  const activeLabel = createMemo(() => {
     const active = directory.activeWorkspace()
-    if (active) {
-      const activeMode = workspaceModeForGraph(active)
-      if (availableModes().includes(activeMode)) {
-        setMode(activeMode)
-        return
-      }
-    }
-
-    const firstAvailableMode = availableModes()[0]
-    if (firstAvailableMode && !availableModes().includes(mode())) {
-      setMode(firstAvailableMode)
-    }
+    if (active) return workspaceLabel(active)
+    return directory.isPending() ? "Loading memory…" : "Main memory"
   })
 
-  const visibleWorkspaces = createMemo(() =>
-    mode() === "life" ? directory.lifeWorkspaces() : directory.workWorkspaces()
-  )
-
-  const selectMode = (nextMode: WorkspaceMode): void => {
-    const candidates =
-      nextMode === "life"
-        ? directory.lifeWorkspaces()
-        : directory.workWorkspaces()
-    if (candidates.length === 0) return
-    setMode(nextMode)
+  const activeIsReadOnly = createMemo(() => {
     const active = directory.activeWorkspace()
-    if (!active || workspaceModeForGraph(active) !== nextMode) {
-      directory.selectWorkspace(candidates[0])
-    }
+    return !!active && !active.isMain && !active.canWrite && active.canRead
+  })
+
+  const isCurrent = (graph: AccessibleKnowledgeGraph) =>
+    directory.activeWorkspace()?.alias === graph.alias
+
+  const choose = (graph: AccessibleKnowledgeGraph): void => {
+    if (isCurrent(graph)) return
+    track("graph_switcher", { action: "switch", readonly: !graph.canWrite })
+    directory.selectWorkspace(graph)
   }
 
-  const hasModeChoice = createMemo(() => availableModes().length > 1)
-  const hasWorkspaceChoice = createMemo(() => visibleWorkspaces().length > 1)
-  const hasVisibleChoice = createMemo(
-    () => !directory.isPending() && (hasModeChoice() || hasWorkspaceChoice())
-  )
-
+  // The selector is always rendered once the directory settles, even with only
+  // main memory: it is how the shell names the graph you are in, and hiding it
+  // makes shared graphs undiscoverable the moment someone shares one.
   return (
-    <Show when={hasVisibleChoice()}>
-      <section class="v2-workspace-context" aria-label="Workspace context">
-        <Show when={hasModeChoice()}>
-          <div
-            class="v2-workspace-pill"
-            aria-label="Life or Work"
-            data-option-count={availableModes().length}
+    <Show
+      when={!directory.isPending()}
+      fallback={<div class="v2-workspace-skeleton" aria-hidden="true" />}
+    >
+      <section class="v2-workspace-context" aria-label="Memory">
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            class="v2-workspace-trigger"
+            aria-label={`Memory: ${activeLabel()}. Activate to switch memory.`}
+            title="Switch memory"
           >
-            <For each={availableModes()}>
-              {(availableMode) => (
-                <button
-                  type="button"
-                  classList={{ "is-selected": mode() === availableMode }}
-                  aria-pressed={mode() === availableMode}
-                  onClick={() => selectMode(availableMode)}
-                >
-                  {availableMode === "life" ? "Life" : "Work"}
-                </button>
+            <span
+              class="v2-workspace-trigger-icon"
+              data-readonly={activeIsReadOnly()}
+            >
+              <V2Icon name={activeIsReadOnly() ? "eye" : "graph"} />
+            </span>
+            <span class="v2-workspace-trigger-label">{activeLabel()}</span>
+            <V2Icon name="down" class="v2-workspace-trigger-caret" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent
+            align="start"
+            class="v2-workspace-menu v2-floating-menu v2-portal-scope"
+          >
+            <For each={groups()}>
+              {(group) => (
+                <div class="v2-workspace-menu-group">
+                  <Show when={group.label}>
+                    <div class="v2-workspace-menu-label">{group.label}</div>
+                  </Show>
+                  <For each={group.items}>
+                    {(graph) => (
+                      <DropdownMenuItem
+                        class="v2-workspace-menu-item"
+                        aria-current={isCurrent(graph) ? "true" : undefined}
+                        // Nested company graphs indent, matching the prod
+                        // switcher's hierarchy.
+                        style={{
+                          "padding-left": `${10 + Math.min(companyGraphDepth(graph), 6) * 14}px`,
+                        }}
+                        onSelect={() => choose(graph)}
+                      >
+                        <V2Icon
+                          name={
+                            !graph.isMain && !graph.canWrite ? "eye" : "graph"
+                          }
+                        />
+                        <span class="v2-workspace-menu-text">
+                          <span class="v2-workspace-menu-name">
+                            {workspaceLabel(graph)}
+                          </span>
+                          <Show when={workspaceDetail(graph)}>
+                            <small>{workspaceDetail(graph)}</small>
+                          </Show>
+                        </span>
+                        <Show when={!graph.isMain && !graph.canWrite}>
+                          <span class="v2-workspace-menu-badge">Read-only</span>
+                        </Show>
+                        <Show when={isCurrent(graph)}>
+                          <V2Icon
+                            name="check"
+                            class="v2-workspace-menu-check"
+                            label="Current memory"
+                          />
+                        </Show>
+                      </DropdownMenuItem>
+                    )}
+                  </For>
+                </div>
               )}
             </For>
-          </div>
-        </Show>
-
-        <Show when={hasWorkspaceChoice()}>
-          <div
-            class="v2-workspace-switcher"
-            aria-label={`${mode() === "life" ? "Life" : "Work"} workspaces`}
-            data-option-count={visibleWorkspaces().length}
-          >
-            <For each={visibleWorkspaces()}>
-              {(workspace) => {
-                const selected = () =>
-                  directory.activeWorkspace()?.kgID === workspace.kgID
-                return (
-                  <button
-                    type="button"
-                    class="v2-workspace-choice"
-                    classList={{ "is-selected": selected() }}
-                    aria-pressed={selected()}
-                    onClick={() => directory.selectWorkspace(workspace)}
-                  >
-                    <span>{workspaceLabel(workspace)}</span>
-                    <Show when={!workspace.canWrite && workspace.canRead}>
-                      <V2Icon name="lock" label="Read only" />
-                    </Show>
-                  </button>
-                )
-              }}
-            </For>
-          </div>
-        </Show>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </section>
     </Show>
   )

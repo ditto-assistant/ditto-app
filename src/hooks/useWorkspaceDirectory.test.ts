@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import { workspaceLabel, workspaceModeForGraph } from "./useWorkspaceDirectory"
+import { workspaceLabel, workspaceScopeForGraph } from "./useWorkspaceDirectory"
 
 function graph(
   overrides: Partial<AccessibleKnowledgeGraph> = {}
@@ -19,8 +19,8 @@ function graph(
 }
 
 describe("workspace directory presentation helpers", () => {
-  it("labels the real main graph as Personal", () => {
-    expect(workspaceLabel(graph())).toBe("Personal")
+  it("labels the real main graph the way prod does", () => {
+    expect(workspaceLabel(graph())).toBe("Main memory")
   })
 
   it("uses real graph names and aliases without invented workspace data", () => {
@@ -32,10 +32,13 @@ describe("workspace directory presentation helpers", () => {
     ).toBe("shared")
   })
 
-  it("derives Work only from company ownership", () => {
-    expect(workspaceModeForGraph(graph())).toBe("life")
-    expect(workspaceModeForGraph(graph({ companyID: "company-1" }))).toBe(
-      "work"
-    )
+  it("treats main memory as personal and every other graph as shared", () => {
+    expect(workspaceScopeForGraph(graph())).toBe("personal")
+    // A company graph and a graph a friend shared are the same kind of thing:
+    // memory you reach beyond your own main.
+    expect(workspaceScopeForGraph(graph({ isMain: false }))).toBe("shared")
+    expect(
+      workspaceScopeForGraph(graph({ isMain: false, companyID: "company-1" }))
+    ).toBe("shared")
   })
 })
