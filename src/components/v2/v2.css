@@ -5427,6 +5427,10 @@ button.v2-search-result {
   animation-delay: 72ms;
 }
 
+.v2-create-actions > button:nth-child(6) {
+  animation-delay: 90ms;
+}
+
 @keyframes v2-create-action-in {
   from {
     opacity: 0;
@@ -5473,6 +5477,365 @@ button.v2-search-result {
 .v2-create-actions small {
   color: var(--v2-muted);
   font-size: var(--v2-font-meta);
+}
+
+/*
+  New agent sheet. Same material as the Create sheet it opens from, but
+  centered and taller: this one is a form, not a menu, so it gets the
+  dialog treatment rather than the anchored popover one.
+*/
+.v2-agent-sheet {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: min(420px, calc(100vw - 32px));
+  max-height: min(680px, calc(100dvh - 48px));
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-panel-radius);
+  background: var(--v2-surface);
+  box-shadow: var(--v2-elevation-float);
+  color: var(--v2-ink);
+  transform: translate3d(-50%, -50%, 0);
+  animation: v2-agent-sheet-in var(--v2-motion-surface) var(--v2-ease-out-expo)
+    both;
+}
+
+@keyframes v2-agent-sheet-in {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, calc(-50% + 12px), 0) scale(0.96);
+  }
+}
+
+.v2-agent-sheet > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px;
+  border-bottom: 1px solid var(--v2-line);
+}
+
+.v2-agent-sheet > header > div {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.v2-agent-sheet > header p {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 760;
+  letter-spacing: 0.1em;
+}
+
+.v2-agent-sheet > header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 740;
+}
+
+.v2-agent-sheet > header button {
+  display: grid;
+  width: var(--v2-target-min);
+  height: var(--v2-target-min);
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: var(--v2-raised);
+  color: inherit;
+  cursor: pointer;
+}
+
+.v2-agent-body {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  overflow-y: auto;
+  padding: 16px 14px;
+}
+
+.v2-agent-field {
+  display: grid;
+  gap: 6px;
+}
+
+.v2-agent-field > span {
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 700;
+}
+
+.v2-agent-field input,
+.v2-agent-search input,
+.v2-agent-note input {
+  width: 100%;
+  min-height: var(--v2-target-min);
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 0 12px;
+  background: var(--v2-canvas);
+  color: var(--v2-ink);
+  font-size: var(--v2-font-control);
+}
+
+.v2-agent-field input::placeholder,
+.v2-agent-search input::placeholder,
+.v2-agent-note input::placeholder {
+  color: var(--v2-muted);
+}
+
+.v2-agent-field input:focus-visible,
+.v2-agent-search input:focus-visible,
+.v2-agent-note input:focus-visible {
+  outline: 0;
+  box-shadow: var(--v2-focus-ring);
+}
+
+.v2-agent-section {
+  display: grid;
+  gap: 10px;
+  border-top: 1px solid var(--v2-line);
+  padding-top: 16px;
+}
+
+.v2-agent-section-title {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 760;
+  letter-spacing: 0.1em;
+}
+
+.v2-agent-section-hint,
+.v2-agent-empty {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+}
+
+.v2-agent-group-label {
+  margin: 0;
+  color: var(--v2-muted);
+  font-size: var(--v2-font-meta);
+  font-weight: 700;
+}
+
+.v2-agent-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Seed types are told apart by glyph, not hue — V2 chrome stays monochrome. */
+.v2-agent-chip {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-pill);
+  padding: 4px 6px 4px 10px;
+  background: var(--v2-raised);
+  font-size: var(--v2-font-meta);
+}
+
+.v2-agent-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-agent-chip svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+
+.v2-agent-chip > button {
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--v2-muted);
+  cursor: pointer;
+}
+
+.v2-agent-chip > button:hover,
+.v2-agent-chip > button:focus-visible {
+  background: var(--v2-surface);
+  color: var(--v2-ink);
+}
+
+.v2-agent-search {
+  position: relative;
+  display: grid;
+  align-items: center;
+}
+
+.v2-agent-search svg {
+  position: absolute;
+  left: 11px;
+  width: 15px;
+  height: 15px;
+  color: var(--v2-muted);
+  pointer-events: none;
+}
+
+.v2-agent-search input {
+  padding-left: 34px;
+}
+
+.v2-agent-options {
+  display: flex;
+  max-height: 148px;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.v2-agent-options.is-stacked {
+  flex-direction: column;
+  flex-wrap: nowrap;
+}
+
+.v2-agent-option {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-pill);
+  padding: 6px 12px;
+  background: transparent;
+  color: var(--v2-ink);
+  font-size: var(--v2-font-meta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.v2-agent-options.is-stacked .v2-agent-option {
+  width: 100%;
+  border-radius: var(--v2-radius-control);
+}
+
+.v2-agent-option > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.v2-agent-option svg {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--v2-muted);
+}
+
+.v2-agent-option:hover:not(:disabled),
+.v2-agent-option:focus-visible {
+  background: var(--v2-raised);
+}
+
+/* Already-seeded options stay visible so the list does not reflow on click. */
+.v2-agent-option:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.v2-agent-note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.v2-agent-note > button {
+  min-height: var(--v2-target-min);
+  border: 1px solid var(--v2-line);
+  border-radius: var(--v2-radius-control);
+  padding: 0 14px;
+  background: var(--v2-raised);
+  color: var(--v2-ink);
+  font-size: var(--v2-font-control);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v2-agent-note > button:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.v2-agent-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  border-top: 1px solid var(--v2-line);
+  padding: 12px 14px;
+}
+
+.v2-agent-quiet,
+.v2-agent-primary {
+  min-height: var(--v2-target-min);
+  border-radius: var(--v2-radius-control);
+  padding: 0 16px;
+  font-size: var(--v2-font-control);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.v2-agent-quiet {
+  border: 1px solid var(--v2-line);
+  background: transparent;
+  color: var(--v2-ink);
+}
+
+.v2-agent-quiet:hover,
+.v2-agent-quiet:focus-visible {
+  background: var(--v2-raised);
+}
+
+.v2-agent-primary {
+  border: 1px solid var(--v2-action);
+  background: var(--v2-action);
+  color: var(--v2-action-ink);
+}
+
+.v2-agent-primary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* On phones the dialog becomes a bottom sheet, so it rises instead of scaling. */
+@keyframes v2-agent-sheet-up {
+  from {
+    opacity: 0;
+    transform: translate3d(-50%, 16px, 0);
+  }
+}
+
+@media (max-width: 479px) {
+  .v2-agent-sheet {
+    top: auto;
+    bottom: 0;
+    width: 100%;
+    max-height: calc(100dvh - 24px);
+    border-radius: var(--v2-radius-shell) var(--v2-radius-shell) 0 0;
+    transform: translate3d(-50%, 0, 0);
+    animation-name: v2-agent-sheet-up;
+  }
 }
 
 .v2-sidebar-nav-button {
