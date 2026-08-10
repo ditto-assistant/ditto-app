@@ -331,3 +331,25 @@ export const artifactCapabilities = (
     ...artifactActionCapabilities(artifact, options),
   }
 }
+
+/**
+ * Human label for an artifact's kind, shared by the production artifacts modal
+ * and the V2 file details dialog so both name a file the same way.
+ */
+export const getArtifactKindLabel = (artifact: AgentArtifact): string => {
+  if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
+    return "Bookmark"
+  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isImageArtifact(artifact)) return "Image"
+  if (isPdfArtifact(artifact)) return "PDF"
+  if (isDocxArtifact(artifact)) return "Word document"
+  if (isAudioArtifact(artifact)) return "Audio"
+  if (isCsvArtifact(artifact)) return "CSV"
+  if (artifact.artifactType === "attachment") {
+    return artifact.fileType === "markdown"
+      ? "Markdown attachment"
+      : "Attachment"
+  }
+  if (artifact.fileType === "markdown") return "Markdown"
+  return artifact.fileType || "File"
+}

@@ -1,4 +1,4 @@
-import { For, Match, Show, Switch } from "solid-js"
+import { createMemo, createSignal, For, Match, Show, Switch } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
 import {
@@ -10,7 +10,63 @@ import {
 } from "@/components/v2/V2FileDirectoryControls"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
+import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
+import { useThreads } from "@/hooks/useThreads"
 import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
+
+/**
+ * Artifact paths carry their folder in the path itself ("notes/q3/plan.md").
+ * The flat list threw that away, so 1253 Docs arrived as one undifferentiated
+ * run. Group by the leading directory and keep root-level files ungrouped.
+ */
+type V2FileFolder = {
+  name: string
+  artifacts: AgentArtifact[]
+  /** Distinct agents that own files in this folder, in first-seen order. */
+  agentIds: string[]
+}
+
+export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
+  folders: V2FileFolder[]
+  loose: AgentArtifact[]
+} {
+  const folders = new Map<string, AgentArtifact[]>()
+  const loose: AgentArtifact[] = []
+
+  for (const artifact of artifacts) {
+    const path = artifact.path ?? ""
+    const separator = path.lastIndexOf("/")
+    if (separator <= 0) {
+      loose.push(artifact)
+      continue
+    }
+    const name = path.slice(0, separator)
+    const bucket = folders.get(name)
+    if (bucket) bucket.push(artifact)
+    else folders.set(name, [artifact])
+  }
+
+  // A folder holding a single file is pure indirection — one extra tap to
+  // reach one thing. Agent-generated paths produce these by the hundred
+  // (messages/<uuid>/input-1), so those files are surfaced directly instead.
+  const grouped: V2FileFolder[] = []
+  for (const [name, items] of folders) {
+    if (items.length < 2) {
+      loose.push(...items)
+      continue
+    }
+    grouped.push({
+      name,
+      artifacts: items,
+      agentIds: [...new Set(items.map((item) => item.agentId))],
+    })
+  }
+
+  return {
+    folders: grouped.sort((left, right) => left.name.localeCompare(right.name)),
+    loose,
+  }
+}
 
 type V2FileDirectoryListProps = {
   variant: "main" | "sidebar"
@@ -67,6 +123,7 @@ function emptyDescription(category: V2FileCategory): string {
 
 export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   const directory = useV2FilesDirectory()
+  const { sessions } = useThreads()
   const isSidebar = () => props.variant === "sidebar"
   const artifacts = () =>
     props.limit == null
@@ -78,6 +135,39 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
       : directory.projects().slice(0, props.limit)
   const stateClass = () =>
     isSidebar() ? "v2-sidebar-state" : "v2-directory-state"
+
+  // Folders only make sense in the roomy main pane, and only when the list is
+  // not already narrowed by a search term the user typed.
+  const grouped = createMemo(() => v2GroupArtifactsByFolder(artifacts()))
+
+  // Prod badges each folder with the agent(s) whose files it holds: one agent
+  // by name, two named and joined, three or more counted.
+  const agentNames = createMemo(() => {
+    const names = new Map<string, string>()
+    for (const session of sessions()) {
+      if (session.title) names.set(session.id, session.title)
+    }
+    return names
+  })
+  const agentLabel = (agentIds: string[]): string => {
+    if (agentIds.length === 0) return "Main Agent"
+    if (agentIds.length > 2) return `${agentIds.length} agents`
+    const names = agentIds.map(
+      (agentId) => agentNames().get(agentId) ?? "Main Agent"
+    )
+    return names.length === 1 ? names[0] : `${names[0]} and ${names[1]}`
+  }
+  const showFolders = () =>
+    !isSidebar() && !directory.query().trim() && grouped().folders.length > 0
+  const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
+  const isExpanded = (name: string) => expanded().has(name)
+  const toggleFolder = (name: string): void => {
+    setExpanded((current) => {
+      const next = new Set(current)
+      if (!next.delete(name)) next.add(name)
+      return next
+    })
+  }
 
   const createFile = (): void => {
     directory.showCreate()
@@ -93,6 +183,38 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
     await directory.openProject(project)
     props.onNavigate?.()
   }
+
+  const artifactDetail = (artifact: AgentArtifact): string =>
+    directory.sort() === "size"
+      ? formatV2FileSize(artifact.sizeBytes)
+      : directory.category() === "recents"
+        ? formatV2FileUsedAt(directory.recentAccessedAt(artifact))
+        : formatV2FileUpdatedAt(artifact.updatedAt || artifact.createdAt)
+
+  const fileRows = (items: AgentArtifact[], depth = 0) => (
+    <For each={items}>
+      {(artifact) => (
+        <V2FileDirectoryRow
+          class={isSidebar() ? "is-sidebar" : undefined}
+          depth={depth}
+          icon={artifactIcon(artifact, directory.category())}
+          kind={v2FileKind(artifact)}
+          previewURL={isSidebar() ? undefined : artifactPreviewURL(artifact)}
+          title={artifactLabel(artifact)}
+          detail={artifactDetail(artifact)}
+          onClick={() => openArtifact(artifact)}
+          actions={
+            isSidebar() ? undefined : (
+              <V2FileRowMenu
+                artifact={artifact}
+                onOpen={() => openArtifact(artifact)}
+              />
+            )
+          }
+        />
+      )}
+    </For>
+  )
 
   const emptyReason = (): "filtered" | "search" | "empty" => {
     if (directory.query().trim()) return "search"
@@ -190,29 +312,29 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
         <Match
           when={directory.category() !== "projects" && artifacts().length > 0}
         >
-          <For each={artifacts()}>
-            {(artifact) => (
-              <V2FileDirectoryRow
-                class={isSidebar() ? "is-sidebar" : undefined}
-                icon={artifactIcon(artifact, directory.category())}
-                kind={v2FileKind(artifact)}
-                previewURL={
-                  isSidebar() ? undefined : artifactPreviewURL(artifact)
-                }
-                title={artifactLabel(artifact)}
-                detail={
-                  directory.sort() === "size"
-                    ? formatV2FileSize(artifact.sizeBytes)
-                    : directory.category() === "recents"
-                      ? formatV2FileUsedAt(directory.recentAccessedAt(artifact))
-                      : formatV2FileUpdatedAt(
-                          artifact.updatedAt || artifact.createdAt
-                        )
-                }
-                onClick={() => openArtifact(artifact)}
-              />
-            )}
-          </For>
+          <Show when={showFolders()} fallback={fileRows(artifacts())}>
+            <For each={grouped().folders}>
+              {(folder) => (
+                <>
+                  <V2FileDirectoryRow
+                    class={isSidebar() ? "is-sidebar" : undefined}
+                    icon="folder"
+                    kind="DIR"
+                    title={folder.name}
+                    detail={`${agentLabel(folder.agentIds)} · ${
+                      folder.artifacts.length
+                    } ${folder.artifacts.length === 1 ? "file" : "files"}`}
+                    label={`${isExpanded(folder.name) ? "Collapse" : "Expand"} ${folder.name}`}
+                    onClick={() => toggleFolder(folder.name)}
+                  />
+                  <Show when={isExpanded(folder.name)}>
+                    {fileRows(folder.artifacts, 1)}
+                  </Show>
+                </>
+              )}
+            </For>
+            {fileRows(grouped().loose)}
+          </Show>
         </Match>
       </Switch>
       <Show when={directory.projectError()}>
