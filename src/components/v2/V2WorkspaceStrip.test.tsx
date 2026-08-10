@@ -1,6 +1,6 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import V2WorkspaceStrip from "./V2WorkspaceStrip"
 
@@ -8,10 +8,9 @@ const mocks = vi.hoisted(() => ({
   activeWorkspace: vi.fn(),
   error: vi.fn(),
   isPending: vi.fn(),
-  lifeWorkspaces: vi.fn(),
   selectWorkspace: vi.fn(),
+  sharedWorkspaces: vi.fn(),
   workspaces: vi.fn(),
-  workWorkspaces: vi.fn(),
 }))
 
 vi.mock("@/hooks/useWorkspaceDirectory", async () => {
@@ -40,6 +39,15 @@ function graph(
   }
 }
 
+// Kobalte opens on pointer events, not a bare click.
+const openMenu = () => {
+  const trigger = screen.getByRole("button", { name: /^Memory:/ })
+  fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+  fireEvent.pointerUp(trigger, { button: 0, pointerType: "mouse" })
+  fireEvent.click(trigger)
+  vi.runAllTimers()
+}
+
 describe("V2WorkspaceStrip", () => {
   const personal = graph()
   const company = graph({
@@ -47,78 +55,101 @@ describe("V2WorkspaceStrip", () => {
     kgID: "app_acme_user",
     isMain: false,
     companyID: "company-1",
-    name: "Acme",
+    companyName: "Acme",
+    name: "Acme Ops",
     owned: false,
+    mode: "company",
+  })
+  const readOnly = graph({
+    alias: "@ada",
+    kgID: "app_ada_other",
+    isMain: false,
+    name: "Ada's notes",
+    owned: false,
+    canWrite: false,
+    mode: "shared",
   })
 
   beforeEach(() => {
+    vi.useFakeTimers()
     const [active, setActive] = createSignal(personal)
     mocks.activeWorkspace.mockImplementation(active)
     mocks.error.mockReturnValue(null)
     mocks.isPending.mockReturnValue(false)
-    mocks.lifeWorkspaces.mockReturnValue([personal])
-    mocks.workWorkspaces.mockReturnValue([company])
-    mocks.workspaces.mockReturnValue([personal, company])
+    mocks.sharedWorkspaces.mockReturnValue([company, readOnly])
+    mocks.workspaces.mockReturnValue([personal, company, readOnly])
     mocks.selectWorkspace.mockImplementation(setActive)
   })
 
-  it("switches through the real workspace selection interface", async () => {
-    render(() => <V2WorkspaceStrip />)
-
-    expect(screen.getByRole("button", { name: "Life" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    )
-    expect(
-      screen.queryByRole("button", { name: "Personal" })
-    ).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole("button", { name: "Acme" })
-    ).not.toBeInTheDocument()
-
-    await fireEvent.click(screen.getByRole("button", { name: "Work" }))
-
-    expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
-    expect(screen.getByRole("button", { name: "Work" })).toHaveAttribute(
-      "aria-pressed",
-      "true"
-    )
+  afterEach(() => {
+    vi.runOnlyPendingTimers()
+    vi.useRealTimers()
+    document.body.innerHTML = ""
   })
 
-  it("renders no selector when only one workspace is available", () => {
-    mocks.workWorkspaces.mockReturnValue([])
-    mocks.workspaces.mockReturnValue([personal])
+  it("names the active memory on the trigger with prod's vocabulary", () => {
     render(() => <V2WorkspaceStrip />)
 
     expect(
-      screen.queryByRole("region", { name: "Workspace context" })
-    ).not.toBeInTheDocument()
-  })
-
-  it("shows only the compact workspace choices when one mode has options", () => {
-    const projects = graph({
-      alias: "projects",
-      kgID: "app_projects_user",
-      isMain: false,
-      name: "Projects",
-    })
-    mocks.lifeWorkspaces.mockReturnValue([personal, projects])
-    mocks.workWorkspaces.mockReturnValue([])
-    mocks.workspaces.mockReturnValue([personal, projects])
-
-    render(() => <V2WorkspaceStrip />)
-
+      screen.getByRole("button", { name: /^Memory: Main memory/ })
+    ).toBeVisible()
+    // No Life/Work axis: switching happens in the dropdown, not a segmented pill.
     expect(
       screen.queryByRole("button", { name: "Life" })
     ).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: "Work" })
     ).not.toBeInTheDocument()
-    expect(screen.getByLabelText("Life workspaces")).toHaveAttribute(
-      "data-option-count",
-      "2"
-    )
-    expect(screen.getByRole("button", { name: "Personal" })).toBeVisible()
-    expect(screen.getByRole("button", { name: "Projects" })).toBeVisible()
+  })
+
+  it("groups personal and shared memories in the dropdown", () => {
+    render(() => <V2WorkspaceStrip />)
+    openMenu()
+
+    // Scoped to the menu: "Main memory" also names the active graph on the
+    // trigger.
+    const menu = within(screen.getByRole("menu"))
+    expect(menu.getByText("Personal")).toBeVisible()
+    expect(menu.getByText("Main memory")).toBeVisible()
+    // Shared memory keeps its company heading, the same hierarchy prod shows.
+    expect(menu.getByText("Acme")).toBeVisible()
+    expect(menu.getByText("Acme Ops")).toBeVisible()
+    expect(menu.getByText("Ada's notes")).toBeVisible()
+    expect(menu.getByText("Read-only")).toBeVisible()
+  })
+
+  it("switches through the real workspace selection interface", () => {
+    render(() => <V2WorkspaceStrip />)
+    openMenu()
+
+    const item = screen.getByText("Acme Ops")
+    fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+    fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+    fireEvent.click(item)
+    vi.runAllTimers()
+
+    expect(mocks.selectWorkspace).toHaveBeenCalledWith(company)
+  })
+
+  it("still renders when main memory is the only graph", () => {
+    mocks.sharedWorkspaces.mockReturnValue([])
+    mocks.workspaces.mockReturnValue([personal])
+    render(() => <V2WorkspaceStrip />)
+
+    // Hiding it would make a newly shared graph undiscoverable, and would leave
+    // the shell without a name for the memory you are in.
+    expect(
+      screen.getByRole("button", { name: /^Memory: Main memory/ })
+    ).toBeVisible()
+  })
+
+  it("shows a skeleton instead of a wrong name while the directory loads", () => {
+    mocks.isPending.mockReturnValue(true)
+    mocks.activeWorkspace.mockReturnValue(undefined)
+    mocks.workspaces.mockReturnValue([])
+    const { container } = render(() => <V2WorkspaceStrip />)
+
+    expect(container.querySelector(".v2-workspace-skeleton")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Memory:/ })).toBeNull()
   })
 })
