@@ -1,0 +1,126 @@
+/// <reference lib="dom" />
+import { cleanup, render, screen } from "@solidjs/testing-library"
+import { afterEach, describe, expect, it, vi } from "vitest"
+
+const submit = vi.fn(async () => ({ status: "started" as const }))
+const setMessage = vi.fn()
+
+// The card submits through the normal composer path; stub it so the test
+// asserts wiring rather than the whole chat pipeline.
+vi.mock("@/contexts/ComposeContext", () => ({
+  useComposeContext: () => ({ setMessage, handleSubmit: submit }),
+}))
+
+import GenUIA2UICard, { GenUICardSchema } from "./GenUIA2UICard"
+import { renderGenerativeCard } from "./GenerativeCardRuntime"
+
+afterEach(() => {
+  cleanup()
+  vi.clearAllMocks()
+})
+
+/** A card exactly as backend#2125's gen_ui tool emits it. */
+const card = {
+  kind: "gen_ui",
+  version: "1",
+  uiId: "ui-1",
+  placement: "inline",
+  presentation: "review",
+  state: "approval",
+  eyebrow: "Founder Ops",
+  title: "Ready to share the launch brief?",
+  summary: "Sharing notifies six people.",
+  sections: [
+    {
+      type: "facts",
+      title: "What will be shared",
+      body: "",
+      items: [
+        {
+          id: "f1",
+          label: "File",
+          value: "Launch brief.pdf",
+          description: "",
+          status: "ready",
+        },
+      ],
+    },
+  ],
+  actions: [
+    {
+      id: "send",
+      label: "Share it",
+      kind: "respond",
+      response: "Share the launch brief",
+      style: "primary",
+    },
+  ],
+}
+
+describe("gen_ui integration", () => {
+  it("is accepted by the shared generative-card runtime", () => {
+    // Proves the adapter is registered, not just that the component exists.
+    expect(renderGenerativeCard(card, { toolCallId: "t1" })).toBeTruthy()
+  })
+
+  it("rejects a malformed card rather than rendering a partial surface", () => {
+    expect(renderGenerativeCard({ ...card, title: "" })).toBeNull()
+    expect(renderGenerativeCard({ ...card, sections: [] })).toBeNull()
+  })
+
+  it("validates the A2UI envelope rather than trusting the flat fields", () => {
+    // backend#2125 ships `a2ui` alongside the semantic fields, and the shared
+    // protocol re-materializes the card from that envelope. A malformed
+    // envelope must fail closed — a schema that merely ignored the extra key
+    // would happily render the (unverified) flat copy instead.
+    expect(renderGenerativeCard({ ...card, a2ui: {} })).toBeNull()
+    expect(
+      renderGenerativeCard({ ...card, a2ui: { mimeType: "text/plain" } })
+    ).toBeNull()
+  })
+
+  it("renders the backend data as real product UI", () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(card)} />)
+    // Header + summary come through...
+    expect(screen.getByText("Ready to share the launch brief?")).toBeTruthy()
+    // ...and the `facts` section became an actual table, not a text blob.
+    const table = document.querySelector(".table")
+    expect(table).toBeTruthy()
+    expect(table?.textContent).toContain("Launch brief.pdf")
+  })
+
+  it("marks itself as a conversation object for the V2 card material", () => {
+    const { container } = render(() => (
+      <GenUIA2UICard card={GenUICardSchema.parse(card)} />
+    ))
+    expect(
+      container.querySelector("[data-chat-inline-card]"),
+      "must opt into V2's light chat-card material"
+    ).toBeTruthy()
+  })
+
+  it("sends the action's response through the composer", async () => {
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(card)} />)
+    const button = screen.getByRole("button", { name: /Share it/ })
+    button.click()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // The backend's `response` string is what gets sent — not the label.
+    expect(setMessage).toHaveBeenCalledWith("Share the launch brief")
+    expect(submit).toHaveBeenCalledOnce()
+  })
+
+  it("re-enables the card when the composer could not send", async () => {
+    submit.mockResolvedValueOnce({ status: "unavailable" } as never)
+    render(() => <GenUIA2UICard card={GenUICardSchema.parse(card)} />)
+    const button = screen.getByRole("button", { name: /Share it/ })
+    button.click()
+    await Promise.resolve()
+    await Promise.resolve()
+    await Promise.resolve()
+
+    // Nothing went out, so the card must not look permanently answered.
+    expect(screen.queryByText(/^Sent/)).toBeNull()
+  })
+})

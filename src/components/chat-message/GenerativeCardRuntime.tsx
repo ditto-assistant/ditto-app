@@ -18,6 +18,7 @@ import {
   FeedbackApprovalCard,
   FeedbackApprovalProposalSchema,
 } from "./FeedbackApprovalCard"
+import GenUIA2UICard, { GenUICardSchema } from "./GenUIA2UICard"
 import { JobApprovalCard, JobApprovalProposalSchema } from "./JobApprovalCard"
 import {
   RecipeApprovalCard,
@@ -91,6 +92,12 @@ function defineCardAdapter<T>(
  * only transport normalization, kind selection, and stable render context.
  */
 const CARD_ADAPTERS = [
+  // backend#2125's general-purpose generative card. Rendered through the A2UI
+  // catalog so a validated card becomes real product UI (tables, checklists,
+  // progress, choices) instead of a text blob.
+  defineCardAdapter("gen_ui", GenUICardSchema, (card, context) => (
+    <GenUIA2UICard card={card} idempotencyKey={context.toolCallId} />
+  )),
   defineCardAdapter("onboarding_setup", V2OnboardingSetupSchema, (setup) => (
     <V2OnboardingDeck setup={setup} />
   )),

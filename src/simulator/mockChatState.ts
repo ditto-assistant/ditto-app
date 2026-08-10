@@ -221,6 +221,16 @@ export const simulatorSessions: Session[] = [
     createdAt: "2026-04-30T01:15:00.000Z",
     updatedAt: "2026-04-30T01:15:00.000Z",
   },
+  ...genUIScenarios.map((scenario, index) => ({
+    id: scenario.id,
+    type: "chat" as const,
+    title: scenario.title,
+    status: "active" as const,
+    pinned: false,
+    metadata: null,
+    createdAt: `2026-04-30T02:${String(index).padStart(2, "0")}:00.000Z`,
+    updatedAt: `2026-04-30T02:${String(index).padStart(2, "0")}:00.000Z`,
+  })),
   {
     id: "sim-automation-proposal",
     type: "chat",
@@ -257,6 +267,20 @@ export const simulatorSessions: Session[] = [
 ]
 
 export const simulatorConversationsBySession = new Map<string, Memory[]>([
+  ...genUIScenarios.map(
+    (scenario, index) =>
+      [
+        scenario.id,
+        [
+          makeSimulatorPartsMemory(
+            `${scenario.id}-memory`,
+            [makeText(scenario.prompt)],
+            genUICardParts(scenario.card),
+            `2026-04-30T02:${String(index).padStart(2, "0")}:00.000Z`
+          ),
+        ],
+      ] as [string, Memory[]]
+  ),
   [
     "sim-workflow-proposal",
     [

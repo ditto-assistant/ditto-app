@@ -1,0 +1,97 @@
+import { createSignal, Show } from "solid-js"
+import { DITTO_CATALOG_ID } from "@/a2ui"
+import { genUIToA2UI } from "@/a2ui/bridge/genUIBridge"
+import { A2UISurface } from "@/a2ui/render/A2UIRenderer"
+import { createSurface } from "@/a2ui/runtime/surface"
+import { useComposeContext } from "@/contexts/ComposeContext"
+import type { GenUICardValue } from "./genUIProtocol"
+
+// `genUIProtocol` owns the wire contract with backend#2125, including
+// re-materializing the card from its A2UI envelope so the flat fields cannot
+// disagree with what was actually signed off. Re-exported here so the card
+// adapter and this component agree by construction.
+export { GenUICardTransportSchema as GenUICardSchema } from "./genUIProtocol"
+
+/**
+ * Renders a backend `gen_ui` card (backend#2125) inside a conversation.
+ *
+ * The backend validates the card and keeps its A2UI envelope narrow — the
+ * nested model supplies data only. `genUIToA2UI` expands that validated data
+ * into the full Basecoat (luma) vocabulary deterministically, on the client,
+ * so the security boundary is unchanged while the card renders as real
+ * product UI rather than a text blob.
+ *
+ * Actions reuse the backend's own `respond` contract: the action's `response`
+ * string is sent as the user's next message, exactly as the tool intends.
+ */
+
+export interface GenUIA2UICardProps {
+  card: GenUICardValue
+  /** Tool call id, used to keep one surface per card across re-renders. */
+  idempotencyKey?: string
+}
+
+export default function GenUIA2UICard(props: GenUIA2UICardProps) {
+  const compose = useComposeContext()
+  const [sent, setSent] = createSignal<string | null>(null)
+
+  const surface = createSurface({
+    onEvent: async (event) => {
+      if (event.name !== "respond") return
+      const response = String(event.context?.response ?? "")
+      if (!response || sent()) return
+
+      // The card's action IS the user's reply — set it and submit through the
+      // normal composer path so streaming, history, and queueing all behave
+      // exactly as a typed message would.
+      setSent(response)
+      compose.setMessage(response)
+      const receipt = await compose.handleSubmit()
+      // Only "started"/"queued"/"completed" actually put the reply in flight.
+      // Anything else means nothing was sent, so re-enable the card instead of
+      // leaving it looking permanently answered.
+      const inFlight =
+        receipt.status === "started" ||
+        receipt.status === "queued" ||
+        receipt.status === "completed"
+      if (!inFlight) setSent(null)
+    },
+  })
+
+  const bridged = genUIToA2UI(props.card)
+  surface.apply({
+    version: "v0.9",
+    createSurface: {
+      surfaceId: props.card.uiId,
+      catalogId: DITTO_CATALOG_ID,
+    },
+  })
+  for (const [key, value] of Object.entries(bridged.data)) {
+    surface.apply({
+      version: "v0.9",
+      updateDataModel: {
+        surfaceId: props.card.uiId,
+        path: `/${key}`,
+        value,
+      },
+    })
+  }
+  surface.apply({
+    version: "v0.9",
+    updateComponents: {
+      surfaceId: props.card.uiId,
+      components: bridged.components,
+    },
+  })
+
+  return (
+    <>
+      {/* `conversation` gives it V2's light chat-card material in both shell
+          themes, matching every other rich object in the transcript. */}
+      <A2UISurface surface={surface} conversation class="dt-pad-md" />
+      <Show when={sent()}>
+        <p class="px-4 pb-3 text-xs text-muted-foreground">Sent “{sent()}”</p>
+      </Show>
+    </>
+  )
+}
