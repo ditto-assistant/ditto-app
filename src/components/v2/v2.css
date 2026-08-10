@@ -9990,8 +9990,9 @@ html.dark
 }
 
 /* Keep semantic send states more specific than the shared material rule.
-   Empty remains quiet, ready/queued gains restrained contrast, and stop keeps
-   its destructive meaning. All three stay flat in dark mode. */
+   Dark mode inverts send to the light action pair instead of leaking the
+   light-theme black control. Idle remains visibly disabled, while stop keeps
+   its destructive meaning. All three stay flat. */
 html.dark
   .v2-product-shell
   .composer-form-body
@@ -10001,11 +10002,7 @@ html.dark
   )
   button {
   border: 0 !important;
-  background: color-mix(
-    in srgb,
-    var(--v2-action) 82%,
-    var(--v2-raised)
-  ) !important;
+  background: var(--v2-action) !important;
   color: var(--v2-action-ink) !important;
   opacity: 1 !important;
   box-shadow: none !important;
@@ -10017,9 +10014,9 @@ html.dark
   .v2-composer-send-slot[data-composer-mode="idle"]
   button {
   border: 0 !important;
-  background: color-mix(in srgb, var(--v2-raised) 68%, transparent) !important;
-  color: var(--v2-muted) !important;
-  opacity: 1 !important;
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 0.58 !important;
   box-shadow: none !important;
 }
 

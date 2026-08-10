@@ -5,31 +5,28 @@ import { describe, expect, it } from "vitest"
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 
 describe("V2 composer theme styles", () => {
-  it("restores the flat dark action treatment for ready and queued sends", () => {
+  it("keeps ready and queued dark-mode sends on the flat inverted action pair", () => {
     const block = styles.match(
       /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot:is\([\s\S]*?data-composer-mode="ready"[\s\S]*?data-composer-mode="queue"[\s\S]*?\)\s+button\s*\{([^}]*)\}/
     )?.[1]
 
     expect(block).toContain("border: 0 !important;")
-    expect(block).toContain("var(--v2-action) 82%")
-    expect(block).toContain("var(--v2-raised)")
+    expect(block).toContain("background: var(--v2-action) !important;")
     expect(block).toContain("color: var(--v2-action-ink) !important;")
     expect(block).toContain("opacity: 1 !important;")
     expect(block).toContain("box-shadow: none !important;")
   })
 
-  it("keeps idle dark and quiet instead of styling it as an action", () => {
+  it("keeps the empty dark-mode send action inverted but visibly disabled", () => {
     const block = styles.match(
       /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot\[data-composer-mode="idle"\]\s+button\s*\{([^}]*)\}/
     )?.[1]
 
     expect(block).toContain("border: 0 !important;")
-    expect(block).toContain("var(--v2-raised) 68%")
-    expect(block).toContain("transparent")
-    expect(block).toContain("color: var(--v2-muted) !important;")
-    expect(block).toContain("opacity: 1 !important;")
+    expect(block).toContain("background: var(--v2-action) !important;")
+    expect(block).toContain("color: var(--v2-action-ink) !important;")
+    expect(block).toContain("opacity: 0.58 !important;")
     expect(block).toContain("box-shadow: none !important;")
-    expect(block).not.toContain("var(--v2-action)")
   })
 
   it("preserves the destructive stop action after the dark material rules", () => {
