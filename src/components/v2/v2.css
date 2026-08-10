@@ -9837,9 +9837,9 @@ html.dark
   color: var(--v2-ink);
 }
 
-/* Dark composers invert the primary action: light control, dark glyph. Keep
-   this state rule more specific than late mobile-material overrides so the
-   light-theme near-black send button cannot leak into dark mode. */
+/* Keep the dark send states more specific than late mobile-material rules.
+   Ready/queued uses the dark action pair without the light-theme bevel, while
+   idle keeps its existing quiet state and only sheds that leaked bevel. */
 html.dark
   .v2-product-shell
   .composer-form-body
@@ -9848,9 +9848,15 @@ html.dark
     [data-composer-mode="queue"]
   )
   button {
-  background: var(--v2-action) !important;
+  border: 0 !important;
+  background: color-mix(
+    in srgb,
+    var(--v2-action) 82%,
+    var(--v2-raised)
+  ) !important;
   color: var(--v2-action-ink) !important;
   opacity: 1 !important;
+  box-shadow: none !important;
 }
 
 html.dark
@@ -9858,7 +9864,9 @@ html.dark
   .composer-form-body
   .v2-composer-send-slot[data-composer-mode="idle"]
   button {
-  background: var(--v2-action) !important;
-  color: var(--v2-action-ink) !important;
-  opacity: 0.58 !important;
+  border: 0 !important;
+  background: color-mix(in srgb, var(--v2-raised) 68%, transparent) !important;
+  color: var(--v2-muted) !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
 }
