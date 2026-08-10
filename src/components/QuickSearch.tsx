@@ -995,13 +995,37 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                             >
                               {prompt}
                             </div>
-                            <Show when={memory.timestamp}>
-                              <div class="text-[10px] text-muted-foreground mt-0.5">
-                                {formatTimestamp(
-                                  memory.timestamp.toISOString()
-                                )}
-                              </div>
-                            </Show>
+                            <div class="flex items-center gap-1.5 mt-0.5">
+                              <Show when={memory.timestamp}>
+                                <span class="text-[10px] text-muted-foreground">
+                                  {formatTimestamp(
+                                    memory.timestamp.toISOString()
+                                  )}
+                                </span>
+                              </Show>
+                              {/* Which search found it. Only the keyword arms
+                                  are labelled: "semantic" is the default and
+                                  labelling every row with it says nothing. */}
+                              <Show
+                                when={
+                                  memory.retrievedBy === "lexical" ||
+                                  memory.retrievedBy === "hybrid"
+                                }
+                              >
+                                <span
+                                  class="text-[9px] font-medium px-1 py-px rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
+                                  title={
+                                    memory.retrievedBy === "hybrid"
+                                      ? "Both searches found this — meaning and an exact keyword match"
+                                      : "Keyword search found this — it matches your exact words"
+                                  }
+                                >
+                                  {memory.retrievedBy === "hybrid"
+                                    ? "both"
+                                    : "keyword"}
+                                </span>
+                              </Show>
+                            </div>
                           </div>
                         </button>
                       )

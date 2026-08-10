@@ -8,6 +8,7 @@ export const FLAG_APPS = "apps"
 export const FLAG_GRAPH_SHARING = "graph_sharing"
 export const FLAG_COMPANY_GROUP_CHAT = "company_group_chat"
 export const FLAG_SLACK = "slack"
+export const FLAG_DISCORD = "discord"
 export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).

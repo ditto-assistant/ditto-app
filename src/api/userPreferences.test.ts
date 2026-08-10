@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { updateUserPreferences } from "./userPreferences"
+import {
+  updateUserPreferences,
+  UserPreferencesUpdateSchema,
+} from "./userPreferences"
 import type { UserPreferencesUpdate } from "./userPreferences"
 import { UserSchema } from "./getUser"
 
@@ -257,5 +260,13 @@ describe("updateUserPreferences", () => {
 
     const [, , options] = mockFetchDittoAPIOrThrow.mock.calls[0]
     expect(options.body).toEqual({ enterKeyBehavior: "newline" })
+  })
+
+  it("accepts timezone updates in the runtime schema", () => {
+    expect(
+      UserPreferencesUpdateSchema.parse({
+        timezone: "America/Los_Angeles",
+      })
+    ).toEqual({ timezone: "America/Los_Angeles" })
   })
 })

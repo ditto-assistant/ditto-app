@@ -48,6 +48,7 @@ import { ConversationProvider } from "@/hooks/useConversationHistory"
 import HomeScreen from "@/components/HomeScreen"
 import ViewUrlSync from "@/components/ViewUrlSync"
 import { installDevMainContentGuard } from "@/lib/devMainContentGuard"
+import { TimezoneSync } from "@/hooks/useTimezoneSync"
 import { markAppRenderHealthy, queryClient } from "@/lib/queryClient"
 import { installSimulatorControls } from "@/simulator/simulatorControls"
 import { installSimulatorScrollProbe } from "@/simulator/simulatorScrollProbe"
@@ -60,6 +61,10 @@ const OAuthConsent = lazy(() => import("@/screens/OAuthConsent"))
 const GoogleOAuthCallback = lazy(() => import("@/screens/GoogleOAuthCallback"))
 const GitHubOAuthCallback = lazy(() => import("@/screens/GitHubOAuthCallback"))
 const SlackOAuthCallback = lazy(() => import("@/screens/SlackOAuthCallback"))
+const DiscordOAuthCallback = lazy(
+  () => import("@/screens/DiscordOAuthCallback")
+)
+const DiscordLinkScreen = lazy(() => import("@/screens/DiscordLinkScreen"))
 const SlackLinkScreen = lazy(() => import("@/screens/SlackLinkScreen"))
 const RegionBlocked = lazy(() => import("@/screens/RegionBlocked"))
 const MCPSettings = lazy(() => import("@/screens/MCPSettings"))
@@ -213,6 +218,7 @@ const FullApp = () => {
                         <ModalProvider registry={modalRegistry}>
                           <BookmarkProvider>
                             <SimulatorSnapshotController />
+                            <TimezoneSync />
                             <MemoryLinkHandler />
                             <ComposeModal />
                             <Router>
@@ -285,11 +291,29 @@ const FullApp = () => {
                                   )}
                                 />
                                 <Route
+                                  path="/discord/callback"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <DiscordOAuthCallback />
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
                                   path="/connect/slack-link"
                                   component={() => (
                                     <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <SlackLinkScreen />
+                                      </AuthenticatedRoute>
+                                    </Suspense>
+                                  )}
+                                />
+                                <Route
+                                  path="/connect/discord-link"
+                                  component={() => (
+                                    <Suspense fallback={<FullScreenSpinner />}>
+                                      <AuthenticatedRoute>
+                                        <DiscordLinkScreen />
                                       </AuthenticatedRoute>
                                     </Suspense>
                                   )}

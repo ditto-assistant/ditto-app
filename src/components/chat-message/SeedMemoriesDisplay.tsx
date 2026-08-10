@@ -14,6 +14,7 @@ import {
   MessageSquare,
   Minus,
   Repeat,
+  Search,
   Sparkles,
   Target,
 } from "@/components/v2/V2AppIcons"
@@ -55,6 +56,20 @@ interface SeedMemory {
   crossEncoderScore?: number
   rankBefore?: number
   rankAfter?: number
+  // Which candidate arm surfaced this memory: "vector" (semantic embedding
+  // search), "lexical" (full-text keyword search), or "hybrid" (both arms
+  // returned it). vectorRank/lexicalRank are 1-based positions within each arm,
+  // absent when that arm missed it. lexicalScore is a raw ts_rank — an ordering,
+  // NOT a 0-1 relevance, so it is never rendered as a percentage.
+  retrievedBy?: "vector" | "lexical" | "hybrid"
+  lexicalScore?: number
+  vectorRank?: number
+  lexicalRank?: number
+  // The matched span from the keyword arm. Matched terms are wrapped in
+  // U+E000/U+E001 rather than markup, so this string is rendered by splitting on
+  // those sentinels — it can never carry HTML into the DOM.
+  lexicalSnippet?: string
+  lexicalTerms?: number
 }
 
 interface RetrievalInfo {
@@ -74,6 +89,13 @@ interface RetrievalInfo {
   variant?: string
   // True when the in-process cross-encoder reordered the candidate pool.
   reranked?: boolean
+  // True when the full-text (keyword) arm ran and was fused with the semantic
+  // one. False means the pool is semantic-only — either the message had no
+  // indexable terms or the keyword arm failed — so per-memory `retrievedBy`
+  // must not be presented as a real comparison between arms.
+  hybrid?: boolean
+  // How many of the recalled memories the keyword arm surfaced.
+  lexicalHits?: number
 }
 
 interface SeedMemoriesDisplayProps {
@@ -98,6 +120,12 @@ interface MemoryNodeData {
   crossEncoderScore?: number
   rankBefore?: number
   rankAfter?: number
+  retrievedBy?: "vector" | "lexical" | "hybrid"
+  lexicalScore?: number
+  vectorRank?: number
+  lexicalRank?: number
+  lexicalSnippet?: string
+  lexicalTerms?: number
   children: string[]
 }
 
@@ -169,6 +197,102 @@ function RankMovementChip(props: { before: number; after: number }) {
         </span>
       </Match>
     </Switch>
+  )
+}
+
+/**
+ * Which search found this memory. Two independent arms run per message —
+ * semantic (embedding similarity) and keyword (full-text) — and their rankings
+ * are fused, so "both" is a stronger signal than either alone. Ranks are shown
+ * in the tooltip because the keyword score is a raw ts_rank: an ordering, not a
+ * percentage.
+ */
+function RetrievalSourceChip(props: {
+  retrievedBy: "vector" | "lexical" | "hybrid"
+  vectorRank?: number
+  lexicalRank?: number
+}) {
+  const ranks = () => {
+    const parts: string[] = []
+    if ((props.vectorRank ?? 0) > 0) parts.push(`semantic #${props.vectorRank}`)
+    if ((props.lexicalRank ?? 0) > 0)
+      parts.push(`keyword #${props.lexicalRank}`)
+    return parts.length > 0 ? ` (${parts.join(", ")})` : ""
+  }
+  return (
+    <Switch>
+      <Match when={props.retrievedBy === "hybrid"}>
+        <span
+          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-indigo-100/70 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300"
+          title={`Both searches found this — semantic similarity and an exact keyword match${ranks()}`}
+        >
+          <Sparkles size={10} />
+          <Search size={10} />
+          Both
+        </span>
+      </Match>
+      <Match when={props.retrievedBy === "lexical"}>
+        <span
+          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-cyan-100/70 dark:bg-cyan-900/30 text-cyan-700 dark:text-cyan-300"
+          title={`Keyword search found this — it matches your exact words. The semantic search missed it${ranks()}`}
+        >
+          <Search size={10} />
+          Keyword
+        </span>
+      </Match>
+      <Match when={props.retrievedBy === "vector"}>
+        <span
+          class="shrink-0 inline-flex items-center gap-0.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-blue-100/60 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300"
+          title={`Semantic search found this — it means something similar, without matching your words${ranks()}`}
+        >
+          <Sparkles size={10} />
+          Semantic
+        </span>
+      </Match>
+    </Switch>
+  )
+}
+
+/**
+ * The matched span from the keyword search, with each matched term wrapped in
+ * U+E000/U+E001. Splitting on those private-use code points and building the
+ * elements here means the snippet is always rendered as text — Postgres never
+ * hands us markup, and none can be injected through memory content.
+ */
+const HIGHLIGHT_START = "\ue000"
+const HIGHLIGHT_STOP = "\ue001"
+
+function MatchedSnippet(props: { snippet: string }) {
+  const segments = () => {
+    const out: Array<{ text: string; matched: boolean }> = []
+    for (const chunk of props.snippet.split(HIGHLIGHT_START)) {
+      const stop = chunk.indexOf(HIGHLIGHT_STOP)
+      if (stop === -1) {
+        out.push({ text: chunk, matched: false })
+        continue
+      }
+      out.push({ text: chunk.slice(0, stop), matched: true })
+      out.push({
+        text: chunk.slice(stop + HIGHLIGHT_STOP.length),
+        matched: false,
+      })
+    }
+    return out.filter((segment) => segment.text !== "")
+  }
+  return (
+    <span>
+      <For each={segments()}>
+        {(segment) =>
+          segment.matched ? (
+            <mark class="bg-cyan-200/70 dark:bg-cyan-700/50 text-cyan-900 dark:text-cyan-100 rounded-[2px] px-0.5">
+              {segment.text}
+            </mark>
+          ) : (
+            <span>{segment.text}</span>
+          )
+        }
+      </For>
+    </span>
   )
 }
 
@@ -300,6 +424,10 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
   const isNodeExpanded = () => props.expandedNodes[props.pairID] === true
   const isNodeLoading = () => props.isLoading(props.pairID)
   const hasScores = () => props.showScores && (node()?.compositeScore ?? 0) > 0
+  // Only label the arm when both arms actually ran; otherwise every memory
+  // would be tagged "Semantic", which says nothing.
+  const sourceLabel = () =>
+    props.retrieval?.hybrid ? node()?.retrievedBy : undefined
 
   const reasonTags = createMemo(() => {
     const n = node()
@@ -371,6 +499,15 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                         after={nodeData().rankAfter ?? 0}
                       />
                     </Show>
+                    <Show when={sourceLabel()}>
+                      {(source) => (
+                        <RetrievalSourceChip
+                          retrievedBy={source()}
+                          vectorRank={nodeData().vectorRank}
+                          lexicalRank={nodeData().lexicalRank}
+                        />
+                      )}
+                    </Show>
                   </div>
                   <Show when={nodeData().timestamp}>
                     <span class="text-xs text-muted-foreground">
@@ -412,6 +549,28 @@ const MemoryNode: Component<MemoryNodeProps> = (props) => {
                     color="bg-emerald-500"
                     label="connections"
                   />
+                </div>
+              </Show>
+              {/* What the keyword search actually matched. A keyword-only
+                  memory has no composite score and therefore no score bars, so
+                  this line is the whole explanation for why it was recalled —
+                  the matched span when we have it, the rank otherwise. */}
+              <Show when={(nodeData().lexicalRank ?? 0) > 0}>
+                <div class="mt-1 pl-5 flex items-start gap-1 text-[10px] text-cyan-700 dark:text-cyan-400">
+                  <Search size={10} class="shrink-0 mt-[2px]" />
+                  <span class="min-w-0">
+                    <Show
+                      when={nodeData().lexicalSnippet}
+                      fallback={<>Keyword match #{nodeData().lexicalRank}</>}
+                    >
+                      {(snippet) => <MatchedSnippet snippet={snippet()} />}
+                    </Show>
+                    <Show when={(nodeData().lexicalTerms ?? 0) > 1}>
+                      <span class="ml-1 opacity-70">
+                        ({nodeData().lexicalTerms} terms)
+                      </span>
+                    </Show>
+                  </span>
                 </div>
               </Show>
               {/* Cross-encoder relevance (only when this memory was reranked) */}
@@ -522,6 +681,12 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
         crossEncoderScore: mem.crossEncoderScore,
         rankBefore: mem.rankBefore,
         rankAfter: mem.rankAfter,
+        retrievedBy: mem.retrievedBy,
+        lexicalScore: mem.lexicalScore,
+        vectorRank: mem.vectorRank,
+        lexicalRank: mem.lexicalRank,
+        lexicalSnippet: mem.lexicalSnippet,
+        lexicalTerms: mem.lexicalTerms,
         children: [],
       })
     })
@@ -577,6 +742,20 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                       </span>
                     )
                   }}
+                </Show>
+                <Show when={props.retrieval?.hybrid}>
+                  <span
+                    class="text-[10px] font-medium px-1.5 py-0.5 rounded bg-cyan-200/70 dark:bg-cyan-800/40 text-cyan-700 dark:text-cyan-300 inline-flex items-center gap-1"
+                    title={`Two searches ran and were fused: semantic (meaning) and keyword (your exact words). ${props.retrieval?.lexicalHits ?? 0} of these came back from the keyword search.`}
+                  >
+                    <Search size={10} />
+                    Hybrid
+                    <Show when={(props.retrieval?.lexicalHits ?? 0) > 0}>
+                      <span class="font-mono">
+                        {props.retrieval?.lexicalHits}
+                      </span>
+                    </Show>
+                  </span>
                 </Show>
                 <Show when={props.retrieval?.reranked}>
                   <span
@@ -638,6 +817,19 @@ export function SeedMemoriesDisplay(props: SeedMemoriesDisplayProps) {
                       {(gw().context * 100).toFixed(0)}%
                     </span>
                   </div>
+                  <Show when={props.retrieval?.hybrid}>
+                    <div class="mt-1 flex items-center gap-1 text-[10px] text-cyan-600 dark:text-cyan-400">
+                      <Search size={10} class="shrink-0" />
+                      <span>
+                        Plus a keyword search over your exact words, fused with
+                        the ranking above
+                        <Show when={(props.retrieval?.lexicalHits ?? 0) > 0}>
+                          {" "}
+                          ({props.retrieval?.lexicalHits} matched)
+                        </Show>
+                      </span>
+                    </div>
+                  </Show>
                   <Show when={props.retrieval?.reranked}>
                     <div class="mt-1 flex items-center gap-1 text-[10px] text-violet-600 dark:text-violet-400">
                       <Sparkles size={10} class="shrink-0" />

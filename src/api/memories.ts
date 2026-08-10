@@ -78,6 +78,11 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional
   // so pre-flag backend responses still validate.
   agentSaved: z.boolean().optional(),
+  // Per-arm retrieval provenance on a search result (see Memory.retrievedBy).
+  retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+  lexicalSnippet: z.string().optional(),
+  lexicalRank: z.number().optional(),
+  lexicalTerms: z.number().optional(),
   children: z.array(z.lazy(() => MemorySchema)).optional(),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
@@ -100,6 +105,15 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         crossEncoderScore: z.number().optional(),
         rankBefore: z.number().optional(),
         rankAfter: z.number().optional(),
+        // Which candidate arm found this memory (semantic / keyword / both) and
+        // its position in each. Unknown keys are stripped by zod, so a field
+        // missing here never reaches the retrieval panel.
+        retrievedBy: z.enum(["vector", "lexical", "hybrid"]).optional(),
+        lexicalScore: z.number().optional(),
+        vectorRank: z.number().optional(),
+        lexicalRank: z.number().optional(),
+        lexicalSnippet: z.string().optional(),
+        lexicalTerms: z.number().optional(),
       })
     )
     .optional(),
@@ -119,6 +133,8 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
       v2Scale: z.number().optional(),
       variant: z.string().optional(),
       reranked: z.boolean().optional(),
+      hybrid: z.boolean().optional(),
+      lexicalHits: z.number().optional(),
     })
     .optional(),
   tokenUsage: z

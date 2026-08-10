@@ -1627,6 +1627,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             crossEncoderScore?: number
             rankBefore?: number
             rankAfter?: number
+            retrievedBy?: "vector" | "lexical" | "hybrid"
+            lexicalScore?: number
+            vectorRank?: number
+            lexicalRank?: number
           }>
           retrieval?: {
             w1Similarity: number
@@ -1634,6 +1638,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             w3Frequency: number
             predictedIntent: string
             reranked?: boolean
+            hybrid?: boolean
+            lexicalHits?: number
           }
         }
         try {

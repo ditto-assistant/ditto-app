@@ -93,6 +93,17 @@ export interface Memory {
     crossEncoderScore?: number
     rankBefore?: number
     rankAfter?: number
+    // Which candidate arm surfaced this memory — "vector" (semantic embedding
+    // search), "lexical" (full-text keyword search), or "hybrid" (both) — with
+    // its 1-based position in each arm. lexicalScore is a raw ts_rank: an
+    // ordering, not a 0-1 relevance.
+    retrievedBy?: "vector" | "lexical" | "hybrid"
+    lexicalScore?: number
+    vectorRank?: number
+    lexicalRank?: number
+    // The matched span, matched terms wrapped in U+E000/U+E001 (not markup).
+    lexicalSnippet?: string
+    lexicalTerms?: number
   }> // Seed memory IDs with optional composite + rerank scores
   retrievalMetadata?: {
     w1Similarity: number
@@ -101,6 +112,10 @@ export interface Memory {
     predictedIntent: string
     // True when the cross-encoder reordered the candidate pool
     reranked?: boolean
+    // True when the keyword (full-text) arm ran and was fused with the
+    // semantic one; lexicalHits is how many recalled memories it surfaced.
+    hybrid?: boolean
+    lexicalHits?: number
   }
   // Persisted per-message token/cost snapshot (same shape as the chat.usage
   // SSE event) — populated by the conversations endpoint for pairs saved after
@@ -109,6 +124,14 @@ export interface Memory {
   // Feedback data (populated by conversations endpoint)
   feedbackType?: "like" | "dislike"
   feedbackComment?: string
+  // Which candidate arm surfaced this memory in a SEARCH result — "vector"
+  // (semantic), "lexical" (keyword), or "hybrid" (both). Populated by the
+  // retrieval path, absent on plain history reads. lexicalSnippet is the matched
+  // span with terms wrapped in U+E000/U+E001 (not markup).
+  retrievedBy?: "vector" | "lexical" | "hybrid"
+  lexicalSnippet?: string
+  lexicalRank?: number
+  lexicalTerms?: number
   // Fields populated by memory search endpoints (not single memory fetch)
   score?: number
   vector_distance?: number
