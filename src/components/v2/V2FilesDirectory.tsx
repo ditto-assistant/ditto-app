@@ -1,6 +1,7 @@
 import {
   type Accessor,
   createContext,
+  createEffect,
   createMemo,
   createSignal,
   type JSX,
@@ -52,6 +53,7 @@ interface V2FilesDirectory {
   query: Accessor<string>
   setQuery: (value: string) => void
   artifacts: Accessor<AgentArtifact[]>
+  folderArtifacts: Accessor<AgentArtifact[]>
   projects: Accessor<V2ProjectSummary[]>
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
@@ -98,7 +100,11 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
   const [openingProject, setOpeningProject] = createSignal<string | null>(null)
   const [projectError, setProjectError] = createSignal("")
   const [recentRevision, setRecentRevision] = createSignal(0)
+  const [folderArtifacts, setFolderArtifacts] = createSignal<AgentArtifact[]>(
+    []
+  )
   let uploadInputRef: HTMLInputElement | undefined
+  let folderArtifactScope = ""
 
   const { sessions } = useThreads()
   const { user } = useAuth()
@@ -134,6 +140,34 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     return !term || value.toLowerCase().includes(term)
   }
 
+  const fetchedArtifacts = (): AgentArtifact[] => {
+    if (artifactsQuery.isPending || artifactsQuery.isLoading) return []
+    return (artifactsQuery.data?.pages ?? []).flatMap((page) => page.items)
+  }
+
+  createEffect(() => {
+    const scope = `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}`
+    if (scope !== folderArtifactScope) {
+      folderArtifactScope = scope
+      setFolderArtifacts([])
+    }
+
+    const nextArtifacts = fetchedArtifacts()
+    if (nextArtifacts.length === 0) return
+    setFolderArtifacts((current) => {
+      const byKey = new Map(
+        current.map((artifact) => [
+          `${artifact.agentId}:${artifact.id}`,
+          artifact,
+        ])
+      )
+      nextArtifacts.forEach((artifact) => {
+        byKey.set(`${artifact.agentId}:${artifact.id}`, artifact)
+      })
+      return [...byKey.values()]
+    })
+  })
+
   const artifacts = (): AgentArtifact[] => {
     if (
       category() === "projects" ||
@@ -149,8 +183,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
             entries.map((entry) => `${entry.agentId}:${entry.artifactId}`)
           )
         : null
-    const matchingArtifacts = (artifactsQuery.data?.pages ?? [])
-      .flatMap((page) => page.items)
+    const matchingArtifacts = fetchedArtifacts()
       .filter((artifact) => v2ArtifactMatchesCategory(artifact, category()))
       .filter(
         (artifact) => !recentKeys || recentKeys.has(v2RecentFileKey(artifact))
@@ -361,6 +394,7 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
         query,
         setQuery,
         artifacts,
+        folderArtifacts,
         projects,
         categoryLabel,
         categoryPending,

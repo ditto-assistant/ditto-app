@@ -356,6 +356,36 @@ describe("prompt", () => {
     expect(body.skipMemories).toBe(true)
   })
 
+  it("serializes the validated A2UI action without reshaping it", async () => {
+    const a2uiAction = {
+      version: "v0.9" as const,
+      action: {
+        name: "respond" as const,
+        surfaceId: "ui_board",
+        sourceComponentId: "action-0",
+        timestamp: "2026-08-09T18:30:00.000Z",
+        context: {
+          actionId: "approve",
+          response: "Approve the board-call brief.",
+        },
+      },
+    }
+
+    await promptFn({ input: [makeInput()], a2uiAction })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body.a2uiAction).toEqual(a2uiAction)
+  })
+
+  it("omits A2UI action metadata from ordinary messages", async () => {
+    await promptFn({ input: [makeInput()] })
+
+    const [, init] = mockFetchEventSource.mock.calls[0]
+    const body = JSON.parse(init.body)
+    expect(body).not.toHaveProperty("a2uiAction")
+  })
+
   it("sends correct headers with auth token", async () => {
     await promptFn({ input: [makeInput()] })
 

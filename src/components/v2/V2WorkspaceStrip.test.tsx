@@ -156,4 +156,15 @@ describe("V2WorkspaceStrip", () => {
     expect(container.querySelector(".v2-workspace-skeleton")).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^Memory:/ })).toBeNull()
   })
+
+  it("keeps the shared memory dropdown available in the compact rail", () => {
+    const { container } = render(() => <V2WorkspaceStrip compact />)
+
+    expect(
+      container.querySelector(".v2-workspace-context.is-compact")
+    ).toBeTruthy()
+    expect(
+      screen.getByRole("button", { name: /^Memory: Main memory/ })
+    ).toBeVisible()
+  })
 })

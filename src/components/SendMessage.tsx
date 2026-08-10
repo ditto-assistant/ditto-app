@@ -67,6 +67,7 @@ import { deleteConversation, uploadFile, uploadImage } from "@/api/userContent"
 import AudioControlsOverlay from "@/components/AudioControlsOverlay"
 import { ModelSwitchModal } from "@/components/modals/ModelSwitchModal"
 import InlineVoiceRecorder from "@/components/InlineVoiceRecorder"
+import { ProviderKeyRecoveryDialog } from "@/components/ProviderKeyRecoveryDialog"
 import { UsageLimitDialog } from "@/components/UsageLimitDialog"
 import { useTheme } from "@/components/theme-provider"
 import { V2Icon } from "@/components/v2/V2Brand"
@@ -161,6 +162,8 @@ import { parseDittoLink } from "@/lib/ditto-links"
 import { effectivePlanTier } from "@/lib/effective-plan-tier"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
+import { onGenUIResponse } from "@/lib/genUIEvents"
+import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
@@ -192,6 +195,7 @@ import {
   hasErrorStatus,
   isGeneratedOutputModerationBlock,
   isModerationBlockedError,
+  isProviderKeyUndecryptableError,
   isUsageAccessError,
 } from "@/types/errors"
 import type { Model, Vendor } from "@/types/llm"
@@ -229,7 +233,8 @@ interface QueuePauseRequest {
 export const queuedPromptMetadata = (
   input: PromptV2Content[],
   kgID: string,
-  skipMemories = false
+  skipMemories = false,
+  a2uiAction?: A2UIClientAction
 ) => ({
   input,
   // Explicitly persist the active workspace, including the empty Personal Main
@@ -238,6 +243,7 @@ export const queuedPromptMetadata = (
   kgID,
   requestContext: getPromptRequestContext(),
   ...(skipMemories ? { skipMemories: true } : {}),
+  ...(a2uiAction ? { a2uiAction } : {}),
 })
 
 /** Format a byte count as a human-readable string (e.g. "1.4 MB"). */
@@ -603,6 +609,7 @@ export default function SendMessage(props: SendMessageProps) {
   let blobUrlsRef: Map<File, string> = new Map()
   let submitInFlight = false
   let submitCancelled = false
+  let pendingGenUIAction: A2UIClientAction | undefined
   const commandRollbackDataByTurnID = new Map<
     string,
     { agentID: string; graphID: string; data: RollbackData }
@@ -669,7 +676,10 @@ export default function SendMessage(props: SendMessageProps) {
     const state = currentModelButtonState()
     if (state === "loading") return "Loading model"
     if (state === "error") return "Model failed to load"
-    return currentModelDetails()?.displayName ?? "Model"
+    const model = currentModelDetails()
+    if (!model) return "Model"
+    const route = model.catalogLabel?.trim()
+    return route ? `${route} · ${model.displayName}` : model.displayName
   })
   const availableReasoningLevels = createMemo(() => {
     const model = currentModelDetails()
@@ -897,6 +907,8 @@ export default function SendMessage(props: SendMessageProps) {
   const user = useUser()
   const [paymentError, setPaymentError] = createSignal(false)
   const [usageLimitDialogOpen, setUsageLimitDialogOpen] = createSignal(false)
+  const [providerKeyRecoveryDialogOpen, setProviderKeyRecoveryDialogOpen] =
+    createSignal(false)
   const [paymentErrorDataUpdatedAt, setPaymentErrorDataUpdatedAt] =
     createSignal<number | null>(null)
   const { gate, isSimulator } = useSimulatorGate()
@@ -933,6 +945,24 @@ export default function SendMessage(props: SendMessageProps) {
       ""
     ).toLowerCase()
   )
+  const providerKeyRecoveryName = createMemo(() => {
+    switch (currentModelProvider()) {
+      case "google-ai":
+        return "Google AI Studio"
+      case "openai":
+        return "OpenAI"
+      case "anthropic":
+        return "Anthropic"
+      case "chutes":
+        return "Chutes"
+      case "gm":
+        return "GM"
+      case "openrouter":
+        return "OpenRouter"
+      default:
+        return "provider"
+    }
+  })
   const selectedModelBYOKEnabled = createMemo(() => {
     if (user.isPending) return false
     switch (currentModelProvider()) {
@@ -1018,6 +1048,14 @@ export default function SendMessage(props: SendMessageProps) {
   const handleAddApiKey = () => {
     setUsageLimitDialogOpen(false)
     track("usage_limit_action", { action: "add_api_key" })
+    openUsageTab()
+  }
+  const handleReconnectProviderKey = () => {
+    setProviderKeyRecoveryDialogOpen(false)
+    track("provider_key_recovery", {
+      action: "open_usage",
+      provider: currentModelProvider(),
+    })
     openUsageTab()
   }
   const handleBuyTokens = () => {
@@ -2435,7 +2473,8 @@ export default function SendMessage(props: SendMessageProps) {
   // rides as text; the full input array (incl. attachments) travels in metadata
   // so the queued turn replays exactly like a direct send.
   const queueFollowupMessage = async (
-    messageText: string
+    messageText: string,
+    a2uiAction?: A2UIClientAction
   ): Promise<ComposeSubmitReceipt> => {
     const userID = authUser()?.uid
     if (!userID) {
@@ -2537,7 +2576,8 @@ export default function SendMessage(props: SendMessageProps) {
           metadata: queuedPromptMetadata(
             input,
             target.kgID,
-            !memoryRecallEnabled()
+            !memoryRecallEnabled(),
+            a2uiAction
           ),
         },
       })
@@ -3155,6 +3195,7 @@ export default function SendMessage(props: SendMessageProps) {
   const handleSubmit = async (event?: Event): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     const submittedMessageText = currentComposerMessage()
+    const submittedGenUIAction = pendingGenUIAction
     const messageEdit = editingMessage()
     let messageEditDeleted = false
     // While the active agent is streaming OR has queued backlog, Send becomes
@@ -3170,7 +3211,7 @@ export default function SendMessage(props: SendMessageProps) {
           reason: "Wait for the current response before saving this edit.",
         }
       }
-      return queueFollowupMessage(submittedMessageText)
+      return queueFollowupMessage(submittedMessageText, submittedGenUIAction)
     }
     if (submitInFlight) {
       return { status: "blocked", reason: "A message is already being sent." }
@@ -3484,7 +3525,8 @@ export default function SendMessage(props: SendMessageProps) {
               metadata: queuedPromptMetadata(
                 input,
                 target.kgID,
-                !memoryRecallEnabled()
+                !memoryRecallEnabled(),
+                submittedGenUIAction
               ),
             },
           })
@@ -3534,6 +3576,7 @@ export default function SendMessage(props: SendMessageProps) {
           kgID: target.kgID,
           clientMessageID: interactiveClientMessageID,
           skipMemories: memoryRecallEnabled() ? undefined : true,
+          a2uiAction: submittedGenUIAction,
           textCallback: (chunk) => {
             updateOptimisticResponse(chunk)
           },
@@ -3685,6 +3728,15 @@ export default function SendMessage(props: SendMessageProps) {
             status: "blocked",
             reason: "Buy credits or add an API key to continue.",
           }
+        } else if (isProviderKeyUndecryptableError(error)) {
+          restoreInputAfterError()
+          clearLocalPromptStream()
+          setIsWaitingForResponse(false)
+          setProviderKeyRecoveryDialogOpen(true)
+          receipt = {
+            status: "blocked",
+            reason: "Re-enter the selected provider key to continue.",
+          }
         } else if (
           error instanceof Error &&
           (error.message === "Request cancelled" ||
@@ -3826,6 +3878,24 @@ export default function SendMessage(props: SendMessageProps) {
       handleSubmit()
     )
     onCleanup(unregisterSubmitCallback)
+  })
+
+  // Generated UI actions travel through the same composer submit boundary as
+  // typed messages. This preserves auth, graph targeting, consent, queueing,
+  // optimistic rows, idempotency, and stream behavior instead of inventing a
+  // second action transport for cards.
+  onMount(() => {
+    const stopListening = onGenUIResponse(async ({ response, a2uiAction }) => {
+      pendingGenUIAction = a2uiAction
+      try {
+        setMessage(response)
+        await Promise.resolve()
+        return await handleSubmit()
+      } finally {
+        pendingGenUIAction = undefined
+      }
+    })
+    onCleanup(stopListening)
   })
 
   const handleImageUpload = (
@@ -4609,6 +4679,12 @@ export default function SendMessage(props: SendMessageProps) {
         onBuyCredits={handleBuyTokens}
         onAddApiKey={handleAddApiKey}
         onManagePlan={handleChangeSubscription}
+      />
+      <ProviderKeyRecoveryDialog
+        open={providerKeyRecoveryDialogOpen()}
+        providerName={providerKeyRecoveryName()}
+        onOpenChange={setProviderKeyRecoveryDialogOpen}
+        onReconnect={handleReconnectProviderKey}
       />
       {/* Inner wrapper with safe-area padding. */}
       <div

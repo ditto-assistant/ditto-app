@@ -25,7 +25,7 @@ export const ProviderCatalogTabs: Component<ProviderCatalogTabsProps> = (
     <div
       data-provider-catalog-scroll={props.mobileScrollable ? "true" : undefined}
       class={cn(
-        "flex items-center gap-2",
+        "flex min-w-0 max-w-full items-center gap-2",
         props.mobileScrollable
           ? "flex-nowrap overflow-x-auto overscroll-x-contain pb-0.5 md:flex-wrap md:overflow-visible md:pb-0"
           : "flex-wrap",

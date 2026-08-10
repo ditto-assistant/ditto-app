@@ -48,11 +48,11 @@ describe("V2 composer auto-grow", () => {
   })
 
   it("lets the mobile composer row grow with the textarea", () => {
-    expect(styles).toMatch(
-      /\.v2-mobile-command-region \.composer-message-box-row \{[\s\S]*?min-height: 48px;/
-    )
-    expect(styles).not.toMatch(
-      /\.v2-mobile-command-region \.composer-message-box-row \{[\s\S]*?[;{]\s*height: 48px;/
-    )
+    const mobileComposerRule = styles.match(
+      /\.v2-mobile-command-region \.composer-message-box-row \{([^}]*)\}/
+    )?.[1]
+
+    expect(mobileComposerRule).toMatch(/min-height: 48px;/)
+    expect(mobileComposerRule).not.toMatch(/(^|;)\s*height:/)
   })
 })

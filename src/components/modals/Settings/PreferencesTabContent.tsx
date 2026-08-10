@@ -32,11 +32,11 @@ interface Choice<T extends string> {
 // A titled card grouping related settings (e.g. Typography, Layout).
 function SettingsGroup(props: { title: string; children: JSX.Element }) {
   return (
-    <section>
-      <h2 class="mb-2 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+    <section class="v2-interface-settings-group">
+      <h2 class="v2-interface-settings-group-title mb-2 px-1 text-xs font-semibold text-muted-foreground">
         {props.title}
       </h2>
-      <Card class="overflow-hidden rounded-lg border bg-card/80 py-0 shadow-sm">
+      <Card class="v2-interface-settings-group-body overflow-hidden rounded-lg border bg-card/80 py-0 shadow-sm">
         <CardContent class="px-0">{props.children}</CardContent>
       </Card>
     </section>
@@ -53,19 +53,15 @@ function SettingsSection(props: {
 }) {
   const Icon = props.icon
   return (
-    <div class="border-b px-4 py-4 last:border-b-0">
-      <div class="flex items-start gap-3">
-        <span class="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
-          <Icon class="h-4 w-4" />
-        </span>
-        <div class="min-w-0 flex-1">
-          <h3 class="text-sm font-semibold text-foreground">{props.title}</h3>
-          <p class="mt-0.5 text-sm text-muted-foreground">
-            {props.description}
-          </p>
-          <div class="mt-3">{props.children}</div>
-        </div>
+    <div class="v2-interface-settings-row border-b px-4 py-4 last:border-b-0">
+      <span class="v2-interface-setting-icon mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+        <Icon class="h-4 w-4" />
+      </span>
+      <div class="v2-interface-setting-copy min-w-0">
+        <h3 class="text-sm font-semibold text-foreground">{props.title}</h3>
+        <p class="mt-0.5 text-sm text-muted-foreground">{props.description}</p>
       </div>
+      <div class="v2-interface-setting-control">{props.children}</div>
     </div>
   )
 }
@@ -79,7 +75,7 @@ function SegmentedChoices<T extends string>(props: {
 }) {
   return (
     <div
-      class="grid gap-1 rounded-lg border bg-background/60 p-1 sm:grid-cols-[repeat(var(--choice-count),minmax(0,1fr))]"
+      class="v2-interface-segmented grid gap-1 rounded-lg border bg-background/60 p-1 sm:grid-cols-[repeat(var(--choice-count),minmax(0,1fr))]"
       style={{ "--choice-count": String(props.choices.length) }}
       role="radiogroup"
       aria-label={props.ariaLabel}
@@ -95,7 +91,7 @@ function SegmentedChoices<T extends string>(props: {
               aria-checked={isSelected()}
               disabled={props.disabled}
               class={cn(
-                "flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
+                "v2-interface-segment flex min-h-10 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50",
                 isSelected()
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -169,7 +165,7 @@ const themeChoices: ThemeChoice[] = [
 function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
   return (
     <div
-      class="grid grid-cols-3 gap-2 sm:grid-cols-4"
+      class="v2-interface-theme-grid grid grid-cols-3 gap-2 sm:grid-cols-4"
       role="radiogroup"
       aria-label="Theme"
     >
@@ -182,7 +178,7 @@ function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
               role="radio"
               aria-checked={isSelected()}
               class={cn(
-                "flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                "v2-interface-theme-choice flex flex-col items-center gap-1.5 rounded-lg border p-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                 isSelected()
                   ? "border-primary ring-1 ring-primary"
                   : "border-border hover:border-border-strong"
@@ -190,7 +186,7 @@ function ThemeGrid(props: { value: Theme; onChange: (value: Theme) => void }) {
               onClick={() => props.onChange(choice.value)}
             >
               <span
-                class="flex h-9 w-full items-center justify-center rounded-md border border-black/10 text-sm font-semibold"
+                class="v2-interface-theme-swatch flex h-9 w-full items-center justify-center rounded-md border border-black/10 text-sm font-semibold"
                 style={{ background: choice.surface, color: choice.ink }}
                 aria-hidden="true"
               >
@@ -255,7 +251,7 @@ function CustomPaletteEditor(props: {
 // exactly as they will appear in a conversation.
 function LivePreview() {
   return (
-    <div class="rounded-lg border bg-background p-4">
+    <div class="v2-interface-live-preview rounded-lg border bg-background p-4">
       <div class="flex flex-col gap-3">
         <div class="chat-text-user self-end max-w-[80%] rounded-lg bg-secondary px-3 py-2 text-base text-secondary-foreground">
           How does this look? This is your message.
@@ -325,12 +321,12 @@ const PreferencesTabContent: Component = () => {
   const current = () => appearance.appearance()
 
   return (
-    <div class="mx-auto w-full max-w-5xl p-4 md:p-6">
-      <div class="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
+    <div class="v2-interface-settings mx-auto w-full max-w-5xl p-4 md:p-6">
+      <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-6">
         {/* The preview stays in normal document flow on mobile so it cannot
             cover the theme controls. Wide layouts pin it in the right rail. */}
-        <aside class="relative z-0 order-first lg:sticky lg:top-4 lg:z-20 lg:order-last">
-          <div class="rounded-lg border bg-card p-4 shadow-sm">
+        <aside class="v2-interface-preview-column relative z-0 order-first min-w-0 max-w-full lg:sticky lg:top-4 lg:z-20 lg:order-last">
+          <div class="v2-interface-preview-shell min-w-0 max-w-full rounded-lg border bg-card p-4 shadow-sm">
             <div class="mb-3 flex items-center gap-2">
               <Sun class="h-4 w-4 text-muted-foreground" />
               <h2 class="text-sm font-semibold text-foreground">
@@ -350,7 +346,7 @@ const PreferencesTabContent: Component = () => {
           </div>
         </aside>
 
-        <div class="flex flex-col gap-5">
+        <div class="v2-interface-settings-list flex min-w-0 max-w-full flex-col gap-5">
           <SettingsGroup title="Color & theme">
             <SettingsSection
               title="Theme"

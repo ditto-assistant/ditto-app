@@ -13,6 +13,9 @@ export const FLAG_DOCX_ARTIFACTS = "docx_artifacts"
 // Gates BYO execution harnesses (Claude Code / Codex / Cursor / Antigravity) for
 // agent jobs. Off = Ditto Code only (the always-available default).
 export const FLAG_MULTI_HARNESS = "multi_harness"
+// Gates the generated in-chat UI tool and the V2 Cards attention surface.
+// Backroom owns rollout; the frontend fails closed while flags are unresolved.
+export const FLAG_GEN_UI = "gen_ui"
 
 // GET /api/v5/features → the caller's resolved {key: bool} map.
 export const FeaturesResponseSchema = z.object({

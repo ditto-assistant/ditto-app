@@ -90,6 +90,8 @@ interface ChatMessageProps {
   kgID?: string
   /** Explicit owner/admin capability for the graph's owning company. */
   canModerate?: boolean
+  /** Backroom-controlled Gen UI capability for tool-result presentation. */
+  genUIEnabled?: boolean
 }
 
 export default function ChatMessage(rawProps: ChatMessageProps) {
@@ -311,6 +313,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           <MessagePartsRenderer
                             parts={props.inputParts!}
                             keyPrefix="in"
+                            genUIEnabled={props.genUIEnabled}
                           />
                         </Show>
                         <Show when={props.outputParts && !props.isUser}>
@@ -318,6 +321,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                             parts={props.outputParts!}
                             keyPrefix="out"
                             streamingArgs={props.streamingArgs}
+                            genUIEnabled={props.genUIEnabled}
                           />
                         </Show>
                         <Show when={shouldShowPendingModerationSmoke()}>
@@ -389,6 +393,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.inputParts!}
                         keyPrefix="in"
+                        genUIEnabled={props.genUIEnabled}
                       />
                     </Show>
                     <Show
@@ -401,6 +406,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       <MessagePartsRenderer
                         parts={props.outputParts!}
                         keyPrefix="out"
+                        genUIEnabled={props.genUIEnabled}
                       />
                     </Show>
                     <Show
@@ -438,6 +444,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                   <MessagePartsRenderer
                     parts={props.outputParts!}
                     keyPrefix="out"
+                    genUIEnabled={props.genUIEnabled}
                   />
                 </Show>
                 <Show
