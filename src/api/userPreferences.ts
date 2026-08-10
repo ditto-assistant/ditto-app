@@ -22,6 +22,7 @@ export const UserPreferencesUpdateSchema = z
             "system",
             "light",
             "dark",
+            "sepia",
             "high-contrast",
             "midnight",
             "custom",

@@ -17,6 +17,7 @@ export type Theme =
   | "system"
   | "light"
   | "dark"
+  | "sepia"
   | "high-contrast"
   | "midnight"
   | "custom"
@@ -82,6 +83,7 @@ interface ThemeMeta {
 export const THEMES: Record<Exclude<Theme, "system">, ThemeMeta> = {
   light: { base: "light", dataTheme: null, metaColor: "#f7f7f8" },
   dark: { base: "dark", dataTheme: null, metaColor: "#161618" },
+  sepia: { base: "light", dataTheme: "sepia", metaColor: "#f0e6d2" },
   "high-contrast": {
     base: "light",
     dataTheme: "high-contrast",
@@ -181,6 +183,7 @@ const THEME_VALUES = new Set<Theme>([
   "system",
   "light",
   "dark",
+  "sepia",
   "high-contrast",
   "midnight",
   "custom",

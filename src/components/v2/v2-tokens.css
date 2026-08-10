@@ -183,3 +183,82 @@ html:not(.dark) :where(.v2-product-shell, .v2-portal-scope) {
   --v2-message-received: var(--v2-chat-card-surface);
   --v2-message-received-ink: var(--v2-chat-card-ink);
 }
+
+/*
+  Sepia — the light hierarchy re-lit as warm paper. Same lightness steps and the
+  same monochrome discipline as light mode; only the hue changes, so contrast
+  ratios and the surface/raised/line ordering carry over unchanged.
+
+  Sepia renders on the light base, so this block must follow the `html:not(.dark)`
+  one above: both selectors have the same specificity and source order decides.
+
+  Chat cards warm along with the shell here, unlike the shared light card
+  material in the two monochrome themes. Sepia exists for long reading, and a
+  cold white card on warm paper is exactly the contrast it is meant to remove.
+*/
+html[data-theme="sepia"] :where(.v2-product-shell, .v2-portal-scope) {
+  color-scheme: light;
+
+  --v2-canvas: oklch(93% 0.026 82);
+  --v2-surface: oklch(95.5% 0.022 82);
+  --v2-raised: oklch(89% 0.03 82);
+  --v2-ink: oklch(26% 0.035 58);
+  --v2-muted: oklch(48% 0.033 64);
+  --v2-line: oklch(83% 0.034 80);
+  --v2-island: oklch(28% 0.036 62);
+  --v2-island-raised: oklch(36% 0.036 64);
+  --v2-island-ink: oklch(95% 0.02 82);
+  --v2-island-muted: oklch(74% 0.026 78);
+  --v2-danger: oklch(50% 0.17 28);
+  --v2-selection: oklch(86% 0.038 82);
+  --v2-positive: oklch(78% 0.1 148);
+  --v2-board-mist: oklch(92% 0.026 88);
+  --v2-board-sunlight: oklch(93% 0.042 92);
+  --v2-profile-banner: oklch(90% 0.03 82);
+  --v2-profile-grid: oklch(80% 0.034 80);
+
+  --v2-chat-card-surface: oklch(96.5% 0.022 84);
+  --v2-chat-card-raised: oklch(92% 0.03 82);
+  --v2-chat-card-ink: oklch(25% 0.035 58);
+  --v2-chat-card-muted: oklch(48% 0.033 64);
+  --v2-chat-card-line: oklch(85% 0.032 80);
+  --v2-chat-card-action: oklch(26% 0.035 58);
+  --v2-chat-card-action-ink: oklch(96.5% 0.022 84);
+  --v2-chat-card-shadow: 0 10px 28px oklch(38% 0.04 60 / 14%);
+
+  /* Warm the white sheen too: plain white highlights read as a cool film
+     sitting on top of the paper. */
+  --v2-kitchen-surface:
+    linear-gradient(180deg, rgb(255 250 240 / 0.72), rgb(255 250 240 / 0.22)),
+    rgb(245 236 219 / 0.4);
+  --v2-kitchen-selected-surface:
+    linear-gradient(180deg, rgb(255 250 240 / 0.68), rgb(255 250 240 / 0.18)),
+    rgb(186 168 138 / 0.18);
+  --v2-kitchen-hover-surface:
+    linear-gradient(180deg, rgb(255 252 245 / 0.84), rgb(255 250 240 / 0.32)),
+    rgb(248 240 225 / 0.46);
+  --v2-kitchen-pressed-surface:
+    linear-gradient(180deg, rgb(238 228 208 / 0.5), rgb(255 250 240 / 0.26)),
+    rgb(210 196 170 / 0.34);
+  --v2-kitchen-line: rgb(255 250 240 / 0.72);
+  --v2-kitchen-shadow:
+    0 10px 28px rgb(74 58 34 / 0.1), 0 1px 2px rgb(74 58 34 / 0.07),
+    0 0 0 0.5px rgb(74 58 34 / 0.12), inset 0 1px 0 rgb(255 252 245 / 0.9),
+    inset 0 -1px 0 rgb(255 252 245 / 0.36);
+  --v2-glass-sheen: rgb(255 250 240 / 0.64);
+  --v2-glass-highlight: inset 0 1px 0 rgb(255 252 245 / 0.8);
+  --v2-glass-shadow: 0 12px 30px rgb(74 58 34 / 0.14);
+  --v2-floating-menu-surface:
+    linear-gradient(
+      145deg,
+      rgb(255 250 240 / 0.6),
+      rgb(233 221 199 / 0.34) 58%,
+      rgb(255 250 240 / 0.44)
+    ),
+    rgb(240 231 213 / 0.68);
+  --v2-floating-menu-line: rgb(255 250 240 / 0.74);
+  --v2-floating-menu-shadow:
+    0 24px 64px rgb(74 58 34 / 0.18), 0 4px 14px rgb(74 58 34 / 0.1),
+    0 0 0 0.5px rgb(74 58 34 / 0.12), inset 0 1px 0 rgb(255 252 245 / 0.96),
+    inset 0 -1px 0 rgb(255 252 245 / 0.36);
+}
