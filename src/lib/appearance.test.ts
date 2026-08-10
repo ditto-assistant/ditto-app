@@ -1,0 +1,73 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
+import { describe, expect, it } from "vitest"
+import {
+  applyAppearance,
+  DEFAULT_APPEARANCE,
+  normalizeAppearance,
+  type Theme,
+  THEMES,
+} from "./appearance"
+
+const applyTheme = (theme: Theme, prefersDark = false) => {
+  const root = document.createElement("html")
+  applyAppearance(root, { ...DEFAULT_APPEARANCE, theme }, prefersDark)
+  return root
+}
+
+describe("sepia theme", () => {
+  it("survives normalization", () => {
+    expect(normalizeAppearance({ theme: "sepia" }).theme).toBe("sepia")
+  })
+
+  it("renders as a named palette on the light base", () => {
+    const root = applyTheme("sepia")
+    expect(root.classList.contains("light")).toBe(true)
+    expect(root.classList.contains("dark")).toBe(false)
+    expect(root.getAttribute("data-theme")).toBe("sepia")
+  })
+
+  it("stays on the light base even when the OS prefers dark", () => {
+    // Sepia is an explicit choice, not a light/dark-following one.
+    const root = applyTheme("sepia", true)
+    expect(root.classList.contains("light")).toBe(true)
+    expect(root.getAttribute("data-theme")).toBe("sepia")
+  })
+
+  it("has a warm token block for both the shared and V2 layers", () => {
+    const variables = readFileSync(resolve("src/styles/variables.css"), "utf8")
+    const v2Tokens = readFileSync(
+      resolve("src/components/v2/v2-tokens.css"),
+      "utf8"
+    )
+    expect(variables).toMatch(/\[data-theme="sepia"\]\s*\{/)
+    expect(v2Tokens).toMatch(
+      /html\[data-theme="sepia"\] :where\(\.v2-product-shell, \.v2-portal-scope\)\s*\{/
+    )
+    // The V2 sepia block only wins by source order, so it has to come after
+    // the light block it overrides.
+    expect(v2Tokens.indexOf('html[data-theme="sepia"]')).toBeGreaterThan(
+      v2Tokens.indexOf("html:not(.dark) :where(.v2-product-shell")
+    )
+  })
+})
+
+describe("pre-hydration bootstrap", () => {
+  // index.html mirrors the THEMES table to avoid a flash of default styling.
+  // A theme added in only one of the two places is the failure this catches.
+  it("lists exactly the themes the appearance model knows", () => {
+    const html = readFileSync(resolve("index.html"), "utf8")
+    const themesBlock = html.slice(
+      html.indexOf("var THEMES = {"),
+      html.indexOf("var FONTS = {")
+    )
+    for (const [name, meta] of Object.entries(THEMES)) {
+      const key = name.includes("-") ? `"${name}"` : name
+      expect(themesBlock).toContain(`${key}: {`)
+      expect(themesBlock).toContain(`meta: "${meta.metaColor}"`)
+      if (meta.dataTheme) {
+        expect(themesBlock).toContain(`data: "${meta.dataTheme}"`)
+      }
+    }
+  })
+})
