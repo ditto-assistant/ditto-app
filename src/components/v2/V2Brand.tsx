@@ -312,6 +312,13 @@ function V2UtilityIcon(
             <path d="m8.2 10.8 7.6-4.6M8.2 13.2l7.6 4.6" />
           </>
         )
+      case "sidebar":
+        return (
+          <>
+            <rect x="3" y="4" width="18" height="16" rx="3" />
+            <path d="M8.5 4v16" />
+          </>
+        )
       case "sliders":
         return (
           <>

@@ -21,6 +21,19 @@ describe("V2 dark mode style contract", () => {
     expect(styles).not.toContain("background: #101010")
   })
 
+  it("keeps the dark kitchen controls tonal instead of gradient-lit", () => {
+    const darkTokens = tokens.split("/* Light mode")[0]
+
+    expect(darkTokens).not.toMatch(
+      /--v2-kitchen-(?:surface|selected-surface|hover-surface|pressed-surface):[\s\S]*?linear-gradient/
+    )
+    expect(darkTokens).not.toMatch(
+      /--v2-floating-menu-surface:[\s\S]*?linear-gradient/
+    )
+    expect(darkTokens).toContain("--v2-panel-surface: var(--v2-surface)")
+    expect(darkTokens).toContain("--v2-ambient-canvas: var(--v2-canvas)")
+  })
+
   // The chat-card family was declared once, in the dark base block, at
   // near-white. Light mode inherited it and looked right by accident; sepia
   // overrode it; dark kept the white, so every card in the transcript — the
@@ -75,9 +88,18 @@ describe("V2 dark mode style contract", () => {
   it("uses translucent dark chrome with distinct panel hairlines", () => {
     expect(tokens).toContain("--v2-selected-shadow:")
     expect(tokens).toContain("--v2-panel-surface:")
-    expect(tokens).toContain("--v2-panel-line: rgb(255 255 255 / 0.075)")
+    // The literal moved to a `color-mix` against `--v2-ink` since this was
+    // written, so match the property's intent (a translucent hairline) rather
+    // than a specific function, the same way `lightnessOf` above resolves
+    // values instead of matching literals.
+    expect(tokens).toMatch(/--v2-panel-line:.*10%, transparent/)
     expect(tokens).toContain("--v2-ambient-canvas:")
     expect(styles).toContain("box-shadow: var(--v2-selected-shadow)")
+  })
+
+  it("removes selected-control glow and decorative desktop washes", () => {
+    expect(tokens).toContain("--v2-selected-shadow: none")
+    expect(tokens).toContain("--v2-selected-lift-shadow: none")
     expect(styles).toMatch(
       /html\.dark\s+:is\(\.v2-product-shell, \.v2-portal-scope\)[\s\S]*?box-shadow: none !important;/
     )

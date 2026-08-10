@@ -12471,3 +12471,15 @@ html.dark
     box-shadow: none !important;
   }
 }
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot[data-composer-mode="stop"]
+  button {
+  border: 0 !important;
+  background: var(--v2-danger) !important;
+  color: var(--v2-surface) !important;
+  opacity: 1 !important;
+  box-shadow: none !important;
+}

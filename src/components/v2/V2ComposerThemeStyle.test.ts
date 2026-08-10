@@ -31,4 +31,16 @@ describe("V2 composer theme styles", () => {
     expect(block).toContain("box-shadow: none !important;")
     expect(block).not.toContain("var(--v2-action)")
   })
+
+  it("preserves the destructive stop action after the dark material rules", () => {
+    const block = styles.match(
+      /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot\[data-composer-mode="stop"\]\s+button\s*\{([^}]*)\}/
+    )?.[1]
+
+    expect(block).toContain("border: 0 !important;")
+    expect(block).toContain("background: var(--v2-danger) !important;")
+    expect(block).toContain("color: var(--v2-surface) !important;")
+    expect(block).toContain("opacity: 1 !important;")
+    expect(block).toContain("box-shadow: none !important;")
+  })
 })
