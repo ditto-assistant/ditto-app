@@ -11,6 +11,7 @@ import {
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import type { V2FileCategory } from "@/components/v2/v2FilesState"
 import V2FileRowMenu from "@/components/v2/V2FileRowMenu"
+import { useThreads } from "@/hooks/useThreads"
 import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
 
 /**
@@ -21,6 +22,8 @@ import { isAudioArtifact, isImageArtifact } from "@/lib/artifactTypes"
 type V2FileFolder = {
   name: string
   artifacts: AgentArtifact[]
+  /** Distinct agents that own files in this folder, in first-seen order. */
+  agentIds: string[]
 }
 
 export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
@@ -45,7 +48,11 @@ export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
 
   return {
     folders: [...folders.entries()]
-      .map(([name, items]) => ({ name, artifacts: items }))
+      .map(([name, items]) => ({
+        name,
+        artifacts: items,
+        agentIds: [...new Set(items.map((item) => item.agentId))],
+      }))
       .sort((left, right) => left.name.localeCompare(right.name)),
     loose,
   }
@@ -106,6 +113,7 @@ function emptyDescription(category: V2FileCategory): string {
 
 export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   const directory = useV2FilesDirectory()
+  const { sessions } = useThreads()
   const isSidebar = () => props.variant === "sidebar"
   const artifacts = () =>
     props.limit == null
@@ -121,6 +129,24 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
   // Folders only make sense in the roomy main pane, and only when the list is
   // not already narrowed by a search term the user typed.
   const grouped = createMemo(() => v2GroupArtifactsByFolder(artifacts()))
+
+  // Prod badges each folder with the agent(s) whose files it holds: one agent
+  // by name, two named and joined, three or more counted.
+  const agentNames = createMemo(() => {
+    const names = new Map<string, string>()
+    for (const session of sessions()) {
+      if (session.title) names.set(session.id, session.title)
+    }
+    return names
+  })
+  const agentLabel = (agentIds: string[]): string => {
+    if (agentIds.length === 0) return "Main Agent"
+    if (agentIds.length > 2) return `${agentIds.length} agents`
+    const names = agentIds.map(
+      (agentId) => agentNames().get(agentId) ?? "Main Agent"
+    )
+    return names.length === 1 ? names[0] : `${names[0]} and ${names[1]}`
+  }
   const showFolders = () =>
     !isSidebar() && !directory.query().trim() && grouped().folders.length > 0
   const [expanded, setExpanded] = createSignal<ReadonlySet<string>>(new Set())
@@ -285,9 +311,9 @@ export default function V2FileDirectoryList(props: V2FileDirectoryListProps) {
                     icon="folder"
                     kind="DIR"
                     title={folder.name}
-                    detail={`${folder.artifacts.length} ${
-                      folder.artifacts.length === 1 ? "file" : "files"
-                    }`}
+                    detail={`${agentLabel(folder.agentIds)} · ${
+                      folder.artifacts.length
+                    } ${folder.artifacts.length === 1 ? "file" : "files"}`}
                     label={`${isExpanded(folder.name) ? "Collapse" : "Expand"} ${folder.name}`}
                     onClick={() => toggleFolder(folder.name)}
                   />
