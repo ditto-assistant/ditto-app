@@ -1,7 +1,13 @@
-import { Show } from "solid-js"
+import { createSignal, Show } from "solid-js"
 import { toast } from "sonner-solid"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { V2Icon } from "@/components/v2/V2Brand"
+import {
+  type ArtifactDetailsData,
+  ArtifactDetailsDialog,
+} from "@/components/artifacts/ArtifactDetailsDialog"
+import { getArtifactKindLabel } from "@/lib/artifactTypes"
+import { formatTimestamp } from "@/lib/time"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +30,36 @@ export default function V2FileRowMenu(props: {
   artifact: AgentArtifact
   onOpen: () => void
 }) {
+  const [details, setDetails] = createSignal<ArtifactDetailsData | null>(null)
+
+  // Same descriptor prod builds, so the V2 dialog shows the identical fields
+  // rather than a second, divergent idea of what a file's details are.
+  const openDetails = (): void => {
+    const artifact = props.artifact
+    const fields: ArtifactDetailsData["fields"] = [
+      { label: "Type", value: getArtifactKindLabel(artifact) || "File" },
+      { label: "Path", value: artifact.path, mono: true },
+    ]
+    if (artifact.totalLines)
+      fields.push({ label: "Lines", value: String(artifact.totalLines) })
+    if (artifact.updatedAt)
+      fields.push({
+        label: "Updated",
+        value: formatTimestamp(artifact.updatedAt),
+      })
+    if (artifact.createdAt)
+      fields.push({
+        label: "Created",
+        value: formatTimestamp(artifact.createdAt),
+      })
+    setDetails({
+      kind: "file",
+      title: artifact.title || artifact.path,
+      fields,
+    })
+    track("files", { action: "details" })
+  }
+
   const downloadURL = (): string =>
     props.artifact.downloadURL || props.artifact.fileURL || ""
 
@@ -38,40 +74,52 @@ export default function V2FileRowMenu(props: {
   }
 
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger
-        class="v2-file-row-menu"
-        aria-label={`File actions for ${props.artifact.title || props.artifact.path}`}
-        onClick={(event: MouseEvent) => event.stopPropagation()}
-      >
-        <V2Icon name="more" />
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" class="v2-portal-scope">
-        <DropdownMenuItem onSelect={props.onOpen}>
-          <V2Icon name="doc" />
-          <span>Open</span>
-        </DropdownMenuItem>
-        <DropdownMenuItem onSelect={() => void copyPath()}>
-          <V2Icon name="copy" />
-          <span>Copy path</span>
-        </DropdownMenuItem>
-        <Show when={downloadURL()}>
-          {(url) => (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                onSelect={() => {
-                  track("files", { action: "download" })
-                  window.open(url(), "_blank", "noopener,noreferrer")
-                }}
-              >
-                <V2Icon name="down" />
-                <span>Download</span>
-              </DropdownMenuItem>
-            </>
-          )}
-        </Show>
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          class="v2-file-row-menu"
+          aria-label={`File actions for ${props.artifact.title || props.artifact.path}`}
+          onClick={(event: MouseEvent) => event.stopPropagation()}
+        >
+          <V2Icon name="more" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" class="v2-portal-scope">
+          <DropdownMenuItem onClick={props.onOpen}>
+            <V2Icon name="doc" />
+            <span>Open</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={openDetails}>
+            <V2Icon name="info" />
+            <span>Details</span>
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => void copyPath()}>
+            <V2Icon name="copy" />
+            <span>Copy path</span>
+          </DropdownMenuItem>
+          <Show when={downloadURL()}>
+            {(url) => (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    track("files", { action: "download" })
+                    window.open(url(), "_blank", "noopener,noreferrer")
+                  }}
+                >
+                  <V2Icon name="down" />
+                  <span>Download</span>
+                </DropdownMenuItem>
+              </>
+            )}
+          </Show>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {/* Sibling of the menu, not a child: selecting an item closes the
+          dropdown, and a dialog mounted inside it unmounts with it. */}
+      <ArtifactDetailsDialog
+        data={details()}
+        onClose={() => setDetails(null)}
+      />
+    </>
   )
 }
