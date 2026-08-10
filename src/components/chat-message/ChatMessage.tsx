@@ -24,7 +24,6 @@ import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
-import { isV2AppShell } from "@/lib/v2Shell"
 import MarkdownRenderer from "../MarkdownRenderer"
 import MessageActions from "./MessageActions"
 import MessagePartsRenderer from "./MessagePartsRenderer"
@@ -483,11 +482,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
           }
         >
           <Show
-            when={isV2AppShell() && !props.isUser}
+            when={!props.isUser}
             fallback={
               <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
                 <Show when={!senderIdentity()}>
-                  <Show when={!isV2AppShell() || !!props.userAvatarSrc}>
+                  <Show when={!!props.userAvatarSrc}>
                     <AvatarImage
                       src={props.isUser ? avatar() : DITTO_AVATAR}
                       alt={props.isUser ? "User Avatar" : "Ditto Avatar"}

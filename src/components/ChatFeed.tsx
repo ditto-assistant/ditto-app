@@ -2,7 +2,6 @@ import {
   type Component,
   createEffect,
   createMemo,
-  createResource,
   createSignal,
   For,
   type JSX,
@@ -17,16 +16,7 @@ import {
 import { createHotkey } from "@tanstack/solid-hotkeys"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import "./ChatFeed.css"
-import {
-  Briefcase,
-  Check,
-  ChevronDown,
-  ChevronUp,
-  FolderOpen,
-  ListFilter,
-  Loader2,
-  Terminal,
-} from "@/components/v2/V2AppIcons"
+import { ChevronDown, ChevronUp, Loader2 } from "@/components/v2/V2AppIcons"
 import type { Memory } from "@/api/memories"
 import {
   cancelChatMessageREST,
@@ -36,42 +26,22 @@ import {
   listChatMessagesREST,
 } from "@/api/chatSocket"
 import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
-import type { Session } from "@/api/sessions"
-import type { HippiusStorageBucket } from "@/api/hippiusStorage"
-import { AgentJobsList } from "@/components/agent-tasks/AgentJobsList"
-import { ArtifactsWorkspace } from "@/components/ArtifactsModal"
-import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   mainSurface,
-  requestedFilesWorkspaceId,
   returnFromSettings,
   setMainSurface,
 } from "@/hooks/useHomeScreen"
-import {
-  filesSurfaceWorkspaceId,
-  setFilesSurfaceWorkspaceId,
-} from "@/hooks/useFilesSurfaceSelection"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { AgentTasksSurface } from "@/components/agent-tasks/AgentTasksSurface"
 import MemoriesSurface from "@/components/MemoriesSurface"
 import ErrorState from "@/components/ui/ErrorState"
-import { requestSettings, setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { LazyShow } from "@/lib/LazyShow"
 import { isAgentSavedMemoryPair } from "@/lib/memory-utils"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
-import {
-  generateStarterPrompts,
-  type StarterPrompt,
-} from "@/api/starterPrompts"
-import { useComposeContext } from "@/contexts/ComposeContext"
-import { useChatSocket } from "@/contexts/ChatSocketContext"
 import { useLiveMode } from "@/contexts/LiveModeContext"
-import {
-  useAccessibleKnowledgeGraphs,
-  useSelectedKgWritable,
-} from "@/hooks/useAccessibleKnowledgeGraphs"
-import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useCompanies } from "@/hooks/useCompanies"
 import { usePersistentAvatarSrc } from "@/hooks/usePersistentAvatarSrc"
@@ -86,7 +56,6 @@ import {
   useSenderTagResolver,
 } from "@/hooks/useSenderTagResolver"
 import { useThreads } from "@/hooks/useThreads"
-import { useHippiusStorage } from "@/hooks/useHippiusStorage"
 import {
   expandFrozenMessage,
   messageHeightFreezes,
@@ -122,31 +91,13 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import { SCROLL_CONSTANTS, UI_CONSTANTS } from "./ChatFeed/constants"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { DITTO_AVATAR } from "@/constants"
 import { Card, CardContent } from "@/components/ui/card"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import CustomScrollToBottom from "./CustomScrollToBottom"
-import NewChat from "./NewChat"
 import ChatMessage from "./chat-message/ChatMessage"
 import FailedChatPrompt from "./chat-message/FailedChatPrompt"
 import ConversationSkeleton from "./skeletons/ConversationSkeleton"
 import {
   AgentTasksSkeleton,
-  FilesSkeleton,
   MemoriesSkeleton,
 } from "./skeletons/SurfaceSkeletons"
 import V2FriendsSurface from "@/components/v2/V2FriendsSurface"
@@ -167,14 +118,7 @@ import {
   shouldActivateV2Onboarding,
   v2OnboardingStateRevision,
 } from "@/components/v2/v2OnboardingState"
-import {
-  isV2AppShell,
-  shouldShowV2Composer,
-  shouldShowV2Dock,
-} from "@/lib/v2Shell"
-
-const hippiusBucketLabel = (bucket: HippiusStorageBucket) =>
-  bucket.name?.trim() || bucket.bucket || "Hippius bucket"
+import { shouldShowV2Composer, shouldShowV2Dock } from "@/lib/v2Shell"
 
 // ============================================================================
 // ChatFeed - Main Component
@@ -184,30 +128,6 @@ interface ChatFeedProps {
   sendMessage: JSX.Element
 }
 
-type FileSourceFilter = "all" | "generated" | "uploaded"
-
-const fileSourceFilterOptions: Array<{
-  id: FileSourceFilter
-  label: string
-  description: string
-}> = [
-  {
-    id: "all",
-    label: msg("All files"),
-    description: msg("Show generated and uploaded files."),
-  },
-  {
-    id: "generated",
-    label: msg("Generated"),
-    description: msg("Show files created by Ditto."),
-  },
-  {
-    id: "uploaded",
-    label: msg("Uploaded"),
-    description: msg("Show files you added."),
-  },
-]
-
 const ChatFeed: Component<ChatFeedProps> = (props) => {
   const t = useT()
   const conversationHistory = useConversationHistory()
@@ -216,7 +136,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const queryClient = useQueryClient()
   const chatSocket = useChatSocket()
   const userQuery = useUser()
-  const { activeThreadId, sessions } = useThreads()
+  const { activeThreadId } = useThreads()
   // "" for main, else the active graph's kgID. Folded into the scroll-arming
   // keys so switching ?graph= re-pins the feed to newest instead of opening at
   // the top with the previous graph's latch still satisfied.
@@ -627,7 +547,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     if (
       !shouldActivateV2Onboarding({
         uid,
-        isV2Shell: isV2AppShell(),
         isPersonalMain: isPersonalMainConversation(),
         surface: mainSurface(),
         authPending: isAuthLoading(),
@@ -647,7 +566,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
     const uid = authUser()?.uid ?? ""
     if (
       !uid ||
-      !isV2AppShell() ||
       mainSurface() !== "chat" ||
       !isPersonalMainConversation() ||
       !isV2OnboardingActive(uid) ||
@@ -686,13 +604,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   const showSettings = createMemo(() => mainSurface() === "settings")
   const showAgentTasks = createMemo(() => mainSurface() === "agent-tasks")
   const showMemories = createMemo(() => mainSurface() === "memories")
-  const filesInitialWorkspaceId = () => {
-    const requestedWorkspaceId = requestedFilesWorkspaceId()
-    return requestedWorkspaceId === undefined
-      ? activeThreadId()
-      : requestedWorkspaceId
-  }
-
   createEffect(
     on(
       () => mainSurface(),
@@ -800,22 +711,8 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
             SettingsSurface already has its own boundary via LazyShow.
           */}
           <Match when={showFiles()}>
-            <Suspense
-              fallback={
-                isV2AppShell() ? <V2SurfaceSkeleton /> : <FilesSkeleton />
-              }
-            >
-              <Show
-                when={isV2AppShell()}
-                fallback={
-                  <FilesSurface
-                    initialWorkspaceId={filesInitialWorkspaceId()}
-                    sessions={sessions()}
-                  />
-                }
-              >
-                <V2FilesSurface />
-              </Show>
+            <Suspense fallback={<V2SurfaceSkeleton />}>
+              <V2FilesSurface />
             </Suspense>
           </Match>
 
@@ -836,9 +733,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                 LazyShow provides the inner Settings boundary, but nothing else
                 stands between SettingsSurface and the app-wide AppSkeleton. */}
             <Suspense fallback={<SettingsSkeleton />}>
-              <Show when={isV2AppShell()} fallback={<SettingsSurface />}>
-                <V2AccountSurface settingsSurface={<SettingsSurface />} />
-              </Show>
+              <V2AccountSurface settingsSurface={<SettingsSurface />} />
             </Suspense>
           </Match>
 
@@ -885,9 +780,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   </Match>
 
                   <Match when={showHome() && !activeThreadId()}>
-                    <Show when={isV2AppShell()} fallback={<NewChat />}>
-                      <V2HomeSurface />
-                    </Show>
+                    <V2HomeSurface />
                   </Match>
 
                   {/* Failed cold load: no rendered messages to fall back on, so
@@ -904,20 +797,13 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   </Match>
 
                   <Match when={!hasContent() && activeThreadId()}>
-                    <Show when={isV2AppShell()} fallback={<ThreadEmptyState />}>
-                      <V2ThreadEmptyState />
-                    </Show>
+                    <V2ThreadEmptyState />
                   </Match>
 
                   <Match
                     when={!hasContent() && chatDisplayMessages().length === 0}
                   >
-                    <Show
-                      when={isV2AppShell()}
-                      fallback={<OnboardingEmptyState />}
-                    >
-                      <V2ThreadEmptyState />
-                    </Show>
+                    <V2ThreadEmptyState />
                   </Match>
 
                   <Match
@@ -945,26 +831,6 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
                   </Match>
                 </Switch>
               </Suspense>
-
-              <Show when={!isV2AppShell()}>
-                {/* Legacy keeps the composer in the scroll wrapper. V2 owns one
-                    shared command band below every primary surface instead. */}
-                <div
-                  class={
-                    showHome()
-                      ? "home-compose-shell home-compose-floating"
-                      : "chat-compose-boundary sticky bottom-0 z-20 bg-background mt-auto"
-                  }
-                >
-                  <Suspense
-                    fallback={
-                      <div class="h-[88px] w-full animate-pulse rounded-xl bg-muted/40" />
-                    }
-                  >
-                    {props.sendMessage}
-                  </Suspense>
-                </div>
-              </Show>
             </CustomScrollToBottom>
           </Match>
         </Switch>
@@ -972,9 +838,7 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
 
       <Show
         when={
-          isV2AppShell() &&
-          (shouldShowV2Composer(mainSurface()) ||
-            shouldShowV2Dock(mainSurface()))
+          shouldShowV2Composer(mainSurface()) || shouldShowV2Dock(mainSurface())
         }
       >
         {/* One stable command-region owner keeps the composer and primary dock
@@ -1004,320 +868,6 @@ export default ChatFeed
 // ============================================================================
 // Subcomponents
 // ============================================================================
-
-const FilesSurface: Component<{
-  initialWorkspaceId: string | null
-  sessions: Session[]
-}> = (props) => {
-  const t = useT()
-  const [searchQuery, setSearchQuery] = createSignal("")
-  const [sourceFilter, setSourceFilter] = createSignal<FileSourceFilter>("all")
-  const [sourceFilterDialogOpen, setSourceFilterDialogOpen] =
-    createSignal(false)
-  const [selectedHippiusBucketID, setSelectedHippiusBucketID] = createSignal<
-    string | null
-  >(null)
-  const [mobileFilesTab, setMobileFilesTab] = createSignal<
-    "files" | "agent-tasks"
-  >("files")
-  const { count: runningJobCount } = useRunningJobCount()
-  const hippiusStatusQuery = useHippiusStorage()
-  const hippiusBuckets = createMemo(() =>
-    hippiusStatusQuery.isLoading || hippiusStatusQuery.isPending
-      ? []
-      : (hippiusStatusQuery.data?.buckets ?? [])
-  )
-  const selectedHippiusBucket = createMemo(() => {
-    const selectedID = selectedHippiusBucketID()
-    if (!selectedID) return null
-    return hippiusBuckets().find((bucket) => bucket.id === selectedID) ?? null
-  })
-  onMount(() => setFilesSurfaceWorkspaceId(props.initialWorkspaceId))
-  const sourceFilterLabel = () =>
-    t(
-      fileSourceFilterOptions.find((option) => option.id === sourceFilter())
-        ?.label ?? msg("All files")
-    )
-
-  // Listen for external tab switch (e.g. from DesktopLayout auto-opening agent tasks)
-  createEffect(() => {
-    const handler = (e: Event) => {
-      const tab = (e as CustomEvent).detail?.tab
-      if (tab === "files" || tab === "agent-tasks") {
-        setMobileFilesTab(tab)
-      }
-    }
-    window.addEventListener("ditto:set-files-tab", handler)
-    onCleanup(() => window.removeEventListener("ditto:set-files-tab", handler))
-  })
-
-  const workspaceName = (threadId: string | null) => {
-    if (!threadId) return t(msg("All conversations"))
-    return (
-      props.sessions.find((session) => session.id === threadId)?.title ||
-      t(msg("Agent"))
-    )
-  }
-  const selectedWorkspaceName = () => {
-    const bucket = selectedHippiusBucket()
-    if (bucket) return hippiusBucketLabel(bucket)
-    return workspaceName(filesSurfaceWorkspaceId())
-  }
-  const switchFilesWorkspace = (threadId: string | null) => {
-    setSelectedHippiusBucketID(null)
-    setFilesSurfaceWorkspaceId(threadId)
-  }
-  const switchHippiusBucket = (bucketID: string) => {
-    setSelectedHippiusBucketID(bucketID)
-    setFilesSurfaceWorkspaceId(null)
-  }
-
-  createEffect(() => {
-    const selectedID = selectedHippiusBucketID()
-    if (!selectedID) return
-    if (hippiusBuckets().some((bucket) => bucket.id === selectedID)) return
-    setSelectedHippiusBucketID(null)
-  })
-
-  createEffect(
-    on(filesSurfaceWorkspaceId, (workspaceId) => {
-      if (workspaceId !== null && selectedHippiusBucketID()) {
-        setSelectedHippiusBucketID(null)
-      }
-    })
-  )
-
-  return (
-    <section
-      class="main-surface-shell"
-      aria-label={t(msg("Files"))}
-      data-main-surface="files"
-    >
-      <div class="main-surface-header main-surface-header-files">
-        <div class="main-surface-title flex items-center gap-1 min-w-0">
-          <button
-            type="button"
-            class={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
-              mobileFilesTab() === "files"
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => setMobileFilesTab("files")}
-          >
-            <Briefcase class="h-3.5 w-3.5" />
-            <T>Files</T>
-          </button>
-          <button
-            type="button"
-            class={cn(
-              "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-semibold transition-colors",
-              mobileFilesTab() === "agent-tasks"
-                ? "bg-muted text-foreground"
-                : "text-muted-foreground hover:text-foreground"
-            )}
-            onClick={() => setMobileFilesTab("agent-tasks")}
-          >
-            <Terminal class="h-3.5 w-3.5" />
-            <T>Tasks</T>
-            <Show when={runningJobCount() > 0}>
-              <span class="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-foreground px-1 text-[10px] font-bold text-background">
-                {runningJobCount()}
-              </span>
-            </Show>
-          </button>
-          <Show when={mobileFilesTab() === "files"}>
-            <Show when={!selectedHippiusBucket()}>
-              <button
-                type="button"
-                class={cn(
-                  "ml-1 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-muted/10 text-muted-foreground transition-colors hover:bg-muted/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
-                  sourceFilter() !== "all" &&
-                    "border-primary/50 text-foreground"
-                )}
-                aria-label={t(msg("Filter files by source: {{filter}}"), {
-                  filter: sourceFilterLabel(),
-                })}
-                aria-pressed={sourceFilter() !== "all"}
-                title={t(msg("Filter files by source"))}
-                onClick={() => setSourceFilterDialogOpen(true)}
-              >
-                <ListFilter class="h-3.5 w-3.5" />
-              </button>
-            </Show>
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                class={cn(
-                  "ml-1 flex h-8 min-w-0 shrink items-center gap-1 overflow-hidden rounded-md border border-border bg-muted/20 px-2",
-                  "text-xs font-semibold text-foreground transition-colors hover:bg-muted/45",
-                  "focus:outline-none focus:ring-2 focus:ring-primary/35"
-                )}
-                aria-label={t(msg("Filter files by conversation"))}
-                title={selectedWorkspaceName()}
-              >
-                <FolderOpen class="h-3.5 w-3.5 shrink-0 text-primary" />
-                <span class="min-w-0 truncate">{selectedWorkspaceName()}</span>
-                <ChevronDown class="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent class="w-60">
-                <DropdownMenuItem
-                  onClick={() => switchFilesWorkspace(null)}
-                  class="flex cursor-pointer items-center justify-between gap-2"
-                >
-                  <span class="min-w-0 truncate">
-                    <T>All conversations</T>
-                  </span>
-                  <Check
-                    class={cn(
-                      "h-4 w-4 shrink-0 text-primary",
-                      filesSurfaceWorkspaceId() === null &&
-                        !selectedHippiusBucket()
-                        ? "opacity-100"
-                        : "opacity-0"
-                    )}
-                  />
-                </DropdownMenuItem>
-                <For each={props.sessions}>
-                  {(session) => (
-                    <DropdownMenuItem
-                      onClick={() => switchFilesWorkspace(session.id)}
-                      class="flex cursor-pointer items-center justify-between gap-2"
-                    >
-                      <span class="min-w-0 truncate">
-                        {workspaceName(session.id)}
-                      </span>
-                      <Check
-                        class={cn(
-                          "h-4 w-4 shrink-0 text-primary",
-                          filesSurfaceWorkspaceId() === session.id
-                            ? "opacity-100"
-                            : "opacity-0"
-                        )}
-                      />
-                    </DropdownMenuItem>
-                  )}
-                </For>
-                <Show when={hippiusBuckets().length > 0}>
-                  <DropdownMenuSeparator />
-                  <div class="px-2 py-1 text-[11px] font-semibold text-muted-foreground">
-                    <T>Hippius buckets</T>
-                  </div>
-                  <For each={hippiusBuckets()}>
-                    {(bucket) => (
-                      <DropdownMenuItem
-                        onClick={() => switchHippiusBucket(bucket.id)}
-                        class="flex cursor-pointer items-center justify-between gap-2"
-                        title={bucket.bucket}
-                      >
-                        <span class="min-w-0 flex-1 truncate">
-                          {hippiusBucketLabel(bucket)}
-                        </span>
-                        <span class="flex shrink-0 items-center gap-1">
-                          <Show when={bucket.default}>
-                            <span class="rounded border border-primary/30 px-1.5 py-0.5 text-[10px] text-primary">
-                              <T>Default</T>
-                            </span>
-                          </Show>
-                          <Show when={!bucket.enabled}>
-                            <span class="rounded border border-border px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                              <T>Off</T>
-                            </span>
-                          </Show>
-                          <Check
-                            class={cn(
-                              "h-4 w-4 shrink-0 text-primary",
-                              selectedHippiusBucketID() === bucket.id
-                                ? "opacity-100"
-                                : "opacity-0"
-                            )}
-                          />
-                        </span>
-                      </DropdownMenuItem>
-                    )}
-                  </For>
-                </Show>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Show>
-        </div>
-      </div>
-      <div class="main-surface-body">
-        <Show
-          when={mobileFilesTab() === "files"}
-          fallback={
-            <div class="native-bottom-reachability-scroll h-full overflow-y-auto">
-              <AgentJobsList />
-            </div>
-          }
-        >
-          <ArtifactsWorkspace
-            context="modal"
-            variant="workspace"
-            agentId={filesSurfaceWorkspaceId()}
-            threadTitle={selectedWorkspaceName()}
-            searchQuery={searchQuery()}
-            onSearchQueryChange={setSearchQuery}
-            sourceFilter={sourceFilter()}
-            onSourceFilterChange={setSourceFilter}
-            hippiusBucket={selectedHippiusBucket()}
-            hideBrowserTitle
-            nativeBottomReachability
-            browserPaneWidth="w-[420px]"
-          />
-        </Show>
-      </div>
-      <Dialog
-        open={sourceFilterDialogOpen()}
-        onOpenChange={setSourceFilterDialogOpen}
-      >
-        <DialogContent class="max-w-xs">
-          <DialogHeader>
-            <DialogTitle>
-              <T>Filter files</T>
-            </DialogTitle>
-            <DialogDescription>
-              <T>Choose whether Files shows generated or uploaded items.</T>
-            </DialogDescription>
-          </DialogHeader>
-          <div class="space-y-1">
-            <For each={fileSourceFilterOptions}>
-              {(option) => (
-                <button
-                  type="button"
-                  class={cn(
-                    "flex w-full items-start gap-2 rounded-md border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    sourceFilter() === option.id
-                      ? "border-primary/50 bg-muted/50 text-foreground"
-                      : "border-border bg-transparent text-muted-foreground hover:bg-muted/35 hover:text-foreground"
-                  )}
-                  onClick={() => {
-                    setSourceFilter(option.id)
-                    setSourceFilterDialogOpen(false)
-                  }}
-                >
-                  <Check
-                    class={cn(
-                      "mt-0.5 h-4 w-4 shrink-0 text-primary",
-                      sourceFilter() === option.id ? "opacity-100" : "opacity-0"
-                    )}
-                  />
-                  <span class="min-w-0">
-                    <span class="block text-sm font-medium">
-                      {t(option.label)}
-                    </span>
-                    <span class="mt-0.5 block text-xs text-muted-foreground">
-                      {t(option.description)}
-                    </span>
-                  </span>
-                </button>
-              )}
-            </For>
-          </div>
-        </DialogContent>
-      </Dialog>
-    </section>
-  )
-}
 
 const SettingsSurface: Component = () => {
   const t = useT()
@@ -1377,220 +927,10 @@ const SettingsSurface: Component = () => {
 }
 
 // ----------------------------------------------------------------------------
-// OnboardingEmptyState - Shown to new users with no conversation history
-// Addresses issue #681: Account creation flow - users bounce on blank screen
-// ----------------------------------------------------------------------------
-
-const STARTER_PROMPTS = [
-  {
-    label: msg("What makes you different?"),
-    prompt: msg(
-      "What makes you different from other AI assistants? What's special about how you remember things?"
-    ),
-  },
-  {
-    label: msg("Help me get organized"),
-    prompt: msg(
-      "I want to get more organized. Can you help me figure out where to start — work, goals, or something else on my mind?"
-    ),
-  },
-  {
-    label: msg("Let's brainstorm something"),
-    prompt: msg(
-      "I have an idea I want to think through. Can you help me brainstorm and poke holes in it?"
-    ),
-  },
-  {
-    label: msg("Be my daily companion"),
-    prompt: msg(
-      "I want to use you every day. What's the best way to build that habit with you?"
-    ),
-  },
-] as const
-
-const OnboardingEmptyState: Component = () => {
-  const t = useT()
-  const compose = useComposeContext()
-
-  const handleStarterClick = (label: string, prompt: string) => {
-    if (compose.isWaitingForResponse()) return
-    track("onboarding_starter_click", { label })
-    compose.setMessage(t(prompt))
-    compose.handleSubmit()
-  }
-
-  const handlePassportImport = () => {
-    track("passport", { action: "onboarding_card_click" })
-    setSettingsSurfaceTab("import")
-    requestSettings()
-  }
-
-  return (
-    <div class="empty-chat-message flex-1">
-      <div class="onboarding-welcome">
-        <h2 class="onboarding-title">
-          <T>What do you want to work on?</T>
-        </h2>
-        <p class="onboarding-subtitle">
-          <T>I remember what matters to you and get smarter over time.</T>
-        </p>
-        <p class="onboarding-cta">
-          <T>Start the conversation or try a prompt:</T>
-        </p>
-        <div class="onboarding-starters" role="list">
-          <For each={STARTER_PROMPTS}>
-            {(item) => (
-              <button
-                class="onboarding-starter-btn"
-                role="listitem"
-                onClick={() => handleStarterClick(item.label, item.prompt)}
-                type="button"
-              >
-                {t(item.label)}
-              </button>
-            )}
-          </For>
-        </div>
-        <button
-          class="onboarding-passport-card"
-          type="button"
-          onClick={handlePassportImport}
-        >
-          <div class="onboarding-passport-icon" aria-hidden="true">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="M6 20V8a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v12" />
-              <path d="M6 20a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2" />
-              <path d="M18 20a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2" />
-              <path d="M10 6V4a2 2 0 0 1 4 0v2" />
-              <circle cx="12" cy="13" r="2" />
-            </svg>
-          </div>
-          <div class="onboarding-passport-text">
-            <span class="onboarding-passport-eyebrow">
-              <T>Already use ChatGPT?</T>
-            </span>
-            <span class="onboarding-passport-title">
-              <T>Bring your memory in</T>
-            </span>
-            <span class="onboarding-passport-sub">
-              <T>
-                Drop your ChatGPT export and Ditto will index everything it
-                knows about you and make it searchable in your workspace.
-              </T>
-            </span>
-          </div>
-        </button>
-      </div>
-    </div>
-  )
-}
-
-// ----------------------------------------------------------------------------
 // AgentEmptyState - Shown when a new agent has no messages yet.
 // Fetches dynamic starter prompts from the backend based on agent context.
 // Unlike OnboardingEmptyState, this acknowledges the user's existing memories.
 // ----------------------------------------------------------------------------
-
-const ThreadEmptyState: Component = () => {
-  const t = useT()
-  const compose = useComposeContext()
-  const { activeThreadId, sessions } = useThreads()
-  const { user } = useAuth()
-  const isGraphWritable = useSelectedKgWritable()
-
-  const activeSession = createMemo(() => {
-    const threadId = activeThreadId()
-    if (!threadId) return null
-    return sessions().find((s) => s.id === threadId) ?? null
-  })
-
-  const threadTitle = createMemo(
-    () => activeSession()?.title || t(msg("New chat"))
-  )
-
-  // Fetch dynamic starter prompts from the backend
-  const [dynamicPrompts] = createResource(
-    () => {
-      const uid = user()?.uid
-      const session = activeSession()
-      if (!uid || !session?.id || !isGraphWritable()) return null
-      return { uid, sessionId: session.id }
-    },
-    async (params) => {
-      if (!params) return null
-      try {
-        return await generateStarterPrompts(params.uid, params.sessionId)
-      } catch (err) {
-        console.warn("Failed to generate starter prompts:", err)
-        return null
-      }
-    },
-    { initialValue: null }
-  )
-
-  const handleStarterClick = (label: string, prompt: string) => {
-    if (compose.isWaitingForResponse()) return
-    track("thread_starter_click", { label })
-    compose.setMessage(prompt)
-    compose.handleSubmit()
-  }
-
-  return (
-    <div class="empty-chat-message flex-1">
-      <div class="onboarding-welcome">
-        <h2 class="onboarding-title">{threadTitle()}</h2>
-        <p class="onboarding-subtitle">
-          <T>Everything Ditto remembers about you is available here.</T>
-        </p>
-        <Switch>
-          <Match when={dynamicPrompts.loading}>
-            <div class="onboarding-starters" role="list">
-              <div class="onboarding-starter-btn skeleton-pulse" />
-              <div class="onboarding-starter-btn skeleton-pulse" />
-              <div class="onboarding-starter-btn skeleton-pulse" />
-            </div>
-          </Match>
-          <Match
-            when={
-              !dynamicPrompts.loading &&
-              dynamicPrompts() &&
-              (dynamicPrompts() as StarterPrompt[]).length > 0
-            }
-          >
-            <p class="onboarding-cta">
-              <T>Pick up where you left off:</T>
-            </p>
-            <div class="onboarding-starters" role="list">
-              <For each={dynamicPrompts() as StarterPrompt[]}>
-                {(item) => (
-                  <button
-                    class="onboarding-starter-btn"
-                    role="listitem"
-                    onClick={() => handleStarterClick(item.label, item.prompt)}
-                    type="button"
-                  >
-                    {item.label}
-                  </button>
-                )}
-              </For>
-            </div>
-          </Match>
-          <Match when={!dynamicPrompts.loading}>{null}</Match>
-        </Switch>
-      </div>
-    </div>
-  )
-}
 
 // ----------------------------------------------------------------------------
 // LoadMoreButton - Pagination button at top of message list
@@ -1973,24 +1313,9 @@ const SummarizingIndicator: Component = () => {
       </div>
       <div class="mt-1.5 mb-1.5 flex items-center gap-2 w-full flex-row">
         <div class="shrink-0" role="img" aria-label="Ditto assistant message">
-          <Show
-            when={isV2AppShell()}
-            fallback={
-              <Avatar class="h-7 w-7 ring-1 ring-border shadow-sm shadow-surface">
-                <AvatarImage
-                  src={DITTO_AVATAR}
-                  alt="Ditto Avatar"
-                  class="object-cover"
-                  draggable={false}
-                />
-                <AvatarFallback aria-hidden="true">AI</AvatarFallback>
-              </Avatar>
-            }
-          >
-            <span class="v2-message-glyph-avatar" aria-hidden="true">
-              <V2Glyph thinking />
-            </span>
-          </Show>
+          <span class="v2-message-glyph-avatar" aria-hidden="true">
+            <V2Glyph thinking />
+          </span>
         </div>
       </div>
     </div>
