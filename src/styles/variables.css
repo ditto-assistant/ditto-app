@@ -436,6 +436,29 @@
   only the tokens that differ from that base.
 */
 
+/*
+  Sepia — warm paper for long reading sessions (renders on the light base).
+  The light theme derives every surface, text and border token from the
+  --neutral-* ramp, so warming the ramp itself re-tints the whole app at the
+  same lightness hierarchy. Only the handful of tokens that hardcode a cool
+  neutral instead of reading the ramp need restating below.
+*/
+[data-theme="sepia"] {
+  --neutral-ground: oklch(94% 0.024 82);
+  --neutral-raised: oklch(91.5% 0.026 82);
+  --neutral-panel: oklch(88% 0.028 82);
+  --neutral-panel-strong: oklch(82.5% 0.032 80);
+  --neutral-line: oklch(75% 0.036 78);
+  --neutral-line-strong: oklch(56% 0.04 72);
+  --neutral-text: oklch(27% 0.035 58);
+  --neutral-muted: oklch(45% 0.035 62);
+  --neutral-quiet: oklch(56% 0.032 66);
+
+  --primary-hover: oklch(34% 0.04 58);
+  --primary-rgb: 66, 54, 38;
+  --border-dark: oklch(42% 0.04 70);
+}
+
 /* High contrast — accessibility-first light scheme. */
 [data-theme="high-contrast"] {
   --background: oklch(100% 0 0);
