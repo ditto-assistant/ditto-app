@@ -2,9 +2,12 @@
 import tailwindcss from "@tailwindcss/vite"
 import { resolve } from "path"
 import solidGrab from "solid-grab/vite"
+import { solidTranslate } from "solid-translate/vite"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "vite-plugin-solid"
 import { defineConfig } from "vitest/config"
+
+import i18nConfig from "./solid-translate.config.json"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
@@ -27,6 +30,15 @@ export default defineConfig({
     tailwindcss(),
     ...(isSimulator ? [] : [solidGrab()]),
     solidPlugin(),
+    // Serve-only mode: virtual translation modules come from the committed
+    // JSON in src/locales/. Extraction + AI translation run exclusively via
+    // the CLI (bun run i18n:translate) so app builds are hermetic.
+    solidTranslate({
+      sourceLocale: i18nConfig.sourceLocale,
+      targetLocales: i18nConfig.targetLocales,
+      localesDir: i18nConfig.localesDir,
+      translate: false,
+    }),
     // Disable PWA in simulator mode
     ...(isSimulator
       ? []

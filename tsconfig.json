@@ -19,7 +19,12 @@
     "paths": {
       "@/*": ["./src/*"]
     },
-    "types": ["bun", "vite/client", "vite-plugin-pwa/client"]
+    "types": [
+      "bun",
+      "vite/client",
+      "vite-plugin-pwa/client",
+      "solid-translate/virtual"
+    ]
   },
   "include": [
     "src/**/*.ts",

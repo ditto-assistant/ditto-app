@@ -1,6 +1,7 @@
 import {
   Contrast,
   Keyboard,
+  Languages,
   Palette,
   RotateCcw,
   Square,
@@ -13,6 +14,7 @@ import { useAppearance } from "@/components/appearance-provider"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
+import { useAppLocale } from "@/i18n"
 import {
   ChatFont,
   CUSTOM_PALETTE_KEYS,
@@ -487,6 +489,35 @@ const enterKeyChoices: Choice<EnterKeyBehavior>[] = [
   },
 ]
 
+// App-wide display language. Locale codes come from the translation manifest
+// (solid-translate.config.json); each option shows the language's own name.
+function LanguagePicker() {
+  const { locale, setLocale, availableLocales } = useAppLocale()
+
+  const endonym = (code: string): string => {
+    try {
+      const name = new Intl.DisplayNames([code], { type: "language" }).of(code)
+      if (!name) return code
+      return name.charAt(0).toLocaleUpperCase(code) + name.slice(1)
+    } catch {
+      return code
+    }
+  }
+
+  return (
+    <select
+      class="w-full rounded-md border bg-background px-3 py-2 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      value={locale()}
+      onChange={(event) => setLocale(event.currentTarget.value)}
+      aria-label="App language"
+    >
+      <For each={availableLocales()}>
+        {(code) => <option value={code}>{endonym(code)}</option>}
+      </For>
+    </select>
+  )
+}
+
 const PreferencesTabContent: Component = () => {
   const appearance = useAppearance()
   const enterKey = useEnterKeyBehavior()
@@ -519,6 +550,16 @@ const PreferencesTabContent: Component = () => {
         </aside>
 
         <div class="flex flex-col gap-5">
+          <SettingsGroup title="Language">
+            <SettingsSection
+              title="App language"
+              description="Choose the language Ditto's interface is displayed in."
+              icon={Languages}
+            >
+              <LanguagePicker />
+            </SettingsSection>
+          </SettingsGroup>
+
           <SettingsGroup title="Color & theme">
             <SettingsSection
               title="Theme"
