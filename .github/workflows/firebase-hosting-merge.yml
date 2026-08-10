@@ -36,12 +36,10 @@ permissions:
 
 jobs:
   release:
-    # Tag-based semantic-release: cuts a git tag (vX.Y.Z) + GitHub Release from
-    # the conventional-commit headers merged to main. Deliberately NO
-    # @semantic-release/git commit-back and NO npm publish — branch protection
-    # (PRs required, linear history) blocks GITHUB_TOKEN pushes to main. Tags
-    # and Releases created with GITHUB_TOKEN do not retrigger workflows, so
-    # this is loop-safe. See release.config.js.
+    # semantic-release calculates the version from conventional commits,
+    # updates package.json, commits the bump to main, and publishes the tag and
+    # GitHub Release. The release commit includes [skip ci], so it cannot loop
+    # back into this workflow. See release.config.js.
     runs-on: [self-hosted]
     permissions:
       contents: write
@@ -58,6 +56,20 @@ jobs:
           clean: true
           fetch-depth: 0
 
+      # One-time migration safety: semantic-release derives from tags, not the
+      # package.json value. Refuse to release until v0.42.0 is established as
+      # the baseline, and thereafter catch any version/tag drift before it can
+      # downgrade package.json.
+      - name: Verify release baseline
+        run: |
+          set -euo pipefail
+          package_version="$(bun -p "require('./package.json').version")"
+          latest_tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
+          if [ "$latest_tag" != "v$package_version" ]; then
+            echo "::error::package.json is $package_version but the latest release tag is ${latest_tag:-missing}. Push the v$package_version baseline tag before releasing."
+            exit 1
+          fi
+
       - run: bun install --frozen-lockfile
 
       # Exits 0 without releasing when no releasable commits landed since the
@@ -67,19 +79,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # The version baked into the build: the newest release tag (whether or
-      # not this run cut one), falling back to package.json when no tag exists.
+      # @semantic-release/npm updates package.json before @semantic-release/git
+      # commits it. If this run had no releasable commits, the existing version
+      # remains in place.
       - name: Resolve version to deploy
         id: version
         run: |
           set -euo pipefail
-          git fetch --tags --force --quiet
-          tag="$(git tag --list 'v*' --sort=-v:refname | head -n 1)"
-          version="${tag#v}"
-          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            version="$(bun -p "require('./package.json').version")"
-            echo "No release tag found; falling back to package.json version"
-          fi
+          version="$(bun -p "require('./package.json').version")"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "Deploying version: $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
 

@@ -1,12 +1,12 @@
 name: Release Notes
 
-# Automated release-notes PR: after user-facing changes merge to main, a
-# headless OpenCode agent (same pattern as the backend's feedback-triage and
-# mcp-maintenance workflows) bumps the version, scaffolds the What's New JSON
-# (bun run generate:whats-new), writes user-facing notes from the merged
-# commits, and opens a PR for human review. Full agent instructions live in
-# .github/release-notes/prompt.md. Humans review + merge the PR; this workflow
-# never pushes to main directly.
+# Automated release-notes PR: after the main deploy/release workflow finishes,
+# a headless OpenCode agent (same pattern as the backend's feedback-triage and
+# mcp-maintenance workflows) reads the version semantic-release already wrote
+# to package.json, scaffolds the matching What's New JSON, writes user-facing
+# notes from the merged commits, and opens a PR for human review. Full agent
+# instructions live in .github/release-notes/prompt.md. Humans review + merge
+# the PR; this workflow never pushes to main directly.
 #
 # Required secrets (human setup):
 #   - OPENCODE_ZEN_API_KEY — OpenCode Zen API key. Already exists in the
@@ -17,26 +17,15 @@ name: Release Notes
 #     Without them the workflow falls back to the default GITHUB_TOKEN, which
 #     works but CI will not auto-run on the PRs it opens.
 #
-# Loop safety — a merged release-notes PR must be a no-op trigger. Three
-# independent guards guarantee it:
-#   1. paths-ignore: the release-notes PR only touches package.json and
-#      src/components/WhatsNew/versions/**, both ignored below, so merging it
-#      does not trigger this workflow at all.
-#   2. Gate step: even if the workflow runs anyway (workflow_dispatch, or a
-#      push mixing other files), BASE is the most recent commit touching
-#      src/components/WhatsNew/versions — i.e. the release-notes merge itself
-#      right after it lands — and the job skips unless a commit AFTER BASE
-#      touches src/** outside the versions directory.
-#   3. Actor guard: pushes authored by bot accounts (github-actions[bot] and
-#      the optional release-notes GitHub App bot) skip the job entirely.
+# Loop safety — a merged release-notes PR does cause a deploy, but the
+# subsequent workflow_run is a no-op because the JSON for package.json's
+# version already exists. The source-change gate is a second guard against
+# generating notes for an internal-only release.
 
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      # Loop safety #1: these are exactly the paths a release-notes PR touches.
-      - "src/components/WhatsNew/versions/**"
-      - "package.json"
+  workflow_run:
+    workflows: ["Deploy to Firebase Hosting on merge"]
+    types: [completed]
   workflow_dispatch:
     inputs:
       model:
@@ -53,8 +42,10 @@ concurrency:
 
 jobs:
   release-notes:
-    # Loop safety #3: skip pushes made by any bot account.
-    if: ${{ !endsWith(github.actor, '[bot]') }}
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' ||
+          (github.event.workflow_run.conclusion == 'success' &&
+           github.event.workflow_run.head_branch == 'main') }}
     runs-on: [self-hosted]
     timeout-minutes: 30
     # Job-level write perms exist only for the fallback default GITHUB_TOKEN
@@ -68,8 +59,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           clean: true
-          # Full history + tags: the gate walks commits since the last release
-          # notes, and the agent reads git tags to pick the next version.
+          # workflow_run defaults to the workflow file's default-branch SHA,
+          # not necessarily the release commit semantic-release just pushed.
+          # Always read the current main branch and its full release history.
+          ref: main
           fetch-depth: 0
           fetch-tags: true
           persist-credentials: false
@@ -78,6 +71,20 @@ jobs:
         id: gate
         run: |
           set -euo pipefail
+          VERSION=$(jq -r '.version' package.json)
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid package.json version: $VERSION" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+          NOTES_FILE="src/components/WhatsNew/versions/${VERSION}.json"
+          if [ -f "$NOTES_FILE" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Release notes already exist for v$VERSION; skipping."
+            exit 0
+          fi
+
           # BASE = last commit that touched the release-notes data; everything
           # after it is not yet covered by release notes.
           BASE=$(git log -n1 --format=%H -- src/components/WhatsNew/versions)
@@ -86,10 +93,8 @@ jobs:
             BASE=$(git rev-list --max-parents=0 HEAD | tail -1)
           fi
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
-          # Loop safety #2: right after a release-notes PR merges, that merge
-          # commit IS BASE, so BASE..HEAD is empty and we skip. The versions
-          # directory is excluded from the "user-facing" check so a manual
-          # typo-fix to existing notes doesn't count either.
+          # The versions directory is excluded from the "user-facing" check so
+          # a manual typo-fix to existing notes doesn't count.
           if git log --oneline "$BASE"..HEAD -- 'src/' ':(exclude)src/components/WhatsNew/versions' | grep -q .; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             # Source material for the agent (removed in Cleanup; the prompt
@@ -151,8 +156,8 @@ jobs:
           # the run via $OPENCODE_CONFIG — never as a committed opencode.json
           # that would auto-apply to anyone running opencode locally. Unlike
           # feedback-triage's read-only agent, this agent keeps write/edit/bash
-          # enabled (the defaults): it must edit package.json + the versions
-          # JSON and run bun/git/gh.
+          # enabled (the defaults): it must create the versions JSON and run
+          # bun/git/gh.
           cat > "${RUNNER_TEMP}/opencode-ci.json" <<'JSON'
           {
             "$schema": "https://opencode.ai/config.json",
@@ -194,10 +199,11 @@ jobs:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token || secrets.GITHUB_TOKEN }}
           MODEL: ${{ github.event.inputs.model || 'opencode/kimi-k2.6' }}
           BASE_SHA: ${{ steps.gate.outputs.base }}
+          RELEASE_VERSION: ${{ steps.gate.outputs.version }}
         run: |
           set -euo pipefail
           opencode --version
-          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ./release-notes-commits.txt (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release-notes PR end to end: bump the version, scaffold and write the What's New JSON, format and lint, then push a release-notes/v<version> branch and open one PR with gh. If nothing user-facing changed, stop without a branch or PR."
+          PROMPT="Read .github/release-notes/prompt.md for your full instructions, then read ./release-notes-commits.txt (the commits merged since the last release notes; the range starts after \$BASE_SHA) and prepare the release-notes PR for \$RELEASE_VERSION end to end: scaffold and write the What's New JSON, format and lint, then push a release-notes/v<version> branch and open one PR with gh. If nothing user-facing changed, stop without a branch or PR."
           opencode run --agent release-notes --model "$MODEL" "$PROMPT"
 
       - name: Cleanup

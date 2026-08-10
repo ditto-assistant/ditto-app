@@ -167,6 +167,7 @@
     "@napi-rs/canvas": "0.1.100",
     "@omniaura/scenario-sim": "^0.1.1",
     "@omniaura/solid-pulse": "^0.2.0",
+    "@semantic-release/git": "^11.0.1",
     "@solidjs/testing-library": "^0.8.10",
     "@tailwindcss/typography": "^0.5.19",
     "@tailwindcss/vite": "4.3.0",

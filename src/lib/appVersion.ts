@@ -8,11 +8,10 @@ const envVersion: string | undefined = import.meta.env.VITE_APP_VERSION
 /**
  * The app version, resolved once at build time.
  *
- * Production deploys inject VITE_APP_VERSION from the latest release tag cut
- * by semantic-release (see the `release` job in
+ * semantic-release updates package.json and exposes the resolved version to
+ * the production deploy as VITE_APP_VERSION (see the `release` job in
  * .github/workflows/firebase-hosting-merge.yml). Dev, preview, and simulator
- * builds leave it unset and fall back to package.json's version, so their
- * behavior is unchanged.
+ * builds leave it unset and read the same package.json version directly.
  */
 export const APP_VERSION: string =
   typeof envVersion === "string" && STRICT_SEMVER.test(envVersion)

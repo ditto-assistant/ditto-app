@@ -14,15 +14,9 @@ const parserOpts = {
 }
 
 /**
- * Tag-based semantic-release: cuts a git tag (v${version}) + GitHub Release on
- * every releasable merge to main.
- *
- * Deliberately NO @semantic-release/git and NO npm publish: branch protection
- * on main (linear history, PRs required) blocks GITHUB_TOKEN pushes, so the
- * released version is never committed back. package.json's version stays a
- * dev/preview fallback (see src/lib/appVersion.ts); production builds get the
- * tag version injected via VITE_APP_VERSION in
- * .github/workflows/firebase-hosting-merge.yml.
+ * Conventional semantic-release flow: calculate the next version, update
+ * package.json without publishing to npm, commit the version bump to main,
+ * then create the git tag and GitHub Release.
  */
 export default {
   branches: ["main"],
@@ -35,6 +29,15 @@ export default {
     [
       "@semantic-release/release-notes-generator",
       { preset: "conventionalcommits", parserOpts },
+    ],
+    ["@semantic-release/npm", { npmPublish: false }],
+    [
+      "@semantic-release/git",
+      {
+        assets: ["package.json"],
+        message:
+          "chore(release): ${nextRelease.version} [skip ci]\n\n${nextRelease.notes}",
+      },
     ],
     [
       "@semantic-release/github",
