@@ -1,0 +1,110 @@
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import V2CreateControl from "./V2CreateSheet"
+
+const mocks = vi.hoisted(() => ({
+  openNewChat: vi.fn(),
+  openFriends: vi.fn(),
+  openSettings: vi.fn(),
+  showCreate: vi.fn(),
+  openUploadPicker: vi.fn(),
+  newAgentSheet: vi.fn(),
+}))
+
+vi.mock("@/components/v2/V2Brand", () => ({
+  V2Icon: () => <svg aria-hidden="true" />,
+}))
+
+vi.mock("@/components/v2/V2NewAgentSheet", () => ({
+  default: (props: { onClose: () => void }) => {
+    mocks.newAgentSheet()
+    return (
+      <div data-testid="new-agent-sheet">
+        <button type="button" onClick={props.onClose}>
+          Close agent sheet
+        </button>
+      </div>
+    )
+  },
+}))
+
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    openNewChat: mocks.openNewChat,
+    openFriends: mocks.openFriends,
+    openSettings: mocks.openSettings,
+  }),
+}))
+
+vi.mock("@/components/v2/V2FilesDirectory", () => ({
+  useV2FilesDirectory: () => ({
+    showCreate: mocks.showCreate,
+    openUploadPicker: mocks.openUploadPicker,
+  }),
+}))
+
+vi.mock("@/lib/modal-accessibility", () => ({
+  activateModalFocusTrap: () => () => {},
+}))
+
+vi.mock("@/lib/interactive-overlay-root", () => ({
+  getInteractiveOverlayRoot: () => document.body,
+}))
+
+const openCreateSheet = () => {
+  fireEvent.click(screen.getByRole("button", { name: "Create" }))
+}
+
+describe("V2CreateControl", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it("offers New agent directly under New chat", () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+
+    const labels = screen
+      .getAllByRole("button")
+      .map((button) => button.textContent ?? "")
+      .filter((text) => text.includes("New "))
+    expect(labels[0]).toContain("New chat")
+    expect(labels[1]).toContain("New agent")
+  })
+
+  it("opens the New agent sheet and closes the Create sheet behind it", async () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+
+    fireEvent.click(screen.getByText("New agent"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("new-agent-sheet")).toBeInTheDocument()
+    )
+    expect(mocks.newAgentSheet).toHaveBeenCalledOnce()
+    // Only one sheet at a time — the menu gets out of the form's way.
+    expect(screen.queryByText("What would you like to make?")).toBeNull()
+    // Creating an agent is its own flow, not a shortcut into the main prompt.
+    expect(mocks.openNewChat).not.toHaveBeenCalled()
+  })
+
+  it("returns focus to the trigger after the agent sheet closes", async () => {
+    render(() => <V2CreateControl />)
+    openCreateSheet()
+    fireEvent.click(screen.getByText("New agent"))
+
+    await waitFor(() =>
+      expect(screen.getByTestId("new-agent-sheet")).toBeInTheDocument()
+    )
+    fireEvent.click(screen.getByText("Close agent sheet"))
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("new-agent-sheet")).toBeNull()
+    )
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Create" })
+      )
+    )
+  })
+})

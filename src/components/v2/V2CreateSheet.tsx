@@ -2,12 +2,13 @@ import { createSignal, For, onCleanup, onMount, Show } from "solid-js"
 import { Portal } from "solid-js/web"
 import { useV2FilesDirectory } from "@/components/v2/V2FilesDirectory"
 import { V2Icon, type V2IconName } from "@/components/v2/V2Brand"
+import V2NewAgentSheet from "@/components/v2/V2NewAgentSheet"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 
 interface CreateAction {
-  id: "chat" | "file" | "upload" | "friend" | "connection"
+  id: "chat" | "agent" | "file" | "upload" | "friend" | "connection"
   label: string
   description: string
   icon: V2IconName
@@ -19,6 +20,12 @@ const createActions: CreateAction[] = [
     label: "New chat",
     description: "Start from the main Ditto prompt",
     icon: "chat",
+  },
+  {
+    id: "agent",
+    label: "New agent",
+    description: "A named thread with its own context",
+    icon: "bot",
   },
   {
     id: "file",
@@ -48,6 +55,7 @@ const createActions: CreateAction[] = [
 
 export default function V2CreateControl() {
   const [open, setOpen] = createSignal(false)
+  const [newAgentOpen, setNewAgentOpen] = createSignal(false)
   const surfaces = useSurfaceCoordinator()
   const files = useV2FilesDirectory()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -58,11 +66,19 @@ export default function V2CreateControl() {
     requestAnimationFrame(() => triggerRef?.focus({ preventScroll: true }))
   }
 
+  const closeNewAgent = (): void => {
+    setNewAgentOpen(false)
+    requestAnimationFrame(() => triggerRef?.focus({ preventScroll: true }))
+  }
+
   const choose = (action: CreateAction["id"]): void => {
     setOpen(false)
     switch (action) {
       case "chat":
         surfaces.openNewChat()
+        break
+      case "agent":
+        setNewAgentOpen(true)
         break
       case "file":
         files.showCreate()
@@ -97,6 +113,10 @@ export default function V2CreateControl() {
 
       <Show when={open()}>
         <V2CreateSheet onClose={close} onChoose={choose} />
+      </Show>
+
+      <Show when={newAgentOpen()}>
+        <V2NewAgentSheet onClose={closeNewAgent} />
       </Show>
     </>
   )
