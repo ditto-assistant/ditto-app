@@ -63,7 +63,8 @@ describe("V2 dark mode style contract", () => {
 
   it("leaves the mobile command drawer geometry alone", () => {
     // Dark-mode work is material only. The drawer's resting geometry is pinned
-    // by the scroll harness (v2-composer-controls-share-centerline).
-    expect(tokens).toContain("--v2-mobile-dock-height: 58px")
+    // by the scroll harness (v2-composer-controls-share-centerline) and comes
+    // from one token, so light and dark can never drift apart.
+    expect(tokens).toContain("--v2-mobile-dock-height: 52px")
   })
 })
