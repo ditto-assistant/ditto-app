@@ -46,14 +46,24 @@ export function v2GroupArtifactsByFolder(artifacts: AgentArtifact[]): {
     else folders.set(name, [artifact])
   }
 
+  // A folder holding a single file is pure indirection — one extra tap to
+  // reach one thing. Agent-generated paths produce these by the hundred
+  // (messages/<uuid>/input-1), so those files are surfaced directly instead.
+  const grouped: V2FileFolder[] = []
+  for (const [name, items] of folders) {
+    if (items.length < 2) {
+      loose.push(...items)
+      continue
+    }
+    grouped.push({
+      name,
+      artifacts: items,
+      agentIds: [...new Set(items.map((item) => item.agentId))],
+    })
+  }
+
   return {
-    folders: [...folders.entries()]
-      .map(([name, items]) => ({
-        name,
-        artifacts: items,
-        agentIds: [...new Set(items.map((item) => item.agentId))],
-      }))
-      .sort((left, right) => left.name.localeCompare(right.name)),
+    folders: grouped.sort((left, right) => left.name.localeCompare(right.name)),
     loose,
   }
 }
