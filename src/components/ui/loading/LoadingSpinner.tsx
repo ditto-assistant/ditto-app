@@ -1,11 +1,19 @@
 import { For, Show } from "solid-js"
+import { T } from "@/i18n"
 import "../../../styles/animations.css"
 
 export default function FullScreenSpinner(props: { text?: string }) {
   return (
     <div class="loading-spinner-overlay" role="status" aria-live="polite">
       <LoadingSpinner size={100} />
-      <Show when={props.text} fallback={<span class="sr-only">Loading…</span>}>
+      <Show
+        when={props.text}
+        fallback={
+          <span class="sr-only">
+            <T>Loading…</T>
+          </span>
+        }
+      >
         <div class="loading-spinner-text">{props.text}</div>
       </Show>
     </div>

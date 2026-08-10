@@ -14,6 +14,7 @@ import { classifyCameraError } from "@/lib/cameraErrors"
 import { track } from "@/lib/analytics"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { useAIDataConsent } from "@/hooks/useAIDataConsent"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useLiveModeAudio } from "@/hooks/useLiveModeAudio"
 import { useLiveModeCamera } from "@/hooks/useLiveModeCamera"
@@ -207,6 +208,7 @@ interface LiveModeProviderProps {
 }
 
 export function LiveModeProvider(props: LiveModeProviderProps) {
+  const t = useT()
   const auth = useAuth()
   const aiDataConsent = useAIDataConsent()
   const audio = useLiveModeAudio()
@@ -344,7 +346,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       if (currentState === "listening" && isActive()) {
         const elapsed = Date.now() - lastAudioTime
         if (elapsed >= SILENCE_TIMEOUT_MS) {
-          toast.info("Ditto seems unresponsive — try speaking again")
+          toast.info(t(msg("Ditto seems unresponsive — try speaking again")))
         }
       }
     }, SILENCE_TIMEOUT_MS)
@@ -429,7 +431,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       }
       if (generation !== connectionGeneration || !isActive()) return
       if (!token) {
-        markResumeUnavailable("Please sign in again to continue Live Mode.")
+        markResumeUnavailable(
+          t(msg("Please sign in again to continue Live Mode."))
+        )
         return
       }
 
@@ -475,7 +479,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         })
         if (sessionEstablished && !resumeToken) {
           markResumeUnavailable(
-            "This Live Mode session does not support reconnecting safely."
+            t(
+              msg(
+                "This Live Mode session does not support reconnecting safely."
+              )
+            )
           )
           return
         }
@@ -528,7 +536,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       case "session_started": {
         if (isReconnect && resumeToken && data.resumed !== true) {
           markResumeUnavailable(
-            "The previous Live Mode session could not be resumed."
+            t(msg("The previous Live Mode session could not be resumed."))
           )
           break
         }
@@ -567,12 +575,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         markResumeUnavailable(
           typeof data.message === "string"
             ? data.message
-            : "This Live Mode session can no longer be resumed."
+            : t(msg("This Live Mode session can no longer be resumed."))
         )
         break
 
       case "session_ended":
-        toast.info("Ditto ended the call")
+        toast.info(t(msg("Ditto ended the call")))
         resetSilenceTimer()
         cleanupSession()
         break
@@ -688,7 +696,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
       case "error": {
         const errorMsg =
-          (data.message as string) ?? "An error occurred in live mode"
+          (data.message as string) ?? t(msg("An error occurred in live mode"))
         toast.error(errorMsg)
         // Auto-end session if balance depleted
         if (errorMsg.includes("balance") || errorMsg.includes("depleted")) {
@@ -715,7 +723,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     if (!consentGranted) {
       startLiveModeInFlight = false
-      toast.info("AI processing permission is required before live voice.")
+      toast.info(
+        t(msg("AI processing permission is required before live voice."))
+      )
       return
     }
 
@@ -728,16 +738,19 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     if (!token) {
       startLiveModeInFlight = false
-      toast.error("Please sign in to use live mode")
+      toast.error(t(msg("Please sign in to use live mode")))
       return
     }
 
     // Show tasteful notice for free tier users
     const user = userQuery.isPending ? undefined : userQuery.data
     if (user && user.subscriptionStatus === "free") {
-      toast.info("Live mode will use your subscription balance", {
-        description:
-          "You're on the free plan. This session will draw from your available dollar balance.",
+      toast.info(t(msg("Live mode will use your subscription balance")), {
+        description: t(
+          msg(
+            "You're on the free plan. This session will draw from your available dollar balance."
+          )
+        ),
         duration: 5000,
       })
     }
@@ -789,7 +802,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         const toastOptions = microphoneError.canOpenSettings
           ? {
               action: {
-                label: "Open Settings",
+                label: t(msg("Open Settings")),
                 onClick: () => {
                   void openNativeAppSettings()
                 },
@@ -818,7 +831,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       window.addEventListener("offline", handleOffline)
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "Failed to start live mode"
+        err instanceof Error ? err.message : t(msg("Failed to start live mode"))
       toast.error(message)
       cleanupSession()
     } finally {
@@ -995,7 +1008,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         const toastOptions = cameraError.canOpenSettings
           ? {
               action: {
-                label: "Open Settings",
+                label: t(msg("Open Settings")),
                 onClick: () => {
                   void openNativeAppSettings()
                 },

@@ -44,6 +44,7 @@ import {
   userTopic,
 } from "@/api/chatSocket"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { msg, useT } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
 import { handleNotificationEvent } from "@/hooks/useNotifications"
@@ -90,6 +91,7 @@ interface ChatSocketProviderProps {
 }
 
 export function ChatSocketProvider(props: ChatSocketProviderProps) {
+  const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
   const activeGraph = useActiveGraphState()
@@ -156,7 +158,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     const message =
       event.error ||
       (typeof fromData === "string" ? fromData : "") ||
-      "Something went wrong with the chat connection."
+      t(msg("Something went wrong with the chat connection."))
     toast.error(message)
   }
 

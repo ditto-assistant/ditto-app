@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { toast } from "sonner-solid"
+import { msg, T, useT, Var } from "@/i18n"
 import { ThoughtTrainSeedItem } from "@/api/sessions"
 import Modal from "@/components/modals/Modal"
 import { Button } from "@/components/ui/button"
@@ -42,6 +43,7 @@ type ThoughtTrainFromAPI = {
 }
 
 export function NewThreadModal() {
+  const t = useT()
   const modal = useModal()
   const { focusMainInput } = useComposeContext()
   const {
@@ -277,7 +279,7 @@ export function NewThreadModal() {
           action: "update",
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
-        toast.success("Agent updated")
+        toast.success(t(msg("Agent updated")))
       } else {
         const newSession = await createThread({
           title: title() || undefined,
@@ -288,7 +290,7 @@ export function NewThreadModal() {
           action: "create",
           context: allItems().length > 0 ? "seeded" : "empty",
         })
-        toast.success("Agent created")
+        toast.success(t(msg("Agent created")))
       }
       handleClose()
       setTitle("")
@@ -300,7 +302,11 @@ export function NewThreadModal() {
         focusMainInput()
       }
     } catch {
-      toast.error(editing ? "Failed to update agent" : "Failed to create agent")
+      toast.error(
+        editing
+          ? t(msg("Failed to update agent"))
+          : t(msg("Failed to create agent"))
+      )
     } finally {
       setIsSaving(false)
     }
@@ -330,7 +336,7 @@ export function NewThreadModal() {
 
   const addMemoryFromResult = (m: Memory) => {
     if (memories().some((x) => x.referenceId === m.id)) return
-    const label = getMemoryLabel(m) || "Memory"
+    const label = getMemoryLabel(m) || t(msg("Memory"))
     setMemories((prev) => [
       ...prev,
       { type: "memory", referenceId: m.id, label },
@@ -355,17 +361,19 @@ export function NewThreadModal() {
   return (
     <Modal
       id={ModalId.newThread}
-      title={isEditing() ? "Edit Agent" : "New Agent"}
+      title={isEditing() ? t(msg("Edit Agent")) : t(msg("New Agent"))}
       initialSize={{ width: 620, height: 740 }}
       fixedCentered={isWidescreen()}
     >
       <div class="flex flex-col gap-5 p-4 h-full overflow-y-auto">
         {/* Title */}
         <div class="space-y-1.5">
-          <label class="text-sm font-medium">Agent name</label>
+          <label class="text-sm font-medium">
+            <T>Agent name</T>
+          </label>
           <input
             type="text"
-            placeholder="e.g. Resume Research, Career Chat..."
+            placeholder={t(msg("e.g. Resume Research, Career Chat..."))}
             value={title()}
             onInput={(e) => setTitle(e.currentTarget.value)}
             class="w-full px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
@@ -376,7 +384,7 @@ export function NewThreadModal() {
         <Show when={isLoadingItems()}>
           <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
             <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-            Loading agent context...
+            <T>Loading agent context...</T>
           </div>
         </Show>
 
@@ -388,13 +396,15 @@ export function NewThreadModal() {
             <div class="flex items-center gap-2">
               <div class="h-px flex-1 bg-border" />
               <span class="text-xs font-medium text-muted-foreground uppercase tracking-wider px-1">
-                Add Context
+                <T>Add Context</T>
               </span>
               <div class="h-px flex-1 bg-border" />
             </div>
             <p class="text-xs text-muted-foreground -mt-1">
-              Give this agent a head start with relevant subjects, memories, or
-              notes.
+              <T>
+                Give this agent a head start with relevant subjects, memories,
+                or notes.
+              </T>
             </p>
 
             {/* Selected chips */}
@@ -412,7 +422,9 @@ export function NewThreadModal() {
                           )
                         }
                         class="ml-0.5 hover:text-destructive transition-colors"
-                        aria-label={`Remove subject ${item.label}`}
+                        aria-label={t(msg("Remove subject {{label}}"), {
+                          label: item.label,
+                        })}
                       >
                         <X class="h-3 w-3" />
                       </button>
@@ -431,7 +443,9 @@ export function NewThreadModal() {
                           )
                         }
                         class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
-                        aria-label={`Remove memory ${item.label}`}
+                        aria-label={t(msg("Remove memory {{label}}"), {
+                          label: item.label,
+                        })}
                       >
                         <X class="h-3 w-3" />
                       </button>
@@ -446,7 +460,7 @@ export function NewThreadModal() {
               <Search class="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
               <input
                 type="text"
-                placeholder="Search subjects or memories..."
+                placeholder={t(msg("Search subjects or memories..."))}
                 value={searchTerm()}
                 onInput={(e) => setSearchTerm(e.currentTarget.value)}
                 class="w-full pl-8 pr-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
@@ -455,7 +469,7 @@ export function NewThreadModal() {
                 <button
                   onClick={() => setSearchTerm("")}
                   class="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
-                  aria-label="Clear search"
+                  aria-label={t(msg("Clear search"))}
                 >
                   <X class="h-3.5 w-3.5" />
                 </button>
@@ -472,7 +486,10 @@ export function NewThreadModal() {
                 }
                 fallback={
                   <p class="text-xs text-muted-foreground px-1">
-                    Just name it and start chatting — you can add context later.
+                    <T>
+                      Just name it and start chatting — you can add context
+                      later.
+                    </T>
                   </p>
                 }
               >
@@ -480,7 +497,7 @@ export function NewThreadModal() {
                   <div class="flex items-center gap-1.5">
                     <Lightbulb class="h-3.5 w-3.5 text-amber-500" />
                     <span class="text-xs font-medium text-muted-foreground">
-                      Your top subjects
+                      <T>Your top subjects</T>
                     </span>
                   </div>
                   <Show
@@ -522,14 +539,16 @@ export function NewThreadModal() {
                 fallback={
                   <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
                     <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                    Searching...
+                    <T>Searching...</T>
                   </div>
                 }
               >
                 <Switch
                   fallback={
                     <p class="text-xs text-muted-foreground py-2 text-center">
-                      No results for "{searchTerm()}"
+                      <T>
+                        No results for "<Var>{searchTerm()}</Var>"
+                      </T>
                     </p>
                   }
                 >
@@ -549,7 +568,7 @@ export function NewThreadModal() {
                         size="sm"
                         onClick={() => search.search(searchTerm())}
                       >
-                        Retry
+                        <T>Retry</T>
                       </Button>
                     </div>
                   </Match>
@@ -565,7 +584,7 @@ export function NewThreadModal() {
                           <div class="flex items-center gap-1.5">
                             <Lightbulb class="h-3 w-3 text-amber-500" />
                             <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                              Subjects
+                              <T>Subjects</T>
                             </span>
                             <span class="text-xs text-muted-foreground/60">
                               ({search.subjects.length})
@@ -607,7 +626,7 @@ export function NewThreadModal() {
                           <div class="flex items-center gap-1.5">
                             <Brain class="h-3 w-3 text-purple-500" />
                             <span class="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-                              Memories
+                              <T>Memories</T>
                             </span>
                             <span class="text-xs text-muted-foreground/60">
                               ({search.memories.length})
@@ -638,9 +657,13 @@ export function NewThreadModal() {
                                       when={subjectTags().length > 0}
                                       fallback={
                                         <span class="text-xs text-muted-foreground italic">
-                                          Memory from{" "}
-                                          {detail()?.timestampFormatted ||
-                                            "unknown date"}
+                                          <T>
+                                            Memory from{" "}
+                                            <Var>
+                                              {detail()?.timestampFormatted ||
+                                                t(msg("unknown date"))}
+                                            </Var>
+                                          </T>
                                         </span>
                                       }
                                     >
@@ -685,25 +708,27 @@ export function NewThreadModal() {
               <div class="flex items-center gap-1.5">
                 <FileText class="h-3.5 w-3.5 text-blue-500" />
                 <span class="text-xs font-medium text-muted-foreground uppercase tracking-wider px-0.5">
-                  Notes
+                  <T>Notes</T>
                 </span>
               </div>
               <div class="h-px flex-1 bg-border" />
             </div>
             <p class="text-xs text-muted-foreground">
-              Add free-form context or instructions for this agent.
+              <T>Add free-form context or instructions for this agent.</T>
             </p>
             <div class="flex gap-2">
               <input
                 type="text"
-                placeholder="e.g. Focus on my work experience in SF..."
+                placeholder={t(
+                  msg("e.g. Focus on my work experience in SF...")
+                )}
                 value={noteText()}
                 onInput={(e) => setNoteText(e.currentTarget.value)}
                 onKeyDown={(e) => e.key === "Enter" && addNote()}
                 class="flex-1 px-3 py-2 rounded-md border border-input bg-background text-sm focus:outline-none focus:ring-1 focus:ring-ring"
               />
               <Button variant="outline" size="sm" onClick={addNote}>
-                Add
+                <T>Add</T>
               </Button>
             </div>
             <Show when={notes().length > 0}>
@@ -722,7 +747,9 @@ export function NewThreadModal() {
                           )
                         }
                         class="hover:text-destructive flex-shrink-0 text-muted-foreground transition-colors"
-                        aria-label={`Remove note ${item.label}`}
+                        aria-label={t(msg("Remove note {{label}}"), {
+                          label: item.label,
+                        })}
                       >
                         <X class="h-3.5 w-3.5" />
                       </button>
@@ -737,16 +764,20 @@ export function NewThreadModal() {
         {/* Footer */}
         <div class="flex justify-end gap-2 pt-1 mt-auto">
           <Button variant="outline" onClick={handleClose} disabled={isSaving()}>
-            Cancel
+            <T>Cancel</T>
           </Button>
           <Button onClick={handleSave} disabled={isSaving()}>
-            {isSaving()
-              ? isEditing()
-                ? "Saving..."
-                : "Creating..."
-              : isEditing()
-                ? "Save Changes"
-                : "Create Agent"}
+            {isSaving() ? (
+              isEditing() ? (
+                <T>Saving...</T>
+              ) : (
+                <T>Creating...</T>
+              )
+            ) : isEditing() ? (
+              <T>Save Changes</T>
+            ) : (
+              <T>Create Agent</T>
+            )}
           </Button>
         </div>
       </div>

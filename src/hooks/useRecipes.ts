@@ -19,6 +19,7 @@ import {
 import { AutomationToolsResponseSchema } from "@/api/automations"
 import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 const RUNNING_RUN_STATUSES = new Set([
@@ -132,6 +133,7 @@ export function useRecipeByKey(
 }
 
 export function useCreateRecipe() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, RecipeWriteSpec>(() => ({
@@ -142,13 +144,15 @@ export function useCreateRecipe() {
       // match it, so the detail view keeps stale steps/edges without this.
       queryClient.invalidateQueries({ queryKey: ["recipe", r.id] })
       track("recipes", { action: "create", context: r.id })
-      toast.success("Workflow created")
+      toast.success(t(msg("Workflow created")))
     },
-    onError: (e) => toast.error(e.message || "Failed to create workflow"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to create workflow"))),
   }))
 }
 
 export function useUpdateRecipe() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<Recipe, Error, { id: string; spec: RecipeWriteSpec }>(
@@ -161,14 +165,16 @@ export function useUpdateRecipe() {
         // ["recipes"] — so invalidate it explicitly or the edit view stays stale.
         queryClient.invalidateQueries({ queryKey: ["recipe", vars.id] })
         track("recipes", { action: "update", context: vars.id })
-        toast.success("Workflow updated")
+        toast.success(t(msg("Workflow updated")))
       },
-      onError: (e) => toast.error(e.message || "Failed to update workflow"),
+      onError: (e) =>
+        toast.error(e.message || t(msg("Failed to update workflow"))),
     })
   )
 }
 
 export function useDeleteRecipe() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<{ deleted: boolean }, Error, string>(() => ({
@@ -176,13 +182,15 @@ export function useDeleteRecipe() {
     onSuccess: (_r, id) => {
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", { action: "delete", context: id })
-      toast.success("Workflow deleted")
+      toast.success(t(msg("Workflow deleted")))
     },
-    onError: (e) => toast.error(e.message || "Failed to delete workflow"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to delete workflow"))),
   }))
 }
 
 export function useRunRecipeNow() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<
@@ -196,13 +204,14 @@ export function useRunRecipeNow() {
       queryClient.invalidateQueries({ queryKey: ["recipe-runs", vars.id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       track("recipes", { action: "run_now", context: vars.id })
-      toast.success("Run started")
+      toast.success(t(msg("Run started")))
     },
-    onError: (e) => toast.error(e.message || "Failed to start run"),
+    onError: (e) => toast.error(e.message || t(msg("Failed to start run"))),
   }))
 }
 
 export function useResolveRecipeAction() {
+  const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
   return useMutation<
@@ -226,8 +235,11 @@ export function useResolveRecipeAction() {
         action: vars.apply ? "apply_action" : "reject_action",
         context: vars.runId ?? "",
       })
-      toast.success(vars.apply ? "Action applied" : "Action rejected")
+      toast.success(
+        vars.apply ? t(msg("Action applied")) : t(msg("Action rejected"))
+      )
     },
-    onError: (e) => toast.error(e.message || "Failed to resolve action"),
+    onError: (e) =>
+      toast.error(e.message || t(msg("Failed to resolve action"))),
   }))
 }

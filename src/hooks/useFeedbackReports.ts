@@ -8,6 +8,7 @@ import {
 } from "@/api/feedbackReports"
 import { track } from "@/lib/analytics"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 
 /** unwrap throws the Result error so mutations surface it via onError. */
 function unwrap<T>(r: { ok?: T; err?: Error }): T {
@@ -23,6 +24,7 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
 export function useCreateFeedbackReport() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation<FeedbackReport, Error, FeedbackReportSpec>(() => ({
     mutationFn: async (spec) =>
       unwrap(await createFeedbackReport(user()!.uid, spec)),
@@ -35,9 +37,9 @@ export function useCreateFeedbackReport() {
         )
       }
       track("feedback_report", { action: "send", context: report.id })
-      toast.success("Feedback sent to the Ditto team")
+      toast.success(t(msg("Feedback sent to the Ditto team")))
     },
-    onError: (e) => toast.error(e.message || "Failed to send feedback"),
+    onError: (e) => toast.error(e.message || t(msg("Failed to send feedback"))),
   }))
 }
 

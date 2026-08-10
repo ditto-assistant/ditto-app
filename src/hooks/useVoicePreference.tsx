@@ -6,6 +6,7 @@ import { updateUserPreferences } from "@/api/userPreferences"
 import { useAuth } from "@/hooks/useAuth"
 import { useUser } from "@/hooks/useUser"
 import { mergeUserProfileUpdate } from "@/hooks/useModelPreferences"
+import { msg, useT } from "@/i18n"
 
 const VOICE_STORAGE_KEY = "ditto:voice"
 const DEFAULT_VOICE = "en-US-Chirp3-HD-Charon"
@@ -58,6 +59,7 @@ export function useVoicePreference(): {
   setVoice: (voice: string) => void
   isPending: Accessor<boolean>
 } {
+  const t = useT()
   const { user } = useAuth()
   const userQuery = useUser()
   const queryClient = useQueryClient()
@@ -130,7 +132,7 @@ export function useVoicePreference(): {
         queryClient.setQueryData(["user", userId], context.previousUser)
       }
       console.error("Voice preference update error:", error)
-      toast.error("Couldn't save voice preference")
+      toast.error(t(msg("Couldn't save voice preference")))
     },
     onSettled: (_updatedUser, _error, variables, context) => {
       const requestId = context?.requestId ?? variables.requestId

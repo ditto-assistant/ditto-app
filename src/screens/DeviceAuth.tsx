@@ -5,10 +5,12 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useVerifyDeviceCode } from "@/hooks/useMCPKeys"
+import { msg, T, useT } from "@/i18n"
 
 type VerifyState = "idle" | "verifying" | "success" | "error"
 
 export default function DeviceAuth() {
+  const t = useT()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const verifyMutation = useVerifyDeviceCode()
@@ -56,7 +58,9 @@ export default function DeviceAuth() {
     } catch (err) {
       setVerifyState("error")
       setErrorMessage(
-        err instanceof Error ? err.message : "Failed to verify device code"
+        err instanceof Error
+          ? err.message
+          : t(msg("Failed to verify device code"))
       )
     }
   }
@@ -72,9 +76,13 @@ export default function DeviceAuth() {
               <Monitor class="h-8 w-8 text-primary" />
             </div>
           </div>
-          <CardTitle class="text-2xl">Authorize Device</CardTitle>
+          <CardTitle class="text-2xl">
+            <T>Authorize Device</T>
+          </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
-            Enter the code shown in your MCP client to connect it to Ditto
+            <T>
+              Enter the code shown in your MCP client to connect it to Ditto
+            </T>
           </p>
         </CardHeader>
         <CardContent>
@@ -86,14 +94,18 @@ export default function DeviceAuth() {
                   <CheckCircle class="h-16 w-16 text-green-500" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Device Authorized</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Device Authorized</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
-                    Your MCP client is now connected to Ditto. You can close
-                    this page.
+                    <T>
+                      Your MCP client is now connected to Ditto. You can close
+                      this page.
+                    </T>
                   </p>
                 </div>
                 <Button onClick={handleGoHome} class="w-full">
-                  Go to Ditto
+                  <T>Go to Ditto</T>
                 </Button>
               </div>
             </Match>
@@ -105,10 +117,12 @@ export default function DeviceAuth() {
                   <XCircle class="h-16 w-16 text-destructive" />
                 </div>
                 <div>
-                  <h3 class="text-lg font-semibold">Verification Failed</h3>
+                  <h3 class="text-lg font-semibold">
+                    <T>Verification Failed</T>
+                  </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     {errorMessage() ||
-                      "The code may have expired. Please try again."}
+                      t(msg("The code may have expired. Please try again."))}
                   </p>
                 </div>
                 <Button
@@ -119,7 +133,7 @@ export default function DeviceAuth() {
                   }}
                   class="w-full"
                 >
-                  Try Again
+                  <T>Try Again</T>
                 </Button>
               </div>
             </Match>
@@ -131,7 +145,7 @@ export default function DeviceAuth() {
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
                   <label for="device-code" class="text-sm font-medium">
-                    Device Code
+                    <T>Device Code</T>
                   </label>
                   <Input
                     id="device-code"
@@ -143,10 +157,10 @@ export default function DeviceAuth() {
                     class="text-center text-2xl tracking-[0.3em] font-mono h-14 uppercase"
                     autocomplete="off"
                     autofocus
-                    aria-label="Device verification code"
+                    aria-label={t(msg("Device verification code"))}
                   />
                   <p class="text-xs text-muted-foreground text-center">
-                    This code expires in 10 minutes
+                    <T>This code expires in 10 minutes</T>
                   </p>
                 </div>
                 <Button
@@ -158,10 +172,10 @@ export default function DeviceAuth() {
                 >
                   <Show
                     when={verifyState() === "verifying"}
-                    fallback="Authorize Device"
+                    fallback={<T>Authorize Device</T>}
                   >
                     <Loader2 class="h-4 w-4 mr-2 animate-spin" />
-                    Verifying...
+                    <T>Verifying...</T>
                   </Show>
                 </Button>
               </form>

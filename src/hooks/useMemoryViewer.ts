@@ -6,6 +6,7 @@ import {
 } from "@/api/getSingleMemory"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { setPendingMemory } from "@/hooks/useMemoryNodeViewer"
+import { msg, useT } from "@/i18n"
 
 /**
  * Hook for viewing memories by fetching and opening them in the memory node viewer.
@@ -33,6 +34,7 @@ function cachedMemory(key: string) {
 }
 
 export function useMemoryViewer() {
+  const t = useT()
   const [loadingIds, setLoadingIds] = createStore<Record<string, boolean>>({})
   const isLoading = (pairID: string) => loadingIds[pairID] ?? false
   const sourceLoadingKey = (sourcePairID: string) => `source:${sourcePairID}`
@@ -47,7 +49,7 @@ export function useMemoryViewer() {
   const viewMemory = async (pairID: string) => {
     const kg = activeKgID()
     if (kg === undefined) {
-      toast.error("Wait for the workspace to finish loading.")
+      toast.error(t(msg("Wait for the workspace to finish loading.")))
       return
     }
     const cacheKey = `${kg}|${pairID}`
@@ -62,9 +64,10 @@ export function useMemoryViewer() {
       memoryViewCache.set(cacheKey, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
     } catch (error) {
-      const errorMessage = `Failed to load memory: ${error}`
-      console.error(errorMessage)
-      toast.error(errorMessage)
+      console.error(`Failed to load memory: ${error}`)
+      toast.error(
+        t(msg("Failed to load memory: {{error}}"), { error: String(error) })
+      )
     } finally {
       setLoadingIds(pairID, false)
     }
@@ -83,9 +86,12 @@ export function useMemoryViewer() {
       memoryViewCache.set(key, { memory: memoryResult, at: Date.now() })
       setPendingMemory(memoryResult)
     } catch (error) {
-      const errorMessage = `Failed to load source memory: ${error}`
-      console.error(errorMessage)
-      toast.error(errorMessage)
+      console.error(`Failed to load source memory: ${error}`)
+      toast.error(
+        t(msg("Failed to load source memory: {{error}}"), {
+          error: String(error),
+        })
+      )
     } finally {
       setLoadingIds(key, false)
     }

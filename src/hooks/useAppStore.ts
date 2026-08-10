@@ -39,6 +39,7 @@ import {
 } from "@/api/appStore"
 import { type MCPTool, MCPToolsResponseSchema } from "@/api/mcpTools"
 import { useAuth } from "@/hooks/useAuth"
+import { msg, useT } from "@/i18n"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 // The public app-store catalog (approved, listed apps).
@@ -76,6 +77,7 @@ export function useApps(companyId: Accessor<string>) {
 export function useCreateApp() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: { name: string; companyId: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -89,9 +91,10 @@ export function useCreateApp() {
       // Refresh entitlements usage so the "X of Y apps" badge + disabled state
       // update right after a create (prefix-matches the userId-suffixed key).
       queryClient.invalidateQueries({ queryKey: ["entitlements"] })
-      toast.success("App created")
+      toast.success(t(msg("App created")))
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create app"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to create app"))),
   }))
 }
 
@@ -111,6 +114,7 @@ export function useGraphs() {
 export function useCreateDedicatedGraph() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (
       input:
@@ -149,9 +153,10 @@ export function useCreateDedicatedGraph() {
           queryKey: ["companyGraphs", companyId],
         })
       }
-      toast.success("Ditto created")
+      toast.success(t(msg("Ditto created")))
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to create group"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to create group"))),
   }))
 }
 
@@ -170,6 +175,7 @@ export function useCompanyGraphs(companyId: Accessor<string>) {
 export function useProvisionCompanyGraph() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (companyId: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -181,10 +187,10 @@ export function useProvisionCompanyGraph() {
       queryClient.invalidateQueries({ queryKey: ["companies"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs", companyId] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
-      toast.success("Company workspace created")
+      toast.success(t(msg("Company workspace created")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to create workspace"),
+      toast.error(e.message || t(msg("Failed to create workspace"))),
   }))
 }
 
@@ -205,6 +211,7 @@ export function useGraphShares(appId: Accessor<string>) {
 export function useShareGraph(appId: Accessor<string>) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       companyId?: string
@@ -221,13 +228,15 @@ export function useShareGraph(appId: Accessor<string>) {
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
-    onError: (e: Error) => toast.error(e.message || "Failed to update sharing"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to update sharing"))),
   }))
 }
 
 export function useRevokeGraphShare(appId: Accessor<string>) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (shareId: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -237,7 +246,8 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
     },
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: ["graphShares", appId()] }),
-    onError: (e: Error) => toast.error(e.message || "Failed to update sharing"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to update sharing"))),
   }))
 }
 
@@ -246,6 +256,7 @@ export function useRevokeGraphShare(appId: Accessor<string>) {
 export function usePromoteGraph() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: { appId: string; companyId: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -258,10 +269,10 @@ export function usePromoteGraph() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       // A company-owned graph can also be promoted by a company manager.
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Workspace promoted to an app")
+      toast.success(t(msg("Workspace promoted to an app")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to promote workspace"),
+      toast.error(e.message || t(msg("Failed to promote workspace"))),
   }))
 }
 
@@ -270,6 +281,7 @@ export function usePromoteGraph() {
 export function useMintGraphKey() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -285,7 +297,8 @@ export function useMintGraphKey() {
       // The new key should show up in that graph's keys list right away.
       queryClient.invalidateQueries({ queryKey: ["graphKeys", input.appId] })
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to mint key"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to mint key"))),
   }))
 }
 
@@ -305,6 +318,7 @@ export function useGraphKeys(appId: Accessor<string>) {
 export function useRevokeGraphKey() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: { appId: string; keyId: number }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -314,9 +328,10 @@ export function useRevokeGraphKey() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["graphKeys"] })
-      toast.success("Key revoked")
+      toast.success(t(msg("Key revoked")))
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to revoke key"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to revoke key"))),
   }))
 }
 
@@ -324,6 +339,7 @@ export function useRevokeGraphKey() {
 export function useUpdateGraphKeyTools() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: { keyId: number; tools: string[] }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -333,9 +349,10 @@ export function useUpdateGraphKeyTools() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["graphKeys"] })
-      toast.success("Tools updated")
+      toast.success(t(msg("Tools updated")))
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to update tools"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to update tools"))),
   }))
 }
 
@@ -361,6 +378,7 @@ export function useGraphKeyThreads(
 export function useSetGraphKeyThreads() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -380,9 +398,10 @@ export function useSetGraphKeyThreads() {
       queryClient.invalidateQueries({
         queryKey: ["graphKeyThreads", input.appId, input.keyId],
       })
-      toast.success("Thread access updated")
+      toast.success(t(msg("Thread access updated")))
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to update threads"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to update threads"))),
   }))
 }
 
@@ -392,6 +411,7 @@ export function useSetGraphKeyThreads() {
 export function useRenameGraphSlug() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: { appId: string; slug: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -404,10 +424,10 @@ export function useRenameGraphSlug() {
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Workspace renamed")
+      toast.success(t(msg("Workspace renamed")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to rename workspace"),
+      toast.error(e.message || t(msg("Failed to rename workspace"))),
   }))
 }
 
@@ -416,6 +436,7 @@ export function useRenameGraphSlug() {
 export function useCreateGraphTransfer() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -438,11 +459,14 @@ export function useCreateGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
       toast.success(
         res?.companyName
-          ? `Transfer sent to ${res.companyName}`
-          : `Transfer sent to @${res?.targetUsername || "the account"}`
+          ? t(msg("Transfer sent to {{name}}"), { name: res.companyName })
+          : t(msg("Transfer sent to @{{username}}"), {
+              username: res?.targetUsername || t(msg("the account")),
+            })
       )
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to send transfer"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to send transfer"))),
   }))
 }
 
@@ -465,6 +489,7 @@ export function useCompanySearch(term: Accessor<string>) {
 export function useCancelGraphTransfer() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (appId: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -476,10 +501,10 @@ export function useCancelGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Transfer cancelled")
+      toast.success(t(msg("Transfer cancelled")))
     },
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to cancel transfer"),
+      toast.error(e.message || t(msg("Failed to cancel transfer"))),
   }))
 }
 
@@ -498,6 +523,7 @@ export function useIncomingGraphTransfers() {
 export function useAcceptGraphTransfer() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (transferId: number) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -511,9 +537,9 @@ export function useAcceptGraphTransfer() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("Workspace transferred to you")
+      toast.success(t(msg("Workspace transferred to you")))
     },
-    onError: (e: Error) => toast.error(e.message || "Accept failed"),
+    onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
   }))
 }
 
@@ -521,6 +547,7 @@ export function useAcceptGraphTransfer() {
 export function useDeclineGraphTransfer() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (transferId: number) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -530,9 +557,9 @@ export function useDeclineGraphTransfer() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["incomingGraphTransfers"] })
-      toast.success("Transfer declined")
+      toast.success(t(msg("Transfer declined")))
     },
-    onError: (e: Error) => toast.error(e.message || "Decline failed"),
+    onError: (e: Error) => toast.error(e.message || t(msg("Decline failed"))),
   }))
 }
 
@@ -551,6 +578,7 @@ export function useMCPTools() {
 export function useUpdateApp() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -578,7 +606,8 @@ export function useUpdateApp() {
       // Companies tab; keep that list fresh too.
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to update app"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to update app"))),
   }))
 }
 
@@ -587,6 +616,7 @@ export function useUpdateApp() {
 export function useDeleteApp() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (appId: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -598,9 +628,10 @@ export function useDeleteApp() {
       queryClient.invalidateQueries({ queryKey: ["adminApps"] })
       queryClient.invalidateQueries({ queryKey: ["dedicatedGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["companyGraphs"] })
-      toast.success("App deleted")
+      toast.success(t(msg("App deleted")))
     },
-    onError: (e: Error) => toast.error(e.message || "Failed to delete app"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Failed to delete app"))),
   }))
 }
 
@@ -637,6 +668,7 @@ export function useAppInvites(appId: Accessor<string>) {
 export function usePutTryoutLink() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -656,7 +688,7 @@ export function usePutTryoutLink() {
       })
     },
     onError: (e: Error) =>
-      toast.error(e.message || "Failed to update tryout link"),
+      toast.error(e.message || t(msg("Failed to update tryout link"))),
   }))
 }
 
@@ -665,6 +697,7 @@ export function usePutTryoutLink() {
 export function useAcceptTryout() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: { token: string; selectedScopes: string[] }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -676,13 +709,14 @@ export function useAcceptTryout() {
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
       queryClient.invalidateQueries({ queryKey: ["appGrants"] })
     },
-    onError: (e: Error) => toast.error(e.message || "Accept failed"),
+    onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
   }))
 }
 
 export function useSubmitPublishRequest() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: PublishRequestInput & { appId: string }) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -695,15 +729,16 @@ export function useSubmitPublishRequest() {
       queryClient.invalidateQueries({
         queryKey: ["appPublishRequest", variables.appId],
       })
-      toast.success("Submitted for review")
+      toast.success(t(msg("Submitted for review")))
     },
-    onError: (e: Error) => toast.error(e.message || "Submit failed"),
+    onError: (e: Error) => toast.error(e.message || t(msg("Submit failed"))),
   }))
 }
 
 export function useUploadAppIcon() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (input: {
       appId: string
@@ -723,15 +758,17 @@ export function useUploadAppIcon() {
       queryClient.invalidateQueries({
         queryKey: ["appPublishRequest", variables.appId],
       })
-      toast.success("Icon uploaded")
+      toast.success(t(msg("Icon uploaded")))
     },
-    onError: (e: Error) => toast.error(e.message || "Icon upload failed"),
+    onError: (e: Error) =>
+      toast.error(e.message || t(msg("Icon upload failed"))),
   }))
 }
 
 export function useAcceptAppInvite() {
   const { user } = useAuth()
   const queryClient = useQueryClient()
+  const t = useT()
   return useMutation(() => ({
     mutationFn: async (token: string) => {
       if (!user()?.uid) throw new Error("User not authenticated")
@@ -742,8 +779,8 @@ export function useAcceptAppInvite() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["myAppInvites"] })
       queryClient.invalidateQueries({ queryKey: ["accessibleKnowledgeGraphs"] })
-      toast.success("App connected")
+      toast.success(t(msg("App connected")))
     },
-    onError: (e: Error) => toast.error(e.message || "Accept failed"),
+    onError: (e: Error) => toast.error(e.message || t(msg("Accept failed"))),
   }))
 }

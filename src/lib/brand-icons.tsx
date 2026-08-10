@@ -24,6 +24,7 @@ import qwenSvg from "@lobehub/icons-static-svg/icons/qwen.svg?raw"
 import xaiSvg from "@lobehub/icons-static-svg/icons/xai.svg?raw"
 import zhipuSvg from "@lobehub/icons-static-svg/icons/zhipu.svg?raw"
 import { type JSX, splitProps } from "solid-js"
+import { msg, useT } from "@/i18n"
 
 // X (formerly Twitter) logo. Inlined as a raw SVG string so it matches the
 // `createLobeIcon` pattern used for the other auth providers — lobehub's
@@ -50,6 +51,7 @@ interface IconProps extends JSX.HTMLAttributes<HTMLSpanElement> {
 // so light/dark mode transitions happen automatically.
 function createLobeIcon(svgContent: string, name: string) {
   return (props: IconProps) => {
+    const t = useT()
     const [local, rest] = splitProps(props, ["size", "class"])
 
     return (
@@ -77,7 +79,7 @@ function createLobeIcon(svgContent: string, name: string) {
             : {}),
         }}
         role="img"
-        aria-label={`${name} logo`}
+        aria-label={t(msg("{{name}} logo"), { name })}
         {...rest}
       />
     )
