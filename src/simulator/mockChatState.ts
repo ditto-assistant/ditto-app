@@ -652,6 +652,30 @@ export const addSimulatorConversation = (
   return memory
 }
 
+/**
+ * Subjects the V2 "New agent" sheet offers as context seeds. Deliberately
+ * small — enough to show the top-subject chips and to have search return a
+ * subset, without standing up a whole simulated knowledge graph.
+ */
+const simulatorSubjects = [
+  { id: "sim-subject-launch", subjectText: "Launch planning", pairCount: 12 },
+  { id: "sim-subject-pricing", subjectText: "Pricing", pairCount: 8 },
+  { id: "sim-subject-hiring", subjectText: "Hiring", pairCount: 5 },
+  { id: "sim-subject-research", subjectText: "Market research", pairCount: 4 },
+  { id: "sim-subject-support", subjectText: "Customer support", pairCount: 3 },
+] as const
+
+export const simulatorTopSubjects = () =>
+  simulatorSubjects.map((subject) => ({ ...subject, isKeySubject: false }))
+
+export const searchSimulatorSubjects = (query: string) => {
+  const term = query.trim().toLowerCase()
+  if (!term) return []
+  return simulatorTopSubjects().filter((subject) =>
+    subject.subjectText.toLowerCase().includes(term)
+  )
+}
+
 export const simulatorRawResponse = (body: unknown, init: ResponseInit = {}) =>
   new Response(body === undefined ? null : JSON.stringify(body), {
     status: init.status ?? 200,
