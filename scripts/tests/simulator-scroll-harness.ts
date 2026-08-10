@@ -700,10 +700,10 @@ async function main() {
           assertNear(metrics.message.height, 48, "message field height")
           assertNear(metrics.add.height, 48, "Add height")
           assertNear(metrics.send.height, 48, "Send height")
-          assertNear(metrics.dock.height, 63, "dock height")
-          if (metrics.search.width < 52 || metrics.search.width > 56) {
+          assertNear(metrics.dock.height, 52, "dock height")
+          if (metrics.search.width < 48 || metrics.search.width > 54) {
             throw new Error(
-              `search width is ${metrics.search.width.toFixed(1)}px; command dock requires 52-56px`
+              `search width is ${metrics.search.width.toFixed(1)}px; command dock requires 48-54px`
             )
           }
           if (

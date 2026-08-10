@@ -379,7 +379,7 @@
   grid-row: 3;
   z-index: 24;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 54px;
+  grid-template-columns: minmax(0, 1fr) var(--v2-mobile-dock-search);
   align-items: center;
   gap: 8px;
   min-height: calc(var(--v2-mobile-dock-height) + env(safe-area-inset-bottom));
@@ -405,17 +405,17 @@
   position: relative;
   display: flex;
   min-width: 0;
-  min-height: 48px;
+  min-height: 44px;
   align-items: center;
   justify-content: center;
   flex-direction: column;
-  gap: 3px;
+  gap: 2px;
   border: 0;
   padding: 1px 6px;
   background: transparent;
   color: var(--v2-muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: 10px;
 }
 
 .v2-tab-button > span strong {
@@ -423,14 +423,14 @@
 }
 
 .v2-tab-button .v2-icon {
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
 }
 
 .v2-product-shell .v2-tab-button svg.v2-navigation-icon {
   display: block;
-  width: 21px;
-  height: 21px;
+  width: 19px;
+  height: 19px;
   flex: none;
   border-radius: 0;
   padding: 0;
@@ -467,9 +467,9 @@
 }
 
 .v2-tab-button.is-detached-search {
-  width: 54px;
-  height: 54px;
-  min-height: 54px;
+  width: var(--v2-mobile-dock-search);
+  height: var(--v2-mobile-dock-search);
+  min-height: var(--v2-mobile-dock-search);
   justify-self: end;
   border: 1px solid var(--v2-line);
   border-radius: 50%;
@@ -7823,13 +7823,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     --v2-composer-control: 48px;
     width: 100%;
     flex: 0 0 auto;
-    grid-template-rows: auto 63px;
-    row-gap: 12px;
+    grid-template-rows: auto var(--v2-mobile-dock-height);
+    row-gap: 8px;
     margin: 0;
     overflow: visible;
     border: 0;
     border-radius: 20px 20px 0 0;
-    padding: 12px 21px calc(20px + env(safe-area-inset-bottom));
+    padding: 8px 21px calc(12px + env(safe-area-inset-bottom));
     border-top: 1px solid color-mix(in srgb, var(--v2-ink) 9%, transparent);
     background: color-mix(in srgb, var(--v2-surface) 74%, transparent);
     box-shadow: 0 -12px 36px rgb(18 20 24 / 0.06);
@@ -7973,11 +7973,11 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   html:not(.dark) .v2-product-shell .v2-mobile-command-region .v2-tab-bar {
     width: 100%;
     max-width: none;
-    height: 63px;
-    min-height: 63px;
+    height: var(--v2-mobile-dock-height);
+    min-height: var(--v2-mobile-dock-height);
     grid-row: 2;
     margin: 0;
-    grid-template-columns: minmax(0, 1fr) 62px;
+    grid-template-columns: minmax(0, 1fr) var(--v2-mobile-dock-search);
     gap: 8px;
     padding: 0;
     background: transparent;
@@ -8028,7 +8028,7 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: calc(
       var(--v2-mobile-dock-height) + env(safe-area-inset-bottom)
     );
-    grid-template-columns: minmax(0, 1fr) 52px;
+    grid-template-columns: minmax(0, 1fr) var(--v2-mobile-dock-search);
     padding: 0 14px env(safe-area-inset-bottom);
   }
 
@@ -8037,13 +8037,13 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
     min-height: var(--v2-mobile-dock-height);
     gap: 3px;
     border-radius: 999px;
-    padding: 4px;
+    padding: 3px;
   }
 
   .v2-dock-cluster .v2-tab-button {
     height: 100%;
     min-height: 0;
-    gap: 2px;
+    gap: 1px;
     border-radius: 999px;
     padding: 0;
     font-size: 10px;
@@ -8055,8 +8055,8 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-dock-cluster .v2-tab-button .v2-navigation-icon {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
   }
 
   .v2-dock-cluster .v2-tab-button.is-selected {
@@ -8065,9 +8065,9 @@ html:not(.dark) .v2-product-shell .composer-form-body:focus-within::before {
   }
 
   .v2-tab-button.is-detached-search {
-    width: 52px;
-    height: 52px;
-    min-height: 52px;
+    width: var(--v2-mobile-dock-search);
+    height: var(--v2-mobile-dock-search);
+    min-height: var(--v2-mobile-dock-search);
   }
 
   .v2-product-shell .chat-message-row,
@@ -8459,10 +8459,10 @@ html:has(.v2-product-shell) .solid-grab-badge {
   html:not(.dark) .v2-product-shell .v2-tab-bar {
     width: 100%;
     margin: 0;
-    grid-template-columns: minmax(0, 1fr) 62px;
+    grid-template-columns: minmax(0, 1fr) var(--v2-mobile-dock-search);
     justify-content: center;
-    height: 63px;
-    min-height: 63px;
+    height: var(--v2-mobile-dock-height);
+    min-height: var(--v2-mobile-dock-height);
     gap: 8px;
     padding: 0;
     background: transparent;
@@ -8482,22 +8482,22 @@ html:has(.v2-product-shell) .solid-grab-badge {
 
   html:not(.dark) .v2-product-shell .v2-dock-cluster {
     width: 100%;
-    height: 63px;
-    min-height: 63px;
-    padding: 3.75px 6px 4.25px;
+    height: var(--v2-mobile-dock-height);
+    min-height: var(--v2-mobile-dock-height);
+    padding: 3px 6px;
   }
 
   html:not(.dark) .v2-product-shell .v2-dock-cluster .v2-tab-button {
     display: grid;
-    grid-template-rows: 24px 13px;
+    grid-template-rows: 20px 12px;
     align-content: center;
     justify-items: center;
-    height: 55px;
-    min-height: 55px;
-    gap: 3px;
-    border-radius: 27.5px;
+    height: 46px;
+    min-height: 46px;
+    gap: 2px;
+    border-radius: 23px;
     color: var(--v2-ink);
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
   }
 
@@ -8517,8 +8517,8 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-dock-cluster
     .v2-tab-button
     .v2-navigation-icon[data-v2-navigation-icon="chats"] {
-    width: 27px;
-    height: 23px;
+    width: 23px;
+    height: 20px;
     stroke-width: 1.75;
   }
 
@@ -8527,8 +8527,8 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-dock-cluster
     .v2-tab-button
     .v2-navigation-icon[data-v2-navigation-icon="files"] {
-    width: 20px;
-    height: 23px;
+    width: 17px;
+    height: 20px;
   }
 
   html:not(.dark)
@@ -8536,22 +8536,22 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-dock-cluster
     .v2-tab-button
     .v2-navigation-icon[data-v2-navigation-icon="friends"] {
-    width: 28px;
-    height: 18px;
+    width: 24px;
+    height: 16px;
   }
 
   html:not(.dark)
     .v2-product-shell
     .v2-tab-button.is-detached-search
     .v2-navigation-icon[data-v2-navigation-icon="search"] {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
   }
 
   html:not(.dark) .v2-product-shell .v2-tab-button.is-detached-search {
-    width: 62px;
-    height: 62px;
-    min-height: 62px;
+    width: var(--v2-mobile-dock-search);
+    height: var(--v2-mobile-dock-search);
+    min-height: var(--v2-mobile-dock-search);
   }
 
   .v2-depth-scroll,
@@ -8569,8 +8569,8 @@ html:has(.v2-product-shell) .solid-grab-badge {
     .v2-product-shell
     .v2-tab-button.is-detached-search
     .v2-navigation-icon {
-    width: 22px;
-    height: 22px;
+    width: 20px;
+    height: 20px;
   }
 }
 
