@@ -1,3 +1,4 @@
+import type { JSX } from "solid-js"
 import { For, Show } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import {
@@ -171,11 +172,22 @@ export function V2FileDirectoryRow(props: {
   onClick: () => void
   previewURL?: string
   title: string
+  /**
+   * Rendered as a SIBLING of the row button, never inside it — a menu trigger
+   * nested in a button is invalid markup and unreachable by keyboard.
+   */
+  actions?: JSX.Element
+  /** Indent depth for rows nested under a folder. */
+  depth?: number
 }) {
-  return (
+  const row = (
     <button
       type="button"
       class={`v2-file-row ${props.class ?? ""}`}
+      classList={{ "is-nested": (props.depth ?? 0) > 0 }}
+      style={
+        props.depth ? { "--v2-file-row-depth": String(props.depth) } : undefined
+      }
       disabled={props.disabled}
       aria-label={props.label ?? `Open ${props.title}`}
       onClick={props.onClick}
@@ -203,5 +215,13 @@ export function V2FileDirectoryRow(props: {
       </span>
       <V2Icon name="forward" />
     </button>
+  )
+
+  if (!props.actions) return row
+  return (
+    <div class="v2-file-row-wrap">
+      {row}
+      {props.actions}
+    </div>
   )
 }
