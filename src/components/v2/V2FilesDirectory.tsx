@@ -213,21 +213,24 @@ export function V2FilesDirectoryProvider(props: { children: JSX.Element }) {
     ""
 
   const storageDetail = (): string => {
-    if (storageQuery.isPending || storageQuery.isLoading)
-      return "Checking DittoStorage"
+    if (storageQuery.isPending || storageQuery.isLoading) return ""
+    if (!storageQuery.data?.configured) return ""
     if (storageQuery.isError) return "DittoStorage unavailable"
-    if (!storageQuery.data?.configured) return "Not connected"
     if (!storageQuery.data.enabled) return "Storage paused"
     if (storageQuery.data.credentialState === "reconnect_required")
       return "Reconnect DittoStorage in Settings"
     return storageQuery.data.bucket || "DittoStorage connected"
   }
 
+  // DittoStorage is BYOK and entirely optional, so "not connected" is the
+  // ordinary state, not a problem. Reporting it as a status made the Files
+  // surface look like it was waiting on a connection it never needs. Only a
+  // storage the user actually set up can say anything here, and only when
+  // something is genuinely wrong with it.
   const storageStatus = (): string => {
-    if (storageQuery.isPending || storageQuery.isLoading)
-      return "DittoStorage loading"
+    if (storageQuery.isPending || storageQuery.isLoading) return ""
+    if (!storageQuery.data?.configured) return ""
     if (storageQuery.isError) return "DittoStorage unavailable"
-    if (!storageQuery.data?.configured) return "DittoStorage not connected"
     if (!storageQuery.data.enabled) return "DittoStorage paused"
     if (storageQuery.data.credentialState === "reconnect_required")
       return "DittoStorage needs attention"

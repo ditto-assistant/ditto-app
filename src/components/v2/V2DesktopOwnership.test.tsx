@@ -200,8 +200,9 @@ vi.mock("./V2FilesDirectory", () => ({
     categoryEmpty: () => mocks.fileArtifacts.length === 0,
     openingProject: () => null,
     projectError: () => "",
-    storageDetail: () => "Not connected",
-    storageStatus: () => "DittoStorage not connected",
+    // Unconfigured BYOK DittoStorage now reports nothing at all.
+    storageDetail: () => "",
+    storageStatus: () => "",
     sourceFilter: () => "all",
     sort: () => "date",
     sourceFilterLabel: () => "",
@@ -322,9 +323,9 @@ describe("V2 desktop content ownership", () => {
     expect(
       within(main).queryByRole("navigation", { name: "File categories" })
     ).not.toBeInTheDocument()
-    expect(
-      within(main).getByText("Optional Hippius storage")
-    ).toBeInTheDocument()
+    // DittoStorage is BYOK; an unconfigured provider says nothing at all now,
+    // so the connection row is absent rather than reading "Not connected".
+    expect(within(main).queryByText("DittoStorage")).not.toBeInTheDocument()
   })
 
   it("restores the real workspace selector on the mobile Files surface", async () => {

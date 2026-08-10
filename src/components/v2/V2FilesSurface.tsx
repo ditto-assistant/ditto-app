@@ -266,13 +266,17 @@ function V2FilesDesktopLanding(props: {
             </small>
           </span>
         </div>
-        <div class="v2-storage-overview-connection">
-          <span aria-hidden="true" />
-          <span>
-            <strong>{props.storageStatus}</strong>
-            <small>Optional Hippius storage</small>
-          </span>
-        </div>
+        {/* Only rendered once a BYOK DittoStorage exists and has something
+            worth saying. An unconfigured provider stays silent. */}
+        <Show when={props.storageStatus}>
+          <div class="v2-storage-overview-connection">
+            <span aria-hidden="true" />
+            <span>
+              <strong>{props.storageStatus}</strong>
+              <small>DittoStorage</small>
+            </span>
+          </div>
+        </Show>
         <p>Select a folder to change the files shown above.</p>
       </footer>
     </div>
