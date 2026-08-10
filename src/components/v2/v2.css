@@ -9836,3 +9836,29 @@ html.dark
   background: color-mix(in srgb, var(--v2-raised) 62%, transparent);
   color: var(--v2-ink);
 }
+
+/* Dark composers invert the primary action: light control, dark glyph. Keep
+   this state rule more specific than late mobile-material overrides so the
+   light-theme near-black send button cannot leak into dark mode. */
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot:is(
+    [data-composer-mode="ready"],
+    [data-composer-mode="queue"]
+  )
+  button {
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 1 !important;
+}
+
+html.dark
+  .v2-product-shell
+  .composer-form-body
+  .v2-composer-send-slot[data-composer-mode="idle"]
+  button {
+  background: var(--v2-action) !important;
+  color: var(--v2-action-ink) !important;
+  opacity: 0.58 !important;
+}
