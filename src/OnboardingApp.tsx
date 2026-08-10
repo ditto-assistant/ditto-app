@@ -101,7 +101,7 @@ const OnboardingApp = () => (
     <Route
       path="/connect/discord-link"
       component={() => (
-        <Suspense fallback={<FullScreenSpinner />}>
+        <Suspense fallback={<PageLoader />}>
           <AuthenticatedRoute>
             <DiscordLinkScreen />
           </AuthenticatedRoute>

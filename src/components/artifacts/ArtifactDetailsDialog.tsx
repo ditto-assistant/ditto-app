@@ -42,8 +42,14 @@ export const ArtifactDetailsDialog: Component<{
       }}
     >
       <DialogContent class="max-w-sm">
-        <DialogHeader>
-          <DialogTitle class="truncate">{props.data?.title}</DialogTitle>
+        <DialogHeader class="min-w-0">
+          {/* Artifact titles run long (agent-generated memories especially).
+              `truncate` needs a bounded width to do anything, so it overflowed
+              and ran under the close button. Wrap to two lines instead, with
+              padding that clears the close affordance. */}
+          <DialogTitle class="min-w-0 break-words pr-8 [display:-webkit-box] [-webkit-box-orient:vertical] [-webkit-line-clamp:2] overflow-hidden">
+            {props.data?.title}
+          </DialogTitle>
           <Show when={props.data?.subtitle}>
             <DialogDescription>{props.data?.subtitle}</DialogDescription>
           </Show>

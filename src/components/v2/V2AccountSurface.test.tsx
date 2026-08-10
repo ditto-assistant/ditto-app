@@ -12,6 +12,12 @@ const mocks = vi.hoisted(() => ({
   openFiles: vi.fn(),
   openArtifact: vi.fn(),
   selectSourceFilter: vi.fn(),
+  storageStatus: {
+    configured: true,
+    enabled: true,
+    bucket: "private-files",
+    credentialState: "ready",
+  } as Record<string, unknown>,
 }))
 
 vi.mock("@/hooks/useHomeScreen", () => ({
@@ -63,7 +69,9 @@ vi.mock("@/hooks/useUser", () => ({
 
 vi.mock("@/hooks/useHippiusStorage", () => ({
   useHippiusStorage: () => ({
-    data: { configured: true, enabled: true, bucket: "private-files" },
+    get data() {
+      return mocks.storageStatus
+    },
     isError: false,
     isLoading: false,
     isPending: false,
@@ -143,6 +151,12 @@ vi.mock("@/components/v2/V2FilesDirectory", () => ({
 describe("V2AccountSurface", () => {
   afterEach(() => {
     mocks.settingsTab = "storage"
+    mocks.storageStatus = {
+      configured: true,
+      enabled: true,
+      bucket: "private-files",
+      credentialState: "ready",
+    }
     vi.clearAllMocks()
   })
 
@@ -191,6 +205,47 @@ describe("V2AccountSurface", () => {
       screen.getByText("Detailed usage history isn’t available yet.")
     ).toBeInTheDocument()
     expect(screen.getByText("Billing controls")).toBeInTheDocument()
+  })
+
+  it("surfaces storage credentials that must be reconnected", () => {
+    mocks.settingsTab = "usage"
+    mocks.storageStatus = {
+      configured: true,
+      enabled: true,
+      bucket: "private-files",
+      credentialState: "reconnect_required",
+    }
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(screen.getByText("Reconnect required")).toBeInTheDocument()
+  })
+
+  it("shows disabled storage as paused even when its credentials are stale", () => {
+    mocks.settingsTab = "usage"
+    mocks.storageStatus = {
+      configured: true,
+      enabled: false,
+      bucket: "private-files",
+      credentialState: "reconnect_required",
+    }
+
+    render(() => (
+      <V2ShellNavigationContext.Provider
+        value={{ openSidebar: mocks.openSidebar }}
+      >
+        <V2AccountSurface settingsSurface={<div>Billing controls</div>} />
+      </V2ShellNavigationContext.Provider>
+    ))
+
+    expect(screen.getByText("Connected · Paused")).toBeInTheDocument()
+    expect(screen.queryByText("Reconnect required")).not.toBeInTheDocument()
   })
 
   it("returns Account to the surface that opened Settings", async () => {

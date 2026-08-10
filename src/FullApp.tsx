@@ -293,7 +293,7 @@ const FullApp = () => {
                                 <Route
                                   path="/discord/callback"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <DiscordOAuthCallback />
                                     </Suspense>
                                   )}
@@ -311,7 +311,7 @@ const FullApp = () => {
                                 <Route
                                   path="/connect/discord-link"
                                   component={() => (
-                                    <Suspense fallback={<FullScreenSpinner />}>
+                                    <Suspense fallback={<PageLoader />}>
                                       <AuthenticatedRoute>
                                         <DiscordLinkScreen />
                                       </AuthenticatedRoute>
