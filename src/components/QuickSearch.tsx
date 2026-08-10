@@ -16,6 +16,7 @@ import {
   For,
   on,
   onCleanup,
+  onMount,
   Show,
 } from "solid-js"
 import { createHotkeys } from "@tanstack/solid-hotkeys"
@@ -75,6 +76,12 @@ interface QuickSearchProps {
   showAgentsWhenEmpty?: boolean
   /** Override the input placeholder. */
   placeholder?: string
+  /**
+   * Seeds the field on mount and runs the search immediately. The V2 search
+   * surface uses this to carry a term over from the shell entry points, which
+   * set it before navigating here.
+   */
+  initialQuery?: string
   /**
    * When set, picking an agent calls this instead of navigating to its thread —
    * lets a host (e.g. the new-chat composer) use the palette purely to choose a
@@ -149,7 +156,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   const { focusMainInput, message, setMessage } = useComposeContext()
   const { activeThreadId, setActiveThreadId, sessions } = useThreads()
 
-  const [inputValue, setInputValue] = createSignal("")
+  const [inputValue, setInputValue] = createSignal(props.initialQuery ?? "")
   const [inputRef, setInputRef] = createSignal<HTMLInputElement | null>(null)
   const [selectedResultIndex, setSelectedResultIndex] = createSignal(-1)
   let panelRef: HTMLDivElement | undefined
@@ -358,6 +365,15 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
   onCleanup(() => {
     clearTimeout(debounceTimer)
+  })
+
+  // A seeded term arrives already typed, so run it immediately instead of
+  // waiting for an input event that will never come.
+  onMount(() => {
+    const seeded = props.initialQuery?.trim()
+    if (!seeded || !memorySearchEnabled()) return
+    setSelectedResultIndex(0)
+    void unifiedSearch.search(seeded)
   })
 
   const handleInput = (value: string) => {
