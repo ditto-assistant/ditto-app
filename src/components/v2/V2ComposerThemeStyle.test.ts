@@ -5,15 +5,30 @@ import { describe, expect, it } from "vitest"
 const styles = readFileSync(resolve("src/components/v2/v2.css"), "utf8")
 
 describe("V2 composer theme styles", () => {
-  it("keeps ready and queued dark-mode send actions on the inverted action pair", () => {
-    expect(styles).toMatch(
-      /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot:is\([\s\S]*?data-composer-mode="ready"[\s\S]*?data-composer-mode="queue"[\s\S]*?\)\s+button\s*\{[\s\S]*?background: var\(--v2-action\) !important;[\s\S]*?color: var\(--v2-action-ink\) !important;[\s\S]*?opacity: 1 !important;/
-    )
+  it("restores the flat dark action treatment for ready and queued sends", () => {
+    const block = styles.match(
+      /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot:is\([\s\S]*?data-composer-mode="ready"[\s\S]*?data-composer-mode="queue"[\s\S]*?\)\s+button\s*\{([^}]*)\}/
+    )?.[1]
+
+    expect(block).toContain("border: 0 !important;")
+    expect(block).toContain("var(--v2-action) 82%")
+    expect(block).toContain("var(--v2-raised)")
+    expect(block).toContain("color: var(--v2-action-ink) !important;")
+    expect(block).toContain("opacity: 1 !important;")
+    expect(block).toContain("box-shadow: none !important;")
   })
 
-  it("keeps the empty dark-mode send action inverted but visibly disabled", () => {
-    expect(styles).toMatch(
-      /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot\[data-composer-mode="idle"\]\s+button\s*\{[\s\S]*?background: var\(--v2-action\) !important;[\s\S]*?color: var\(--v2-action-ink\) !important;[\s\S]*?opacity: 0\.58 !important;/
-    )
+  it("keeps idle dark and quiet instead of styling it as an action", () => {
+    const block = styles.match(
+      /html\.dark\s+\.v2-product-shell\s+\.composer-form-body\s+\.v2-composer-send-slot\[data-composer-mode="idle"\]\s+button\s*\{([^}]*)\}/
+    )?.[1]
+
+    expect(block).toContain("border: 0 !important;")
+    expect(block).toContain("var(--v2-raised) 68%")
+    expect(block).toContain("transparent")
+    expect(block).toContain("color: var(--v2-muted) !important;")
+    expect(block).toContain("opacity: 1 !important;")
+    expect(block).toContain("box-shadow: none !important;")
+    expect(block).not.toContain("var(--v2-action)")
   })
 })
